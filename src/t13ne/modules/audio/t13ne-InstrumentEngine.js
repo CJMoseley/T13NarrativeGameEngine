@@ -1,6 +1,6 @@
-import Logger from "/src/t13ne/core/Logger.js";
-import { WavetableBaker } from "/src/t13ne/modules/audio/t13ne-wavetable-baker.js";
-import { T13Effects } from "/src/t13ne/modules/audio/t13ne-effects.js";
+import Logger from "../../core/Logger.js";
+import { WavetableBaker } from "./t13ne-wavetable-baker.js";
+import { T13Effects } from "./t13ne-effects.js";
 
 /**
  * Handles Complex Additive Synthesis.
@@ -295,34 +295,33 @@ export class InstrumentEngine {
     }
 
     /**
-     * Initializes the AudioWorklet module.
+     * Initializes the AudioWorklet module and built-in Subtractive/FM/Additive/Drum presets.
      */
     async init() {
-        if (this.workletReady) return;
-        try {
-            await this.ctx.audioWorklet.addModule('/src/t13ne/modules/audio/t13ne-additiveProcessor.js');
-            this.workletReady = true;
-            Logger.message("InstrumentEngine: AudioWorklet module loaded.");
+        if (!this.workletReady && this.ctx?.audioWorklet?.addModule) {
+            try {
+                await this.ctx.audioWorklet.addModule('/src/t13ne/modules/audio/t13ne-additiveProcessor.js');
+                this.workletReady = true;
+                Logger.message("InstrumentEngine: AudioWorklet module loaded.");
 
-            // Pre-warm the worklet pool for performance
-            for (let i = 0; i < this.MAX_WORKLET_VOICES; i++) {
-                const node = new AudioWorkletNode(this.ctx, 'additive-processor');
-                node.port.postMessage({ type: 'init-wasm' }); // Signal worklet to load WASM
-                const env = this.ctx.createGain();
-                node.connect(env);
-                env.gain.value = 0;
-                this.workletPool.push({ node, env, inUse: false });
+                for (let i = 0; i < this.MAX_WORKLET_VOICES; i++) {
+                    const node = new AudioWorkletNode(this.ctx, 'additive-processor');
+                    node.port.postMessage({ type: 'init-wasm' });
+                    const env = this.ctx.createGain();
+                    node.connect(env);
+                    env.gain.value = 0;
+                    this.workletPool.push({ node, env, inUse: false });
+                }
+                Logger.message(`InstrumentEngine: Worklet pool initialized with ${this.MAX_WORKLET_VOICES} persistent voices.`);
+            } catch (e) {
+                Logger.warn("InstrumentEngine: AudioWorklet unavailable. Using PeriodicWave / Subtractive / FM.", e);
             }
-            Logger.message(`InstrumentEngine: Worklet pool initialized with ${this.MAX_WORKLET_VOICES} persistent voices.`);
-
-        } catch (e) {
-            Logger.warn("InstrumentEngine: Failed to load AudioWorklet module. Falling back to PeriodicWave.", e);
         }
 
         // Minimal Base Instruments
-        this.defineInstrument('sine', { type: 'additive', algorithm: 'custom', partials: [{ freq: 1, amp: 1 }, { freq: 2, amp: 0.1 }, { freq: 3, amp: 0.05 }] });
-        this.defineInstrument('saw', { type: 'additive', algorithm: 'custom', partials: [{ freq: 1, amp: 1 }, { freq: 2, amp: 0.5 }, { freq: 3, amp: 0.33 }, { freq: 4, amp: 0.25 }, { freq: 5, amp: 0.2 }, { freq: 6, amp: 0.17 }] });
-        this.defineInstrument('bell', { type: 'additive', algorithm: 'bell', partials: [{ freq: 1, amp: 1 }, { freq: 2, amp: 0.6 }, { freq: 2.4, amp: 0.4 }, { freq: 3, amp: 0.3 }, { freq: 4.1, amp: 0.2 }] });
+        this.defineInstrument('sine', { type: 'additive', algorithm: 'custom', partials: [{ freq: 1, amp: 1 }, { freq: 2, amp: 0.1 }, { freq: 3, amp: 0.05 }], attack: 0.01, decay: 0.15, sustain: 0.85, release: 0.18 });
+        this.defineInstrument('saw', { type: 'additive', algorithm: 'custom', partials: [{ freq: 1, amp: 1 }, { freq: 2, amp: 0.5 }, { freq: 3, amp: 0.33 }, { freq: 4, amp: 0.25 }, { freq: 5, amp: 0.2 }, { freq: 6, amp: 0.17 }], attack: 0.01, decay: 0.12, sustain: 0.85, release: 0.15 });
+        this.defineInstrument('bell', { type: 'additive', algorithm: 'bell', partials: [{ freq: 1, amp: 1 }, { freq: 2, amp: 0.6 }, { freq: 2.4, amp: 0.4 }, { freq: 3, amp: 0.3 }, { freq: 4.1, amp: 0.2 }], attack: 0.005, decay: 0.4, sustain: 0.1, release: 0.5 });
 
         // Piano fallback (Rich harmonic series)
         this.defineInstrument('Piano', {
@@ -330,6 +329,10 @@ export class InstrumentEngine {
             algorithm: 'custom',
             envelope: 'percussive',
             isHarmonic: true,
+            attack: 0.008,
+            decay: 0.35,
+            sustain: 0.35,
+            release: 0.28,
             partials: [
                 { freq: 1, amp: 1, decay: 2.5 },
                 { freq: 2, amp: 0.6, decay: 2.0 },
@@ -342,53 +345,191 @@ export class InstrumentEngine {
         // Bass Definitions
         this.defineInstrument('Bass_Sub808', {
             type: 'synth', oscType: 'sine',
-            envelope: 'sustained', attack: 0.01, decay: 0.1, sustain: 0.8, release: 0.3,
+            envelope: 'sustained', attack: 0.01, decay: 0.1, sustain: 0.85, release: 0.3,
+            subOsc: { gain: 0.35, octave: -1 },
             role: 'bass',
-            effects: [{ type: 'distortion', amount: 5 }]
+            effects: [{ type: 'distortion', amount: 8 }]
         });
 
         this.defineInstrument('Bass_Reese', {
-            type: 'additive',
-            envelope: 'sustained', attack: 0.05, decay: 0.1, sustain: 1.0, release: 0.4,
-            partials: [
-                { freq: 1.0, amp: 1.0 },
-                { freq: 1.01, amp: 0.8 },
-                { freq: 0.99, amp: 0.8 },
-                { freq: 2.0, amp: 0.5 },
-                { freq: 2.02, amp: 0.4 }
-            ],
+            type: 'synth', oscType: 'sawtooth',
+            unisonVoices: 3, unisonDetuneCents: 18,
+            envelope: 'sustained', attack: 0.04, decay: 0.15, sustain: 0.9, release: 0.35,
             role: 'bass',
-            effects: [{ type: 'filter', filterType: 'lowpass', frequency: 800, q: 1 }]
+            filterType: 'lowpass', filterFreq: 680, filterQ: 2.5, filterEnvAmount: 900, filterDecay: 0.35
         });
 
         this.defineInstrument('Bass_Moog', {
             type: 'synth', oscType: 'sawtooth',
-            envelope: 'sustained', attack: 0.05, decay: 0.2, sustain: 0.6, release: 0.2,
+            unisonVoices: 2, unisonDetuneCents: 9, subOsc: { gain: 0.4, octave: -1 },
+            envelope: 'sustained', attack: 0.02, decay: 0.2, sustain: 0.65, release: 0.2,
             role: 'bass',
-            filterType: 'lowpass', filterFreq: 600, filterQ: 2
+            filterType: 'lowpass', filterFreq: 380, filterQ: 3.5, filterEnvAmount: 1400, filterDecay: 0.22
         });
 
         this.defineInstrument('Bass_Acid', {
             type: 'synth', oscType: 'sawtooth',
-            envelope: 'percussive', attack: 0.01, decay: 0.4, sustain: 0, release: 0.1,
+            envelope: 'percussive', attack: 0.006, decay: 0.28, sustain: 0.15, release: 0.1,
             role: 'bass',
-            filterType: 'lowpass', filterFreq: 1000, filterQ: 10,
-            effects: [{ type: 'distortion', amount: 20 }]
+            filterType: 'lowpass', filterFreq: 280, filterQ: 11, filterEnvAmount: 2600, filterDecay: 0.18,
+            effects: [{ type: 'distortion', amount: 18 }]
         });
 
         this.defineInstrument('Bass_Pluck', {
             type: 'synth', oscType: 'square',
-            envelope: 'percussive', attack: 0.01, decay: 0.3, sustain: 0, release: 0.1,
+            envelope: 'percussive', attack: 0.008, decay: 0.25, sustain: 0.1, release: 0.1,
             role: 'bass',
-            filterType: 'lowpass', filterFreq: 800, filterQ: 1
+            filterType: 'lowpass', filterFreq: 350, filterQ: 2.5, filterEnvAmount: 1600, filterDecay: 0.16
         });
 
-        // Create a noise buffer for percussion
-        const bufferSize = this.ctx.sampleRate * 2.0; // 2 seconds of noise
-        this.noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-        const data = this.noiseBuffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-            data[i] = Math.random() * 2 - 1;
+        // FM & Subtractive Rich Studio Presets
+        this.defineInstrument('FM_Bell', {
+            type: 'fm',
+            carrierType: 'sine',
+            modType: 'sine',
+            modRatio: 3.5,
+            modIndex: 220,
+            modEnvDecay: 0.55,
+            envelope: 'percussive',
+            attack: 0.004,
+            decay: 0.45,
+            sustain: 0.15,
+            release: 0.45,
+            vibratoRate: 4.5,
+            vibratoDepth: 4,
+            role: 'lead'
+        });
+
+        this.defineInstrument('FM_Brass', {
+            type: 'fm',
+            carrierType: 'triangle',
+            modType: 'sine',
+            modRatio: 1.0,
+            modIndex: 180,
+            modEnvDecay: 0.18,
+            envelope: 'sustained',
+            attack: 0.045,
+            decay: 0.2,
+            sustain: 0.78,
+            release: 0.22,
+            filterType: 'lowpass',
+            filterFreq: 1800,
+            filterQ: 1.5,
+            vibratoRate: 5.2,
+            vibratoDepth: 6,
+            role: 'rhythm'
+        });
+
+        this.defineInstrument('FM_AlienLead', {
+            type: 'fm',
+            carrierType: 'sawtooth',
+            modType: 'triangle',
+            modRatio: 2.41,
+            modIndex: 310,
+            modEnvDecay: 0.35,
+            unisonVoices: 2,
+            unisonDetuneCents: 11,
+            envelope: 'sustained',
+            attack: 0.02,
+            decay: 0.22,
+            sustain: 0.72,
+            release: 0.28,
+            vibratoRate: 6.0,
+            vibratoDepth: 12,
+            filterType: 'bandpass',
+            filterFreq: 1400,
+            filterQ: 2.2,
+            role: 'lead'
+        });
+
+        this.defineInstrument('Synth_SuperSaw', {
+            type: 'synth',
+            oscType: 'sawtooth',
+            unisonVoices: 5,
+            unisonDetuneCents: 22,
+            subOsc: { gain: 0.25, octave: -1 },
+            envelope: 'sustained',
+            attack: 0.03,
+            decay: 0.25,
+            sustain: 0.8,
+            release: 0.35,
+            filterType: 'lowpass',
+            filterFreq: 1200,
+            filterQ: 2.0,
+            filterEnvAmount: 2400,
+            filterDecay: 0.32,
+            vibratoRate: 5.0,
+            vibratoDepth: 5,
+            role: 'lead'
+        });
+
+        this.defineInstrument('Synth_Acid303', {
+            type: 'synth',
+            oscType: 'sawtooth',
+            envelope: 'percussive',
+            attack: 0.005,
+            decay: 0.22,
+            sustain: 0.05,
+            release: 0.09,
+            filterType: 'lowpass',
+            filterFreq: 240,
+            filterQ: 14,
+            filterEnvAmount: 3200,
+            filterDecay: 0.16,
+            role: 'lead'
+        });
+
+        this.defineInstrument('Synth_Organ', {
+            type: 'additive',
+            isHarmonic: true,
+            envelope: 'sustained',
+            attack: 0.02,
+            decay: 0.1,
+            sustain: 0.92,
+            release: 0.18,
+            partials: [
+                { freq: 1, amp: 1.0 },
+                { freq: 2, amp: 0.8 },
+                { freq: 3, amp: 0.5 },
+                { freq: 4, amp: 0.6 },
+                { freq: 6, amp: 0.3 },
+                { freq: 8, amp: 0.25 }
+            ],
+            vibratoRate: 5.5,
+            vibratoDepth: 5,
+            role: 'pad'
+        });
+
+        this.defineInstrument('Drum_Kick', {
+            type: 'synth', oscType: 'sine', pitchEnv: { startMult: 4.5, time: 0.09 },
+            attack: 0.002, decay: 0.18, sustain: 0.05, release: 0.14, role: 'percussion'
+        });
+        this.defineInstrument('Drum_Snare', {
+            type: 'noise', filterType: 'bandpass', filterFreq: 1900, filterQ: 1.2,
+            envelope: 'percussive', decay: 0.18, role: 'percussion'
+        });
+        this.defineInstrument('Drum_HiHat_Closed', {
+            type: 'noise', filterType: 'highpass', filterFreq: 6500,
+            envelope: 'percussive', decay: 0.045, role: 'percussion'
+        });
+        this.defineInstrument('Drum_Clap', {
+            type: 'noise', filterType: 'bandpass', filterFreq: 1400, filterQ: 2.2,
+            envelope: 'percussive', decay: 0.16, role: 'percussion'
+        });
+        this.defineInstrument('Drum_Tom', {
+            type: 'synth', oscType: 'triangle', pitchEnv: { startMult: 2.1, time: 0.11 },
+            attack: 0.003, decay: 0.22, sustain: 0.05, release: 0.12, role: 'percussion'
+        });
+
+        // Create a noise buffer for percussion (guard headless mock contexts cleanly)
+        const sampleRate = this.ctx?.sampleRate || 44100;
+        if (typeof this.ctx?.createBuffer === 'function') {
+            const bufferSize = Math.floor(sampleRate * 2.0);
+            this.noiseBuffer = this.ctx.createBuffer(1, bufferSize, sampleRate);
+            const data = this.noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
         }
     }
 
@@ -639,21 +780,16 @@ export class InstrumentEngine {
     defineInstrument(id, definition) {
         this.instruments.set(id, definition);
 
-        // If it's an additive instrument, try to bake a wavetable for the Worklet
+        // Bake a single-cycle (2048-sample) band-limited wavetable synchronously for Worklet lookup
         if (definition.type === 'additive' && definition.partials) {
-            // Check if harmonic (relaxed threshold to 0.1 to allow high-performance PeriodicWave for most sounds)
             const isHarmonic = definition.partials.every(p => Math.abs(p.freq - Math.round(p.freq)) < 0.1);
             definition.isHarmonic = isHarmonic;
-
-            // Bake in background (Restored to 1.5s for quality/looping stability)
-            this.baker.bake(definition.partials, 1.5, this.ctx.sampleRate).then(wavetable => {
-                definition.wavetable = wavetable;
-                // Logger.message(`InstrumentEngine: Baked wavetable for '${id}'`);
-            }).catch(e => Logger.warn(`InstrumentEngine: Failed to bake '${id}'`, e));
+            definition.periodicWave = null; // Invalidate cached PeriodicWave on re-definition
+            definition.wavetable = this.baker.bakeSingleCycle(definition.partials, 2048);
         }
     }
 
-    playNote(instrumentId, frequency, time, duration, velocity = 0.5, destination, pan = 0) {
+    playNote(instrumentId, frequency, time, duration, velocity = 0.5, destination, pan = 0, extra = {}) {
         const inst = this.instruments.get(instrumentId);
         if (!inst) {
             Logger.warn(`InstrumentEngine: Instrument '${instrumentId}' not found. Note skipped.`);
@@ -663,9 +799,9 @@ export class InstrumentEngine {
         // 0. Voice Management / Polyphony Limiting
         this._managePolyphony(instrumentId, time);
 
-        // 1. Create Effect Chain
-        let effectNodes = [];
-        let chainHead = this.ctx.createGain(); // Dry output of the note
+        // 1. Create Effect Chain (supports bitcrush, delay, distortion, reverb, phaser, chorus, filter)
+        const effectNodes = [];
+        const chainHead = this.ctx.createGain();
         let chainTail = chainHead;
 
         if (inst.effects && Array.isArray(inst.effects)) {
@@ -675,25 +811,45 @@ export class InstrumentEngine {
                     case 'distortion':
                         fxNode = this.effects.createDistortion(fx.amount);
                         break;
+                    case 'bitcrush':
+                        fxNode = this.effects.createBitcrusher(fx.bits);
+                        break;
+                    case 'delay': {
+                        const d = this.effects.createDelay(fx.time, fx.feedback, fx.wet, fx.pingPong);
+                        fxNode = { input: d.input, output: d.output };
+                        break;
+                    }
                     case 'reverb':
-                        fxNode = this.effects.createReverb(fx.duration, fx.decay);
+                        if (typeof this.ctx?.createConvolver === 'function') {
+                            fxNode = this.effects.createReverb(fx.duration, fx.decay);
+                        }
                         break;
-                    case 'phaser':
-                        const phaser = this.effects.createPhaser(fx.stages, fx.feedback, fx.rate);
-                        fxNode = { input: phaser.input, output: phaser.output, extra: [phaser.lfo] };
+                    case 'phaser': {
+                        if (typeof this.ctx?.createBiquadFilter === 'function') {
+                            const phaser = this.effects.createPhaser(fx.stages, fx.feedback, fx.rate);
+                            fxNode = { input: phaser.input, output: phaser.output, extra: [phaser.lfo] };
+                        }
                         break;
-                    case 'chorus':
-                        const chorus = this.effects.createChorus(fx.rate, fx.depth, fx.delay);
-                        fxNode = { input: chorus.input, output: chorus.output, extra: [chorus.lfo] };
+                    }
+                    case 'chorus': {
+                        if (typeof this.ctx?.createDelay === 'function') {
+                            const chorus = this.effects.createChorus(fx.rate, fx.depth, fx.delay);
+                            fxNode = { input: chorus.input, output: chorus.output, extra: [chorus.lfo] };
+                        }
                         break;
+                    }
                     case 'filter':
-                        fxNode = this.ctx.createBiquadFilter();
-                        fxNode.type = fx.filterType || 'lowpass';
-                        fxNode.frequency.value = fx.frequency || 1000;
-                        fxNode.Q.value = fx.q || 1;
+                        if (typeof this.ctx?.createBiquadFilter === 'function') {
+                            fxNode = this.ctx.createBiquadFilter();
+                            fxNode.type = fx.filterType || 'lowpass';
+                            fxNode.frequency.value = fx.frequency || 1000;
+                            fxNode.Q.value = fx.q || 1;
+                        }
                         break;
                     case 'noisegate':
-                        fxNode = this.effects.createNoiseGate(fx.threshold, fx.ratio);
+                        if (typeof this.ctx?.createDynamicsCompressor === 'function') {
+                            fxNode = this.effects.createNoiseGate(fx.threshold, fx.ratio);
+                        }
                         break;
                 }
 
@@ -707,15 +863,26 @@ export class InstrumentEngine {
             });
         }
 
-        // 2. Stereo Panning Stage
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.value = pan;
-        chainTail.connect(panner);
-        panner.connect(destination);
+        // 2. Stereo Panning Stage (skip extra node when panning unsupported or zero on channel strip)
+        let panner = null;
+        if (pan !== 0 && typeof this.ctx?.createStereoPanner === 'function') {
+            panner = this.ctx.createStereoPanner();
+            panner.pan.value = Math.max(-1, Math.min(1, pan));
+            chainTail.connect(panner);
+            panner.connect(destination);
+        } else {
+            chainTail.connect(destination);
+        }
 
-        // Cleanup helper for the chain
-        const releaseTime = inst.release || 0.1;
-        const endTime = time + duration + releaseTime;
+        const voiceObj = {
+            id: instrumentId,
+            time: time,
+            ended: false,
+            cleanedUp: false,
+            sources: [],
+            cleanup: null,
+            kill: null
+        };
 
         const masterCleanup = () => {
             if (voiceObj.cleanedUp) return;
@@ -733,60 +900,51 @@ export class InstrumentEngine {
                     if (out && out.disconnect) out.disconnect();
                     if (node.extra) node.extra.forEach(e => { try { e.stop(); e.disconnect(); } catch (err) { } });
                 });
-                panner.disconnect();
+                panner?.disconnect();
             } catch (e) { }
         };
 
         const masterKill = () => {
             if (voiceObj.ended) return;
-            voiceObj.ended = true; // Mark immediately to free up polyphony slot
+            voiceObj.ended = true;
 
-            const now = this.ctx.currentTime;
-            chainHead.gain.cancelScheduledValues(now);
-            chainHead.gain.setValueAtTime(chainHead.gain.value, now);
-            // Linear ramp to zero to avoid DC offset click
-            chainHead.gain.linearRampToValueAtTime(0, now + 0.05);
+            const now = this.ctx.currentTime ?? 0;
+            chainHead.gain.cancelScheduledValues?.(now);
+            chainHead.gain.setValueAtTime?.(chainHead.gain.value ?? 1, now);
+            chainHead.gain.linearRampToValueAtTime?.(0, now + 0.04);
 
-            // CRITICAL RESOURCE FIX: Stop all oscillators/sources associated with this voice immediately
             voiceObj.sources.forEach(src => {
                 try {
-                    if (src.stop) src.stop(now + 0.06);
+                    if (src.stop) src.stop(now + 0.05);
                 } catch (e) { }
             });
 
-            setTimeout(masterCleanup, 100); // Wait for fade then clean up nodes
+            setTimeout(masterCleanup, 80);
         };
 
-        const voiceObj = {
-            id: instrumentId,
-            time: time,
-            ended: false,
-            cleanedUp: false,
-            sources: [], // Track sources for rigorous cleanup
-            cleanup: masterCleanup,
-            kill: masterKill
-        };
+        voiceObj.cleanup = masterCleanup;
+        voiceObj.kill = masterKill;
         this.activeVoices.push(voiceObj);
 
-        const playerParams = { ...inst, sources: voiceObj.sources };
+        const combinedDetune = (inst.detune || 0) + (extra.detune || 0);
+        const playerParams = { ...inst, detune: combinedDetune, sources: voiceObj.sources };
 
-        // 3. Trigger Note with chainHead as destination
         switch (inst.type) {
             case 'sampler':
                 this.playSampleNote(inst.sampleId, frequency, time, duration, velocity, chainHead, masterCleanup, voiceObj.sources);
                 break;
+            case 'fm':
+                this.playFMNote(frequency, time, duration, velocity, chainHead, playerParams, masterCleanup, voiceObj.sources);
+                break;
             case 'additive':
-                // PREFER PeriodicWave for stability if harmonic (covers Piano/Standard Synths)
                 if (inst.isHarmonic || !this.workletReady) {
-                    this.playPeriodicNote(inst, frequency, time, duration, velocity, chainHead, masterCleanup, voiceObj.sources);
-                }
-                else {
-                    // Use worklet for ALL other additive types if ready
+                    this.playPeriodicNote(playerParams, frequency, time, duration, velocity, chainHead, masterCleanup, voiceObj.sources);
+                } else {
                     if (!inst.wavetable && (inst.partials || inst.algorithm === 'bell')) {
                         const partials = inst.partials || (inst.algorithm === 'bell' ? this.additive.createSynthFromAnalysis(null, 'medium', 'lead').partials : null);
                         if (partials) inst.wavetable = this.getWavetableForPartials(partials, instrumentId);
                     }
-                    this.playWorkletTone(inst, frequency, time, duration, velocity, chainHead, masterCleanup, voiceObj.sources);
+                    this.playWorkletTone(playerParams, frequency, time, duration, velocity, chainHead, masterCleanup, voiceObj.sources);
                 }
                 break;
             case 'noise':
@@ -904,8 +1062,23 @@ export class InstrumentEngine {
 
         const osc = this.ctx.createOscillator();
         if (sources) sources.push(osc);
-        osc.setPeriodicWave(inst.periodicWave);
+        osc.setPeriodicWave?.(inst.periodicWave);
         osc.frequency.value = frequency;
+        if (inst.detune && osc.detune) osc.detune.value = inst.detune;
+
+        const vibratoRate = inst.vibratoRate || (inst.vibrato ? 5.2 : 0);
+        const vibratoDepth = inst.vibratoDepth || (inst.vibrato ? inst.vibrato * 2500 : 0);
+        if (vibratoDepth > 0 && osc.detune) {
+            const lfo = this.ctx.createOscillator();
+            const lfoGain = this.ctx.createGain();
+            lfo.frequency.value = vibratoRate;
+            lfoGain.gain.value = vibratoDepth;
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc.detune);
+            lfo.start?.(time);
+            lfo.stop?.(time + duration + (inst.release || 0.2) + 0.1);
+            if (sources) sources.push(lfo);
+        }
 
         const env = this.ctx.createGain();
         osc.connect(env);
@@ -915,6 +1088,98 @@ export class InstrumentEngine {
         this.playNoiseLayer(destination, time, duration, velocity, inst, sources);
 
         this.applyEnvelope(env, osc, inst, time, duration, velocity, null, onCleanup);
+    }
+
+    /**
+     * 2-Operator Frequency / Phase Modulation Synthesizer for Bells, Brass, and Alien/Sci-Fi leads.
+     */
+    playFMNote(frequency, time, duration, velocity, destination, params = {}, onCleanup = null, sources = null) {
+        if (!Number.isFinite(frequency) || frequency <= 0) {
+            onCleanup?.();
+            return;
+        }
+        const attack = params.attack || 0.008;
+        const decay = params.decay || 0.25;
+        const sustain = params.sustain !== undefined ? params.sustain : 0.6;
+        const release = params.release || 0.2;
+        const safeDuration = Math.max(duration, attack + 0.02);
+        const stopAt = time + safeDuration + release + 0.05;
+
+        const carrier = this.ctx.createOscillator();
+        const mod = this.ctx.createOscillator();
+        const modGain = this.ctx.createGain();
+        const env = this.ctx.createGain();
+
+        carrier.type = params.carrierType || 'sine';
+        mod.type = params.modType || 'sine';
+        carrier.frequency.value = frequency;
+        if (params.detune && carrier.detune) carrier.detune.value = params.detune;
+        mod.frequency.value = frequency * (Number(params.modRatio) || 2.0);
+
+        const peakIndex = Number(params.modIndex ?? 180) * Math.max(0.25, velocity);
+        const modDecay = Math.max(0.03, Number(params.modEnvDecay ?? decay));
+        modGain.gain.setValueAtTime?.(peakIndex, time);
+        modGain.gain.exponentialRampToValueAtTime?.(Math.max(1, peakIndex * 0.15), time + modDecay);
+
+        mod.connect(modGain);
+        modGain.connect(carrier.frequency);
+
+        if (params.vibratoDepth > 0 && carrier.detune) {
+            const lfo = this.ctx.createOscillator();
+            const lfoG = this.ctx.createGain();
+            lfo.frequency.value = params.vibratoRate || 5.0;
+            lfoG.gain.value = params.vibratoDepth;
+            lfo.connect(lfoG);
+            lfoG.connect(carrier.detune);
+            lfo.start?.(time);
+            lfo.stop?.(stopAt);
+            if (sources) sources.push(lfo);
+        }
+
+        let nodeOut = carrier;
+        let filterNode = null;
+        if (params.filterType && typeof this.ctx?.createBiquadFilter === 'function') {
+            filterNode = this.ctx.createBiquadFilter();
+            filterNode.type = params.filterType;
+            const baseCutoff = Number(params.filterFreq || 1200);
+            const envAmt = Number(params.filterEnvAmount || 0);
+            filterNode.frequency.setValueAtTime?.(baseCutoff + envAmt, time);
+            if (envAmt > 0) {
+                filterNode.frequency.exponentialRampToValueAtTime?.(Math.max(40, baseCutoff), time + (params.filterDecay || decay));
+            }
+            if (params.filterQ) filterNode.Q.value = params.filterQ;
+            carrier.connect(filterNode);
+            nodeOut = filterNode;
+        }
+
+        nodeOut.connect(env);
+        env.connect(destination);
+
+        const peakGain = Math.max(0.001, velocity * 0.45);
+        env.gain.setValueAtTime?.(0, time);
+        env.gain.linearRampToValueAtTime?.(peakGain, time + attack);
+        env.gain.linearRampToValueAtTime?.(Math.max(0.001, peakGain * sustain), Math.min(time + safeDuration, time + attack + decay));
+        env.gain.exponentialRampToValueAtTime?.(0.001, time + safeDuration + release);
+        env.gain.linearRampToValueAtTime?.(0, stopAt);
+
+        if (sources) sources.push(carrier, mod);
+
+        const cleanup = () => {
+            try {
+                carrier.disconnect();
+                mod.disconnect();
+                modGain.disconnect();
+                filterNode?.disconnect();
+                env.disconnect();
+            } catch (e) {}
+            onCleanup?.();
+        };
+        carrier.onended = cleanup;
+
+        mod.start?.(time);
+        carrier.start?.(time);
+        mod.stop?.(stopAt);
+        carrier.stop?.(stopAt);
     }
 
     playWorkletTone(inst, frequency, time, duration, velocity, destination, onCleanup = null, sources = null) {
@@ -1006,7 +1271,7 @@ export class InstrumentEngine {
         const cleanup = () => {
             try {
                 if (osc) { osc.disconnect(); }
-                if (workletNode) { try { workletNode.stop(); } catch (e) { } workletNode.disconnect(); }
+                // Do NOT disconnect pooled workletNode from its persistent poolItem.env!
                 env.disconnect();
             } catch (e) { }
             if (onCleanup) onCleanup();
@@ -1025,30 +1290,85 @@ export class InstrumentEngine {
     }
 
     playSynthNote(frequency, time, duration, type, velocity, destination, params = {}, onCleanup = null, sources = null) {
-        if (!Number.isFinite(frequency) || frequency <= 0) return;
-        const osc = this.ctx.createOscillator();
-        if (sources) sources.push(osc);
+        if (!Number.isFinite(frequency) || frequency <= 0) {
+            onCleanup?.();
+            return;
+        }
         const env = this.ctx.createGain();
+        const unisonCount = Math.max(1, Math.min(5, Number(params.unisonVoices || 1)));
+        const spreadCents = Number(params.unisonDetuneCents || 14);
+        const attack = params.attack || 0.01;
+        const decay = params.decay || 0.15;
+        const sustain = params.sustain !== undefined ? params.sustain : 0.7;
+        const release = params.release || 0.1;
+        const safeDuration = Math.max(duration, attack + 0.01);
+        const stopAt = time + safeDuration + release + 0.05;
 
-        osc.type = type || 'triangle';
+        const oscMixer = this.ctx.createGain();
+        oscMixer.gain.value = 1 / Math.sqrt(unisonCount);
 
-        if (params.pitchEnv) {
-            const startFreq = params.pitchEnv.startMult ? frequency * params.pitchEnv.startMult : frequency;
-            const dropTime = params.pitchEnv.time || 0.1;
-            osc.frequency.setValueAtTime(startFreq, time);
-            osc.frequency.exponentialRampToValueAtTime(frequency, time + dropTime);
-        } else {
-            osc.frequency.value = frequency;
+        const oscs = [];
+        for (let u = 0; u < unisonCount; u++) {
+            const osc = this.ctx.createOscillator();
+            osc.type = type || 'triangle';
+            if (params.pitchEnv) {
+                const startFreq = params.pitchEnv.startMult ? frequency * params.pitchEnv.startMult : frequency;
+                const dropTime = params.pitchEnv.time || 0.1;
+                osc.frequency.setValueAtTime?.(startFreq, time);
+                osc.frequency.exponentialRampToValueAtTime?.(frequency, time + dropTime);
+            } else {
+                osc.frequency.value = frequency;
+            }
+            const offsetNorm = unisonCount === 1 ? 0 : ((u / (unisonCount - 1)) * 2 - 1);
+            const detuneVal = (params.detune || 0) + offsetNorm * spreadCents;
+            if (osc.detune && detuneVal) osc.detune.value = detuneVal;
+            osc.connect(oscMixer);
+            oscs.push(osc);
+            if (sources) sources.push(osc);
         }
 
-        let sourceNode = osc;
-        if (params.filterType) {
-            const filter = this.ctx.createBiquadFilter();
-            filter.type = params.filterType;
-            filter.frequency.value = params.filterFreq || 1000;
-            if (params.filterQ) filter.Q.value = params.filterQ;
-            osc.connect(filter);
-            sourceNode = filter;
+        // Optional Sub-Oscillator
+        let subOsc = null;
+        let subGainNode = null;
+        if (params.subOsc?.gain > 0) {
+            subOsc = this.ctx.createOscillator();
+            subOsc.type = 'sine';
+            const octShift = Number(params.subOsc.octave ?? -1);
+            subOsc.frequency.value = frequency * Math.pow(2, octShift);
+            subGainNode = this.ctx.createGain();
+            subGainNode.gain.value = params.subOsc.gain;
+            subOsc.connect(subGainNode);
+            subGainNode.connect(oscMixer);
+            if (sources) sources.push(subOsc);
+        }
+
+        // Optional Vibrato LFO
+        if ((params.vibratoDepth > 0 || params.vibrato > 0) && oscs[0]?.detune) {
+            const lfo = this.ctx.createOscillator();
+            const lfoGain = this.ctx.createGain();
+            lfo.frequency.value = params.vibratoRate || 5.2;
+            lfoGain.gain.value = params.vibratoDepth || (params.vibrato * 2500);
+            lfo.connect(lfoGain);
+            oscs.forEach(o => o.detune && lfoGain.connect(o.detune));
+            lfo.start?.(time);
+            lfo.stop?.(stopAt);
+            if (sources) sources.push(lfo);
+        }
+
+        let sourceNode = oscMixer;
+        let filterNode = null;
+        if (params.filterType && typeof this.ctx?.createBiquadFilter === 'function') {
+            filterNode = this.ctx.createBiquadFilter();
+            filterNode.type = params.filterType;
+            const baseCutoff = Math.max(40, Number(params.filterFreq || 1000));
+            const envAmt = Number(params.filterEnvAmount || 0);
+            filterNode.frequency.setValueAtTime?.(Math.min(18000, baseCutoff + envAmt), time);
+            if (envAmt > 0) {
+                filterNode.frequency.exponentialRampToValueAtTime?.(baseCutoff, time + (params.filterDecay || decay));
+            }
+            if (params.filterQ) filterNode.Q.value = params.filterQ;
+            oscMixer.connect(filterNode);
+            sourceNode = filterNode;
         }
 
         // Add Noise Layer
@@ -1057,27 +1377,34 @@ export class InstrumentEngine {
         sourceNode.connect(env);
         env.connect(destination);
 
-        const attack = params.attack || 0.01;
-        const release = params.release || 0.1;
-        const safeDuration = Math.max(duration, attack + 0.01);
-        const scaledVelocity = velocity * 0.5; // Boosted from 0.1
-
-        env.gain.setValueAtTime(0, time);
-        env.gain.linearRampToValueAtTime(scaledVelocity, time + attack);
-        env.gain.setValueAtTime(scaledVelocity, time + safeDuration);
-        env.gain.exponentialRampToValueAtTime(0.001, time + safeDuration + release);
-        env.gain.linearRampToValueAtTime(0, time + safeDuration + release + 0.01);
+        const scaledVelocity = Math.max(0.001, velocity * 0.5);
+        env.gain.setValueAtTime?.(0, time);
+        env.gain.linearRampToValueAtTime?.(scaledVelocity, time + attack);
+        if (params.envelope === 'sustained') {
+            const sustainLvl = Math.max(0.001, scaledVelocity * sustain);
+            env.gain.linearRampToValueAtTime?.(sustainLvl, Math.min(time + safeDuration, time + attack + decay));
+            env.gain.setValueAtTime?.(sustainLvl, time + safeDuration);
+        } else {
+            env.gain.setValueAtTime?.(scaledVelocity, time + safeDuration);
+        }
+        env.gain.exponentialRampToValueAtTime?.(0.001, time + safeDuration + release);
+        env.gain.linearRampToValueAtTime?.(0, stopAt);
 
         const cleanup = () => {
-            osc.disconnect();
-            env.disconnect();
-            if (params.filterType) sourceNode.disconnect();
+            try {
+                oscs.forEach(o => o.disconnect());
+                subOsc?.disconnect();
+                subGainNode?.disconnect();
+                oscMixer.disconnect();
+                filterNode?.disconnect();
+                env.disconnect();
+            } catch (e) {}
             if (onCleanup) onCleanup();
         };
-        osc.onended = cleanup;
+        oscs[0].onended = cleanup;
 
-        osc.start(time);
-        osc.stop(time + safeDuration + release + 0.05);
+        oscs.forEach(o => { o.start?.(time); o.stop?.(stopAt); });
+        if (subOsc) { subOsc.start?.(time); subOsc.stop?.(stopAt); }
     }
 
     playSampleNote(sampleId, frequency, time, duration, velocity, destination, onCleanup = null, sources = null) {
@@ -1091,8 +1418,11 @@ export class InstrumentEngine {
         if (sources) sources.push(source);
         source.buffer = buffer;
 
-        const rate = frequency / 261.63; // Assume C4 base
-        source.playbackRate.value = rate;
+        const inst = this.instruments.get(sampleId);
+        const baseFreq = Number(inst?.baseFreq) > 0 ? Number(inst.baseFreq) : 261.63;
+        if (source.playbackRate) {
+            source.playbackRate.value = Math.max(0.125, Math.min(8, frequency / baseFreq));
+        }
 
         const env = this.ctx.createGain();
         source.connect(env);

@@ -8,6 +8,7 @@
 
 import T13Boons from './t13ne-boon.js';
 import { getDifficultyModifiers } from './FacetRuleEffects.js';
+import { isRuleEnabled } from './T13RuleSettings.js';
 
 import awe from '../../data/facets/awe.js';
 import burden from '../../data/facets/burden.js';
@@ -124,12 +125,145 @@ export function defaultDiceForBoon(boon = 13) {
     return best;
 }
 
+const CARD_SUIT_GLYPH_MAP = Object.freeze({
+    '♠': { suit: 'Spades', suitId: 4 },
+    '♥': { suit: 'Hearts', suitId: 2 },
+    '♦': { suit: 'Diamonds', suitId: 1 },
+    '♣': { suit: 'Clubs', suitId: 3 }
+});
+
+const CARD_RANK_VALUE_MAP = Object.freeze({
+    A: 14, J: 11, Q: 12, K: 13
+});
+
+export function parseFacetCardSpec(rawSpec) {
+    if (!rawSpec) return null;
+    const cleaned = String(rawSpec)
+        .replace(/<[^>]+>/g, '')
+        .replace(/&spades;|♠/gi, '♠')
+        .replace(/&hearts;|♥/gi, '♥')
+        .replace(/&diams;|♦/gi, '♦')
+        .replace(/&clubs;|♣/gi, '♣')
+        .trim();
+    const match = cleaned.match(/^(.*?)\s*\b(10|[2-9]|[JQKA])\s*([♠♥♦♣])$/i);
+    if (!match) {
+        return { name: cleaned, rank: null, value: null, suit: null, suitId: null, cardLabel: cleaned };
+    }
+    const name = match[1].trim();
+    const rank = match[2].toUpperCase();
+    const glyph = match[3];
+    const suitInfo = CARD_SUIT_GLYPH_MAP[glyph] || { suit: null, suitId: null };
+    const value = CARD_RANK_VALUE_MAP[rank] ?? Number(rank);
+    return {
+        name,
+        rank,
+        value,
+        suit: suitInfo.suit,
+        suitId: suitInfo.suitId,
+        cardLabel: `${rank}${glyph}`
+    };
+}
+
+export function getFacetCriticalFumble(identifier) {
+    const meta = getFacetMeta(identifier);
+    if (!meta) return null;
+    const critSpec = parseFacetCardSpec(meta.Critical);
+    const fumbleSpec = parseFacetCardSpec(meta.Fumble);
+    return {
+        facet: meta.FacetName,
+        facetIndex: meta.FacetIndex,
+        critical: {
+            ...(critSpec || {}),
+            raw: meta.Critical || '',
+            text: meta.Critical_Text || ''
+        },
+        fumble: {
+            ...(fumbleSpec || {}),
+            raw: meta.Fumble || '',
+            text: meta.Fumble_Text || ''
+        }
+    };
+}
+
+export function doesCardMatchFacetSpec(card, spec) {
+    if (!card || !spec || !spec.suit || spec.value == null) return false;
+    const cardSuitId = card.suitId !== undefined
+        ? Number(card.suitId)
+        : (SUIT_ID_BY_NAME[String(card.suit ?? card.Suit ?? '')] ?? null);
+    if (!cardSuitId || cardSuitId !== spec.suitId) return false;
+
+    const rawPips = card.pips ?? card.Pips ?? card.value ?? card.Value;
+    const rawRank = card.rank ?? card.Rank ?? card.Card ?? null;
+    let cardValue = Number(rawPips);
+    if (!Number.isFinite(cardValue) && rawRank) {
+        const up = String(rawRank).trim().toUpperCase();
+        cardValue = CARD_RANK_VALUE_MAP[up] ?? Number(up);
+    }
+    if (spec.rank === 'A' && (cardValue === 1 || cardValue === 14)) return true;
+    return Number.isFinite(cardValue) && cardValue === spec.value;
+}
+
+export function resolveActiveFacetForTest({ facet = 'Awe', annex = null } = {}) {
+    if (annex && typeof annex === 'object') {
+        if (annex.channelFacet) return getFacetMeta(annex.channelFacet)?.FacetName || annex.channelFacet;
+        if (annex.ChannelFacet) return getFacetMeta(annex.ChannelFacet)?.FacetName || annex.ChannelFacet;
+        const profs = Array.isArray(annex.proficiencies) ? annex.proficiencies
+            : (Array.isArray(annex.Profs) ? annex.Profs : []);
+        const channelProf = profs.find(p =>
+            p?.role === 'channel' ||
+            p?.knot === 32 ||
+            (typeof p?.knot === 'number' && (p.knot & 32) !== 0) ||
+            p?.ProfInAnnex === 1
+        );
+        const channelFacetCandidate = channelProf?.facet || channelProf?.Facet || channelProf?.tags?.facets?.[0] || channelProf?.Tags?.Facets?.[0];
+        if (channelFacetCandidate) {
+            return getFacetMeta(channelFacetCandidate)?.FacetName || channelFacetCandidate;
+        }
+        const rootFacetCandidate = annex.rootFacet || annex.RootFacet || annex.facet || annex.tags?.facets?.[0];
+        if (rootFacetCandidate) {
+            return getFacetMeta(rootFacetCandidate)?.FacetName || rootFacetCandidate;
+        }
+    }
+    return getFacetMeta(facet)?.FacetName || facet;
+}
+
+function getAnnexTangleAndNimbedInfo(annex) {
+    if (!annex || typeof annex !== 'object') {
+        return { tangleFacet: null, nimbedFacets: [] };
+    }
+    const tangleFacet = annex.tangleFacet || annex.tangle || null;
+    const nimbedFacets = Array.isArray(annex.nimbedFacets) ? [...annex.nimbedFacets] : [];
+    const profs = Array.isArray(annex.proficiencies) ? annex.proficiencies : [];
+    let resolvedTangle = tangleFacet;
+    for (const p of profs) {
+        const pf = p?.facet || p?.Facet || p?.tags?.facets?.[0] || null;
+        if (!pf) continue;
+        const fName = getFacetMeta(pf)?.FacetName || pf;
+        if (p.role === 'tangle' || (typeof p.knot === 'number' && (p.knot & 128) !== 0)) {
+            if (!resolvedTangle) resolvedTangle = fName;
+        }
+        if (p.role === 'nimbed' || (typeof p.knot === 'number' && (p.knot & 256) !== 0)) {
+            nimbedFacets.push(fName);
+        }
+    }
+    return {
+        tangleFacet: resolvedTangle ? (getFacetMeta(resolvedTangle)?.FacetName || resolvedTangle) : null,
+        nimbedFacets
+    };
+}
+
+export function hasEndingDoubles(score) {
+    const abs = Math.abs(Math.trunc(Number(score) || 0));
+    if (abs < 11) return false;
+    return Math.floor(abs / 10) % 10 === abs % 10;
+}
+
 export function rollDiceSpec(diceStr, rngInt) {
     if (!diceStr || typeof rngInt !== 'function') {
-        return { score: 0, rolls: [], str: String(diceStr || '0') };
+        return { score: 0, rolls: [], sides: 0, mod: 0, str: String(diceStr || '0') };
     }
     const match = String(diceStr).trim().match(/^(\d+)d(\d+)(?:([+-])(\d+))?$/i);
-    if (!match) return { score: 0, rolls: [], str: String(diceStr) };
+    if (!match) return { score: 0, rolls: [], sides: 0, mod: 0, str: String(diceStr) };
 
     const count = parseInt(match[1], 10);
     const sides = parseInt(match[2], 10);
@@ -144,7 +278,7 @@ export function rollDiceSpec(diceStr, rngInt) {
         sum += rolled;
     }
     const score = op === '-' ? sum - mod : sum + mod;
-    return { score, rolls, mod: op === '-' ? -mod : mod, str: String(diceStr) };
+    return { score, rolls, sides, mod: op === '-' ? -mod : mod, str: String(diceStr) };
 }
 
 export function numerologyCrunch(value) {
@@ -292,19 +426,25 @@ export function resolveDiceTest(params = {}) {
         difficultyEffects = undefined,
         geometry = null,
         scoreBonus = 0,
+        annex = null,
+        ruleSettings = null,
         rngInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
     } = params;
 
-    let targetDifficulty = pool ? difficulty : scaleDifficultyForPotency(difficulty, potency);
+    const activeFacet = resolveActiveFacetForTest({ facet, annex });
+    const usePool = Boolean(pool) && isRuleEnabled(ruleSettings, 'dicePoolMode');
+    let targetDifficulty = usePool ? difficulty : scaleDifficultyForPotency(difficulty, potency);
     const difficultyModifiers = difficultyEffects === undefined ? null : getDifficultyModifiers(difficultyEffects);
     if (difficultyModifiers) targetDifficulty += difficultyModifiers.score;
 
-    const alignment = evaluateFacetAlignment(facet, trumpFacet);
+    const alignment = isRuleEnabled(ruleSettings, 'cardSuitAlignment')
+        ? evaluateFacetAlignment(activeFacet, trumpFacet)
+        : evaluateFacetAlignment(activeFacet, null);
     const resolvedMainStr = mainDieStr || defaultDiceForBoon(boon);
     const mainRoll = rollDiceSpec(resolvedMainStr, rngInt);
     let mainDieScore = mainRoll.score;
 
-    const diceResults = [{ type: 'Main', str: resolvedMainStr, rolls: mainRoll.rolls, score: mainDieScore }];
+    const diceResults = [{ type: 'Main', str: resolvedMainStr, rolls: mainRoll.rolls, sides: mainRoll.sides, score: mainDieScore }];
     const details = [...alignment.reasons, `Main Die (${resolvedMainStr}): ${mainDieScore}`];
 
     const profCount = Array.isArray(proficiencies) ? proficiencies.length : Math.max(0, Math.trunc(Number(proficiencies) || 0));
@@ -327,9 +467,11 @@ export function resolveDiceTest(params = {}) {
             if (r === 1) ones++;
             if (r === 6) sixes++;
         }
-        if (ones === numDice) crisis = 'Snake Eyes';
-        else if (sixes === numDice) crisis = 'Boxcars';
-        diceResults.push({ type: 'Proficiency', str: `${numDice}d6`, rolls: profRolls, score: profScore });
+        if (isRuleEnabled(ruleSettings, 'diceProficiencyCrisis')) {
+            if (ones === numDice) crisis = 'Snake Eyes';
+            else if (sixes === numDice) crisis = 'Boxcars';
+        }
+        diceResults.push({ type: 'Proficiency', str: `${numDice}d6`, rolls: profRolls, sides: 6, score: profScore });
         details.push(`Proficiency Dice (${numDice}d6): ${profScore} [${profRolls.join(', ')}]`);
     }
 
@@ -338,7 +480,7 @@ export function resolveDiceTest(params = {}) {
         const dStr = descendantDieStr || defaultDiceForBoon(descendantBoon);
         const dRoll = rollDiceSpec(dStr, rngInt);
         descScore = dRoll.score;
-        diceResults.push({ type: 'Descendant', str: dStr, rolls: dRoll.rolls, score: descScore });
+        diceResults.push({ type: 'Descendant', str: dStr, rolls: dRoll.rolls, sides: dRoll.sides, score: descScore });
         details.push(`Descendant Die (${dStr}): ${descScore}`);
     }
 
@@ -347,7 +489,7 @@ export function resolveDiceTest(params = {}) {
         const sStr = s.dieStr || defaultDiceForBoon(s.boon ?? boon);
         const sRoll = rollDiceSpec(sStr, rngInt);
         strainTotal += sRoll.score;
-        diceResults.push({ type: 'Strain', str: sStr, rolls: sRoll.rolls, score: sRoll.score });
+        diceResults.push({ type: 'Strain', str: sStr, rolls: sRoll.rolls, sides: sRoll.sides, score: sRoll.score });
         details.push(`Strain Die (${sStr}): ${sRoll.score}`);
     }
 
@@ -356,7 +498,7 @@ export function resolveDiceTest(params = {}) {
         const eStr = e.dieStr || defaultDiceForBoon(e.boon ?? boon);
         const eRoll = rollDiceSpec(eStr, rngInt);
         extraTotal += eRoll.score;
-        diceResults.push({ type: 'Extra', str: eStr, rolls: eRoll.rolls, score: eRoll.score });
+        diceResults.push({ type: 'Extra', str: eStr, rolls: eRoll.rolls, sides: eRoll.sides, score: eRoll.score });
         details.push(`Extra Die (${eStr}): ${eRoll.score}`);
     }
 
@@ -364,9 +506,10 @@ export function resolveDiceTest(params = {}) {
     let successLevels = alignment.successLevels;
     let failureLevels = alignment.failureLevels;
     let resultType = '';
+    let baseLevel = 1;
     let totalScore = mainDieScore + profScore + descScore + strainTotal + extraTotal + alignment.scoreBonus + scoreBonus;
 
-    if (pool) {
+    if (usePool) {
         let passes = 0;
         let fails = 0;
         const mainPoolScore = mainDieScore + alignment.scoreBonus + scoreBonus;
@@ -384,16 +527,17 @@ export function resolveDiceTest(params = {}) {
         }
         if (passes > 0) {
             success = true;
+            baseLevel = Math.max(1, passes - 1);
             successLevels += passes - 1;
             resultType = passes >= 3 ? 'Superior Success' : passes === 2 ? 'Complete Success' : 'Moderate Success';
         } else {
             success = false;
+            baseLevel = Math.max(1, fails);
             failureLevels += fails;
             resultType = fails >= 3 ? 'Serious Failure' : fails === 2 ? 'Complete Failure' : 'Moderate Failure';
         }
         totalScore = Math.max(mainPoolScore, ...diceResults.map(r => r.score));
     } else {
-        let baseLevel = 0;
         if (totalScore >= targetDifficulty) {
             success = true;
             if (targetDifficulty > 0 && totalScore >= targetDifficulty * 3) {
@@ -402,7 +546,7 @@ export function resolveDiceTest(params = {}) {
             } else if (targetDifficulty > 0 && totalScore >= targetDifficulty * 2) {
                 baseLevel = 2;
                 resultType = 'Complete Success';
-            } else if (totalScore === targetDifficulty) {
+            } else if (totalScore === targetDifficulty && isRuleEnabled(ruleSettings, 'diceBorderline')) {
                 baseLevel = 1;
                 resultType = 'Borderline/Stalemate';
                 failureLevels += 1;
@@ -425,60 +569,136 @@ export function resolveDiceTest(params = {}) {
             }
             failureLevels += baseLevel;
         }
+    }
 
-        // Doubles (11, 22, 33, ...) add +1 SL on pass or +1 FL on fail
-        if (totalScore >= 11 && totalScore < 100 && totalScore % 11 === 0) {
-            if (success) successLevels++; else failureLevels++;
-            details.push(`Doubles (${totalScore}): +1 ${success ? 'Success' : 'Failure'} Level`);
+    // Ending Doubles (11, 22, 33, ..., 133): +1 SL on Pass or +1 FL on Fail (both Single & Pool)
+    if (isRuleEnabled(ruleSettings, 'diceDoubles') && hasEndingDoubles(totalScore)) {
+        if (success) successLevels++;
+        else failureLevels++;
+        details.push(`Doubles (${totalScore}): +1 ${success ? 'Success' : 'Failure'} Level`);
+    }
+
+    const facetSpec = getFacetCriticalFumble(activeFacet);
+    let critical = null;
+    let fumble = null;
+    const numerology = { sum: null, geometryMatch: false, perfectMatch: false, nemesisMatch: false };
+
+    // Numerology checks against Character Geometry (bonus SL), Perfect (Critical), and Nemesis (Fumble + FL)
+    if (geometry) {
+        const sum = numerologyCrunch(totalScore);
+        numerology.sum = sum;
+        const charGeo = geometry?.Geo?.Number ?? geometry?.Geo?.Geometry ?? geometry?.geometryNumber ?? null;
+        if (charGeo != null && charGeo === sum && isRuleEnabled(ruleSettings, 'numerologyGeometry')) {
+            numerology.geometryMatch = true;
+            successLevels++;
+            details.push(`Numerology Geometry Match (${sum}): +1 Success Level`);
         }
+        if (geometry.GeoHarmonics?.Perfect === sum && isRuleEnabled(ruleSettings, 'numerologyCriticals')) {
+            numerology.perfectMatch = true;
+            successLevels++;
+            critical = {
+                triggered: true,
+                source: 'numerology-perfect',
+                facet: facetSpec?.facet || activeFacet,
+                name: facetSpec?.critical?.name || 'Critical',
+                rank: facetSpec?.critical?.rank || null,
+                suit: facetSpec?.critical?.suit || null,
+                cardLabel: facetSpec?.critical?.cardLabel || null,
+                text: facetSpec?.critical?.text || ''
+            };
+            details.push(`Numerology Perfect Harmony Critical (${sum}): ${critical.facet} — ${critical.name} (+1 Success Level)`);
+        } else if (geometry.GeoHarmonics?.Nemesis === sum && isRuleEnabled(ruleSettings, 'numerologyFumbles')) {
+            numerology.nemesisMatch = true;
+            failureLevels++;
+            fumble = {
+                triggered: true,
+                source: 'numerology-nemesis',
+                facet: facetSpec?.facet || activeFacet,
+                name: facetSpec?.fumble?.name || 'Fumble',
+                rank: facetSpec?.fumble?.rank || null,
+                suit: facetSpec?.fumble?.suit || null,
+                cardLabel: facetSpec?.fumble?.cardLabel || null,
+                text: facetSpec?.fumble?.text || ''
+            };
+            details.push(`Numerology Nemesis Fumble (${sum}): ${fumble.facet} — ${fumble.name} (+1 Failure Level)`);
+        }
+    }
 
-        // Optional Numerology check against Character Geometry / Perfect / Nemesis
-        if (geometry) {
-            const sum = numerologyCrunch(totalScore);
-            const charGeo = geometry?.Geo?.Number ?? geometry?.Geo?.Geometry ?? geometry?.geometryNumber ?? null;
-            if (geometry.GeoHarmonics?.Perfect === sum || charGeo === sum) {
-                successLevels++;
-                details.push(`Numerology Critical (${sum}) (+1 Success Level)`);
-            } else if (geometry.GeoHarmonics?.Nemesis === sum) {
-                failureLevels++;
-                details.push(`Numerology Fumble (${sum}) (+1 Failure Level)`);
+    // Proficiency Crisis rules (docs/rules/Test-Dice.md) - shared across Single Roll and Pool
+    if (crisis && isRuleEnabled(ruleSettings, 'diceProficiencyCrisis')) {
+        details.push(`Proficiency Crisis: ${crisis}`);
+        if (success) {
+            if (crisis === 'Snake Eyes') {
+                resultType = 'Borderline/Stalemate';
+            } else if (crisis === 'Boxcars') {
+                failureLevels += baseLevel || 1;
+                details.push(`Reversal of Success (+${baseLevel || 1} Failure Level)`);
+            }
+        } else {
+            if (crisis === 'Snake Eyes') {
+                successLevels += baseLevel || 1;
+                details.push(`Reversal of Success (+${baseLevel || 1} Success Level)`);
+            } else if (crisis === 'Boxcars') {
+                resultType = 'Borderline/Stalemate';
             }
         }
+    }
 
-        // Proficiency Crisis rules (docs/rules/Test-Dice.md)
-        if (crisis) {
-            details.push(`Proficiency Crisis: ${crisis}`);
-            if (success) {
-                if (crisis === 'Snake Eyes') {
-                    resultType = 'Borderline/Stalemate';
-                } else if (crisis === 'Boxcars') {
-                    failureLevels += baseLevel || 1;
-                    details.push(`Reversal of Success (+${baseLevel || 1} Failure Level)`);
-                }
-            } else {
-                if (crisis === 'Snake Eyes') {
-                    successLevels += baseLevel || 1;
-                    details.push(`Reversal of Success (+${baseLevel || 1} Success Level)`);
-                } else if (crisis === 'Boxcars') {
-                    resultType = 'Borderline/Stalemate';
-                }
+    // Annex Critical/Fumble hooks (Annexes.md: Key Nimbed Sharp -> max roll crit; Gossamer Tangle -> 1 fumble)
+    if (annex && isRuleEnabled(ruleSettings, 'annexCritFumbleHooks')) {
+        const { tangleFacet, nimbedFacets } = getAnnexTangleAndNimbedInfo(annex);
+        if (nimbedFacets.includes('Key') && diceResults.some(d => d.sides > 0 && d.rolls?.some(r => r === d.sides))) {
+            if (!critical) {
+                critical = {
+                    triggered: true,
+                    source: 'annex-key-nimbed',
+                    facet: facetSpec?.facet || activeFacet,
+                    name: facetSpec?.critical?.name || 'Critical',
+                    rank: facetSpec?.critical?.rank || null,
+                    suit: facetSpec?.critical?.suit || null,
+                    cardLabel: facetSpec?.critical?.cardLabel || null,
+                    text: facetSpec?.critical?.text || ''
+                };
             }
+            details.push(`Key Nimbed (Sharp) Max Roll Critical: ${critical.facet} — ${critical.name}`);
+        }
+        if (tangleFacet === 'Gossamer' && diceResults.some(d => d.rolls?.some(r => r === 1))) {
+            if (!fumble) {
+                fumble = {
+                    triggered: true,
+                    source: 'annex-gossamer-tangle',
+                    facet: facetSpec?.facet || activeFacet,
+                    name: facetSpec?.fumble?.name || 'Fumble',
+                    rank: facetSpec?.fumble?.rank || null,
+                    suit: facetSpec?.fumble?.suit || null,
+                    cardLabel: facetSpec?.fumble?.cardLabel || null,
+                    text: facetSpec?.fumble?.text || ''
+                };
+            }
+            details.push(`Gossamer Tangle Natural-1 Fumble: ${fumble.facet} — ${fumble.name}`);
+        }
+        if (tangleFacet === 'Phoenix' && (critical?.triggered || fumble?.triggered)) {
+            details.push('Phoenix Tangle: Critical/Fumble imbalance risk (loss of control unless balanced).');
         }
     }
 
     return {
         type: 'Dice',
         facet: getFacetMeta(facet)?.FacetName || facet,
-        isPool: Boolean(pool),
+        activeFacet,
+        isPool: usePool,
         potency,
         score: totalScore,
         targetDifficulty,
-        chi: calculateChi(totalScore, potency),
+        chi: isRuleEnabled(ruleSettings, 'swayEconomy') ? calculateChi(totalScore, potency) : 0,
         success,
         successLevels,
         failureLevels,
         resultType,
         crisis,
+        critical,
+        fumble,
+        numerology,
         alignment,
         details,
         diceResults,
@@ -500,14 +720,17 @@ export function resolveCardDrawTest(params = {}) {
         chiSpend = 0,
         stressGain = 0,
         strainGain = 0,
-        shockGain = 0
+        shockGain = 0,
+        annex = null,
+        ruleSettings = null
     } = params;
 
     if (!card) {
         return { error: 'No card provided for Card Draw Test.' };
     }
 
-    const baseFacetMeta = getFacetMeta(facet);
+    const baseFacetName = resolveActiveFacetForTest({ facet, annex });
+    const baseFacetMeta = getFacetMeta(baseFacetName);
     const activeFacet = getFacetMeta(trumpFacet) || baseFacetMeta;
     const cardSuitId = SUIT_ID_BY_NAME[String(card.suit ?? card.Suit ?? '')] ?? 0;
     const pips = parseInt(card.pips ?? card.Pips ?? 0, 10) || 0;
@@ -518,7 +741,7 @@ export function resolveCardDrawTest(params = {}) {
     let failureLevels = 0;
     const details = [`Drawn ${card.name || card.Card || 'Card'} (${pips} Pips)`, `Facet Draw (+${facetDraw})`];
 
-    if (activeFacet) {
+    if (activeFacet && isRuleEnabled(ruleSettings, 'cardSuitAlignment')) {
         const antiMeta = getFacetMeta(activeFacet.AntiFacet);
         if (cardSuitId === 0 || cardSuitId === activeFacet.Suit) {
             total += 2;
@@ -568,7 +791,7 @@ export function resolveCardDrawTest(params = {}) {
         details.push(`Shock Gained (+${shockGain * 5})`);
     }
 
-    const success = total > difficulty || total >= difficulty;
+    // Card Draw Tests do NOT produce Borderline/Stalemate: total >= difficulty is a clean Pass.
     const passed = total >= difficulty;
     if (passed) {
         successLevels += 1;
@@ -578,17 +801,53 @@ export function resolveCardDrawTest(params = {}) {
         if (difficulty > 0 && total < difficulty / 2) failureLevels += 1;
     }
 
+    const critFacetName = baseFacetMeta?.FacetName || baseFacetName;
+    const facetSpec = getFacetCriticalFumble(critFacetName);
+    let critical = null;
+    let fumble = null;
+
+    if (facetSpec && isRuleEnabled(ruleSettings, 'cardCriticals') && doesCardMatchFacetSpec(card, facetSpec.critical)) {
+        critical = {
+            triggered: true,
+            source: 'card-critical',
+            facet: facetSpec.facet,
+            name: facetSpec.critical.name,
+            rank: facetSpec.critical.rank,
+            suit: facetSpec.critical.suit,
+            cardLabel: facetSpec.critical.cardLabel,
+            text: facetSpec.critical.text
+        };
+        details.push(`Card Critical (${facetSpec.critical.cardLabel}): ${facetSpec.facet} — ${facetSpec.critical.name}`);
+    }
+    if (facetSpec && isRuleEnabled(ruleSettings, 'cardFumbles') && doesCardMatchFacetSpec(card, facetSpec.fumble)) {
+        fumble = {
+            triggered: true,
+            source: 'card-fumble',
+            facet: facetSpec.facet,
+            name: facetSpec.fumble.name,
+            rank: facetSpec.fumble.rank,
+            suit: facetSpec.fumble.suit,
+            cardLabel: facetSpec.fumble.cardLabel,
+            text: facetSpec.fumble.text
+        };
+        details.push(`Card Fumble (${facetSpec.fumble.cardLabel}): ${facetSpec.facet} — ${facetSpec.fumble.name}`);
+    }
+
     return {
         type: 'Card',
-        facet: baseFacetMeta?.FacetName || facet,
+        facet: getFacetMeta(facet)?.FacetName || facet,
+        activeFacet: critFacetName,
         card,
         pips,
         facetDraw,
         total,
         difficulty,
         success: passed,
+        resultType: passed ? (successLevels >= 2 ? 'Complete Success' : 'Moderate Success') : (failureLevels >= 2 ? 'Complete Failure' : 'Moderate Failure'),
         successLevels,
         failureLevels,
+        critical,
+        fumble,
         details
     };
 }
@@ -608,9 +867,12 @@ export function resolveValueTest(params = {}) {
         difficulty = 0,
         method = 'direct',
         geometry = null,
+        annex = null,
+        ruleSettings = null,
         rngInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
     } = params;
 
+    const activeFacet = resolveActiveFacetForTest({ facet, annex });
     let resolvedActorValue;
     if (Array.isArray(actorValues) && actorValues.length > 0) {
         resolvedActorValue = actorValues.reduce((sum, v) => sum + (Number(v) || 0), 0);
@@ -626,9 +888,9 @@ export function resolveValueTest(params = {}) {
     let failureLevels = 0;
 
     // Non-opposed Facet comparison penalties (docs/rules/Test-Value.md)
-    const chosenMeta = getFacetMeta(facet);
+    const chosenMeta = getFacetMeta(activeFacet);
     const targetMeta = getFacetMeta(opposedFacet);
-    if (chosenMeta && targetMeta && chosenMeta.AntiFacet !== targetMeta.FacetIndex) {
+    if (chosenMeta && targetMeta && chosenMeta.AntiFacet !== targetMeta.FacetIndex && isRuleEnabled(ruleSettings, 'cardSuitAlignment')) {
         if (suitColor(chosenMeta.Suit) !== suitColor(targetMeta.Suit)) {
             failureLevels += 1;
             details.push(`Different Suit Colour (${chosenMeta.FacetName} vs ${targetMeta.FacetName}, +1 FL)`);
@@ -642,12 +904,16 @@ export function resolveValueTest(params = {}) {
     const result = {
         type: 'Value',
         method,
-        facet: chosenMeta?.FacetName || facet,
+        facet: chosenMeta?.FacetName || activeFacet,
+        activeFacet,
         actorValue: resolvedActorValue,
         difficulty: targetValue,
         success: false,
         successLevels,
         failureLevels,
+        critical: null,
+        fumble: null,
+        numerology: { sum: null, geometryMatch: false, perfectMatch: false, nemesisMatch: false },
         details
     };
 
@@ -660,7 +926,7 @@ export function resolveValueTest(params = {}) {
         result.chance = chance;
         result.success = roll <= chance;
 
-        if (roll >= 11 && roll < 100 && roll % 11 === 0) {
+        if (isRuleEnabled(ruleSettings, 'diceDoubles') && hasEndingDoubles(roll)) {
             if (result.success) result.successLevels++;
             else result.failureLevels++;
             result.details.push(`Rolled Doubles (${roll}, +1 ${result.success ? 'Success' : 'Failure'} Level)`);
@@ -680,11 +946,45 @@ export function resolveValueTest(params = {}) {
             }
         }
 
-        const crunch = numerologyCrunch(roll);
-        const charGeo = geometry?.Geo?.Number ?? geometry?.Geo?.Geometry ?? geometry?.geometryNumber ?? null;
-        if (charGeo && charGeo === crunch) {
-            result.successLevels++;
-            result.details.push(`Numerology Match (${crunch}, +1 Success Level)`);
+        if (geometry) {
+            const crunch = numerologyCrunch(roll);
+            result.numerology.sum = crunch;
+            const charGeo = geometry?.Geo?.Number ?? geometry?.Geo?.Geometry ?? geometry?.geometryNumber ?? null;
+            const facetSpec = getFacetCriticalFumble(activeFacet);
+            if (charGeo && charGeo === crunch && isRuleEnabled(ruleSettings, 'numerologyGeometry')) {
+                result.numerology.geometryMatch = true;
+                result.successLevels++;
+                result.details.push(`Numerology Geometry Match (${crunch}, +1 Success Level)`);
+            }
+            if (geometry.GeoHarmonics?.Perfect === crunch && isRuleEnabled(ruleSettings, 'numerologyCriticals')) {
+                result.numerology.perfectMatch = true;
+                result.successLevels++;
+                result.critical = {
+                    triggered: true,
+                    source: 'numerology-perfect',
+                    facet: facetSpec?.facet || activeFacet,
+                    name: facetSpec?.critical?.name || 'Critical',
+                    rank: facetSpec?.critical?.rank || null,
+                    suit: facetSpec?.critical?.suit || null,
+                    cardLabel: facetSpec?.critical?.cardLabel || null,
+                    text: facetSpec?.critical?.text || ''
+                };
+                result.details.push(`Numerology Perfect Harmony Critical (${crunch}): ${result.critical.facet} — ${result.critical.name}`);
+            } else if (geometry.GeoHarmonics?.Nemesis === crunch && isRuleEnabled(ruleSettings, 'numerologyFumbles')) {
+                result.numerology.nemesisMatch = true;
+                result.failureLevels++;
+                result.fumble = {
+                    triggered: true,
+                    source: 'numerology-nemesis',
+                    facet: facetSpec?.facet || activeFacet,
+                    name: facetSpec?.fumble?.name || 'Fumble',
+                    rank: facetSpec?.fumble?.rank || null,
+                    suit: facetSpec?.fumble?.suit || null,
+                    cardLabel: facetSpec?.fumble?.cardLabel || null,
+                    text: facetSpec?.fumble?.text || ''
+                };
+                result.details.push(`Numerology Nemesis Fumble (${crunch}): ${result.fumble.facet} — ${result.fumble.name} (+1 Failure Level)`);
+            }
         }
     } else {
         result.success = resolvedActorValue >= targetValue;

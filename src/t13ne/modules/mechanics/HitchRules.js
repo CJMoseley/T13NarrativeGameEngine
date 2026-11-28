@@ -25,6 +25,13 @@ async function resolveFacet(record, selection, facets, role) {
     return facet;
 }
 
+export const HITCH_TIER_GNARL_CAPS = Object.freeze({
+    Quirk: 1,
+    Flaw: 2,
+    Woe: 3,
+    Resolved: 0
+});
+
 export function classifyHitchTier(bane, facetBoon) {
     if (!Number.isFinite(bane) || bane <= 0 || !Number.isFinite(facetBoon) || facetBoon <= 0) {
         throw new Error('Hitch tier requires a positive Bane and relevant Facet Boon.');
@@ -32,6 +39,59 @@ export function classifyHitchTier(bane, facetBoon) {
     if (bane <= facetBoon / 2) return 'Quirk';
     if (bane <= facetBoon) return 'Flaw';
     return 'Woe';
+}
+
+export function classifyDescendantHitchTier(hitchBoon, ownerFacetBoon) {
+    if (!Number.isFinite(hitchBoon) || hitchBoon <= 0 || !Number.isFinite(ownerFacetBoon) || ownerFacetBoon <= 0) {
+        throw new Error('Descendant Hitch tier requires positive Hitch Bane and Owner Facet Boon.');
+    }
+    if (hitchBoon < ownerFacetBoon) return 'Quirk';
+    if (hitchBoon === ownerFacetBoon) return 'Flaw';
+    return 'Woe';
+}
+
+export function validateHitchTierGnarls(tier, gnarls = []) {
+    const cap = HITCH_TIER_GNARL_CAPS[tier] ?? 2;
+    const count = Array.isArray(gnarls) ? gnarls.length : 0;
+    return {
+        tier,
+        cap,
+        count,
+        valid: count <= cap
+    };
+}
+
+/**
+ * Computes Hitch Trigger compensation per docs/rules/Hitches.md (Pc Type table, line 254).
+ */
+export function calculateHitchCompensation({ charType = 'Hero', tier = 'Flaw', bane = 1, marks = 1, ruins = 1 } = {}) {
+    const normType = String(charType || 'Hero').toLowerCase();
+    const isWoe = String(tier || '').toLowerCase() === 'woe';
+    if (normType.includes('neechie')) {
+        return { chi: 0, twists: 0, yarn: 0, reason: 'Neechies cannot have Hitches.' };
+    }
+    if (normType.includes('extra') || normType.includes('vex') || normType.includes('chorus') || normType.includes('cast')) {
+        return isWoe
+            ? { chi: 0, twists: 1, yarn: 0, reason: `${charType} Woe compensation: +1 Twist` }
+            : { chi: 1, twists: 0, yarn: 0, reason: `${charType} Hitch compensation: +1 Chi` };
+    }
+    if (normType.includes('increated')) {
+        return { chi: 0, twists: Math.max(1, bane), yarn: 0, reason: `Increated compensation: +${bane} Twists` };
+    }
+    if (normType.includes('yarn') || normType.includes('demon-lord') || normType.includes('kaiju') || normType.includes('solo') || normType.includes('brass')) {
+        return isWoe
+            ? { chi: 0, twists: Math.max(1, marks), yarn: 0, reason: `${charType} Woe compensation: +${marks} Twists` }
+            : { chi: Math.max(1, bane), twists: 0, yarn: 0, reason: `${charType} Hitch compensation: +${bane} Chi` };
+    }
+    if (normType.includes('hero') || normType.includes('demon') || normType.includes('mercari') || normType.includes('changeling')) {
+        return isWoe
+            ? { chi: 0, twists: Math.max(1, ruins), yarn: 0, reason: `${charType} Woe compensation: +${ruins} Twists` }
+            : { chi: Math.max(1, marks), twists: 0, yarn: 0, reason: `${charType} Hitch compensation: +${marks} Chi` };
+    }
+    // Grunt / Goblin / Lite / Archetype
+    return isWoe
+        ? { chi: 0, twists: Math.max(1, ruins), yarn: 0, reason: `${charType} Woe compensation: +${ruins} Twists` }
+        : { chi: Math.max(1, ruins), twists: 0, yarn: 0, reason: `${charType} Hitch compensation: +${ruins} Chi` };
 }
 
 export async function evaluateHitch(hitch, options, masks, boons) {

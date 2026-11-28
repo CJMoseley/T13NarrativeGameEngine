@@ -7,6 +7,7 @@
  */
 
 import { validateSpeciesDescendant } from '../characters/T13SpeciesDescendant.js';
+import { createRuleSettings } from '../mechanics/T13RuleSettings.js';
 import { registerStage2Commands } from './T13SessionRules.js';
 import { createDefaultVTTTableState, ensureVTTTableShape, registerVTTCommands } from '../vtt/T13SessionVTT.js';
 
@@ -98,8 +99,11 @@ export class T13Session {
                 system: { id: 'system', name: 'System', role: 'system', joinedAtRevision: 0 },
                 [this.refereeId]: { id: this.refereeId, name: 'Referee', role: 'referee', joinedAtRevision: 0 }
             },
+            ruleSettings: createRuleSettings(options.ruleSettings ?? 'full'),
             speciesDescendants: {},
             characters: {},
+            descendants: {},
+            locations: {},
             privateHands: {},
             publicHandCounts: {},
             wyrdTarotHands: {},
@@ -400,9 +404,12 @@ export class T13Session {
             schemaVersion: this.schemaVersion,
             sessionId: this.sessionId,
             revision: this.revision,
+            ruleSettings: deepClone(this._state.ruleSettings || createRuleSettings('full')),
             actors: deepClone(this._state.actors),
             speciesDescendants: deepClone(this._state.speciesDescendants),
             characters: deepClone(this._state.characters),
+            descendants: deepClone(this._state.descendants || {}),
+            locations: deepClone(this._state.locations || {}),
             publicHandCounts: deepClone(this._state.publicHandCounts),
             publicWyrdTarotCounts: deepClone(this._state.publicWyrdTarotCounts || {}),
             wyrdTarotSlots: maskedWyrdSlots,
@@ -480,6 +487,9 @@ export class T13Session {
         session.revision = snap.revision ?? 0;
         session._nextEventSeq = snap.nextEventSeq ?? (Array.isArray(snap.eventLog) ? snap.eventLog.length + 1 : 1);
         session._state = deepClone(snap.state);
+        session._state.ruleSettings = createRuleSettings(session._state.ruleSettings ?? 'full');
+        if (!session._state.descendants) session._state.descendants = {};
+        if (!session._state.locations) session._state.locations = {};
         session._state.table = ensureVTTTableShape(session._state.table);
         if (!session._state.wyrdTarotHands) session._state.wyrdTarotHands = {};
         if (!session._state.publicWyrdTarotCounts) session._state.publicWyrdTarotCounts = {};

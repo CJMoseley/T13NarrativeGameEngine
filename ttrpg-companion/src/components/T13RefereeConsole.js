@@ -2,6 +2,8 @@ import { SafeDOM } from '../utils/SafeDOM.js';
 import { SPECIES_VOICE_PRESETS } from '../../../src/t13ne/modules/audio/VoiceFXChain.js';
 import { STAKES_RULES } from '../../../src/t13ne/modules/systems/T13SessionRules.js';
 import { VTT_TOKEN_TYPES } from '../../../src/t13ne/modules/vtt/T13SessionVTT.js';
+import { T13_RULE_DESCRIPTIONS, T13_RULE_PRESETS } from '../../../src/t13ne/modules/mechanics/T13RuleSettings.js';
+import { RULEBOOK_CHARACTERS, RULEBOOK_DESCENDANTS, RULEBOOK_LOCATIONS } from '../../../src/t13ne/data/T13RulebookExamples.js';
 
 export function buildMinimalHexagramTable() {
     return Array.from({ length: 64 }, (_, logical) => ({
@@ -55,6 +57,11 @@ const COMMAND_STATUS_LABELS = {
     'Wound:Apply': 'Wound applied.',
     'IChing:GrantReward': 'I-Ching reward granted.',
     'Hitch:Evaluate': 'Hitch evaluated.',
+    'Hitch:Revolve': 'Hitch Revolved (+1 Bane).',
+    'Hitch:Resolve': 'Hitch Resolved.',
+    'Location:Register': 'Location Descendant registered.',
+    'Location:SetActive': 'Active Location switched on VTT.',
+    'Session:ConfigureRules': 'T13 rule settings updated.',
     'VTT:SetFog': 'Fog of War updated.'
 };
 
@@ -190,23 +197,39 @@ export class T13RefereeConsole extends BaseElement {
         this.shadowRoot.innerHTML = '';
 
         const style = SafeDOM.el('style', {}, `
-            :host { display: block; font-family: 'Inter', sans-serif; color: #e2e8f0; }
+            :host { display: block; font-family: 'Jura', 'Trebuchet MS', sans-serif; color: #f3ecd8; }
             .console-wrap { display: flex; flex-direction: column; gap: 14px; }
-            .gate-box { background: #450a0a; border: 1px solid #ef4444; color: #fecaca; padding: 14px; border-radius: 8px; font-weight: 600; }
-            .ref-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
-            .ref-card { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-            .ref-title { font-size: 0.82rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #f59e0b; border-bottom: 1px solid #1e293b; padding-bottom: 6px; }
+            .gate-box { background: rgba(80, 14, 24, 0.92); border: 2px double #e04848; color: #fecaca; padding: 14px; border-radius: 8px; font-weight: 600; }
+            .ref-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+            .ref-card {
+                background: linear-gradient(170deg, rgba(18, 13, 46, 0.94), rgba(8, 5, 22, 0.97));
+                border: 4px double rgba(216, 178, 54, 0.45);
+                border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+                box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+            }
+            .ref-title {
+                font-family: 'Cinzel', 'Jura', serif;
+                font-size: 0.86rem; font-weight: 800; font-variant: small-caps; letter-spacing: 1px;
+                color: #f2cf66; border-bottom: 2px ridge rgba(216, 178, 54, 0.35); padding-bottom: 6px;
+            }
             .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-            label { font-size: 0.76rem; color: #94a3b8; display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
-            input, select, textarea { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 5px; padding: 6px 8px; font-size: 0.82rem; }
-            button { background: #d97706; color: #fff; border: none; border-radius: 6px; padding: 7px 11px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
-            button:hover { background: #b45309; }
-            button.secondary { background: #334155; }
-            button.primary { background: #2563eb; }
+            label { font-size: 0.76rem; color: #dcdcf4; display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
+            input, select, textarea {
+                background: rgba(8, 5, 22, 0.95); color: #f3ecd8;
+                border: 2px ridge rgba(216, 178, 54, 0.42); border-radius: 4px; padding: 6px 8px; font-size: 0.82rem; font-family: inherit;
+            }
+            button {
+                background: linear-gradient(180deg, #e7c65a 0%, #b38922 100%);
+                color: #130b04; border: 1px outset #e7c65a; border-radius: 5px;
+                padding: 7px 11px; font-size: 0.78rem; font-weight: 700; font-variant: small-caps; cursor: pointer;
+            }
+            button:hover { background: linear-gradient(180deg, #f7db7a 0%, #c89c2e 100%); }
+            button.secondary { background: rgba(24, 22, 66, 0.95); color: #f3ecd8; border: 1px solid rgba(216, 178, 54, 0.42); }
+            button.primary { background: linear-gradient(180deg, rgba(56, 232, 255, 0.25), rgba(22, 48, 86, 0.95)); color: #38e8ff; border: 1px solid rgba(56, 232, 255, 0.55); }
             .list-box { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; }
-            .list-item { background: #1e293b; padding: 6px 8px; border-radius: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-            .status-bar { font-size: 0.8rem; color: #38bdf8; }
-            .error-bar { font-size: 0.8rem; color: #f87171; }
+            .list-item { background: rgba(14, 10, 38, 0.9); border: 1px solid rgba(216, 178, 54, 0.25); padding: 6px 8px; border-radius: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+            .status-bar { font-size: 0.82rem; color: #38e8ff; background: rgba(14, 26, 48, 0.85); border-left: 3px solid #38e8ff; padding: 6px 10px; border-radius: 4px; }
+            .error-bar { font-size: 0.82rem; color: #fecaca; background: rgba(80, 14, 24, 0.85); border-left: 3px solid #e04848; padding: 6px 10px; border-radius: 4px; }
         `);
 
         if (!this.isAuthorized) {
@@ -489,10 +512,65 @@ export class T13RefereeConsole extends BaseElement {
             ])
         ]);
 
+        // 7. T13 Rules Preset, Toggles & Location Descendants
+        const currentRules = state.ruleSettings || T13_RULE_PRESETS.full;
+        const locations = Object.values(state.locations || {});
+        const locOpts = locations.length
+            ? locations.map(l => ({ value: l.id, label: `${l.name} (${l.terrainType} • Size ${l.size})` }))
+            : [{ value: '', label: '(No Locations loaded)' }];
+        const activeLocId = state.table?.activeLocationId || locOpts[0].value;
+        const quickRuleKeys = [
+            'numerologyCriticals', 'numerologyFumbles', 'cardCriticals', 'cardFumbles',
+            'dicePoolMode', 'diceProficiencyCrisis', 'ordealZeroProficiencyRule',
+            'hitchCompensation', 'descendantSizeShift'
+        ];
+
+        const rulesAndLocCard = SafeDOM.el('div', { class: 'ref-card' }, [
+            SafeDOM.el('div', { class: 'ref-title' }, 'T13 Rules & Location Descendants'),
+            SafeDOM.el('div', { class: 'row' }, [
+                fieldSelect('Ruleset Preset', currentRules.preset || 'full', [
+                    { value: 'full', label: 'Full T13 (All On — Default)' },
+                    { value: 'lite-dice', label: 'Lite Dice Baseline' },
+                    { value: 'lite-card', label: 'Lite Card Baseline' }
+                ], (preset) => this._sendCommand('Session:ConfigureRules', { preset })),
+                fieldSelect('Active Location', activeLocId, locOpts, (locId) => {
+                    if (locId) this._sendCommand('Location:SetActive', { locationId: locId });
+                }),
+                SafeDOM.el('button', {
+                    type: 'button',
+                    class: 'secondary',
+                    'data-ref-action': 'seed-examples',
+                    onclick: async () => {
+                        for (const c of RULEBOOK_CHARACTERS) {
+                            if (!state.characters?.[c.id]) await this._sendCommand('Character:Register', { character: c });
+                        }
+                        for (const d of RULEBOOK_DESCENDANTS) {
+                            if (!state.descendants?.[d.id]) await this._sendCommand('Descendant:Register', { descendant: d });
+                        }
+                        for (const l of RULEBOOK_LOCATIONS) {
+                            if (!state.locations?.[l.id]) await this._sendCommand('Location:Register', { location: l });
+                        }
+                        if (!state.table?.activeLocationId) {
+                            await this._sendCommand('Location:SetActive', { locationId: 'loc_bayou_nest' });
+                        }
+                    }
+                }, 'Load Rulebook Examples')
+            ]),
+            SafeDOM.el('div', { class: 'row', style: 'gap:10px;' }, quickRuleKeys.map((key) => {
+                const checked = currentRules[key] !== false;
+                const cb = SafeDOM.el('input', { type: 'checkbox', ...(checked ? { checked: 'checked' } : {}) });
+                cb.addEventListener('change', (e) => this._sendCommand('Session:ConfigureRules', { [key]: Boolean(e.target.checked) }));
+                return SafeDOM.el('label', { style: 'flex-direction:row; align-items:center; gap:4px; font-weight:500;', title: T13_RULE_DESCRIPTIONS[key]?.description || '' }, [
+                    cb,
+                    T13_RULE_DESCRIPTIONS[key]?.label || key
+                ]);
+            }))
+        ]);
+
         const wrap = SafeDOM.el('div', { class: 'console-wrap' }, [
             ...(this._status ? [SafeDOM.el('div', { class: 'status-bar', 'data-ref-status': 'true' }, this._status)] : []),
             ...(this._error ? [SafeDOM.el('div', { class: 'error-bar', 'data-ref-error': 'true' }, this._error)] : []),
-            SafeDOM.el('div', { class: 'ref-grid' }, [plotCard, secretsCard, spawnerCard, ordealCard, adjCard, snapCard])
+            SafeDOM.el('div', { class: 'ref-grid' }, [plotCard, secretsCard, spawnerCard, ordealCard, adjCard, snapCard, rulesAndLocCard])
         ]);
 
         this.shadowRoot.appendChild(style);

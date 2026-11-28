@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const root = process.cwd();
 const copies = [
@@ -11,10 +12,17 @@ const copies = [
 for (const copy of copies) {
     test(`${copy}: indexes and resolves proficiency bundles`, async () => {
         const source = await readFile(path.join(root, copy, 'modules/codex/CodexLibrarian.js'), 'utf8');
+        const taxonomyUrl = pathToFileURL(path.join(root, copy, 'modules/codex/T13TagTaxonomy.js')).href;
         const moduleSource = source.replace(
             /import Logger from [^;]+;/,
             'const Logger = { message() {}, warn() {}, error() {} };'
-        ).replace(/import CodexDB from [^;]+;/, 'const CodexDB = { migrateLegacyProficiencies: async () => [], listCustomProficiencies: async () => [] };');
+        ).replace(
+            /import CodexDB from [^;]+;/,
+            'const CodexDB = { migrateLegacyProficiencies: async () => [], listCustomProficiencies: async () => [] };'
+        ).replace(
+            /from ['"]\.\/T13TagTaxonomy\.js['"];/,
+            `from '${taxonomyUrl}';`
+        );
         const { CodexLibrarian } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
         const cache = new Map([
             ['T13NE_PROF_MANIFEST_VERSION', '1.0.0'],

@@ -553,7 +553,8 @@ export class SizeAnnex extends Annex {
     constructor(codexLoader, { name, description, size = 0, statblock = null, proficiencies = null, proficiencyId = null, tags = {}, fullName = null, altName = null }) {
         super(codexLoader, { name, description, proficiencies: proficiencies || [], statblock, proficiencyId, tags, fullName, altName });
         this.annexType = 'Size';
-        this.size = size;
+        this.size = Number(size) || 0;
+        this.boon = this.size;
 
         if (!this.description) {
             this.description = `Size Annex: ${this.getSizeName()} (Size ${this.size}).`;
@@ -886,9 +887,15 @@ export class SuperKnot extends KnotWork {
      * @returns {Promise<{reach: number, reactionTime: number}>}
      */
     async getSizeModifiers() {
-        const sizeAnnex = this.subAnnexes.find(annex => annex instanceof SizeAnnex || annex.annexType === 'Size');
+        const sizeAnnex = (this.masterAnnex instanceof SizeAnnex || this.masterAnnex?.annexType === 'Size' || this.masterAnnex?.type === 'Size')
+            ? this.masterAnnex
+            : this.subAnnexes.find(annex => annex instanceof SizeAnnex || annex.annexType === 'Size' || annex.type === 'Size');
         if (sizeAnnex) {
-            return await sizeAnnex.getSizeModifiers();
+            if (typeof sizeAnnex.getSizeModifiers === 'function') {
+                return await sizeAnnex.getSizeModifiers();
+            }
+            const sz = Number(sizeAnnex.size ?? sizeAnnex.boon ?? 0) || 0;
+            return { reach: sz, reactionTime: Math.max(0, Math.floor(sz / 2)) };
         }
         return { reach: 0, reactionTime: 0 };
     }

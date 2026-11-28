@@ -9,6 +9,7 @@ import { AudioManifestManager } from "./core/AudioManifestManager.js";
 import { T13Synth } from "./core/T13Synth.js";
 import { WorkerPool } from "../../core/WorkerPool.js";
 import { voiceLeadProgression } from "./core/MusicCompositionRules.js";
+import { generateStructuredTrack } from "./core/T13ProceduralComposer.js";
 
 /**
  * T13NE Music Module
@@ -511,8 +512,35 @@ class T13NE_Music {
             return;
         }
 
+        this.synth.setAuxDelayTempo?.(track.bpm);
+        track.voices.forEach(v => {
+            this.synth.setChannelParams?.(v.id, {
+                volume: v.volume ?? 0.85,
+                pan: v.pan ?? 0,
+                reverbSend: v.reverbSend ?? 0.2,
+                delaySend: v.delaySend ?? 0.1,
+                mute: Boolean(v.mute),
+                solo: Boolean(v.solo)
+            });
+        });
+
+        const buildStepIndex = (tObj) => {
+            const index = new Map();
+            for (const voice of (tObj?.voices || [])) {
+                const map = new Map();
+                for (const note of (voice.sequence || [])) {
+                    const s = Number(note.step ?? 0);
+                    if (!map.has(s)) map.set(s, []);
+                    map.get(s).push(note);
+                }
+                index.set(voice.id, map);
+            }
+            return index;
+        };
+
+        let voiceStepIndex = buildStepIndex(track);
         const stepTime = (60 / track.bpm) / 4;
-        const lookahead = 1.2; // Increased lookahead to prevent gaps during background processing
+        const lookahead = 1.2;
         this.currentStep = 0;
         let nextStepTime = this.synth.ctx.currentTime + 0.05;
 
@@ -536,7 +564,6 @@ class T13NE_Music {
             // Double-Buffering: Trigger variation generation when nearing the end of the track
             if (this.currentTrackName?.startsWith('theme_') && !this.isGeneratingVariation && !this.nextTrackBuffer) {
                 const stepsRemaining = safeTotalSteps - this.currentStep;
-                // If we are in the last 2 measures, start generating the next variation
                 if (stepsRemaining < (stepsPerMeasure * 2) && stepsRemaining > 0) {
                     this.isGeneratingVariation = true;
                     this.createMainTheme(null, true).then(variation => {
@@ -550,40 +577,34 @@ class T13NE_Music {
                 }
             }
 
-            // Fix: Ensure currentStep is within bounds if track length changed during update
             if (this.currentStep >= safeTotalSteps) {
-                // If we have a buffered variation, swap it in at the loop point
                 if (this.nextTrackBuffer) {
                     const nextTrack = this.nextTrackBuffer;
                     this.nextTrackBuffer = null;
                     this.updateTrack(nextTrack);
-                    // Re-calculate steps for the new track
-                    const nextTs = nextTrack.timeSignature || [4, 4];
-                    const nextStepsPerMeasure = Math.floor(nextTs[0] * (16 / nextTs[1]));
-                    const nextTotalSteps = nextTrack.totalSteps || (nextTrack.measures * nextStepsPerMeasure);
+                    voiceStepIndex = buildStepIndex(this.currentTrack);
                     this.currentStep = 0;
                     Logger.message(`T13NE_Music: Successfully transitioned to buffered variation '${nextTrack.name}'.`);
-                    return schedule(); // Re-run with new track data
+                    return schedule();
                 }
                 this.currentStep = this.currentStep % safeTotalSteps;
             }
 
             if (nextStepTime < now - 0.1) {
                 const missedSeconds = now - nextStepTime;
-                
-                // FIX: If gap is huge (e.g. > 2s), assume tab backgrounding/pause and just reset without warning/catchup
                 if (missedSeconds > 2.0) {
                      nextStepTime = now + 0.02;
-                     this.currentStep = (this.currentStep + 1) % safeTotalSteps; // Just move to next
+                     this.currentStep = (this.currentStep + 1) % safeTotalSteps;
                      Logger.message(`T13NE_Music: Large time gap detected (${missedSeconds.toFixed(2)}s). Resyncing scheduler.`);
                 } else {
                     const missedSteps = Math.floor(missedSeconds / stepTime);
                     nextStepTime = now + 0.02;
                     this.currentStep = (this.currentStep + missedSteps) % safeTotalSteps;
-                    Logger.warn(`T13NE_Music: Sync jump! Advanced  steps to recover from lag.`);
+                    Logger.warn(`T13NE_Music: Sync jump! Advanced ${missedSteps} steps to recover from lag.`);
                 }
             }
 
+            const swingAmt = Number(activeTrack.swing || 0);
             let iterations = 0;
             while (nextStepTime < now + lookahead) {
                 if (iterations++ > 32) break; 
@@ -593,20 +614,23 @@ class T13NE_Music {
 
                     const loopLen = voice.loopLength || safeTotalSteps;
                     const loopStep = this.currentStep % loopLen;
-                    const notesOnStep = voice.sequence.filter(n => n.step === loopStep);
+                    const stepMap = voiceStepIndex.get(voice.id);
+                    const notesOnStep = stepMap ? (stepMap.get(loopStep) || []) : voice.sequence.filter(n => n.step === loopStep);
                     notesOnStep.forEach(note => {
                         const freq = note.freq || this.synth.instrumentEngine._freqFromNote(note.note);
-                        const dynamicVelocity = (note.velocity || 1.0) * (voice.id.includes('pad') ? 0.4 : 0.8);
+                        const dynamicVelocity = (note.velocity || 1.0) * (voice.id.includes('pad') ? 0.48 : 0.82);
+                        const swingOffset = note.stepOffsetSec ?? ((loopStep % 2 === 1) ? swingAmt * stepTime : 0);
+                        const durSec = note.duration || ((note.durationSteps || 1) * stepTime);
 
                         this.synth.playNote(
                             freq,
-                            nextStepTime,
-                            note.duration,
+                            nextStepTime + swingOffset,
+                            durSec,
                             'Piano',
                             0,
                             voice.instrument,
                             voice.id,
-                            0,
+                            voice.pan ?? 0,
                             dynamicVelocity
                         );
                     });
@@ -619,7 +643,7 @@ class T13NE_Music {
             this.currentSequenceTimer = setTimeout(schedule, 30);
         };
 
-        if (!document.getElementById('audio-debug-viz')) {
+        if (this.enableDebugVisualizer === true && typeof document !== 'undefined' && !document.getElementById('audio-debug-viz')) {
             this.createDebugVisualizer();
         }
 
@@ -742,6 +766,13 @@ class T13NE_Music {
     }
 
     /**
+     * Generates a structured, Mode-locked procedural DAW track directly from canonical T13 tags.
+     */
+    generateFromT13Tags(tagsOrEntity, opts = {}) {
+        return generateStructuredTrack({ tags: tagsOrEntity?.tags || tagsOrEntity, entity: tagsOrEntity, ...opts });
+    }
+
+    /**
      * Produces a Mode-locked, voice-led chord progression using MusicCompositionRules.
      */
     voiceLeadChords(chordsOfPitchClasses, modeName = 'Ionian', rootPitchClass = 0, registerName = 'pad') {
@@ -749,26 +780,26 @@ class T13NE_Music {
     }
     saveSequence(name, sequence) {
         const data = { name, sequence, timestamp: Date.now() };
-        this.manifestManager.addToManifest('sequences', name, { filename: `.json` });
-        Logger.message(`T13NE_Music: Sequence '' ready for export.`);
+        this.manifestManager.addToManifest('sequences', name, { filename: `${name}.json` });
+        Logger.message(`T13NE_Music: Sequence '${name}' ready for export.`);
         return JSON.stringify(data, null, 2);
     }
 
     saveTrack(name, trackData) {
         const data = { name, ...trackData, timestamp: Date.now() };
-        this.manifestManager.addToManifest('tracks', name, { filename: `.json` });
+        this.manifestManager.addToManifest('tracks', name, { filename: `${name}.json` });
         return JSON.stringify(data, null, 2);
     }
 
     saveMidi(name, notes) {
         const data = { name, notes, timestamp: Date.now() };
-        this.manifestManager.addToManifest('midi', name, { filename: `.json` });
+        this.manifestManager.addToManifest('midi', name, { filename: `${name}.json` });
         return JSON.stringify(data, null, 2);
     }
 
     saveLoop(name, loopData) {
         const data = { name, ...loopData, timestamp: Date.now() };
-        this.manifestManager.addToManifest('loops', name, { filename: `.json` });
+        this.manifestManager.addToManifest('loops', name, { filename: `${name}.json` });
         return JSON.stringify(data, null, 2);
     }
 

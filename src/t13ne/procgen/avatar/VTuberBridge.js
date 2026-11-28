@@ -100,8 +100,61 @@ export function decodePuppetPacket(packet = {}) {
 }
 
 /**
- * Bridges optional webcam tracking (MediaPipe + Kalidokit) and shared VOIP audio-driven
- * formant puppeting without touching document.body on import or construction.
+ * Extracts head orientation and facial blendshapes from raw 468-point MediaPipe FaceMesh landmarks.
+ */
+function extractFromRawFaceLandmarks(lm, currentJawValue = 0) {
+    const nose = lm[1];
+    const forehead = lm[10];
+    const chin = lm[152];
+    const cheekL = lm[234];
+    const cheekR = lm[454];
+    if (!nose || !forehead || !chin || !cheekL || !cheekR) return null;
+
+    const faceW = Math.max(0.05, Math.hypot(cheekR.x - cheekL.x, cheekR.y - cheekL.y));
+    const faceH = Math.max(0.05, Math.hypot(chin.x - forehead.x, chin.y - forehead.y));
+    const midCheekX = (cheekL.x + cheekR.x) * 0.5;
+    const midVertY = (forehead.y + chin.y) * 0.5;
+
+    const headYaw = clamp(((nose.x - midCheekX) / faceW) * 2.2, -0.7, 0.7);
+    const headPitch = clamp(((nose.y - midVertY) / faceH) * 1.8, -0.7, 0.7);
+    const headRoll = clamp(Math.atan2(cheekR.y - cheekL.y, cheekR.x - cheekL.x), -0.7, 0.7);
+
+    const lipTop = lm[13];
+    const lipBot = lm[14];
+    const mouthL = lm[61];
+    const mouthR = lm[291];
+    const eyeLU = lm[159];
+    const eyeLD = lm[145];
+    const eyeRU = lm[386];
+    const eyeRD = lm[374];
+
+    const lipGap = lipTop && lipBot ? Math.abs(lipBot.y - lipTop.y) / faceH : 0;
+    const mouthW = mouthL && mouthR ? Math.hypot(mouthR.x - mouthL.x, mouthR.y - mouthL.y) / faceW : 0.34;
+    const eyeGapL = eyeLU && eyeLD ? Math.abs(eyeLD.y - eyeLU.y) / faceH : 0.055;
+    const eyeGapR = eyeRU && eyeRD ? Math.abs(eyeRD.y - eyeRU.y) / faceH : 0.055;
+
+    const eyeBlinkLeft = clamp(1 - (eyeGapL / 0.045), 0, 1);
+    const eyeBlinkRight = clamp(1 - (eyeGapR / 0.045), 0, 1);
+    const mouthOpen = clamp((lipGap - 0.01) / 0.14, 0, 1);
+    const viseme_ee = clamp((mouthW - 0.36) * 4.0, 0, 1);
+    const jawOpen = Math.max(mouthOpen, currentJawValue);
+
+    return {
+        euler: { x: headPitch, y: headYaw, z: headRoll },
+        blendShapes: {
+            eyeBlinkLeft,
+            eyeBlinkRight,
+            blink: (eyeBlinkLeft + eyeBlinkRight) * 0.5,
+            jawOpen,
+            viseme_aa: mouthOpen,
+            viseme_ee
+        }
+    };
+}
+
+/**
+ * Bridges webcam tracking (MediaPipe + Kalidokit with zero-WASM camera tracker fallback)
+ * and shared VOIP audio-driven formant puppeting without touching document.body on import or construction.
  */
 export class VTuberBridge {
     constructor(options = {}) {
@@ -111,11 +164,23 @@ export class VTuberBridge {
         this.holistic = null;
         this.camera = null;
         this.videoElement = null;
+        this._pipVideoElement = options.pipVideoElement ?? null;
+        this._mediaStream = null;
+        this._prevLumaFrame = null;
+        this._smoothPose = { pitch: 0, yaw: 0, roll: 0, jaw: 0 };
+        this.webcamBackend = 'none'; // 'none' | 'mediapipe' | 'camera-fallback'
         this.onUpdate = null;
         this.jawValue = 0;
         this.mode = 'idle'; // 'idle' | 'audio' | 'webcam'
         this._rafId = null;
         this._startTime = Date.now();
+    }
+
+    setPipVideoElement(videoEl) {
+        this._pipVideoElement = videoEl || null;
+        if (this._pipVideoElement && this._mediaStream && 'srcObject' in this._pipVideoElement) {
+            this._pipVideoElement.srcObject = this._mediaStream;
+        }
     }
 
     setSharedAnalyser(analyser, sampleRate = 48000) {
@@ -128,11 +193,14 @@ export class VTuberBridge {
      */
     startAudioOnly(sharedAnalyser = null) {
         if (sharedAnalyser) this.analyser = sharedAnalyser;
+        this.webcamBackend = 'none';
         this.mode = 'audio';
         if (typeof requestAnimationFrame === 'function' && !this._rafId) {
             const loop = () => {
                 if (this.mode !== 'audio' && this.mode !== 'webcam') return;
-                this.tickAudio((Date.now() - this._startTime) / 1000);
+                if (this.mode === 'audio') {
+                    this.tickAudio((Date.now() - this._startTime) / 1000);
+                }
                 this._rafId = requestAnimationFrame(loop);
             };
             this._rafId = requestAnimationFrame(loop);
@@ -178,48 +246,171 @@ export class VTuberBridge {
     }
 
     /**
-     * Opt-in webcam + MediaPipe Holistic tracking (only creates hidden <video> when called).
+     * Opt-in webcam tracking: tries MediaPipe Holistic first, and falls back to
+     * a zero-WASM native getUserMedia optical centroid/motion tracker when MediaPipe assets are absent.
      */
     async startWebcam() {
-        if (typeof document === 'undefined') {
+        if (typeof document === 'undefined' || typeof navigator === 'undefined') {
             throw new Error('Webcam puppeting requires a browser DOM.');
         }
-        const [{ Holistic }, { Camera }] = await Promise.all([
-            import('@mediapipe/holistic'),
-            import('@mediapipe/camera_utils')
-        ]);
+        try {
+            const [{ Holistic }, { Camera }] = await Promise.all([
+                import('@mediapipe/holistic'),
+                import('@mediapipe/camera_utils')
+            ]);
 
-        if (!this.videoElement) {
-            this.videoElement = document.createElement('video');
-            this.videoElement.style.display = 'none';
-            document.body.appendChild(this.videoElement);
-        }
-
-        const base = this.assetBaseUrl.replace(/\/$/, '');
-        this.holistic = new Holistic({
-            locateFile: (file) => `${base}/${file}`
-        });
-        this.holistic.setOptions({
-            modelComplexity: 1,
-            smoothLandmarks: true,
-            minDetectionConfidence: 0.5,
-            minTrackingConfidence: 0.5
-        });
-        this.holistic.onResults((results) => this.processLandmarkFixture(results));
-
-        this.camera = new Camera(this.videoElement, {
-            onFrame: async () => {
-                if (this.holistic && this.videoElement) {
-                    await this.holistic.send({ image: this.videoElement });
+            if (!this.videoElement) {
+                this.videoElement = this._pipVideoElement || document.createElement('video');
+                if (this.videoElement !== this._pipVideoElement) {
+                    this.videoElement.style.display = 'none';
+                    document.body.appendChild(this.videoElement);
                 }
-            },
-            width: 640,
-            height: 480
+            }
+
+            const base = this.assetBaseUrl.replace(/\/$/, '');
+            this.holistic = new Holistic({
+                locateFile: (file) => `${base}/${file}`
+            });
+            this.holistic.setOptions({
+                modelComplexity: 1,
+                smoothLandmarks: true,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            this.holistic.onResults((results) => this.processLandmarkFixture(results));
+
+            this.camera = new Camera(this.videoElement, {
+                onFrame: async () => {
+                    if (this.holistic && this.videoElement) {
+                        await this.holistic.send({ image: this.videoElement });
+                    }
+                },
+                width: 640,
+                height: 480
+            });
+
+            this.mode = 'webcam';
+            this.webcamBackend = 'mediapipe';
+            await this.camera.start();
+            return true;
+        } catch (mpErr) {
+            console.warn('MediaPipe Holistic unavailable, falling back to native camera tracker:', mpErr?.message || mpErr);
+            return this.startWebcamFallback();
+        }
+    }
+
+    /**
+     * Zero-WASM getUserMedia + offscreen canvas centroid/motion head & jaw tracker.
+     */
+    async startWebcamFallback() {
+        if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+            throw new Error('Camera access (getUserMedia) is unavailable in this browser context.');
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: 320, height: 240, facingMode: 'user' },
+            audio: false
         });
+        this._mediaStream = stream;
+
+        const targetVideo = this._pipVideoElement || this.videoElement || document.createElement('video');
+        targetVideo.playsInline = true;
+        targetVideo.muted = true;
+        targetVideo.autoplay = true;
+        targetVideo.srcObject = stream;
+        if (!targetVideo.parentNode && targetVideo !== this._pipVideoElement) {
+            targetVideo.style.display = 'none';
+            document.body.appendChild(targetVideo);
+        }
+        this.videoElement = targetVideo;
+        await targetVideo.play?.().catch(() => {});
+
+        const w = 48;
+        const h = 36;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
         this.mode = 'webcam';
-        await this.camera.start();
+        this.webcamBackend = 'camera-fallback';
+        this._prevLumaFrame = null;
+
+        const loop = () => {
+            if (this.mode !== 'webcam') return;
+            if (ctx && targetVideo.readyState >= 2) {
+                ctx.drawImage(targetVideo, 0, 0, w, h);
+                const img = ctx.getImageData(0, 0, w, h).data;
+                this._trackCameraFrame(img, w, h, (Date.now() - this._startTime) / 1000);
+            }
+            this._rafId = requestAnimationFrame(loop);
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            this._rafId = requestAnimationFrame(loop);
+        }
         return true;
+    }
+
+    _trackCameraFrame(rgba, w, h, timeSec) {
+        let sumW = 0;
+        let sumX = 0;
+        let sumY = 0;
+        let mouthDelta = 0;
+        let mouthPixels = 0;
+        const luma = new Float32Array(w * h);
+
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const idx = (y * w + x) * 4;
+                const r = rgba[idx], g = rgba[idx + 1], b = rgba[idx + 2];
+                const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                const p = y * w + x;
+                luma[p] = lum;
+                // Center-weighted skin/subject salience
+                const nx = (x / w) - 0.5;
+                const ny = (y / h) - 0.5;
+                const weight = Math.max(0.05, 1.0 - (nx * nx + ny * ny) * 2.2) * (0.25 + lum);
+                sumW += weight;
+                sumX += nx * weight;
+                sumY += ny * weight;
+                if (this._prevLumaFrame && Math.abs(nx) < 0.22 && y > h * 0.45 && y < h * 0.78) {
+                    mouthDelta += Math.abs(lum - this._prevLumaFrame[p]);
+                    mouthPixels++;
+                }
+            }
+        }
+        this._prevLumaFrame = luma;
+
+        const targetYaw = sumW > 0 ? clamp(-(sumX / sumW) * 4.2, -0.55, 0.55) : 0;
+        const targetPitch = sumW > 0 ? clamp((sumY / sumW) * 3.4, -0.45, 0.45) : 0;
+        const rawJaw = mouthPixels > 0 ? clamp((mouthDelta / mouthPixels) * 6.0, 0, 1) : 0;
+
+        const alpha = 0.28;
+        this._smoothPose.yaw += (targetYaw - this._smoothPose.yaw) * alpha;
+        this._smoothPose.pitch += (targetPitch - this._smoothPose.pitch) * alpha;
+        this._smoothPose.jaw += (Math.max(rawJaw, this.jawValue) - this._smoothPose.jaw) * 0.4;
+
+        const blinkCycle = timeSec % 3.9;
+        const blink = blinkCycle < 0.14 ? Math.sin((blinkCycle / 0.14) * Math.PI) : 0;
+
+        const data = {
+            rotations: {
+                head: this._toQuaternion({
+                    x: this._smoothPose.pitch,
+                    y: this._smoothPose.yaw,
+                    z: this._smoothPose.yaw * 0.18
+                }, 0.7)
+            },
+            blendShapes: {
+                jawOpen: this._smoothPose.jaw,
+                viseme_aa: this._smoothPose.jaw,
+                eyeBlinkLeft: blink,
+                eyeBlinkRight: blink,
+                blink
+            },
+            jawOpen: this._smoothPose.jaw
+        };
+        this.onUpdate?.(data);
+        return data;
     }
 
     async start() {
@@ -228,15 +419,25 @@ export class VTuberBridge {
 
     stop() {
         this.mode = 'idle';
+        this.webcamBackend = 'none';
         if (this._rafId && typeof cancelAnimationFrame === 'function') {
             cancelAnimationFrame(this._rafId);
             this._rafId = null;
         }
         try { this.camera?.stop?.(); } catch (e) {}
-        if (this.videoElement?.parentNode) {
+        this.camera = null;
+        if (this._mediaStream) {
+            try { this._mediaStream.getTracks?.().forEach(t => t.stop()); } catch (e) {}
+            this._mediaStream = null;
+        }
+        if (this._pipVideoElement && 'srcObject' in this._pipVideoElement) {
+            this._pipVideoElement.srcObject = null;
+        }
+        if (this.videoElement && this.videoElement !== this._pipVideoElement && this.videoElement.parentNode) {
             this.videoElement.parentNode.removeChild(this.videoElement);
         }
         this.videoElement = null;
+        this._prevLumaFrame = null;
     }
 
     /**
@@ -263,11 +464,19 @@ export class VTuberBridge {
             data.blendShapes = {
                 eyeBlinkLeft: eyeL,
                 eyeBlinkRight: eyeR,
+                blink: (eyeL + eyeR) * 0.5,
                 jawOpen: Math.max(mouthY, this.jawValue),
                 viseme_aa: mouthY,
                 viseme_ee: clamp(riggedFace.mouth?.shape?.x ?? 0, 0, 1)
             };
             data.jawOpen = data.blendShapes.jawOpen;
+        } else if (Array.isArray(results.faceLandmarks) && results.faceLandmarks.length > 0) {
+            const rawDerived = extractFromRawFaceLandmarks(results.faceLandmarks, this.jawValue);
+            if (rawDerived) {
+                data.rotations.head = this._toQuaternion(rawDerived.euler, 0.7);
+                data.blendShapes = rawDerived.blendShapes;
+                data.jawOpen = rawDerived.blendShapes.jawOpen;
+            }
         }
 
         if (riggedPose) {

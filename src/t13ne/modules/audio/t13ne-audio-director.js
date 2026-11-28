@@ -64,49 +64,41 @@ class T13NE_AudioDirector {
 
         try {
             const now = ctx.currentTime ?? 0;
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
             const lower = String(name).toLowerCase();
 
+            const spawnTone = (oscType, startF, endF, tOffset, dur, peakGain) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = oscType;
+                osc.frequency.setValueAtTime(startF, now + tOffset);
+                if (endF !== startF) {
+                    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endF), now + tOffset + dur);
+                }
+                gain.gain.setValueAtTime(0.001, now + tOffset);
+                gain.gain.linearRampToValueAtTime(peakGain, now + tOffset + 0.006);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + tOffset + dur);
+                osc.connect(gain);
+                gain.connect(sfxBus);
+                osc.start(now + tOffset);
+                osc.stop(now + tOffset + dur + 0.02);
+            };
+
             if (lower.includes('dice')) {
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(220, now);
-                osc.frequency.exponentialRampToValueAtTime(520, now + 0.12);
-                gain.gain.setValueAtTime(0.25, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-                osc.connect(gain);
-                gain.connect(sfxBus);
-                osc.start(now);
-                osc.stop(now + 0.18);
+                // Multi-bounce wooden/bone dice clatter
+                [0, 0.045, 0.085, 0.125].forEach((offset, i) => {
+                    const base = 320 + (i * 95);
+                    spawnTone('triangle', base, base * 1.45, offset, 0.045, 0.22 / (1 + i * 0.35));
+                });
             } else if (lower.includes('card')) {
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(680, now);
-                osc.frequency.exponentialRampToValueAtTime(340, now + 0.08);
-                gain.gain.setValueAtTime(0.18, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-                osc.connect(gain);
-                gain.connect(sfxBus);
-                osc.start(now);
-                osc.stop(now + 0.12);
+                // Crisp Tarot/Yarn card flick + shimmer overtone
+                spawnTone('triangle', 840, 290, 0, 0.06, 0.18);
+                spawnTone('sine', 1320, 990, 0.015, 0.08, 0.09);
             } else if (lower.includes('hitch') || lower.includes('wound') || lower.includes('impact')) {
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(140, now);
-                osc.frequency.exponentialRampToValueAtTime(55, now + 0.3);
-                gain.gain.setValueAtTime(0.35, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-                osc.connect(gain);
-                gain.connect(sfxBus);
-                osc.start(now);
-                osc.stop(now + 0.36);
+                // Sub impact + resonant dissonant grit
+                spawnTone('sawtooth', 165, 48, 0, 0.32, 0.32);
+                spawnTone('sine', 92, 36, 0, 0.36, 0.38);
             } else {
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(440, now);
-                gain.gain.setValueAtTime(0.15, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-                osc.connect(gain);
-                gain.connect(sfxBus);
-                osc.start(now);
-                osc.stop(now + 0.16);
+                spawnTone('sine', 440, 520, 0, 0.14, 0.15);
             }
         } catch (e) {
             Logger.warn(`T13NE_AudioDirector: Foley playback skipped (${e.message})`);

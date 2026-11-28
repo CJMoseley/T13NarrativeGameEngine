@@ -1,5 +1,6 @@
 ﻿import Logger from "../../core/Logger.js";
 import CodexDB from './CodexDB.js';
+import { matchesT13TagFilter } from './T13TagTaxonomy.js';
 
 const PROF_MANIFEST_KEY = 'T13NE_PROF_MANIFEST';
 const PROF_MANIFEST_VERSION_KEY = 'T13NE_PROF_MANIFEST_VERSION';
@@ -253,30 +254,14 @@ export class CodexLibrarian {
     }
 
     /**
-     * Checks if an entity matches the provided filters.
-     * @param {object} entity 
-     * @param {object} filters - { genre: [], era: [], scope: [] }
+     * Checks if an entity matches the provided canonical T13 taxonomy filters
+     * (`genre`, `era`, `scope`, `type`, `facet`, `geometry`, `data`) with hierarchy awareness.
+     * @param {object} entity
+     * @param {object} filters
      * @returns {boolean}
      */
     matchesFilter(entity, filters) {
-        const record = entity.prof || entity;
-        const tags = record.tags || record.Tags || {};
-        
-        const check = (selectedFilters, itemTags, universalTags) => {
-            if (!selectedFilters || selectedFilters.includes('All')) return true;
-            const t = itemTags || [];
-            // Ensure loose comparison for IDs (string vs number)
-            if (selectedFilters.some(f => t.some(it => String(it) === String(f)))) return true;
-            if (t.some(tag => universalTags.includes(String(tag)))) return true;
-            return false;
-        };
-
-        const genreMatch = check(filters.genre, tags.genres || tags.Genres, ['1', 'T13 Core', 'Omniversal']);
-        const eraMatch = check(filters.era, tags.eras || tags.Eras, ['1', 'Timeless', 'Omniversal']);
-        const scopeMatch = check(filters.scope, tags.scopes || tags.Scopes, ['1', 'Omniversal']);
-        const facetMatch = check(filters.facet, tags.facets || tags.Facets, []);
-
-        return genreMatch && eraMatch && scopeMatch && facetMatch;
+        return matchesT13TagFilter(entity, filters);
     }
 
     _indexProficiency(manifest, id, prof) {

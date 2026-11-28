@@ -1,10 +1,10 @@
 
-import Logger from "/src/t13ne/core/Logger.js";
+import Logger from "../../core/Logger.js";
 
 /**
  * WebGPUWavetableBaker
  * Uses WebGPU Compute Shaders to "bake" complex additive synthesis waveforms
- * into PCM buffers, running purely on the GPU.
+ * into PCM buffers, running purely on the GPU with safe CPU/headless fallbacks.
  */
 export class WavetableBaker {
     constructor() {
@@ -14,8 +14,7 @@ export class WavetableBaker {
     }
 
     async initWebGPU() {
-        if (!navigator.gpu) {
-            Logger.warn("WebGPU not supported on this browser. Falling back to CPU.");
+        if (typeof navigator === 'undefined' || !navigator.gpu) {
             return false;
         }
 
@@ -187,6 +186,31 @@ export class WavetableBaker {
         const result = new Float32Array(copyArray); // Copy so we can unmap
         readBuffer.unmap();
 
+        return this.normalize(result);
+    }
+
+    /**
+     * Bakes a band-limited single-cycle wavetable (`tableSize` samples) normalized to [-0.9, 0.9]
+     * so wavetable worklet playback accurately tracks fundamental frequency without aliasing.
+     */
+    bakeSingleCycle(partials = [], tableSize = 2048, maxHarmonic = 64) {
+        const size = Math.max(64, Math.round(tableSize));
+        const result = new Float32Array(size);
+        const twoPi = Math.PI * 2;
+        const list = Array.isArray(partials) && partials.length
+            ? partials
+            : [{ freq: 1, amp: 1 }];
+
+        for (let p = 0; p < list.length; p++) {
+            const mult = Number(list[p]?.freq ?? 1);
+            const amp = Number(list[p]?.amp ?? 0);
+            if (!Number.isFinite(mult) || mult <= 0 || mult > maxHarmonic || !amp) continue;
+            const phaseOffset = Number(list[p]?.phase ?? 0);
+            for (let i = 0; i < size; i++) {
+                const t = i / size;
+                result[i] += Math.sin(twoPi * mult * t + phaseOffset) * amp;
+            }
+        }
         return this.normalize(result);
     }
 

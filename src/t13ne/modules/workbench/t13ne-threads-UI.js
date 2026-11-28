@@ -1,6 +1,6 @@
-﻿import Logger from "/src/t13ne/core/Logger.js";
-import T13NE from '/src/t13ne/T13NE.js';
-import CodexLoader from "/src/t13ne/modules/codex/CodexLoader.js";
+﻿import Logger from '../../core/Logger.js';
+import T13NE from '../../T13NE.js';
+import CodexLoader from '../codex/CodexLoader.js';
 import UI from './t13ne-UI.js';
 
 /**
@@ -284,7 +284,7 @@ class ThreadsUI {
 
 const threadsUI = new ThreadsUI();
 // Expose to window for inline onclicks in the short term, or refactor onclicks later
-window.ThreadsUI = threadsUI;
+if (typeof window !== 'undefined') window.ThreadsUI = threadsUI;
 export default threadsUI;
 
 

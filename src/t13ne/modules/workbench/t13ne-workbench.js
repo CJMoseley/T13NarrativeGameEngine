@@ -1,6 +1,6 @@
-﻿import Logger from "/src/t13ne/core/Logger.js";
-import AuthorMain from '/src/t13ne/AuthorMain.js';
-import T13NE from '/src/t13ne/T13NE.js';
+﻿import Logger from '../../core/Logger.js';
+import AuthorMain from '../../AuthorMain.js';
+import T13NE from '../../T13NE.js';
 import UI from './t13ne-UI.js';
 import NarrativeUI from './t13ne-narrative-UI.js';
 import ThreadsUI from './t13ne-threads-UI.js';
@@ -12,7 +12,15 @@ import CharacterUI from './t13ne-chars-UI.js';
 import TapestryUI from './t13ne-tapestry-UI.js';
 import Inspector from './t13ne-inspector.js';
 import Terminal from './t13ne-terminal.js';
-import { EventBus } from '/src/t13ne/core/EventBus.js';
+import { EventBus } from '../../core/EventBus.js';
+
+const CHRONICLE_LOG_LEVEL_MAP = {
+    info: 'info',
+    warn: 'warn',
+    warning: 'warn',
+    error: 'error',
+    success: 'success'
+};
 
 const T13 = AuthorMain.getEngine();
 

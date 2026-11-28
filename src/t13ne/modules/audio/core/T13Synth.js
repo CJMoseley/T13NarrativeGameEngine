@@ -1,20 +1,22 @@
 // src/t13ne/modules/audio/core/T13Synth.js
-import Logger from "/src/t13ne/core/Logger.js";
-import { InstrumentEngine } from "/src/t13ne/modules/audio/t13ne-InstrumentEngine.js";
+import Logger from "../../../core/Logger.js";
+import { InstrumentEngine } from "../t13ne-InstrumentEngine.js";
+import { T13Effects } from "../t13ne-effects.js";
 
 /**
- * A lightweight synthesizer for procedural playback with transition capabilities.
+ * Modular WebAudio Synthesizer & Channel-Strip Mixer with shared Aux Reverb/Delay Send buses.
  */
 export class T13Synth {
     constructor(audioContext, outputNode) {
         this.ctx = audioContext;
         this.outputNode = outputNode || this.ctx.destination;
+        this.effects = new T13Effects(this.ctx);
 
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = 1.0;
 
         this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = 0.2; // Reduced to prevent compressor pumping/ducking
+        this.musicGain.gain.value = 0.28;
         this.musicGain.connect(this.masterGain);
 
         this.sfxGain = this.ctx.createGain();
@@ -25,21 +27,54 @@ export class T13Synth {
         this.dialogueGain.gain.value = 1.0;
         this.dialogueGain.connect(this.masterGain);
 
-        // Add Main Bus Compressor (Acts as an Glue/Limiter)
-        this.compressor = this.ctx.createDynamicsCompressor();
-        this.compressor.threshold.value = -3.0; // Brick wall style threshold
-        this.compressor.knee.value = 0.0;
-        this.compressor.ratio.value = 20.0; // High ratio for limiting
-        this.compressor.attack.value = 0.003;
-        this.compressor.release.value = 0.1;
+        // Shared Aux Send/Return Buses (Reverb & Tempo-Synced Ping-Pong Delay)
+        this.reverbSendBus = this.ctx.createGain();
+        this.reverbSendBus.gain.value = 0.38;
+        if (typeof this.ctx?.createConvolver === 'function') {
+            try {
+                const rev = this.effects.createReverb(2.1, 2.4);
+                this.reverbSendBus.connect(rev);
+                rev.connect(this.musicGain);
+            } catch {
+                this.reverbSendBus.connect(this.musicGain);
+            }
+        } else {
+            this.reverbSendBus.connect(this.musicGain);
+        }
 
-        // Final Master Safety Stage: Brick wall gain
-        this.limiter = this.ctx.createGain();
-        this.limiter.gain.value = 1.0;
+        this.delaySendBus = this.ctx.createGain();
+        this.delaySendBus.gain.value = 0.34;
+        if (typeof this.ctx?.createDelay === 'function') {
+            try {
+                const dly = this.effects.createDelay(0.25, 0.38, 1.0, true);
+                this.delaySendBus.connect(dly.input);
+                dly.output.connect(this.musicGain);
+                this._auxDelay = dly;
+            } catch {
+                this.delaySendBus.connect(this.musicGain);
+            }
+        } else {
+            this.delaySendBus.connect(this.musicGain);
+        }
 
-        this.masterGain.connect(this.compressor);
-        this.compressor.connect(this.limiter);
-        this.limiter.connect(this.outputNode);
+        // Main Bus Compressor & Safety Limiter (guarded for minimal mock AudioContexts)
+        if (typeof this.ctx?.createDynamicsCompressor === 'function') {
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.value = -3.0;
+            this.compressor.knee.value = 0.0;
+            this.compressor.ratio.value = 20.0;
+            this.compressor.attack.value = 0.003;
+            this.compressor.release.value = 0.1;
+            this.limiter = this.ctx.createGain();
+            this.limiter.gain.value = 1.0;
+            this.masterGain.connect(this.compressor);
+            this.compressor.connect(this.limiter);
+            this.limiter.connect(this.outputNode);
+        } else {
+            this.compressor = null;
+            this.limiter = null;
+            this.masterGain.connect(this.outputNode);
+        }
 
         this.buffers = new Map();
         this.layers = new Map();
@@ -50,15 +85,130 @@ export class T13Synth {
     }
 
     setMusicVolume(val) {
-        this.musicGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.1);
+        this.musicGain.gain.setTargetAtTime?.(val, this.ctx.currentTime ?? 0, 0.1);
     }
 
     setSFXVolume(val) {
-        this.sfxGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.1);
+        this.sfxGain.gain.setTargetAtTime?.(val, this.ctx.currentTime ?? 0, 0.1);
     }
 
     setDialogueVolume(val) {
-        this.dialogueGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.1);
+        this.dialogueGain.gain.setTargetAtTime?.(val, this.ctx.currentTime ?? 0, 0.1);
+    }
+
+    /**
+     * Tempo-syncs the shared Aux Stereo Delay to an 8th-note grid for the active BPM.
+     */
+    setAuxDelayTempo(bpm = 120) {
+        if (!this._auxDelay?.setTime) return;
+        const eighthSec = (60 / Math.max(40, Math.min(240, Number(bpm) || 120))) * 0.5;
+        this._auxDelay.setTime(eighthSec);
+    }
+
+    ensureChannel(channelId, opts = {}) {
+        if (!channelId) return null;
+        if (this.channels.has(channelId)) return this.channels.get(channelId);
+
+        const input = this.ctx.createGain();
+        const fader = this.ctx.createGain();
+        const reverbSend = this.ctx.createGain();
+        const delaySend = this.ctx.createGain();
+        const panner = typeof this.ctx?.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
+        const analyser = typeof this.ctx?.createAnalyser === 'function' ? this.ctx.createAnalyser() : null;
+        if (analyser) analyser.fftSize = 256;
+
+        const eq = this.effects.createThreeBandEQ(opts.lowGain || 0, opts.midGain || 0, opts.highGain || 0);
+        input.connect(eq.input);
+
+        let chainOut = eq.output;
+        if (panner) {
+            panner.pan.value = Number(opts.pan ?? 0);
+            chainOut.connect(panner);
+            chainOut = panner;
+        }
+        chainOut.connect(fader);
+
+        if (analyser) {
+            fader.connect(analyser);
+            analyser.connect(this.musicGain);
+        } else {
+            fader.connect(this.musicGain);
+        }
+
+        // Aux sends
+        chainOut.connect(reverbSend);
+        reverbSend.connect(this.reverbSendBus);
+        chainOut.connect(delaySend);
+        delaySend.connect(this.delaySendBus);
+
+        const volume = Number.isFinite(opts.volume) ? Math.max(0, Math.min(1.5, opts.volume)) : 0.85;
+        const ch = {
+            id: channelId,
+            input,
+            gain: fader,
+            panner,
+            eq,
+            analyser,
+            reverbSend,
+            delaySend,
+            volume,
+            pan: Number(opts.pan ?? 0),
+            reverbAmount: Number(opts.reverbSend ?? 0.2),
+            delayAmount: Number(opts.delaySend ?? 0.1),
+            mute: Boolean(opts.mute),
+            solo: Boolean(opts.solo)
+        };
+        reverbSend.gain.value = ch.mute ? 0 : ch.reverbAmount;
+        delaySend.gain.value = ch.mute ? 0 : ch.delayAmount;
+        this.channels.set(channelId, ch);
+        this._syncSoloMuteGains();
+        return ch;
+    }
+
+    _syncSoloMuteGains() {
+        const hasSolo = Array.from(this.channels.values()).some(c => c.solo);
+        const now = this.ctx.currentTime ?? 0;
+        for (const ch of this.channels.values()) {
+            const audible = !ch.mute && (!hasSolo || ch.solo);
+            const target = audible ? ch.volume : 0;
+            if (typeof ch.gain.gain.setTargetAtTime === 'function') {
+                ch.gain.gain.setTargetAtTime(target, now, 0.02);
+                ch.reverbSend.gain.setTargetAtTime(audible ? ch.reverbAmount : 0, now, 0.02);
+                ch.delaySend.gain.setTargetAtTime(audible ? ch.delayAmount : 0, now, 0.02);
+            } else {
+                ch.gain.gain.value = target;
+            }
+        }
+    }
+
+    setChannelParams(channelId, params = {}) {
+        const ch = this.ensureChannel(channelId);
+        if (!ch) return null;
+        if (Number.isFinite(params.volume)) ch.volume = Math.max(0, Math.min(1.5, Number(params.volume)));
+        if (Number.isFinite(params.pan)) {
+            ch.pan = Math.max(-1, Math.min(1, Number(params.pan)));
+            if (ch.panner) ch.panner.pan.value = ch.pan;
+        }
+        if (Number.isFinite(params.reverbSend)) ch.reverbAmount = Math.max(0, Math.min(1, Number(params.reverbSend)));
+        if (Number.isFinite(params.delaySend)) ch.delayAmount = Math.max(0, Math.min(1, Number(params.delaySend)));
+        if (params.mute !== undefined) ch.mute = Boolean(params.mute);
+        if (params.solo !== undefined) ch.solo = Boolean(params.solo);
+        if (params.eq) ch.eq?.setGains?.(params.eq.low || 0, params.eq.mid || 0, params.eq.high || 0);
+        this._syncSoloMuteGains();
+        return ch;
+    }
+
+    getChannelLevel(channelId) {
+        const ch = this.channels.get(channelId);
+        if (!ch?.analyser || typeof ch.analyser.getByteTimeDomainData !== 'function') return 0;
+        const data = new Uint8Array(ch.analyser.frequencyBinCount || 128);
+        ch.analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+            const norm = (data[i] - 128) / 128;
+            sum += norm * norm;
+        }
+        return Math.min(1, Math.sqrt(sum / Math.max(1, data.length)));
     }
 
     async loadAudio(name, url) {
@@ -70,35 +220,23 @@ export class T13Synth {
             Logger.message(`T13Synth: Loaded audio '${name}'`);
             return audioBuffer;
         } catch (e) {
-            Logger.error(`T13Synth: Failed to load audio ''`, e);
+            Logger.error(`T13Synth: Failed to load audio '${name}'`, e);
             return null;
         }
     }
 
     playNote(frequency, startTime, duration, type = 'Piano', detune = 0, instrument = null, channelId = null, pan = 0, velocity = 0.3) {
-        if (!Number.isFinite(frequency) || frequency <= 0) return; // Safety check
+        if (!Number.isFinite(frequency) || frequency <= 0) return;
 
         let dest = this.musicGain;
-
         if (channelId) {
-            if (!this.channels.has(channelId)) {
-                const gain = this.ctx.createGain();
-                const analyser = this.ctx.createAnalyser();
-                analyser.fftSize = 256;
-                gain.connect(analyser);
-                analyser.connect(this.musicGain);
-                this.channels.set(channelId, { gain, analyser });
-            }
-            dest = this.channels.get(channelId).gain;
-        }
-
-        if (instrument) {
-            this.instrumentEngine.playNote(instrument, frequency, startTime, duration, velocity, dest, pan);
-            return;
+            const ch = this.ensureChannel(channelId);
+            dest = ch.input;
         }
 
         const safeVelocity = Math.max(0, Math.min(1.0, velocity));
-        this.instrumentEngine.playNote(type, frequency, startTime, duration, safeVelocity, dest, pan);
+        const targetInst = instrument || type;
+        this.instrumentEngine.playNote(targetInst, frequency, startTime, duration, safeVelocity, dest, pan, { detune });
     }
 
     pruneChannels(activeIds) {
@@ -109,8 +247,12 @@ export class T13Synth {
                     this.instrumentEngine.stopVoices(id);
                 }
                 try {
+                    ch.input.disconnect();
                     ch.gain.disconnect();
-                    ch.analyser.disconnect();
+                    ch.reverbSend?.disconnect();
+                    ch.delaySend?.disconnect();
+                    ch.panner?.disconnect();
+                    ch.analyser?.disconnect();
                 } catch (e) {}
                 this.channels.delete(id);
             }

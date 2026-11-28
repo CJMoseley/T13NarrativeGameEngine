@@ -23,9 +23,9 @@ export class T13ProficiencyWidget extends HTMLElement {
         const style = SafeDOM.el('style', {}, `
             :host { display: inline-block; }
             .prof-chip {
-                background: #f0fdf4;
-                border: 1px solid #dcfce7;
-                color: #166534;
+                background: linear-gradient(180deg, rgba(22, 46, 52, 0.9), rgba(10, 22, 34, 0.94));
+                border: 1px solid rgba(46, 213, 154, 0.45);
+                color: #dcf5e9;
                 padding: 4px 10px;
                 border-radius: 6px;
                 font-size: 0.8rem;
@@ -33,6 +33,7 @@ export class T13ProficiencyWidget extends HTMLElement {
                 cursor: help;
                 position: relative;
             }
+            .prof-chip:hover { border-color: #38e8ff; }
             .prof-chip:hover .tooltip { display: block; }
             .tooltip {
                 display: none;
@@ -40,17 +41,18 @@ export class T13ProficiencyWidget extends HTMLElement {
                 bottom: 120%;
                 left: 50%;
                 transform: translateX(-50%);
-                width: 200px;
-                background: #1e293b;
-                color: #fff;
-                padding: 12px;
-                border-radius: 8px;
+                width: 210px;
+                background: rgba(9, 6, 24, 0.97);
+                border: 2px ridge rgba(216, 178, 54, 0.55);
+                color: #f3ecd8;
+                padding: 10px 12px;
+                border-radius: 6px;
                 font-size: 0.75rem;
                 z-index: 100;
-                box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+                box-shadow: 0 10px 24px rgba(0, 0, 0, 0.75);
             }
-            .source { color: #94a3b8; margin-bottom: 4px; display: block; text-transform: uppercase; font-size: 0.65rem; }
-            .synonyms { color: #cbd5e1; font-style: italic; display: block; margin-top: 4px; border-top: 1px solid #334155; padding-top: 4px; }
+            .source { color: #f2cf66; margin-bottom: 4px; display: block; text-transform: uppercase; font-size: 0.68rem; letter-spacing: 0.8px; }
+            .synonyms { color: #b6aac8; font-style: italic; display: block; margin-top: 4px; border-top: 1px solid rgba(216, 178, 54, 0.3); padding-top: 4px; }
         `);
 
         const chip = SafeDOM.el('div', { class: 'prof-chip' }, [

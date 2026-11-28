@@ -11,6 +11,7 @@ import { MorphManager } from './MorphManager.js';
 export class LiveAvatarController {
     constructor(avatarMesh, bodyPlanType = 'humanoid', options = {}) {
         this.mesh = avatarMesh;
+        this.bodyPlanType = bodyPlanType;
         this.blender = new AnimationBlender(avatarMesh, bodyPlanType);
         this.vtuber = new VTuberBridge(options.bridgeOptions);
         this.morph = new MorphManager(avatarMesh);
@@ -20,6 +21,20 @@ export class LiveAvatarController {
         this.onPuppetPacket = options.onPuppetPacket ?? null;
         this._lastPacketSentAt = 0;
         this._minPacketIntervalMs = options.minPacketIntervalMs ?? 50; // <= 20Hz
+    }
+
+    /**
+     * Rebinds AnimationBlender and MorphManager cleanly onto a newly selected character or species mesh.
+     */
+    setMesh(avatarMesh, bodyPlanType = this.bodyPlanType || 'humanoid') {
+        this.mesh = avatarMesh;
+        this.bodyPlanType = bodyPlanType;
+        this.blender = new AnimationBlender(avatarMesh, bodyPlanType);
+        this.morph = new MorphManager(avatarMesh);
+    }
+
+    setPipVideoElement(videoEl) {
+        this.vtuber.setPipVideoElement?.(videoEl);
     }
 
     async init() {
@@ -52,6 +67,8 @@ export class LiveAvatarController {
         if (!this.vtuber.onUpdate) await this.init();
         if (voipManager) this.attachVOIP(voipManager);
         if (mode === 'audio') {
+            this.vtuber.stop();
+            this.mode = 'audio';
             this.vtuber.startAudioOnly();
             return 'audio';
         }

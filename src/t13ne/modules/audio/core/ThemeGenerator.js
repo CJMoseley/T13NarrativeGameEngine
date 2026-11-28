@@ -1,10 +1,11 @@
 // src/t13ne/modules/audio/core/ThemeGenerator.js
 
-import CodexLoader from "/src/t13ne/modules/codex/CodexLoader.js";
-import { MusicRNG } from "/src/t13ne/modules/audio/core/MusicUtils.js";
+import CodexLoader from "../../codex/CodexLoader.js";
+import { MusicRNG } from "./MusicUtils.js";
 import { musicKeyFrequency } from './MusicKey.js';
-import { AudioAnalyzer } from "/src/t13ne/modules/audio/t13ne-audio-analyzer.js";
-import WasmManager from "/src/t13ne/wasm/WasmManager.js";
+import { AudioAnalyzer } from "../t13ne-audio-analyzer.js";
+import WasmManager from "../../../wasm/WasmManager.js";
+import { ARRANGEMENT_REGISTERS, snapNoteToMode } from "./MusicCompositionRules.js";
 
 const CHROMATIC_SCALE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -1481,18 +1482,11 @@ export class ThemeGenerator {
                 const activeChord = chordMap[chordIndex].chord;
                 const currentRootFreq = activeChord.keyFreq || globalBaseFreq;
                 
-                // Quantize to scale to ensure togetherness
-                // We assume a diatonic scale relative to the chord root
+                // Quantize strictly to active T13 Mode (not hardcoded Major)
                 const rawInterval = activeChord.rootOffset + note.interval;
-                const octave = Math.floor(rawInterval / 12);
-                const pitchClass = ((rawInterval % 12) + 12) % 12;
-                
-                // Simple Major Scale intervals for quantization: 0, 2, 4, 5, 7, 9, 11
-                const scale = [0, 2, 4, 5, 7, 9, 11]; 
-                const nearest = scale.reduce((prev, curr) => Math.abs(curr - pitchClass) < Math.abs(prev - pitchClass) ? curr : prev);
-                
-                const harmonizedPitch = (octave * 12) + nearest;
-                const freq = currentRootFreq * Math.pow(2, harmonizedPitch / 12);
+                const activeMode = this.activeMode || (tensionLevel >= 7 ? 'HarmonicMinor' : (tensionLevel >= 4 ? 'Dorian' : 'Ionian'));
+                const targetMidi = snapNoteToMode(60 + rawInterval, 0, activeMode, ARRANGEMENT_REGISTERS.lead);
+                const freq = currentRootFreq * Math.pow(2, (targetMidi - 60) / 12);
                 const durationSteps = Math.ceil(note.duration * 4);
 
                 // Tension-based filtering: lower tension means sparser notes

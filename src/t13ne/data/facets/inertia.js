@@ -66,7 +66,7 @@ export default {
     ],
     "Failure": "Delayed",
     "Failure_Text": "The Failure levels cost the Character time, this might mean that they are late, or have to rush something else to complete in time. The Failure Levels may mean that a technical Success may not be realised as such at first. Normally, the time lost is based on the Difficulty of the Test taken as a Chi Limit Duration, but the Chi (or Duration if the Yarn-Teller prefers) is multiplied by the Failure Levels.",
-    "Fumble": "Slip <span class=\"t13ne-blackcard\">9&spades;</span>",
+    "Fumble": "Slip <span class=\"t13ne-blackcard\">6&spades;</span>",
     "Fumble_Text": "The Slip Fumble is fairly self-explanatory, due to poor footing or slippery conditions when the Character tries to take an Action they slip. Slipping can result in a fall, or it can simply involve heading off course. A Slip Fumble Draws an additional card, and causes the Character to move as the Opponent decides. If the Pips of the card are more than the Character’s Inertia Score then they have lost balance and fallen, taking the card as a Wound. In Paradoxical Stakes, or High Strangeness situations the Slip Fumble can be instead a Time-Slip, where the Character experiences (usually a Scene at most) from another Era, before returning confused to the exact moment, while their Opponent experiences no discontinuity, this can easily get a Character sucker-punched as they return.",
     "Glow": "Pulse",
     "Glow_Text": "A Pulse Glow raises the bar on the Pulse Edge, by reducing the RT of all Actions that take place at the \"Tempo\" time (including the Tempo itself) by the User’s Inertia Score. The Tempo of the Annex has a minimum \"beat\" equal to its GRT.",

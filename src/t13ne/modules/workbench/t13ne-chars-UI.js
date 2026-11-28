@@ -1,8 +1,11 @@
-﻿import T13NE from '/src/t13ne/T13NE.js';
+﻿import T13NE from '../../T13NE.js';
 import UI from './t13ne-UI.js';
 import FacetWebUI from './t13ne-facetweb-UI.js';
 import GeometryUI from './t13ne-geometry-ui.js';
-import { facetBoonsFromStats, calculateSpeciesSize, formatHeightCm, resolveFormation } from '/src/t13ne/procgen/avatar/AvatarFacetBody.js';
+import { facetBoonsFromStats, calculateSpeciesSize, formatHeightCm, resolveFormation, FORMATION_MATERIALS } from '../../procgen/avatar/AvatarFacetBody.js';
+import { BODY_PLANS } from '../../procgen/avatar/BodyPlanSchema.js';
+import { SPECIES_VOICE_PRESETS } from '../audio/VoiceFXChain.js';
+import { T13_SPECIES_CATEGORIES, createSpeciesDescendant, validateSpeciesDescendant } from '../characters/T13SpeciesDescendant.js';
 
 /**
  * T13NE Character UI Module
@@ -164,6 +167,127 @@ class CharacterUI {
             html += `<option value="${name}" ${selected === name ? 'selected' : ''}>${name}</option>`;
         }
         return html;
+    }
+
+    /**
+     * Renders an interactive T13 Species Descendant authoring form (size matrix, voice FX, Formation, bodyPlan).
+     */
+    renderSpeciesForm(species = {}) {
+        const categories = T13_SPECIES_CATEGORIES;
+        const formations = Object.keys(FORMATION_MATERIALS);
+        const bodyPlans = Object.keys(BODY_PLANS);
+        const voicePresets = Object.keys(SPECIES_VOICE_PRESETS);
+
+        const selCat = species.category || 'alien';
+        const selIncarna = species.incarna || 'Nature';
+        const selPlan = String(species.bodyPlan || 'humanoid').toLowerCase();
+        const selVoice = species.voiceProfile?.preset || 'neutral';
+        const baseCm = species.sizeMatrix?.baseHeightCm ?? 170;
+        const heightScale = species.sizeMatrix?.heightScale ?? 1.0;
+        const pitch = species.voiceProfile?.pitchSemitones ?? 0;
+        const formant = species.voiceProfile?.formantShift ?? 0;
+        const annexText = Array.isArray(species.naturalAnnexes)
+            ? species.naturalAnnexes.map(a => `${a.name || 'Natural Trait'}:${a.facet || selIncarna}`).join(', ')
+            : '';
+        const hitchText = Array.isArray(species.naturalHitches)
+            ? species.naturalHitches.map(h => `${h.name || 'Hitch'}:${h.bane ?? 4}`).join(', ')
+            : '';
+
+        return `
+            <div class="t13-species-form" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px;">
+                <label style="display:flex; flex-direction:column; gap:4px;">Species Name
+                    <input type="text" data-sp-field="name" class="t13-input" value="${species.name || 'Chitin Stalker'}" placeholder="Species Name">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Category
+                    <select data-sp-field="category" class="t13-select">
+                        ${categories.map(c => `<option value="${c}" ${selCat === c ? 'selected' : ''}>${c}</option>`).join('')}
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Formation Incarna
+                    <select data-sp-field="incarna" class="t13-select">
+                        ${formations.map(f => `<option value="${f}" ${selIncarna === f ? 'selected' : ''}>${f} (${FORMATION_MATERIALS[f]})</option>`).join('')}
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Body Plan
+                    <select data-sp-field="bodyPlan" class="t13-select">
+                        ${bodyPlans.map(bp => {
+                            const key = bp.toLowerCase();
+                            return `<option value="${key}" ${selPlan === key ? 'selected' : ''}>${bp}</option>`;
+                        }).join('')}
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Voice FX Preset
+                    <select data-sp-field="voicePreset" class="t13-select">
+                        ${voicePresets.map(vp => `<option value="${vp}" ${selVoice === vp ? 'selected' : ''}>${vp}</option>`).join('')}
+                    </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Voice Pitch (semitones)
+                    <input type="number" step="0.5" min="-12" max="12" data-sp-field="pitchSemitones" class="t13-input" value="${pitch}">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Voice Formant Shift
+                    <input type="number" step="0.1" min="-1" max="1" data-sp-field="formantShift" class="t13-input" value="${formant}">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Base Height (cm)
+                    <input type="number" min="20" max="1200" data-sp-field="baseHeightCm" class="t13-input" value="${baseCm}">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Size Scale Multiplier
+                    <input type="number" step="0.1" min="0.2" max="10" data-sp-field="heightScale" class="t13-input" value="${heightScale}">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Natural Annexes (Name:Facet, ...)
+                    <input type="text" data-sp-field="naturalAnnexes" class="t13-input" value="${annexText}" placeholder="Carapace:Burden, Compound Eyes:Wits">
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px;">Natural Hitches (Name:Bane, ...)
+                    <input type="text" data-sp-field="naturalHitches" class="t13-input" value="${hitchText}" placeholder="Cold Torpor:4">
+                </label>
+            </div>
+        `;
+    }
+
+    /**
+     * Reads and validates a Species Descendant form through validateSpeciesDescendant().
+     */
+    readSpeciesForm(rootEl) {
+        if (!rootEl) return { valid: false, errors: ['Missing form container.'], normalized: null };
+        const val = (name) => rootEl.querySelector(`[data-sp-field="${name}"]`)?.value ?? '';
+        const name = String(val('name')).trim();
+        const incarna = String(val('incarna') || 'Nature').trim();
+        const naturalAnnexes = String(val('naturalAnnexes'))
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean)
+            .map(item => {
+                const [aName, aFacet] = item.split(':').map(x => x.trim());
+                return { name: aName, type: 'Skill', facet: aFacet || incarna };
+            });
+        const naturalHitches = String(val('naturalHitches'))
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean)
+            .map(item => {
+                const [hName, hBane] = item.split(':').map(x => x.trim());
+                return { name: hName, facet: incarna, bane: Math.max(1, Number(hBane) || 4) };
+            });
+
+        const draft = createSpeciesDescendant({
+            name,
+            category: String(val('category') || 'custom').trim(),
+            incarna,
+            bodyPlan: String(val('bodyPlan') || 'humanoid').trim(),
+            sizeMatrix: {
+                baseHeightCm: Math.max(20, Number(val('baseHeightCm')) || 170),
+                heightScale: Math.max(0.2, Number(val('heightScale')) || 1),
+                adjustments: []
+            },
+            voiceProfile: {
+                preset: String(val('voicePreset') || 'neutral').trim(),
+                pitchSemitones: Number(val('pitchSemitones')) || 0,
+                formantShift: Number(val('formantShift')) || 0,
+                dryWet: 0.75
+            },
+            naturalAnnexes,
+            naturalHitches
+        });
+        return validateSpeciesDescendant(draft);
     }
 
     getWizardConfig() {
@@ -536,7 +660,7 @@ characterUI.registerSubType('archetype', {
     `
 });
 
-window.CharacterUI = characterUI;
+if (typeof window !== 'undefined') window.CharacterUI = characterUI;
 export default characterUI;
 
 

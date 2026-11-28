@@ -516,6 +516,7 @@ class T13NE_Tests {
         let successLevels = 0;
         let failureLevels = 0;
         let resultType = '';
+        let baseLevel = 1;
 
         if (isPool) {
             // Pool Logic: Each die vs Difficulty
@@ -535,18 +536,21 @@ class T13NE_Tests {
 
             if (passes > 0) {
                 success = true;
+                baseLevel = Math.max(1, passes - 1);
                 successLevels = passes - 1;
                 resultType = (successLevels >= 2) ? 'Superior Success' : (successLevels >= 1 ? 'Complete Success' : 'Moderate Success');
             } else {
                 success = false;
+                baseLevel = Math.max(1, failures);
                 failureLevels = failures;
                 resultType = (failureLevels >= 3) ? 'Serious Failure' : (failureLevels >= 2 ? 'Complete Failure' : 'Moderate Failure');
             }
+            totalScore = Math.max(mainDieScore, ...diceResults.map(res => res.score));
         } else {
             // Single Roll Logic (sums Main, Proficiencies, Descendant, Strain, and Extra Dice)
             totalScore = mainDieScore + profScore + descScore + strainScore + extraScore;
 
-            let baseLevel = 0;
+            baseLevel = 0;
             if (totalScore >= targetDifficulty) {
                 success = true;
                 if (targetDifficulty > 0 && totalScore >= targetDifficulty * 3) { baseLevel = 3; resultType = 'Superior Success'; }
@@ -567,42 +571,59 @@ class T13NE_Tests {
                 else { baseLevel = 1; resultType = 'Moderate Failure'; }
                 failureLevels += baseLevel;
             }
+        }
 
-            // Numerology Check (additive after base SL/FL calculation so it is preserved)
-            if (character?.geometry?.Geo) {
-                let sum = totalScore;
-                while (sum > 13) {
-                    sum = sum.toString().split('').map(Number).reduce((a, b) => a + b, 0);
-                }
-                if (character.geometry.GeoHarmonics) {
-                    if (character.geometry.GeoHarmonics.Perfect === sum) {
-                        successLevels++;
-                        details.push(`Numerology Critical (${sum})`);
-                    } else if (character.geometry.GeoHarmonics.Nemesis === sum) {
-                        failureLevels++;
-                        details.push(`Numerology Fumble (${sum})`);
-                    }
+        // Ending Doubles (11, 22, 33, ..., 133): +1 SL on pass, +1 FL on fail
+        const absScore = Math.abs(Math.trunc(totalScore));
+        if (absScore >= 11 && Math.floor(absScore / 10) % 10 === absScore % 10) {
+            if (success) successLevels++;
+            else failureLevels++;
+            details.push(`Doubles (${totalScore}): +1 ${success ? 'Success' : 'Failure'} Level`);
+        }
+
+        // Numerology Check (Geometry +1 SL, Perfect Critical, Nemesis Fumble +1 FL) - both Single & Pool
+        let critical = null;
+        let fumble = null;
+        if (character?.geometry?.Geo) {
+            let sum = absScore;
+            while (sum > 13) {
+                sum = sum.toString().split('').map(Number).reduce((a, b) => a + b, 0);
+            }
+            const charGeo = character.geometry.Geo.Number ?? character.geometry.Geo.Geometry ?? null;
+            if (charGeo !== null && charGeo === sum) {
+                successLevels++;
+                details.push(`Numerology Geometry Match (${sum})`);
+            }
+            if (character.geometry.GeoHarmonics) {
+                if (character.geometry.GeoHarmonics.Perfect === sum) {
+                    successLevels++;
+                    critical = { triggered: true, source: 'numerology-perfect', facet: facetName };
+                    details.push(`Numerology Perfect Critical (${sum})`);
+                } else if (character.geometry.GeoHarmonics.Nemesis === sum) {
+                    failureLevels++;
+                    fumble = { triggered: true, source: 'numerology-nemesis', facet: facetName };
+                    details.push(`Numerology Nemesis Fumble (${sum})`);
                 }
             }
+        }
 
-            // Apply Crisis Effects
-            if (crisis) {
-                details.push(`Crisis: ${crisis}`);
-                if (success) {
-                    if (crisis === 'Snake Eyes') {
-                        resultType = 'Borderline/Stalemate';
-                        success = true;
-                    } else if (crisis === 'Boxcars') {
-                        failureLevels += baseLevel || 1;
-                        details.push('Reversal of Success (Added Failure Level)');
-                    }
-                } else {
-                    if (crisis === 'Snake Eyes') {
-                        successLevels += baseLevel || 1;
-                        details.push('Reversal of Success (Added Success Level)');
-                    } else if (crisis === 'Boxcars') {
-                        resultType = 'Borderline/Stalemate';
-                    }
+        // Apply Crisis Effects across both Single Roll and Pool
+        if (crisis) {
+            details.push(`Crisis: ${crisis}`);
+            if (success) {
+                if (crisis === 'Snake Eyes') {
+                    resultType = 'Borderline/Stalemate';
+                    success = true;
+                } else if (crisis === 'Boxcars') {
+                    failureLevels += baseLevel || 1;
+                    details.push('Reversal of Success (Added Failure Level)');
+                }
+            } else {
+                if (crisis === 'Snake Eyes') {
+                    successLevels += baseLevel || 1;
+                    details.push('Reversal of Success (Added Success Level)');
+                } else if (crisis === 'Boxcars') {
+                    resultType = 'Borderline/Stalemate';
                 }
             }
         }
@@ -617,6 +638,8 @@ class T13NE_Tests {
             failureLevels: failureLevels,
             resultType: resultType,
             crisis: crisis,
+            critical: critical,
+            fumble: fumble,
             details: details,
             diceResults: diceResults,
             ...(difficultyModifiers ? { difficultyModifiers } : {})

@@ -67,15 +67,17 @@ class AdditiveProcessor extends AudioWorkletProcessor {
     // TODO: When WASM is fully stable in Worklets, call wasmAudio.AdditiveSynth.process(...)
     // For now, we keep the JS loop as a primary/fallback but with optimized access.
 
-    // Generate the signal for the block
+    // Generate the signal for the block with safe single-cycle phase wrapping
+    const invSampleRate = 1 / sampleRate;
     for (let i = 0; i < bufferSize; i++) {
-      const f = freqArray.length > 1 ? freqArray[i] : freqArray[0];
-      const phaseIncrement = (f * this.tableLen) / sampleRate;
+      const f = Math.max(1, Math.min(sampleRate * 0.45, freqArray.length > 1 ? freqArray[i] : freqArray[0]));
+      const phaseIncrement = f * this.tableLen * invSampleRate;
 
       // Wavetable Lookup with Linear Interpolation
-      const i0 = Math.floor(this.phase) % this.tableLen;
+      const safePhase = ((this.phase % this.tableLen) + this.tableLen) % this.tableLen;
+      const i0 = Math.floor(safePhase);
       const i1 = (i0 + 1) % this.tableLen;
-      const frac = this.phase - Math.floor(this.phase);
+      const frac = safePhase - i0;
 
       const sample = this.wavetable[i0] * (1 - frac) + this.wavetable[i1] * frac;
 
@@ -84,7 +86,7 @@ class AdditiveProcessor extends AudioWorkletProcessor {
         output[ch][i] = sample;
       }
 
-      this.phase = (this.phase + phaseIncrement) % this.tableLen;
+      this.phase = (safePhase + phaseIncrement) % this.tableLen;
     }
     return true;
   }

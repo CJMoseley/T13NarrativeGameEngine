@@ -13,14 +13,28 @@ import T13Boons from '../mechanics/t13ne-boon.js';
 import {
     SUIT_ID_BY_NAME,
     SUIT_NAME_BY_ID,
+    doesCardMatchFacetSpec,
+    getFacetCriticalFumble,
     getFacetMeta,
+    resolveActiveFacetForTest,
     resolveCardDrawTest,
     resolveDiceTest,
     resolveValueTest
 } from '../mechanics/T13TestRules.js';
+import {
+    calculateSizeShift,
+    normalizeDescendantData,
+    normalizeLocationData
+} from '../mechanics/T13AnnexRules.js';
+import { createRuleSettings, isRuleEnabled, mergeRuleSettings } from '../mechanics/T13RuleSettings.js';
 import { interpretQuestSpread } from '../mechanics/QuestSpread.js';
-import { classifyHitchTier } from '../mechanics/HitchRules.js';
-import { describeFacetAspect } from '../mechanics/FacetRuleRegistry.js';
+import {
+    calculateHitchCompensation,
+    classifyDescendantHitchTier,
+    classifyHitchTier,
+    validateHitchTierGnarls
+} from '../mechanics/HitchRules.js';
+import { resolveFacetGnarlSync } from '../mechanics/FacetRuleRegistry.js';
 import {
     detectOrdealTricks,
     extractCardComplications,
@@ -35,22 +49,52 @@ import {
 import { suitTheme, sumPips } from './ordeals/t13ne-ordeal-rules.js';
 import { stageDifficultyRatio } from './ordeals/t13ne-stage-difficulty.js';
 
-function resolveGnarlSync(facet, context) {
-    const def = describeFacetAspect(facet, 'Gnarl');
-    switch (facet.FacetName) {
-        case 'Craft':
-            return { kind: 'difficulty', proficiencyId: context.proficiencyId ?? null, score: context.bane, pips: context.marks };
-        case 'Orthodox':
-            return { kind: 'stress', proficiencyId: context.proficiencyId ?? null, amount: context.marks };
-        case 'Burden':
-            return { kind: 'sway-expense', proficiencyId: context.proficiencyId ?? null, amount: context.bane, sway: 'Tao' };
-        case 'Liberty':
-            return { kind: 'negative-bane-die', proficiencyId: context.proficiencyId ?? null, bane: context.bane };
-        case 'Miasma':
-            return { kind: 'toxin-attack', proficiencyId: context.proficiencyId ?? null, basePips: context.bane / 2, unsoakable: true };
-        default:
-            return { ...context, kind: 'adjudication', facet: facet.FacetName, name: def.name, rules: def.rules };
+function resolveGnarlSync(facet, context, { extended = true } = {}) {
+    return resolveFacetGnarlSync(facet, context, { extended });
+}
+
+function resolveEntityTarget(state, payload = {}) {
+    const requestedType = payload.targetType ? String(payload.targetType).toLowerCase() : null;
+    if (requestedType === 'location' || (!payload.characterId && !payload.descendantId && payload.locationId)) {
+        const id = String(payload.targetId ?? payload.locationId ?? '');
+        const entity = state.locations?.[id];
+        if (!entity) throw makeErr('NOT_FOUND', `Location '${id}' not found.`);
+        return { entityType: 'location', id, entity };
     }
+    if (requestedType === 'descendant' || (!payload.characterId && payload.descendantId)) {
+        const id = String(payload.targetId ?? payload.descendantId ?? '');
+        const entity = state.descendants?.[id];
+        if (!entity) throw makeErr('NOT_FOUND', `Descendant '${id}' not found.`);
+        return { entityType: 'descendant', id, entity };
+    }
+    const id = String(payload.targetId ?? payload.characterId ?? '');
+    const entity = state.characters?.[id];
+    if (!entity) throw makeErr('NOT_FOUND', `Character '${id}' not found.`);
+    return { entityType: 'character', id, entity };
+}
+
+function resolveAnnexForTest(character, opts = {}) {
+    if (opts.annex && typeof opts.annex === 'object') return opts.annex;
+    const annexes = Array.isArray(character?.annexes) ? character.annexes : [];
+    if (opts.annexId) {
+        return annexes.find(a => a.id === opts.annexId || a.name === opts.annexId) || null;
+    }
+    if (opts.annexName) {
+        const norm = String(opts.annexName).trim().toLowerCase();
+        return annexes.find(a => String(a.name || '').trim().toLowerCase() === norm) || null;
+    }
+    return null;
+}
+
+function resolveEntitySize(state, entityId) {
+    if (!entityId) return null;
+    const loc = state.locations?.[entityId];
+    if (loc) return Number(loc.size ?? loc.masterAnnex?.size ?? loc.masterAnnex?.boon ?? 10);
+    const desc = state.descendants?.[entityId];
+    if (desc) return Number(desc.size ?? desc.masterAnnex?.size ?? desc.masterAnnex?.boon ?? 1);
+    const ch = state.characters?.[entityId];
+    if (ch) return Number(ch.size ?? 1);
+    return null;
 }
 
 export const WOUND_LEVELS = Object.freeze([
@@ -238,6 +282,15 @@ function makeErr(code, message) {
 export function registerStage2Commands(session) {
     registerStage26Commands(session, { drawFromSessionDeck, ensureSessionDeck });
 
+    session.registerCommand('Session:ConfigureRules', {
+        roles: ['referee', 'system'],
+        handler: ({ state, payload, emit }) => {
+            state.ruleSettings = mergeRuleSettings(state.ruleSettings || createRuleSettings('full'), payload);
+            emit('Session:RulesConfigured', { ruleSettings: clone(state.ruleSettings) }, 'public');
+            return { ruleSettings: clone(state.ruleSettings) };
+        }
+    });
+
     // -------------------------------------------------------------------------
     // 2.1 Executable T13 Tests
     // -------------------------------------------------------------------------
@@ -246,6 +299,7 @@ export function registerStage2Commands(session) {
         handler: ({ session: s, state, actorId, actorRole, payload, emit }) => {
             const testType = String(payload.testType ?? payload.type ?? 'Dice').toLowerCase();
             const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            const rules = state.ruleSettings || createRuleSettings('full');
 
             const character = payload.characterId ? state.characters[payload.characterId] : payload.character;
             if (payload.characterId && !character) {
@@ -256,19 +310,23 @@ export function registerStage2Commands(session) {
             }
 
             const opts = payload.options || payload;
-            const facetName = opts.facet || 'Awe';
-            const boon = opts.boon ?? opts.annex?.boon ?? getFacetBoonOnCharacter(character, facetName);
+            const annex = resolveAnnexForTest(character, opts);
+            const facetName = resolveActiveFacetForTest({ facet: opts.facet || 'Awe', annex });
+            const boon = opts.boon ?? annex?.boon ?? getFacetBoonOnCharacter(character, facetName);
             const rngInt = (min, max) => s.nextInt(min, max);
             let dramaTrigger = null;
 
             let result;
             if (testType === 'dice') {
+                if (!isRuleEnabled(rules, 'diceTests')) {
+                    throw makeErr('RULE_DISABLED', 'Dice Tests are disabled in the current Session rule settings.');
+                }
                 result = resolveDiceTest({
-                    facet: facetName,
+                    facet: opts.facet || facetName,
                     trumpFacet: opts.trumpFacet ?? null,
                     boon,
                     mainDieStr: opts.mainDieStr ?? null,
-                    proficiencies: opts.proficiencies ?? 1,
+                    proficiencies: opts.proficiencies ?? (annex?.proficiencies?.length || 1),
                     descendantBoon: opts.descendant?.masterAnnex?.boon ?? opts.descendantBoon ?? null,
                     descendantDieStr: opts.descendantDieStr ?? null,
                     strainDice: opts.strainDice ?? opts.strain ?? [],
@@ -279,9 +337,14 @@ export function registerStage2Commands(session) {
                     difficultyEffects: opts.difficultyEffects,
                     geometry: opts.geometry ?? character?.geometry ?? null,
                     scoreBonus: opts.scoreBonus ?? 0,
+                    annex,
+                    ruleSettings: rules,
                     rngInt
                 });
             } else if (testType === 'card') {
+                if (!isRuleEnabled(rules, 'cardTests')) {
+                    throw makeErr('RULE_DISABLED', 'Card Draw Tests are disabled in the current Session rule settings.');
+                }
                 let card = opts.card || null;
                 if (!card) {
                     const drawn = drawFromSessionDeck(s, state, 1);
@@ -289,16 +352,18 @@ export function registerStage2Commands(session) {
                     if (card) state.deck.discardPile.push(card);
                 }
                 result = resolveCardDrawTest({
-                    facet: facetName,
+                    facet: opts.facet || facetName,
                     trumpFacet: opts.trumpFacet ?? null,
                     boon,
                     card,
                     difficulty: opts.difficulty ?? 10,
-                    proficiencies: opts.proficiencies ?? [],
+                    proficiencies: opts.proficiencies ?? annex?.proficiencies ?? [],
                     chiSpend: opts.chiSpend ?? 0,
                     stressGain: opts.stressGain ?? 0,
                     strainGain: opts.strainGain ?? 0,
-                    shockGain: opts.shockGain ?? 0
+                    shockGain: opts.shockGain ?? 0,
+                    annex,
+                    ruleSettings: rules
                 });
                 result.complications = extractCardComplications(card);
                 if (character && (opts.chiSpend || opts.stressGain || opts.strainGain || opts.shockGain)) {
@@ -315,7 +380,7 @@ export function registerStage2Commands(session) {
                     character.stressState[key].stress += opts.stressGain || 0;
                     character.stressState[key].strains += opts.strainGain || 0;
                     character.stressState[key].shocks += opts.shockGain || 0;
-                    if (payload.autoAddDramaDie !== false && (opts.stressGain || opts.strainGain || opts.shockGain)) {
+                    if (payload.autoAddDramaDie !== false && isRuleEnabled(rules, 'dramaCards') && (opts.stressGain || opts.strainGain || opts.shockGain)) {
                         dramaTrigger = pushCharacterDramaDie(s, state, {
                             type: 'Character',
                             source: character.name || character.id,
@@ -325,14 +390,18 @@ export function registerStage2Commands(session) {
                     }
                 }
             } else if (testType === 'card-competitive') {
+                if (!isRuleEnabled(rules, 'cardTests')) {
+                    throw makeErr('RULE_DISABLED', 'Card Draw Tests are disabled in the current Session rule settings.');
+                }
                 const rawEntries = Array.isArray(opts.participants) ? opts.participants : [];
                 if (rawEntries.length === 0) {
                     throw makeErr('INVALID_PARTICIPANTS', 'card-competitive requires options.participants.');
                 }
                 const preparedEntries = rawEntries.map(entry => {
                     const eChar = entry.characterId ? state.characters[entry.characterId] : null;
-                    const eFacet = entry.facet || facetName;
-                    const eBoon = entry.boon ?? (eChar ? getFacetBoonOnCharacter(eChar, eFacet) : boon);
+                    const eAnnex = resolveAnnexForTest(eChar, entry);
+                    const eFacet = resolveActiveFacetForTest({ facet: entry.facet || facetName, annex: eAnnex });
+                    const eBoon = entry.boon ?? eAnnex?.boon ?? (eChar ? getFacetBoonOnCharacter(eChar, eFacet) : boon);
                     let eCard = entry.card || null;
                     if (!eCard) {
                         const drawn = drawFromSessionDeck(s, state, 1);
@@ -348,7 +417,9 @@ export function registerStage2Commands(session) {
                         trumpFacet: entry.trumpFacet ?? opts.trumpFacet ?? null,
                         boon: eBoon,
                         card: eCard,
-                        difficulty: entry.difficulty ?? opts.difficulty ?? 10
+                        difficulty: entry.difficulty ?? opts.difficulty ?? 10,
+                        annex: eAnnex,
+                        ruleSettings: rules
                     };
                 });
                 const ranked = resolveCompetitiveCardDrawTest(preparedEntries, {
@@ -361,8 +432,11 @@ export function registerStage2Commands(session) {
                     ranked
                 };
             } else if (testType === 'value') {
+                if (!isRuleEnabled(rules, 'valueTests')) {
+                    throw makeErr('RULE_DISABLED', 'Value Tests are disabled in the current Session rule settings.');
+                }
                 result = resolveValueTest({
-                    facet: facetName,
+                    facet: opts.facet || facetName,
                     opposedFacet: opts.opposedFacet ?? null,
                     boon,
                     scaleModifier: character?.scaleModifier ?? opts.scaleModifier ?? 0,
@@ -372,6 +446,8 @@ export function registerStage2Commands(session) {
                     difficulty: opts.difficulty ?? 0,
                     method: opts.method ?? 'direct',
                     geometry: opts.geometry ?? character?.geometry ?? null,
+                    annex,
+                    ruleSettings: rules,
                     rngInt
                 });
             } else {
@@ -554,12 +630,19 @@ export function registerStage2Commands(session) {
             const participants = {};
             const profCounts = payload.proficiencies || {};
 
+            const rules = state.ruleSettings || createRuleSettings('full');
+            const zeroProfRule = isRuleEnabled(rules, 'ordealZeroProficiencyRule');
+            const sidesMap = payload.sides && typeof payload.sides === 'object' ? payload.sides : {};
+
             for (const pid of participantIds) {
                 const pCount = Math.max(0, Math.trunc(profCounts[pid] ?? 1));
                 let drawCount = 1;
-                if (pCount === 0) drawCount = 1;
-                else if (pCount === 1) drawCount = 1;
-                else {
+                if (pCount === 0) {
+                    const baseDraw = Number(payload.baseZeroProfDraw ?? 1);
+                    drawCount = zeroProfRule ? Math.max(1, Math.floor(baseDraw / 2)) : baseDraw;
+                } else if (pCount === 1) {
+                    drawCount = 1;
+                } else {
                     const dieCount = Math.min(3, pCount - 1);
                     let profScore = 0;
                     for (let i = 0; i < dieCount; i++) profScore += s.rollDie(6);
@@ -568,12 +651,15 @@ export function registerStage2Commands(session) {
                 const initialPool = drawFromSessionDeck(s, state, drawCount);
                 participants[pid] = {
                     actorId: pid,
+                    side: String(sidesMap[pid] || 'players'),
                     proficiencyCount: pCount,
+                    drawCount,
                     ordealPool: initialPool,
                     rt: 0,
                     grt: 0,
                     stageIndex: 0,
-                    hasHalfCard: pCount === 0
+                    hasHalfCard: pCount === 0,
+                    phaseRestriction: (zeroProfRule && pCount === 0) ? 1 : null
                 };
             }
 
@@ -603,7 +689,10 @@ export function registerStage2Commands(session) {
                 roundComplete: false,
                 stages,
                 wildPool,
-                participants
+                participants,
+                tideOfBattle: isRuleEnabled(rules, 'ordealTideOfBattle')
+                    ? { tally: 0, winnerSide: null, roundScores: {}, roundWinners: [] }
+                    : null
             };
 
             state.table.activeOrdeal = ordeal;
@@ -684,7 +773,11 @@ export function registerStage2Commands(session) {
                 throw makeErr('NOT_PARTICIPANT', `'${participantId}' is not a participant in the active Ordeal.`);
             }
 
+            const rules = state.ruleSettings || createRuleSettings('full');
             const actionType = payload.actionType || 'full';
+            if (isRuleEnabled(rules, 'ordealZeroProficiencyRule') && participant.phaseRestriction === 1 && ordeal.phaseNumber > 1) {
+                throw makeErr('ZERO_PROFICIENCY_PHASE_RESTRICTED', `Participant '${participantId}' has 0 Proficiencies and may only play in Phase 1.`);
+            }
             if (participant.grt > 0 && !payload.spendStrain) {
                 throw makeErr('IN_GRT', `Participant '${participantId}' has ${participant.grt} GRT remaining.`);
             }
@@ -692,7 +785,10 @@ export function registerStage2Commands(session) {
             ensureSessionDeck(s, state);
             let drawn = [];
             if (actionType === 'full' || actionType === 'half-wait') {
-                const drawCount = actionType === 'half-wait' ? Math.max(1, Math.trunc(payload.drawCount ?? 1)) : Math.max(0, Math.trunc(payload.drawCount ?? 1));
+                const rawDraw = actionType === 'half-wait' ? Math.max(1, Math.trunc(payload.drawCount ?? 1)) : Math.max(0, Math.trunc(payload.drawCount ?? 1));
+                const drawCount = (isRuleEnabled(rules, 'ordealZeroProficiencyRule') && participant.hasHalfCard && rawDraw > 1)
+                    ? Math.max(1, Math.floor(rawDraw / 2))
+                    : rawDraw;
                 if (drawCount > 0) {
                     drawn = drawFromSessionDeck(s, state, drawCount);
                     participant.ordealPool.push(...drawn);
@@ -823,11 +919,56 @@ export function registerStage2Commands(session) {
             }
 
             let totalPips = sumPips(allPlayed);
-            if (payload.trumpSuit) {
+            if (payload.trumpSuit && isRuleEnabled(rules, 'cardSuitAlignment')) {
                 const tId = SUIT_ID_BY_NAME[String(payload.trumpSuit)] ?? 0;
                 for (const c of allPlayed) {
                     const cId = c.suitId ?? SUIT_ID_BY_NAME[String(c.suit)] ?? 0;
                     if (cId === tId || cId === 0) totalPips += 2;
+                }
+            }
+
+            // Facet / Annex Critical & Fumble card detection on played cards
+            const targetCharForCrit = payload.characterId
+                ? state.characters[payload.characterId]
+                : Object.values(state.characters || {}).find(c => c.ownerActorId === participantId);
+            const activeAnnex = resolveAnnexForTest(targetCharForCrit, payload);
+            const critFacet = resolveActiveFacetForTest({ facet: payload.facet || payload.trumpFacet || 'Trial', annex: activeAnnex });
+            const facetSpec = getFacetCriticalFumble(critFacet);
+            const criticals = [];
+            const fumbles = [];
+            if (facetSpec) {
+                for (const c of allPlayed) {
+                    if (isRuleEnabled(rules, 'cardCriticals') && doesCardMatchFacetSpec(c, facetSpec.critical)) {
+                        criticals.push({
+                            cardId: c.id ?? null,
+                            facet: facetSpec.facet,
+                            name: facetSpec.critical.name,
+                            cardLabel: facetSpec.critical.cardLabel,
+                            text: facetSpec.critical.text
+                        });
+                    }
+                    if (isRuleEnabled(rules, 'cardFumbles') && doesCardMatchFacetSpec(c, facetSpec.fumble)) {
+                        fumbles.push({
+                            cardId: c.id ?? null,
+                            facet: facetSpec.facet,
+                            name: facetSpec.fumble.name,
+                            cardLabel: facetSpec.fumble.cardLabel,
+                            text: facetSpec.fumble.text
+                        });
+                    }
+                }
+            }
+
+            // Size Shift between differing entity sizes (docs/rules/Wounds.md:224-256)
+            let sizeShift = null;
+            if (isRuleEnabled(rules, 'descendantSizeShift')) {
+                const aSize = payload.attackerSize ?? resolveEntitySize(state, payload.attackerId ?? payload.characterId) ?? null;
+                const tSize = payload.targetSize ?? resolveEntitySize(state, payload.targetId ?? payload.targetLocationId ?? payload.targetDescendantId) ?? null;
+                if (aSize !== null && tSize !== null) {
+                    sizeShift = calculateSizeShift(aSize, tSize);
+                    if (sizeShift.pipShift !== 0) {
+                        totalPips = Math.max(0, totalPips + sizeShift.pipShift);
+                    }
                 }
             }
 
@@ -853,15 +994,18 @@ export function registerStage2Commands(session) {
                 if (obs && actionPips >= obs.difficulty) obs.resolved = true;
             }
 
+            if (ordeal.tideOfBattle && isRuleEnabled(rules, 'ordealTideOfBattle')) {
+                const side = String(payload.side || participant.side || 'players');
+                ordeal.tideOfBattle.roundScores[side] = (ordeal.tideOfBattle.roundScores[side] || 0) + actionPips;
+            }
+
             if (actionType === 'full') {
                 participant.rt += Math.max(0, Math.trunc(payload.actionRt ?? 0));
                 const extraCards = Math.max(0, played.length - 1);
                 participant.grt += Math.max(0, Math.trunc(payload.actionGrt ?? extraCards));
             }
 
-            const targetChar = payload.characterId
-                ? state.characters[payload.characterId]
-                : Object.values(state.characters || {}).find(c => c.ownerActorId === participantId);
+            const targetChar = targetCharForCrit;
 
             let wyrdTarotTriggered = null;
             if (payload.autoTriggerWyrdTarot !== false) {
@@ -899,6 +1043,9 @@ export function registerStage2Commands(session) {
                 wildPoolTrickValid: trickInfo.wildPoolTrickValid,
                 narrativeTrickResult,
                 wyrdTarotTriggered,
+                criticals,
+                fumbles,
+                sizeShift,
                 poolLimit,
                 trimmedCount,
                 roundComplete: ordeal.roundComplete,
@@ -915,6 +1062,9 @@ export function registerStage2Commands(session) {
                 wildPoolTrickValid: trickInfo.wildPoolTrickValid,
                 narrativeTrickResult,
                 wyrdTarotTriggered,
+                criticals,
+                fumbles,
+                sizeShift,
                 poolLimit,
                 trimmedCount,
                 roundComplete: ordeal.roundComplete,
@@ -943,13 +1093,29 @@ export function registerStage2Commands(session) {
         handler: ({ session: s, state, payload, emit }) => {
             const ordeal = state.table?.activeOrdeal;
             if (!ordeal || ordeal.status !== 'Active') throw makeErr('NO_ACTIVE_ORDEAL', 'No active Ordeal.');
+            const rules = state.ruleSettings || createRuleSettings('full');
 
             ensureSessionDeck(s, state);
             if (ordeal.wildPool.length > 0) {
                 state.deck.discardPile.push(...ordeal.wildPool.splice(0, ordeal.wildPool.length));
             }
 
-            // Reduce each Ordeal Pool (Score/Reduced Boon of pool size) and clear RT/GRT chips
+            // Record Tide of Battle for the completed round (docs/rules/Ordeals.md:135-168)
+            let roundWinner = null;
+            if (ordeal.tideOfBattle && isRuleEnabled(rules, 'ordealTideOfBattle')) {
+                const scores = ordeal.tideOfBattle.roundScores || {};
+                const entries = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+                if (entries.length > 0 && entries[0][1] > (entries[1]?.[1] ?? -1)) {
+                    roundWinner = entries[0][0];
+                    ordeal.tideOfBattle.roundWinners.push({ round: ordeal.roundNumber, winner: roundWinner, scores: { ...scores } });
+                    ordeal.tideOfBattle.tally += roundWinner === 'players' ? 1 : -1;
+                    ordeal.tideOfBattle.winnerSide = ordeal.tideOfBattle.tally > 0 ? 'players' : (ordeal.tideOfBattle.tally < 0 ? 'opposition' : 'tied');
+                }
+                ordeal.tideOfBattle.roundScores = {};
+            }
+
+            // Reduce each Ordeal Pool (Score/Reduced Boon of pool size), clear RT/GRT, and optionally draw next-round cards
+            const roundDraws = {};
             for (const [pid, p] of Object.entries(ordeal.participants)) {
                 p.rt = 0;
                 p.grt = 0;
@@ -959,10 +1125,32 @@ export function registerStage2Commands(session) {
                     const discarded = p.ordealPool.splice(keepCount);
                     if (discarded.length) state.deck.discardPile.push(...discarded);
                 }
+                if (isRuleEnabled(rules, 'ordealRoundDraw') && payload.drawNextRoundCards !== false) {
+                    const pCount = Math.max(0, Math.trunc(p.proficiencyCount ?? 1));
+                    let drawCount = 1;
+                    if (pCount >= 2) {
+                        const dieCount = Math.min(3, pCount - 1);
+                        let profScore = 0;
+                        for (let i = 0; i < dieCount; i++) profScore += s.rollDie(6);
+                        drawCount = profScore <= 1 ? 1 : Math.max(1, Number(T13Boons.getBoonReduced(profScore)) || 1);
+                    }
+                    const nextCards = drawFromSessionDeck(s, state, drawCount);
+                    p.ordealPool.push(...nextCards);
+                    roundDraws[pid] = nextCards.length;
+                }
                 // Apply Fresh -> Untreated transition to participant's characters at end of Round (docs/rules/Wounds.md)
                 for (const char of Object.values(state.characters)) {
                     if (char.ownerActorId === pid && Array.isArray(char.wounds)) {
                         for (const w of char.wounds) {
+                            if (w.freshness === 'Fresh') w.freshness = 'Untreated';
+                        }
+                    }
+                }
+            }
+            for (const col of [state.descendants, state.locations]) {
+                for (const entity of Object.values(col || {})) {
+                    if (Array.isArray(entity.wounds)) {
+                        for (const w of entity.wounds) {
                             if (w.freshness === 'Fresh') w.freshness = 'Untreated';
                         }
                     }
@@ -980,9 +1168,18 @@ export function registerStage2Commands(session) {
             emit('Ordeal:RoundAdvanced', {
                 roundNumber: ordeal.roundNumber,
                 wildPool: clone(ordeal.wildPool),
-                currentStageIndex: ordeal.currentStageIndex
+                currentStageIndex: ordeal.currentStageIndex,
+                roundDraws,
+                roundWinner,
+                tideOfBattle: clone(ordeal.tideOfBattle)
             }, 'public');
-            return { roundNumber: ordeal.roundNumber, wildPoolCount: ordeal.wildPool.length };
+            return {
+                roundNumber: ordeal.roundNumber,
+                wildPoolCount: ordeal.wildPool.length,
+                roundDraws,
+                roundWinner,
+                tideOfBattle: clone(ordeal.tideOfBattle)
+            };
         }
     });
 
@@ -1166,19 +1363,159 @@ export function registerStage2Commands(session) {
         }
     });
 
+    // -------------------------------------------------------------------------
+    // 2.5 Authoritative Descendants & Locations
+    // -------------------------------------------------------------------------
+    session.registerCommand('Descendant:Register', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const raw = clone(payload.descendant ?? payload);
+            if (!raw || typeof raw !== 'object' || !raw.id) {
+                throw makeErr('INVALID_DESCENDANT', 'Descendant:Register requires a descendant with an id.');
+            }
+            const desc = normalizeDescendantData(raw);
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            desc.ownerActorId = isAuthority && (raw.ownerActorId || raw.ownerId)
+                ? String(raw.ownerActorId || raw.ownerId)
+                : actorId;
+            if (!state.descendants) state.descendants = {};
+            state.descendants[desc.id] = desc;
+            emit('Descendant:Registered', { descendant: clone(desc) }, 'public');
+            return { descendant: clone(desc) };
+        }
+    });
+
+    session.registerCommand('Descendant:Update', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const descId = String(payload.descendantId ?? payload.id ?? '');
+            const existing = state.descendants?.[descId];
+            if (!existing) throw makeErr('NOT_FOUND', `Descendant '${descId}' not found.`);
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            if (!isAuthority && existing.ownerActorId && existing.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own descendant '${descId}'.`);
+            }
+            const patch = clone(payload.patch ?? payload.updates ?? {});
+            const updated = { ...existing, ...patch, id: existing.id };
+            state.descendants[descId] = updated;
+            emit('Descendant:Updated', { descendantId: descId, descendant: clone(updated) }, 'public');
+            return { descendant: clone(updated) };
+        }
+    });
+
+    session.registerCommand('Descendant:Attach', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const descId = String(payload.descendantId ?? '');
+            const desc = state.descendants?.[descId];
+            if (!desc) throw makeErr('NOT_FOUND', `Descendant '${descId}' not found.`);
+            const targetType = String(payload.targetType || 'character').toLowerCase();
+            const targetId = String(payload.targetId ?? payload.characterId ?? payload.locationId ?? '');
+            const target = targetType === 'location'
+                ? state.locations?.[targetId]
+                : (targetType === 'descendant' ? state.descendants?.[targetId] : state.characters?.[targetId]);
+            if (!target) throw makeErr('NOT_FOUND', `Target ${targetType} '${targetId}' not found.`);
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            if (!isAuthority && desc.ownerActorId && desc.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own descendant '${descId}'.`);
+            }
+            desc.ownerId = targetId;
+            if (!Array.isArray(target.descendants)) target.descendants = [];
+            if (!target.descendants.some(d => (typeof d === 'string' ? d === descId : d?.id === descId))) {
+                target.descendants.push({ id: desc.id, name: desc.name, descendantType: desc.descendantType, incarna: desc.incarna, size: desc.size });
+            }
+            emit('Descendant:Attached', { descendantId: descId, targetType, targetId }, 'public');
+            return { descendantId: descId, targetType, targetId };
+        }
+    });
+
+    session.registerCommand('Location:Register', {
+        roles: ['referee', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const raw = clone(payload.location ?? payload);
+            if (!raw || typeof raw !== 'object' || !raw.id) {
+                throw makeErr('INVALID_LOCATION', 'Location:Register requires a location with an id.');
+            }
+            const loc = normalizeLocationData(raw);
+            if (!state.locations) state.locations = {};
+            state.locations[loc.id] = loc;
+            emit('Location:Registered', { location: clone(loc) }, 'public');
+            return { location: clone(loc) };
+        }
+    });
+
+    session.registerCommand('Location:Update', {
+        roles: ['referee', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const locId = String(payload.locationId ?? payload.id ?? '');
+            const existing = state.locations?.[locId];
+            if (!existing) throw makeErr('NOT_FOUND', `Location '${locId}' not found.`);
+            const patch = clone(payload.patch ?? payload.updates ?? {});
+            const updated = normalizeLocationData({ ...existing, ...patch, id: existing.id });
+            state.locations[locId] = updated;
+            emit('Location:Updated', { locationId: locId, location: clone(updated) }, 'public');
+            return { location: clone(updated) };
+        }
+    });
+
+    session.registerCommand('Location:SetActive', {
+        roles: ['referee', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const locId = String(payload.locationId ?? payload.id ?? '');
+            const loc = state.locations?.[locId];
+            if (!loc) throw makeErr('NOT_FOUND', `Location '${locId}' not found.`);
+            if (!state.table || typeof state.table !== 'object') state.table = {};
+            state.table.activeLocationId = locId;
+            if (!state.table.board) state.table.board = {};
+            if (payload.applyScene !== false) {
+                state.table.board.terrainType = loc.terrainType;
+                if (loc.sceneDefinition?.boardConfig) {
+                    Object.assign(state.table.board, clone(loc.sceneDefinition.boardConfig));
+                }
+                if (Array.isArray(loc.sceneDefinition?.zones) && payload.syncZones !== false) {
+                    if (!state.table.zones) state.table.zones = {};
+                    for (const z of loc.sceneDefinition.zones) {
+                        if (z?.id) state.table.zones[z.id] = clone(z);
+                    }
+                }
+            }
+            emit('Location:Activated', { locationId: locId, location: clone(loc), board: clone(state.table.board) }, 'public');
+            return { activeLocationId: locId, location: clone(loc), board: clone(state.table.board) };
+        }
+    });
+
     session.registerCommand('Hitch:Evaluate', {
         roles: ['referee', 'system'],
         handler: ({ state, payload, emit }) => {
-            const character = state.characters[String(payload.characterId ?? '')];
-            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            const rules = state.ruleSettings || createRuleSettings('full');
+            if (!isRuleEnabled(rules, 'hitches')) {
+                throw makeErr('RULE_DISABLED', 'Hitches are disabled in the current Session rule settings.');
+            }
+            const { entityType, id: targetId, entity } = resolveEntityTarget(state, payload);
 
             const bane = Number(payload.bane);
             const facetName = String(payload.facet ?? 'Trial');
             const facetMeta = getFacetMeta(facetName);
-            const facetBoon = payload.facetBoon !== undefined ? Number(payload.facetBoon) : getFacetBoonOnCharacter(character, facetName);
-            const tier = classifyHitchTier(bane, facetBoon);
+            const ownerChar = entityType === 'character'
+                ? entity
+                : (entity.ownerId && state.characters?.[entity.ownerId] ? state.characters[entity.ownerId] : null);
+            const facetBoon = payload.facetBoon !== undefined
+                ? Number(payload.facetBoon)
+                : (ownerChar ? getFacetBoonOnCharacter(ownerChar, facetName) : 13);
+
+            const tier = entityType === 'character'
+                ? classifyHitchTier(bane, facetBoon)
+                : classifyDescendantHitchTier(bane, facetBoon);
             const marks = Number(T13Boons.getBoonReduced(bane));
             const ruins = Number(T13Boons.getBoonDraw(bane));
+
+            const gnarlFacets = Array.isArray(payload.gnarlFacets) ? payload.gnarlFacets : [];
+            if (isRuleEnabled(rules, 'hitchTierLimits')) {
+                const gnarlCheck = validateHitchTierGnarls(tier, gnarlFacets);
+                if (!gnarlCheck.valid) {
+                    throw makeErr('HITCH_GNARL_LIMIT_EXCEEDED', `Hitch tier '${tier}' permits at most ${gnarlCheck.cap} Gnarl(s) (received ${gnarlCheck.count}).`);
+                }
+            }
 
             const triggers = Array.isArray(payload.triggers) ? payload.triggers : [];
             const observed = Array.isArray(payload.observedTriggers) ? payload.observedTriggers : [];
@@ -1187,54 +1524,170 @@ export function registerStage2Commands(session) {
                 : triggers.some(t => observed.includes(t));
 
             const effects = [];
-            if (triggered && Array.isArray(payload.gnarlFacets)) {
-                for (const gf of payload.gnarlFacets) {
+            if (triggered && gnarlFacets.length) {
+                for (const gf of gnarlFacets) {
                     const gMeta = getFacetMeta(gf);
                     if (gMeta) {
-                        effects.push(resolveGnarlSync(gMeta, { bane, marks, ruins, proficiencyId: payload.proficiencyId ?? null }));
+                        effects.push(resolveGnarlSync(gMeta, { bane, marks, ruins, proficiencyId: payload.proficiencyId ?? null }, { extended: true }));
                     }
+                }
+            }
+
+            let compensation = null;
+            if (triggered && isRuleEnabled(rules, 'hitchCompensation')) {
+                const compCharType = payload.charType || ownerChar?.charType || 'Hero';
+                compensation = calculateHitchCompensation({ charType: compCharType, tier, bane, marks, ruins });
+                if (ownerChar) {
+                    const sway = ensureCharacterSway(ownerChar);
+                    if (compensation.chi > 0) sway.Chi = (sway.Chi || 0) + compensation.chi;
+                    if (compensation.twists > 0) sway.Twists = (sway.Twists || 0) + compensation.twists;
+                    if (compensation.yarn > 0) sway.Yarn = (sway.Yarn || 0) + compensation.yarn;
                 }
             }
 
             const record = {
                 id: String(payload.hitchId ?? `hitch-${facetName.toLowerCase()}-${bane}`),
+                targetType: entityType,
+                targetId,
                 facet: facetMeta?.FacetName || facetName,
                 bane,
                 marks,
                 ruins,
                 tier,
                 triggered,
-                effects
+                gnarls: gnarlFacets.map(gf => getFacetMeta(gf)?.FacetName || String(gf)),
+                effects,
+                compensation,
+                costReduction: entityType !== 'character' ? bane : 0
             };
 
-            if (!Array.isArray(character.hitches)) character.hitches = [];
-            const existingIdx = character.hitches.findIndex(h => h.id === record.id);
-            if (existingIdx !== -1) character.hitches[existingIdx] = record;
-            else character.hitches.push(record);
+            if (!Array.isArray(entity.hitches)) entity.hitches = [];
+            const existingIdx = entity.hitches.findIndex(h => h.id === record.id);
+            if (existingIdx !== -1) entity.hitches[existingIdx] = record;
+            else entity.hitches.push(record);
 
-            emit('Hitch:Evaluated', { characterId: character.id, hitch: record }, 'public');
+            emit('Hitch:Evaluated', {
+                characterId: entityType === 'character' ? targetId : null,
+                targetType: entityType,
+                targetId,
+                hitch: record,
+                compensation
+            }, 'public');
             return record;
+        }
+    });
+
+    session.registerCommand('Hitch:Revolve', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const { entityType, id: targetId, entity } = resolveEntityTarget(state, payload);
+            const hitchId = String(payload.hitchId ?? '');
+            const hitch = (entity.hitches || []).find(h => h.id === hitchId);
+            if (!hitch) throw makeErr('NOT_FOUND', `Hitch '${hitchId}' not found on ${entityType} '${targetId}'.`);
+            if (hitch.resolved || hitch.tier === 'Resolved') {
+                throw makeErr('HITCH_ALREADY_RESOLVED', `Hitch '${hitchId}' is already Resolved.`);
+            }
+            const delta = Math.max(1, Math.trunc(payload.baneDelta ?? 1));
+            hitch.bane = (Number(hitch.bane) || 0) + delta;
+            hitch.marks = Number(T13Boons.getBoonReduced(hitch.bane));
+            hitch.ruins = Number(T13Boons.getBoonDraw(hitch.bane));
+            const ownerChar = entityType === 'character' ? entity : (entity.ownerId ? state.characters?.[entity.ownerId] : null);
+            const facetBoon = ownerChar ? getFacetBoonOnCharacter(ownerChar, hitch.facet) : 13;
+            hitch.tier = entityType === 'character'
+                ? classifyHitchTier(hitch.bane, facetBoon)
+                : classifyDescendantHitchTier(hitch.bane, facetBoon);
+            hitch.revolutions = (hitch.revolutions || 0) + 1;
+
+            emit('Hitch:Revolved', { targetType: entityType, targetId, hitch: clone(hitch) }, 'public');
+            return clone(hitch);
+        }
+    });
+
+    session.registerCommand('Hitch:Resolve', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const { entityType, id: targetId, entity } = resolveEntityTarget(state, payload);
+            const hitchId = String(payload.hitchId ?? '');
+            const hitch = (entity.hitches || []).find(h => h.id === hitchId);
+            if (!hitch) throw makeErr('NOT_FOUND', `Hitch '${hitchId}' not found on ${entityType} '${targetId}'.`);
+
+            const prevTier = hitch.tier;
+            const prevBane = Number(hitch.bane) || 1;
+            const resolvedAs = String(payload.resolvedAs || 'Edge'); // Persona | Core | Edge | Monster
+            hitch.tier = 'Resolved';
+            hitch.resolved = true;
+            hitch.resolvedAs = resolvedAs;
+            hitch.triggered = false;
+
+            // Woes that are Resolved with excess Bane can leave behind a smaller Quirk
+            let lingeringQuirk = null;
+            if (prevTier === 'Woe' && prevBane > 1 && payload.carryExcess !== false) {
+                const leftoverBane = Math.max(1, Math.trunc(payload.leftoverBane ?? Math.floor(prevBane / 2)));
+                lingeringQuirk = {
+                    id: `${hitch.id}-aftermath`,
+                    targetType: entityType,
+                    targetId,
+                    facet: hitch.facet,
+                    bane: leftoverBane,
+                    marks: Number(T13Boons.getBoonReduced(leftoverBane)),
+                    ruins: Number(T13Boons.getBoonDraw(leftoverBane)),
+                    tier: 'Quirk',
+                    triggered: false,
+                    gnarls: [],
+                    effects: []
+                };
+                entity.hitches.push(lingeringQuirk);
+            }
+
+            emit('Hitch:Resolved', {
+                targetType: entityType,
+                targetId,
+                hitch: clone(hitch),
+                resolvedAs,
+                lingeringQuirk: clone(lingeringQuirk)
+            }, 'public');
+            return { hitch: clone(hitch), resolvedAs, lingeringQuirk: clone(lingeringQuirk) };
         }
     });
 
     session.registerCommand('Wound:Apply', {
         roles: ['referee', 'system'],
         handler: ({ session: s, state, payload, emit }) => {
-            const character = state.characters[String(payload.characterId ?? '')];
-            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            const rules = state.ruleSettings || createRuleSettings('full');
+            const { entityType, id: targetId, entity } = resolveEntityTarget(state, payload);
 
             const stakes = payload.stakes || state.table?.activeOrdeal?.stakes || 'High';
             const bonusRoll = stakes === 'Soul' ? s.rollDie(6) : 0;
+
+            let sizeShift = null;
+            let adjustedCards = Array.isArray(payload.cards) ? clone(payload.cards) : [];
+            let adjustedTotalPips = payload.totalPips ?? null;
+            if (isRuleEnabled(rules, 'descendantSizeShift')) {
+                const aSize = payload.attackerSize ?? resolveEntitySize(state, payload.attackerId) ?? null;
+                const tSize = payload.targetSize ?? resolveEntitySize(state, targetId) ?? null;
+                if (aSize !== null && tSize !== null && aSize !== tSize) {
+                    sizeShift = calculateSizeShift(aSize, tSize);
+                    if (adjustedTotalPips !== null) {
+                        adjustedTotalPips = Math.max(0, Number(adjustedTotalPips) + sizeShift.pipShift);
+                    } else if (adjustedCards.length > 0) {
+                        const baseSum = adjustedCards.reduce((sum, c) => sum + (parseInt(c.pips ?? c.Pips ?? 0, 10) || 0), 0);
+                        adjustedTotalPips = Math.max(0, baseSum + sizeShift.pipShift);
+                    }
+                }
+            }
+
             const summary = summonWoundForStakes({
                 stakes,
-                cards: payload.cards || [],
-                totalPips: payload.totalPips ?? null,
+                cards: adjustedCards,
+                totalPips: adjustedTotalPips,
                 limitPips: payload.limitPips ?? null,
                 bonusDieRoll: bonusRoll
             });
 
             const wound = {
                 id: String(payload.woundId ?? `wound-${s.revision + 1}`),
+                targetType: entityType,
+                targetId,
                 level: payload.overrideLevel ?? summary.level,
                 name: WOUND_LEVELS[payload.overrideLevel ?? summary.level]?.name || summary.name,
                 pips: summary.pips,
@@ -1242,12 +1695,18 @@ export function registerStage2Commands(session) {
                 stakes: summary.stakes,
                 freshness: 'Fresh',
                 damageType: payload.damageType || 'Physical',
-                targetSlot: payload.targetSlot || null
+                targetSlot: payload.targetSlot || null,
+                ...(sizeShift ? { sizeShift } : {})
             };
-            if (!Array.isArray(character.wounds)) character.wounds = [];
-            character.wounds.push(wound);
+            if (!Array.isArray(entity.wounds)) entity.wounds = [];
+            entity.wounds.push(wound);
 
-            emit('Wound:Applied', { characterId: character.id, wound }, 'public');
+            emit('Wound:Applied', {
+                characterId: entityType === 'character' ? targetId : null,
+                targetType: entityType,
+                targetId,
+                wound
+            }, 'public');
             return wound;
         }
     });
@@ -1255,22 +1714,25 @@ export function registerStage2Commands(session) {
     session.registerCommand('Wound:UpdateState', {
         roles: ['referee', 'system'],
         handler: ({ state, payload, emit }) => {
-            const character = state.characters[String(payload.characterId ?? '')];
-            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
-            if (!Array.isArray(character.wounds)) throw makeErr('NOT_FOUND', 'Character has no wounds.');
+            const { entityType, id: targetId, entity } = resolveEntityTarget(state, payload);
+            if (!Array.isArray(entity.wounds)) throw makeErr('NOT_FOUND', `${entityType} '${targetId}' has no wounds.`);
 
-            const idx = character.wounds.findIndex(w => w.id === payload.woundId);
+            const idx = entity.wounds.findIndex(w => w.id === payload.woundId);
             if (idx === -1) throw makeErr('NOT_FOUND', `Wound '${payload.woundId}' not found.`);
 
-            const wound = character.wounds[idx];
+            const wound = entity.wounds[idx];
+            const payerChar = entityType === 'character'
+                ? entity
+                : (payload.payerCharacterId ? state.characters?.[payload.payerCharacterId] : (entity.ownerId ? state.characters?.[entity.ownerId] : null));
             if (payload.spendChiToReduce) {
                 const cost = WOUND_LEVELS[wound.level]?.chiReduceCost || 0;
-                const sway = ensureCharacterSway(character);
+                const swayTarget = payerChar || entity;
+                const sway = ensureCharacterSway(swayTarget);
                 if ((sway.Chi || 0) < cost) throw makeErr('INSUFFICIENT_SWAY', `Need ${cost} Chi to reduce ${wound.name} Wound.`);
                 sway.Chi -= cost;
                 if (wound.level <= 1) {
-                    character.wounds.splice(idx, 1);
-                    emit('Wound:Removed', { characterId: character.id, woundId: wound.id, chiSpent: cost }, 'public');
+                    entity.wounds.splice(idx, 1);
+                    emit('Wound:Removed', { characterId: entityType === 'character' ? targetId : null, targetType: entityType, targetId, woundId: wound.id, chiSpent: cost }, 'public');
                     return { removed: true, woundId: wound.id, chiSpent: cost };
                 }
                 wound.level -= 1;
@@ -1278,8 +1740,8 @@ export function registerStage2Commands(session) {
             }
 
             if (payload.action === 'remove') {
-                character.wounds.splice(idx, 1);
-                emit('Wound:Removed', { characterId: character.id, woundId: wound.id }, 'public');
+                entity.wounds.splice(idx, 1);
+                emit('Wound:Removed', { characterId: entityType === 'character' ? targetId : null, targetType: entityType, targetId, woundId: wound.id }, 'public');
                 return { removed: true, woundId: wound.id };
             }
 
@@ -1294,7 +1756,7 @@ export function registerStage2Commands(session) {
                 wound.name = WOUND_LEVELS[wound.level].name;
             }
 
-            emit('Wound:Updated', { characterId: character.id, wound: clone(wound) }, 'public');
+            emit('Wound:Updated', { characterId: entityType === 'character' ? targetId : null, targetType: entityType, targetId, wound: clone(wound) }, 'public');
             return clone(wound);
         }
     });

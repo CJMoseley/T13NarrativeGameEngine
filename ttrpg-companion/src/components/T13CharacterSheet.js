@@ -333,53 +333,128 @@ export class T13CharacterSheet extends BaseElement {
             .join(' • ');
 
         const style = SafeDOM.el('style', {}, `
-            :host { display: block; font-family: 'Inter', sans-serif; color: #1e293b; line-height: 1.5; }
-            .sheet-container { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
-            .header { background: #f8fafc; padding: 24px; border-bottom: 1px solid #e2e8f0; }
-            .name-row { display: flex; justify-content: space-between; align-items: baseline; }
-            .name { font-size: 2rem; font-weight: 800; margin: 0; color: #0f172a; text-transform: uppercase; letter-spacing: -0.025em; }
-            .type-badge { font-size: 0.75rem; font-weight: 700; background: #3b82f6; color: #fff; padding: 4px 12px; border-radius: 4px; text-transform: uppercase; }
-            .meta-row { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 12px; }
-            .hexagram, .significator { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: 0.9rem; font-weight: 600; }
+            :host { display: block; font-family: 'Jura', 'Trebuchet MS', sans-serif; color: #f3ecd8; line-height: 1.5; }
+            .sheet-container {
+                background: linear-gradient(170deg, rgba(20, 14, 48, 0.96) 0%, rgba(9, 6, 22, 0.98) 100%);
+                border: 4px double rgba(216, 178, 54, 0.52);
+                border-radius: 10px;
+                overflow: hidden;
+                box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+            }
+            .header {
+                background:
+                    linear-gradient(135deg, rgba(216, 178, 54, 0.14), rgba(22, 22, 66, 0.85)),
+                    url('/media/images/background-swirl1.png') center/cover no-repeat;
+                padding: 22px 24px;
+                border-bottom: 3px double rgba(216, 178, 54, 0.45);
+            }
+            .name-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+            .name {
+                font-family: 'Cinzel', 'Jura', Georgia, serif;
+                font-size: 1.95rem; font-weight: 800; margin: 0; color: #f2cf66;
+                font-variant: small-caps; letter-spacing: 2px;
+                text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+            }
+            .type-badge {
+                font-family: 'Cinzel', 'Jura', serif;
+                font-size: 0.74rem; font-weight: 700;
+                background: linear-gradient(180deg, rgba(56, 232, 255, 0.22), rgba(22, 22, 66, 0.92));
+                color: #38e8ff; border: 1px solid rgba(56, 232, 255, 0.55);
+                padding: 4px 12px; border-radius: 4px; font-variant: small-caps; letter-spacing: 1px;
+            }
+            .meta-row { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 10px; }
+            .hexagram, .significator { display: flex; align-items: center; gap: 8px; color: #dcdcf4; font-size: 0.9rem; font-weight: 600; }
 
-            .section { padding: 24px; border-bottom: 1px solid #f1f5f9; }
-            .section-title { font-size: 0.875rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px; border-left: 4px solid #3b82f6; padding-left: 12px; }
+            .section { padding: 20px 24px; border-bottom: 1px solid rgba(216, 178, 54, 0.22); }
+            .section-title {
+                font-family: 'Cinzel', 'Jura', Georgia, serif;
+                font-size: 0.92rem; font-weight: 700; color: #f2cf66;
+                font-variant: small-caps; letter-spacing: 1.4px;
+                margin-bottom: 14px; border-left: 4px solid #d8b236; padding-left: 12px;
+                text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+            }
 
             .avatar-row { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
-            .avatar-preview-box { width: 140px; height: 180px; border-radius: 8px; background: #0f172a; border: 1px solid #cbd5e1; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #94a3b8; font-size: 0.75rem; }
+            .avatar-preview-box {
+                width: 140px; height: 180px; border-radius: 8px;
+                background: radial-gradient(circle at 50% 35%, #19133e, #060410);
+                border: 3px ridge rgba(216, 178, 54, 0.5);
+                display: flex; align-items: center; justify-content: center; overflow: hidden;
+                color: #b6aac8; font-size: 0.75rem;
+            }
             .avatar-details { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 200px; }
-            .avatar-meta { font-size: 0.875rem; color: #334155; }
-            .avatar-btn { align-self: flex-start; background: #1e293b; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
-            .avatar-btn:hover { background: #334155; }
+            .avatar-meta { font-size: 0.875rem; color: #dcdcf4; }
+            .avatar-btn {
+                align-self: flex-start;
+                background: linear-gradient(180deg, #e7c65a 0%, #b38922 100%);
+                color: #130b04; border: 2px outset #e7c65a; border-radius: 4px;
+                padding: 7px 14px; cursor: pointer; font-family: 'Cinzel', 'Jura', sans-serif;
+                font-weight: 700; font-size: 0.8rem; font-variant: small-caps; letter-spacing: 0.8px;
+            }
+            .avatar-btn:hover { background: linear-gradient(180deg, #f7db7a 0%, #c89c2e 100%); box-shadow: 0 0 12px rgba(242, 207, 102, 0.45); }
 
             .boon-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-            .boon-item { background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }
-            .boon-label { font-weight: 600; color: #475569; }
-            .boon-value { font-family: monospace; font-size: 1.25rem; font-weight: 700; color: #2563eb; }
+            .boon-item {
+                background: linear-gradient(180deg, rgba(24, 20, 62, 0.86), rgba(11, 8, 30, 0.94));
+                border: 2px ridge rgba(216, 178, 54, 0.36);
+                padding: 12px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center;
+                color: #f3ecd8;
+            }
+            .boon-label { font-weight: 700; color: #f5f5dc; font-variant: small-caps; letter-spacing: 0.8px; }
+            .boon-value { font-family: monospace; font-size: 1.25rem; font-weight: 700; color: #38e8ff; text-shadow: 0 0 8px rgba(56, 232, 255, 0.35); }
 
-            .feature-box { background: #fdf2f8; border: 1px solid #fce7f3; border-radius: 8px; padding: 12px; margin-bottom: 8px; border-left: 4px solid #db2777; }
-            .feature-name { font-weight: 800; font-size: 0.8rem; color: #9d174d; text-transform: uppercase; }
+            .feature-box {
+                background: linear-gradient(135deg, rgba(48, 22, 68, 0.55), rgba(18, 12, 42, 0.88));
+                border: 1px solid rgba(245, 220, 233, 0.3);
+                border-radius: 6px; padding: 12px; margin-bottom: 8px; border-left: 4px solid #f5dce9;
+            }
+            .feature-name { font-weight: 800; font-size: 0.82rem; color: #f5dce9; font-variant: small-caps; letter-spacing: 0.8px; }
+            .feature-desc { font-size: 0.85rem; color: #d8cee6; }
 
             .list-container { display: flex; flex-direction: column; gap: 12px; }
             .widget-list { display: flex; flex-wrap: wrap; gap: 8px; }
-            .widget-chip { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 4px 12px; border-radius: 16px; font-size: 0.875rem; font-weight: 500; color: #475569; cursor: pointer; }
-            .widget-chip:hover { border-color: #3b82f6; }
-            .hitch-chip { background: #fef2f2; border: 1px solid #fee2e2; color: #dc2626; }
-            .descendant-row, .wound-row, .sway-row, .stress-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; }
-            .boon-clickable { cursor: pointer; transition: border-color 0.15s, background 0.15s; text-align: left; width: 100%; font: inherit; }
-            .boon-clickable:hover, .boon-clickable.active { border-color: #2563eb; background: #eff6ff; }
-            .runner-panel { margin-top: 14px; padding: 14px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; display: flex; flex-direction: column; gap: 10px; }
+            .widget-chip {
+                background: rgba(22, 22, 66, 0.85); border: 1px solid rgba(216, 178, 54, 0.42);
+                padding: 4px 12px; border-radius: 16px; font-size: 0.85rem; font-weight: 600; color: #f3ecd8; cursor: pointer;
+            }
+            .widget-chip:hover { border-color: #38e8ff; color: #38e8ff; }
+            .hitch-chip { background: rgba(76, 14, 24, 0.78); border: 1px solid rgba(224, 72, 72, 0.6); color: #fecaca; }
+            .descendant-row, .wound-row, .sway-row, .stress-row {
+                display: flex; justify-content: space-between; align-items: center; gap: 10px;
+                background: rgba(16, 12, 44, 0.84); border: 1px solid rgba(216, 178, 54, 0.3);
+                border-radius: 6px; padding: 10px 14px; color: #f3ecd8;
+            }
+            .boon-clickable { cursor: pointer; transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; text-align: left; width: 100%; font: inherit; }
+            .boon-clickable:hover, .boon-clickable.active {
+                border-color: #38e8ff; background: rgba(28, 30, 82, 0.94);
+                box-shadow: 0 0 12px rgba(56, 232, 255, 0.22);
+            }
+            .runner-panel {
+                margin-top: 14px; padding: 14px;
+                background: rgba(8, 6, 24, 0.9); border: 3px double rgba(216, 178, 54, 0.4);
+                border-radius: 8px; display: flex; flex-direction: column; gap: 10px;
+            }
+            .runner-heading { font-family: 'Cinzel', 'Jura', serif; font-weight: 700; font-size: 0.9rem; color: #f2cf66; font-variant: small-caps; letter-spacing: 1px; }
             .runner-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-            .runner-controls label { font-size: 0.78rem; color: #475569; display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
-            .runner-controls input, .runner-controls select { padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.85rem; background: #fff; color: #0f172a; }
-            .runner-result { padding: 10px 12px; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-family: monospace; font-size: 0.82rem; white-space: pre-wrap; }
-            .runner-error { padding: 8px 12px; border-radius: 6px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-size: 0.82rem; }
-            .sway-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-            .mini-btn { background: #1e293b; color: #fff; border: none; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-            .mini-btn.secondary { background: #475569; }
-            .mini-btn.danger { background: #b91c1c; }
-            .voice-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
-            .voice-row label { font-size: 0.8rem; color: #334155; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+            .runner-controls label { font-size: 0.76rem; color: #dcdcf4; display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
+            .runner-controls input, .runner-controls select, .voice-row select {
+                padding: 5px 8px; border: 2px ridge rgba(216, 178, 54, 0.42); border-radius: 4px;
+                font-size: 0.84rem; background: rgba(10, 7, 28, 0.95); color: #f3ecd8; font-family: inherit;
+            }
+            .runner-result { padding: 10px 12px; border-radius: 6px; background: #05030e; border: 1px solid rgba(56, 232, 255, 0.45); color: #dcf5e9; font-family: monospace; font-size: 0.82rem; white-space: pre-wrap; }
+            .runner-error { padding: 8px 12px; border-radius: 6px; background: rgba(80, 14, 24, 0.9); color: #fecaca; border: 1px solid #e04848; font-size: 0.82rem; }
+            .sway-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+            .mini-btn {
+                background: linear-gradient(180deg, rgba(36, 36, 98, 0.95), rgba(16, 14, 48, 0.98));
+                color: #f3ecd8; border: 1px solid rgba(216, 178, 54, 0.48); border-radius: 4px;
+                padding: 4px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 700;
+            }
+            .mini-btn:hover { border-color: #38e8ff; color: #38e8ff; }
+            .mini-btn.secondary { background: rgba(20, 14, 46, 0.85); color: #dcdcf4; }
+            .mini-btn.danger { background: rgba(120, 22, 34, 0.9); border-color: #e04848; color: #fee2e2; }
+            .voice-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(216, 178, 54, 0.35); }
+            .voice-row label { font-size: 0.8rem; color: #dcdcf4; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+            .muted-empty { color: #b6aac8; font-size: 0.85rem; font-style: italic; }
         `);
 
         const previewBox = SafeDOM.el('div', { class: 'avatar-preview-box' }, 'Loading avatar...');
@@ -491,7 +566,7 @@ export class T13CharacterSheet extends BaseElement {
                 SafeDOM.el('h2', { class: 'section-title' }, 'Hexagram & Significator Features'),
                 SafeDOM.el('div', {}, features.map(f => SafeDOM.el('div', { class: 'feature-box' }, [
                     SafeDOM.el('div', { class: 'feature-name' }, SafeDOM.escape(f.name)),
-                    SafeDOM.el('div', { style: 'font-size: 0.85rem; color: #831843;' }, SafeDOM.escape(f.description))
+                    SafeDOM.el('div', { class: 'feature-desc' }, SafeDOM.escape(f.description))
                 ])))
             ]));
         }
@@ -540,7 +615,7 @@ export class T13CharacterSheet extends BaseElement {
         }, 'Evaluate Hitch');
 
         const runnerChildren = [
-            SafeDOM.el('div', { style: 'font-weight:700; font-size:0.85rem; color:#1e293b;' }, 'Tests & Hitches'),
+            SafeDOM.el('div', { class: 'runner-heading' }, 'Tests & Hitches'),
             SafeDOM.el('div', { class: 'runner-controls' }, [
                 SafeDOM.el('label', {}, ['Facet', runnerFacetSel]),
                 SafeDOM.el('label', {}, ['Method', runnerMethodSel]),
@@ -554,9 +629,22 @@ export class T13CharacterSheet extends BaseElement {
         ];
         if (runner.lastOutcome) {
             const o = runner.lastOutcome;
-            const summaryText = o.tier
-                ? `Hitch ${o.facet} (Bane ${o.bane}) -> Tier: ${o.tier}, Marks: ${o.marks}, Ruins: ${o.ruins}, Triggered: ${o.triggered}`
-                : `${o.type || runner.testType} (${o.facet || runner.facet}): Outcome=${o.outcome ?? o.successLevel ?? (o.success ? 'Success' : 'Failure')} | Total=${o.total ?? o.score ?? o.finalValue ?? '-'}${(o.diceRolls || o.rolls) ? ` | Rolls=[${(o.diceRolls || o.rolls).join(', ')}]` : ''}`;
+            let summaryText;
+            if (o.tier) {
+                const compText = o.compensation?.reason ? ` | Comp: ${o.compensation.reason}` : '';
+                summaryText = `Hitch ${o.facet} (Bane ${o.bane}) -> Tier: ${o.tier}, Marks: ${o.marks}, Ruins: ${o.ruins}, Triggered: ${o.triggered}${compText}`;
+            } else {
+                const outcomeLabel = o.resultType ?? o.outcome ?? (o.success ? 'Success' : 'Failure');
+                const sl = o.successLevels ?? 0;
+                const fl = o.failureLevels ?? 0;
+                const rollsList = Array.isArray(o.diceRolls || o.rolls)
+                    ? (o.diceRolls || o.rolls)
+                    : (Array.isArray(o.diceResults) ? o.diceResults.flatMap(d => d.rolls || []) : null);
+                const critTag = o.critical?.triggered ? ` | CRIT: ${o.critical.facet} ${o.critical.name}` : '';
+                const fumbleTag = o.fumble?.triggered ? ` | FUMBLE: ${o.fumble.facet} ${o.fumble.name}` : '';
+                const crisisTag = o.crisis ? ` | CRISIS: ${o.crisis}` : '';
+                summaryText = `${o.type || runner.testType} (${o.activeFacet || o.facet || runner.facet}): ${outcomeLabel} (SL:${sl} FL:${fl}) | Score=${o.score ?? o.total ?? o.actorValue ?? '-'}${rollsList?.length ? ` | Rolls=[${rollsList.join(', ')}]` : ''}${crisisTag}${critTag}${fumbleTag}`;
+            }
             runnerChildren.push(SafeDOM.el('div', { class: 'runner-result', 'data-role': 'test-outcome' }, summaryText));
         }
         if (runner.lastError) {
@@ -725,7 +813,17 @@ export class T13CharacterSheet extends BaseElement {
         this.shadowRoot.appendChild(container);
 
         const annexContainer = this.shadowRoot.querySelectorAll('t13-annex');
-        annexes.forEach((a, i) => { if (annexContainer[i]) annexContainer[i].setAnnex(a); });
+        annexes.forEach((a, i) => {
+            if (annexContainer[i]) {
+                annexContainer[i].setAnnex(a);
+                annexContainer[i].addEventListener('test-annex', (e) => {
+                    const detail = e?.detail || {};
+                    this._runnerState.facet = detail.channelFacet || detail.rootFacet || this._runnerState.facet;
+                    this._runnerState.annexName = detail.name || null;
+                    this.performSelectedTest();
+                });
+            }
+        });
 
         const profContainer = this.shadowRoot.querySelectorAll('t13-proficiency');
         proficiencies.forEach((p, i) => { if (profContainer[i]) profContainer[i].setProficiency([p.name, p.facet, '']); });
@@ -738,7 +836,7 @@ export class T13CharacterSheet extends BaseElement {
         const runId = ++this._previewRunId;
         try {
             const scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x0f172a);
+            scene.background = new THREE.Color(0x0c071b);
             scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.8));
             const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
             dirLight.position.set(1.5, 2.5, 3.0);
@@ -818,13 +916,14 @@ export class T13CharacterSheet extends BaseElement {
     async performSelectedTest() {
         if (!this.characterData) return null;
         const r = this._runnerState;
-        const extraDice = Array.from({ length: Math.max(0, r.extraDiceCount || 0) }, () => '1d6');
-        const strainDice = Array.from({ length: Math.max(0, r.strainDiceCount || 0) }, () => '1d6');
+        const extraDice = Array.from({ length: Math.max(0, r.extraDiceCount || 0) }, () => ({ dieStr: '1d6' }));
+        const strainDice = Array.from({ length: Math.max(0, r.strainDiceCount || 0) }, () => ({ dieStr: '1d6' }));
         const res = await this._sendSessionCommand('Test:Perform', {
             characterId: this.characterData.id,
             testType: r.testType || 'dice',
             options: {
                 facet: r.facet || 'Awe',
+                ...(r.annexName ? { annexName: r.annexName } : {}),
                 difficulty: Number(r.difficulty ?? 0),
                 extraDice,
                 strainDice,

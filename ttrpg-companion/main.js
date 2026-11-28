@@ -5,10 +5,23 @@ import P2PNetworkManager from '/src/t13ne/core/P2PNetworkManager.js';
 import { VOIPManager } from '/src/t13ne/core/VOIPManager.js';
 import { EventBus } from '/src/t13ne/core/EventBus.js';
 import { createHumanSpeciesDescendant, createSpeciesDescendant } from '/src/t13ne/modules/characters/T13SpeciesDescendant.js';
+import { seedRulebookExamplesIntoSession } from '/src/t13ne/data/T13RulebookExamples.js';
 import T13NE_AudioDirector from '/src/t13ne/modules/audio/t13ne-audio-director.js';
 import { LiveAvatarController } from '/src/t13ne/procgen/avatar/LiveAvatarController.js';
 import { AvatarStage } from '/src/t13ne/procgen/uhpp/AvatarStage.js';
 import { resolveBodyPlan } from '/src/t13ne/procgen/avatar/BodyPlanSchema.js';
+import CharacterUI from '/src/t13ne/modules/workbench/t13ne-chars-UI.js';
+import { AssetBrowser } from '/src/t13ne/modules/workbench/t13ne-asset-browser.js';
+import { MusicEditorUI } from '/src/t13ne/modules/workbench/t13ne-music-editor.js';
+import { calculateAnnexBoon, calculateAnnexChiCost, calculateAnnexRTandGRT } from '/src/t13ne/modules/mechanics/T13AnnexRules.js';
+import { cutEntity, mergeEntities } from '/src/t13ne/modules/systems/t13ne-editor.js';
+import {
+  createContentPackage,
+  exportContentPackageJSON,
+  importContentPackageJSON,
+  previewPackageInIsolatedSession,
+  validateContentPackage
+} from '/src/t13ne/modules/workbench/T13PackageManager.js';
 
 import '/src/components/T13VttCanvas.js';
 import { frameAvatarPortraitCamera } from '/src/components/T13CharacterSheet.js';
@@ -85,7 +98,9 @@ function activateWorkbenchPane(viewKey) {
     const panes = {
         narrative: document.getElementById('wb-pane-narrative'),
         knots: document.getElementById('wb-pane-knots'),
-        chars: document.getElementById('wb-pane-chars')
+        chars: document.getElementById('wb-pane-chars'),
+        packages: document.getElementById('wb-pane-packages'),
+        daw: document.getElementById('wb-pane-daw')
     };
     for (const [k, el] of Object.entries(panes)) {
         if (el) el.style.display = k === viewKey ? 'block' : 'none';
@@ -93,6 +108,9 @@ function activateWorkbenchPane(viewKey) {
     document.querySelectorAll('.wb-nav-btn').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-wb-view') === viewKey);
     });
+    if (viewKey === 'daw' && typeof window.__T13_MOUNT_DAW__ === 'function') {
+        window.__T13_MOUNT_DAW__();
+    }
 }
 
 function setAppMode(mode) {
@@ -169,9 +187,7 @@ async function updateLiveAvatarForCharacter(charData = null) {
             await liveAvatarController.init();
             liveAvatarController.attachVOIP(voipManager);
         } else {
-            liveAvatarController.bodyPlanType = bodyPlanKey;
-            liveAvatarController.mesh = previewMesh;
-            if (liveAvatarController.blender) liveAvatarController.blender.mesh = previewMesh;
+            liveAvatarController.setMesh(previewMesh, bodyPlanKey);
         }
         mountLiveAvatarPreview(previewMesh, liveAvatarController);
     } catch (avatarErr) {
@@ -204,6 +220,7 @@ async function initApp() {
         bridge.onRoleChange(() => syncAuthPanelFromBridge());
         setupNetworking();
         setupPlotSystem();
+        setupAuthorWorkbench();
         setupCharacterCreator();
         setupVttControls();
         setupVTuberWidget();
@@ -228,6 +245,63 @@ async function initApp() {
             actorId: bridge.actorId,
             storedRefereeToken: window.T13NE_Auth.token
         });
+
+        // Seed canonical rulebook characters, descendants, locations & starter Bayou encounter into empty local host sessions
+        const currentChars = Object.keys(bridge.client?.projection?.characters || {}).length;
+        const currentLocs = Object.keys(bridge.client?.projection?.locations || {}).length;
+        if (currentChars === 0 && currentLocs === 0 && bridge.host?.session) {
+            const session = bridge.host.session;
+            const refActorId = session.refereeId || 'referee';
+            seedRulebookExamplesIntoSession(session, {
+                actorId: refActorId,
+                activeLocationId: 'loc_bayou_nest'
+            });
+            const proj = session.getProjection?.(refActorId);
+            if (Object.keys(proj?.table?.tokens || {}).length === 0) {
+                session.dispatch({
+                    id: `starter-board-${Date.now()}`,
+                    sessionId: session.sessionId,
+                    actorId: refActorId,
+                    type: 'VTT:SetBoardConfig',
+                    payload: { environmentPreset: 'bayou-nest' }
+                });
+                session.dispatch({
+                    id: `starter-darren-${Date.now()}`,
+                    sessionId: session.sessionId,
+                    actorId: refActorId,
+                    type: 'VTT:SpawnToken',
+                    payload: {
+                        id: 'tok_darren_starter',
+                        name: 'Darren',
+                        tokenType: 'character',
+                        characterId: 'char_darren',
+                        ownerActorId: bridge.actorId,
+                        speciesId: 'Human',
+                        incarna: 'Trial',
+                        allegiance: 'ally',
+                        position: { x: -2, y: 0, z: 1 }
+                    }
+                });
+                session.dispatch({
+                    id: `starter-skunkape-${Date.now()}`,
+                    sessionId: session.sessionId,
+                    actorId: refActorId,
+                    type: 'VTT:SpawnToken',
+                    payload: {
+                        id: 'tok_skunkape_starter',
+                        name: 'Skunkape',
+                        tokenType: 'creature',
+                        characterId: 'char_skunkape',
+                        ownerActorId: refActorId,
+                        speciesId: 'Skunkape',
+                        incarna: 'Burden',
+                        allegiance: 'enemy',
+                        position: { x: 2, y: 0, z: -2 }
+                    }
+                });
+            }
+            bridge.client?.requestSync?.();
+        }
 
         const statusEl = document.getElementById('connectionStatus');
         if (statusEl) {
@@ -289,8 +363,8 @@ function setupAuthUI() {
       ${window.T13NE_Auth.isAuthorized ? 'Authorized (Referee Elevated)' : 'Restricted (Read-Only Player)'}
     </div>
     <div id="authForm" style="display: ${window.T13NE_Auth.isAuthorized ? 'none' : 'flex'}; flex-direction: column; gap: 6px;">
-      <input type="password" id="authSecretInput" placeholder="Referee Passphrase"
-             style="background: #1e293b; border: 1px solid #334155; border-radius: 4px; padding: 6px; font-size: 0.8rem; color: #f8fafc;"
+      <input type="password" id="authSecretInput" class="t13-input" placeholder="Referee Passphrase"
+             style="padding: 6px 8px; font-size: 0.8rem;"
              value="">
       <button class="btn" id="btnElevateAuth" style="font-size: 0.75rem; padding: 6px;">Elevate to Referee</button>
     </div>
@@ -407,6 +481,327 @@ function setupPlotSystem() {
             if (bridge.client?.projection) renderPlotsFromProjection(bridge.client.projection);
         }, 120);
     });
+}
+
+function setupAuthorWorkbench() {
+    const annexMount = document.getElementById('authorAnnexBuilder');
+    const speciesMount = document.getElementById('authorSpeciesBuilder');
+    const packageMount = document.getElementById('authorPackageStudio');
+    if (!annexMount && !speciesMount && !packageMount) return;
+
+    let draftPackage = createContentPackage(
+        { packageId: 'authored-setting-pack', name: 'Authored T13 Pack', version: '1.0.0', kind: 'mixed', author: bridge.actorId || 'Author', license: 'CC-BY-4.0' },
+        { speciesDescendants: [], annexes: [], characters: [], descendants: [], locations: [], proficiencies: [], ruleComponents: [], assetRefs: [] }
+    );
+    let loadedModelCatalog = null;
+    let loadedAudioCatalog = null;
+
+    const facetNames = [
+        'Awe', 'Burden', 'Craft', 'Dominion', 'Enigma', 'Fury', 'Gossamer', 'Harmony',
+        'Inertia', 'Jest', 'Karma', 'Liberty', 'Miasma', 'Nature', 'Order', 'Phoenix',
+        'Quest', 'Rapture', 'Shadow', 'Trial', 'Umbra', 'Voyage', 'Wyrd', 'Zeal'
+    ];
+
+    if (annexMount) {
+        annexMount.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:10px; padding:14px; border:2px ridge var(--t13-brass-dim); border-radius:8px; background:rgba(10,7,26,0.85);">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px;">
+                    <label class="creator-label">Annex Name
+                        <input type="text" id="wb-annex-name" class="t13-input" value="Void Conduit">
+                    </label>
+                    <label class="creator-label">Rank / Type
+                        <select id="wb-annex-type" class="t13-select">
+                            <option value="Skill">Skill</option>
+                            <option value="Talent" selected>Talent</option>
+                            <option value="Power">Power</option>
+                            <option value="Super-Annex">Super-Annex</option>
+                        </select>
+                    </label>
+                    <label class="creator-label">Root Facet
+                        <select id="wb-annex-root" class="t13-select">${facetNames.map(f => `<option value="${f}" ${f === 'Wyrd' ? 'selected' : ''}>${f}</option>`).join('')}</select>
+                    </label>
+                    <label class="creator-label">Channel Facet
+                        <select id="wb-annex-channel" class="t13-select">${facetNames.map(f => `<option value="${f}" ${f === 'Craft' ? 'selected' : ''}>${f}</option>`).join('')}</select>
+                    </label>
+                    <label class="creator-label">Umbral Facet
+                        <select id="wb-annex-umbral" class="t13-select"><option value="">(None)</option>${facetNames.map(f => `<option value="${f}" ${f === 'Burden' ? 'selected' : ''}>${f}</option>`).join('')}</select>
+                    </label>
+                    <label class="creator-label">Nimbed Facet
+                        <select id="wb-annex-nimbed" class="t13-select"><option value="">(None)</option>${facetNames.map(f => `<option value="${f}" ${f === 'Zeal' ? 'selected' : ''}>${f}</option>`).join('')}</select>
+                    </label>
+                </div>
+                <div id="wb-annex-metrics" style="font-family:monospace; font-size:0.84rem; color:#38e8ff; background:#05030e; padding:8px 10px; border-radius:4px; border:1px solid rgba(56,232,255,0.3);"></div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                    <button type="button" class="btn" id="wb-add-annex-pkg">Add Annex to Package</button>
+                    <button type="button" class="btn btn-secondary" id="wb-merge-annex-demo">Test Merge / Cut Transform</button>
+                </div>
+            </div>
+        `;
+
+        const buildDraftAnnex = () => {
+            const name = document.getElementById('wb-annex-name')?.value?.trim() || 'Unnamed Annex';
+            const type = document.getElementById('wb-annex-type')?.value || 'Talent';
+            const root = document.getElementById('wb-annex-root')?.value || 'Wyrd';
+            const channel = document.getElementById('wb-annex-channel')?.value || 'Craft';
+            const umbral = document.getElementById('wb-annex-umbral')?.value || '';
+            const nimbed = document.getElementById('wb-annex-nimbed')?.value || '';
+            const proficiencies = [
+                { name: `${root} Root Thread`, role: 'root', facet: root, knot: 16 },
+                { name: `${channel} Channel Thread`, role: 'channel', facet: channel, knot: 32 },
+                ...(umbral ? [{ name: `${umbral} Umbral Limit`, role: 'umbral', facet: umbral, knot: 64 }] : []),
+                ...(nimbed ? [{ name: `${nimbed} Nimbed Edge`, role: 'nimbed', facet: nimbed, knot: 256 }] : [])
+            ];
+            return { id: `ax_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, name, type, rootFacet: root, channelFacet: channel, proficiencies };
+        };
+
+        const refreshMetrics = () => {
+            const ax = buildDraftAnnex();
+            const boonInfo = calculateAnnexBoon(ax, {});
+            const timing = calculateAnnexRTandGRT(ax, { boon: boonInfo.boon });
+            const chi = calculateAnnexChiCost(ax, { boon: boonInfo.boon });
+            const out = document.getElementById('wb-annex-metrics');
+            if (out) {
+                out.textContent = `${ax.name} (${ax.type}) -> Boon ${boonInfo.boon} (Score ${boonInfo.score}, Draw ${boonInfo.draw}) | RT ${timing.rt} / GRT ${timing.grt} | Chi Cost ${chi.totalChiCost}`;
+            }
+        };
+        annexMount.querySelectorAll('input, select').forEach(el => el.addEventListener('input', refreshMetrics));
+        annexMount.querySelectorAll('select').forEach(el => el.addEventListener('change', refreshMetrics));
+        refreshMetrics();
+
+        document.getElementById('wb-add-annex-pkg')?.addEventListener('click', () => {
+            draftPackage.contents.annexes.push(buildDraftAnnex());
+            refreshPackageSummary();
+        });
+        document.getElementById('wb-merge-annex-demo')?.addEventListener('click', () => {
+            const ax = buildDraftAnnex();
+            const partner = { id: 'ax_partner', name: 'Aetheric Lens', type: 'Skill', rootFacet: 'Enigma', proficiencies: [{ name: 'Prism Focus', role: 'umbral', facet: 'Enigma', knot: 64 }] };
+            const merged = mergeEntities(ax, partner);
+            const split = cutEntity(merged);
+            const out = document.getElementById('wb-annex-metrics');
+            if (out) {
+                out.textContent = `Merged '${merged.name}' (${merged.proficiencies.length} profs, Boon ${merged.boon}) -> Cut Primary '${split.primary.name}' (${split.primary.proficiencies.length}) + Extracted '${split.extracted.name}' (${split.extracted.proficiencies.length})`;
+            }
+        });
+    }
+
+    if (speciesMount) {
+        speciesMount.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:12px; padding:14px; border:2px ridge var(--t13-brass-dim); border-radius:8px; background:rgba(10,7,26,0.85);">
+                ${CharacterUI.renderSpeciesForm()}
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                    <button type="button" class="btn" id="wb-species-add-pkg">Validate &amp; Add to Package</button>
+                    <button type="button" class="btn btn-secondary" id="wb-species-register-live">Register in Live Session</button>
+                </div>
+                <div id="wb-species-status" style="font-size:0.84rem; color:#38e8ff;"></div>
+            </div>
+        `;
+        const readAndReport = () => {
+            const res = CharacterUI.readSpeciesForm(speciesMount);
+            const status = document.getElementById('wb-species-status');
+            if (!res.valid) {
+                if (status) { status.style.color = '#fca5a5'; status.textContent = res.errors.join(' | '); }
+                return null;
+            }
+            if (status) {
+                status.style.color = '#2ed59a';
+                status.textContent = `Validated '${res.normalized.name}' (${res.normalized.incarna} / ${res.normalized.formationMaterial}, voice '${res.normalized.voiceProfile.preset}', body '${res.normalized.bodyPlan}')`;
+            }
+            return res.normalized;
+        };
+        document.getElementById('wb-species-add-pkg')?.addEventListener('click', () => {
+            const sp = readAndReport();
+            if (!sp) return;
+            draftPackage.contents.speciesDescendants = [
+                ...draftPackage.contents.speciesDescendants.filter(x => x.id !== sp.id),
+                sp
+            ];
+            refreshPackageSummary();
+        });
+        document.getElementById('wb-species-register-live')?.addEventListener('click', async () => {
+            const sp = readAndReport();
+            if (!sp || !bridge.client) return;
+            try {
+                await bridge.client.sendCommand('Species:Register', { species: sp });
+            } catch (err) {
+                const status = document.getElementById('wb-species-status');
+                if (status) { status.style.color = '#fca5a5'; status.textContent = err?.message || String(err); }
+            }
+        });
+    }
+
+    const refreshPackageSummary = () => {
+        if (!packageMount) return;
+        const summary = document.getElementById('wb-pkg-summary');
+        if (!summary) return;
+        const check = validateContentPackage(draftPackage, {
+            modelCatalog: loadedModelCatalog,
+            audioCatalog: loadedAudioCatalog
+        });
+        summary.innerHTML = `
+            <div><strong>Package:</strong> ${draftPackage.name} (${draftPackage.packageId} v${draftPackage.version}) — Valid: <span style="color:${check.valid ? '#2ed59a' : '#fca5a5'}">${check.valid}</span></div>
+            <div>Contents: ${check.stats.speciesDescendants} Species, ${check.stats.annexes} Annexes, ${check.stats.characters} Chars, ${check.stats.locations} Locations, ${check.stats.assetRefs} Asset Refs</div>
+            ${check.errors.length ? `<div style="color:#fca5a5;">Errors: ${check.errors.join(' | ')}</div>` : ''}
+            ${check.warnings.length ? `<div style="color:#f2cf66;">Warnings: ${check.warnings.join(' | ')}</div>` : ''}
+        `;
+    };
+
+    if (packageMount) {
+        packageMount.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:12px; padding:14px; border:2px ridge var(--t13-brass-dim); border-radius:8px; background:rgba(10,7,26,0.85);">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px;">
+                    <label class="creator-label">Package Name
+                        <input type="text" id="wb-pkg-name" class="t13-input" value="${draftPackage.name}">
+                    </label>
+                    <label class="creator-label">Package ID
+                        <input type="text" id="wb-pkg-id" class="t13-input" value="${draftPackage.packageId}">
+                    </label>
+                    <label class="creator-label">Version
+                        <input type="text" id="wb-pkg-version" class="t13-input" value="${draftPackage.version}">
+                    </label>
+                    <label class="creator-label">License Provenance
+                        <input type="text" id="wb-pkg-license" class="t13-input" value="${draftPackage.license}">
+                    </label>
+                </div>
+                <div id="wb-pkg-summary" style="font-size:0.82rem; background:#05030e; padding:10px; border-radius:4px; border:1px solid rgba(216,178,54,0.35);"></div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                    <button type="button" class="btn" id="wb-pkg-validate">Validate &amp; Preview Session</button>
+                    <button type="button" class="btn btn-secondary" id="wb-pkg-export">Export .t13pkg.json</button>
+                    <label class="btn btn-secondary" style="cursor:pointer;">Import Package
+                        <input type="file" id="wb-pkg-import" accept=".json" style="display:none;">
+                    </label>
+                    <button type="button" class="btn btn-secondary" id="wb-load-asset-catalogs">Load Asset Catalogs</button>
+                </div>
+                <div id="wb-pkg-preview-out" style="font-family:monospace; font-size:0.8rem; color:#dcf5e9;"></div>
+                <div id="wb-asset-browser-host"></div>
+            </div>
+        `;
+
+        const syncMeta = () => {
+            draftPackage = createContentPackage({
+                ...draftPackage,
+                name: document.getElementById('wb-pkg-name')?.value || draftPackage.name,
+                packageId: document.getElementById('wb-pkg-id')?.value || draftPackage.packageId,
+                version: document.getElementById('wb-pkg-version')?.value || '1.0.0',
+                license: document.getElementById('wb-pkg-license')?.value || 'CC-BY-4.0'
+            }, draftPackage.contents);
+            refreshPackageSummary();
+        };
+        packageMount.querySelectorAll('#wb-pkg-name,#wb-pkg-id,#wb-pkg-version,#wb-pkg-license')
+            .forEach(inp => inp.addEventListener('change', syncMeta));
+
+        document.getElementById('wb-pkg-validate')?.addEventListener('click', () => {
+            syncMeta();
+            const preview = previewPackageInIsolatedSession(draftPackage, {
+                modelCatalog: loadedModelCatalog,
+                audioCatalog: loadedAudioCatalog
+            });
+            const out = document.getElementById('wb-pkg-preview-out');
+            if (out) {
+                out.textContent = preview.ok
+                    ? `Isolated T13Session Preview OK (revision ${preview.session.revision}): Loaded ${preview.loadedCounts.species} Species, ${preview.loadedCounts.characters} Chars, ${preview.loadedCounts.locations} Locations.`
+                    : `Preview failed: ${preview.errors.join(' | ')}`;
+            }
+        });
+
+        document.getElementById('wb-pkg-export')?.addEventListener('click', () => {
+            syncMeta();
+            try {
+                const json = exportContentPackageJSON(draftPackage);
+                const blob = new Blob([json], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${draftPackage.packageId}.t13pkg.json`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) {
+                const out = document.getElementById('wb-pkg-preview-out');
+                if (out) out.textContent = err.message;
+            }
+        });
+
+        document.getElementById('wb-pkg-import')?.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const res = importContentPackageJSON(String(reader.result || ''), {
+                    modelCatalog: loadedModelCatalog,
+                    audioCatalog: loadedAudioCatalog
+                });
+                const out = document.getElementById('wb-pkg-preview-out');
+                if (res.ok) {
+                    draftPackage = res.package;
+                    document.getElementById('wb-pkg-name').value = draftPackage.name;
+                    document.getElementById('wb-pkg-id').value = draftPackage.packageId;
+                    document.getElementById('wb-pkg-version').value = draftPackage.version;
+                    document.getElementById('wb-pkg-license').value = draftPackage.license;
+                    refreshPackageSummary();
+                    if (out) out.textContent = `Imported '${draftPackage.name}' (checksum verified).`;
+                } else if (out) {
+                    out.textContent = `Import rejected: ${res.errors.join(' | ')}`;
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        const assetBrowser = new AssetBrowser('wb-asset-browser-host', null, (id, category, item) => {
+            draftPackage.contents.assetRefs.push({
+                id,
+                kind: category === 'models' ? 'model' : 'audio',
+                path: item.path,
+                license: item.provenance?.license || null
+            });
+            refreshPackageSummary();
+            const out = document.getElementById('wb-pkg-preview-out');
+            if (out) out.textContent = `Attached ${item.path} (${item.provenance?.status || 'unverified'}) to package.`;
+        });
+
+        document.getElementById('wb-load-asset-catalogs')?.addEventListener('click', async () => {
+            const out = document.getElementById('wb-pkg-preview-out');
+            if (out) out.textContent = 'Loading offline model and audio catalogs...';
+            try {
+                const [mRes, aRes] = await Promise.all([
+                    fetch('./data/manifests/model-catalog.v1.json').then(r => r.ok ? r.json() : null).catch(() => null),
+                    fetch('./data/manifests/audio-catalog.v1.json').then(r => r.ok ? r.json() : null).catch(() => null)
+                ]);
+                loadedModelCatalog = mRes;
+                loadedAudioCatalog = aRes;
+                assetBrowser.setCatalogs({ modelCatalog: mRes, audioCatalog: aRes });
+                assetBrowser.activeKind = mRes ? 'models' : 'audio';
+                assetBrowser.render();
+                if (out) {
+                    out.textContent = `Catalogs ready — Models: ${mRes?.summary?.totalModels ?? 0}, Audio: ${aRes?.summary?.totalFiles ?? 0}`;
+                }
+                refreshPackageSummary();
+            } catch (err) {
+                if (out) out.textContent = `Catalog load error: ${err.message}`;
+            }
+        });
+
+        refreshPackageSummary();
+    }
+
+    let dawEditor = null;
+    window.__T13_MOUNT_DAW__ = () => {
+        if (dawEditor) return;
+        const dawHost = document.getElementById('authorDawStudio');
+        if (!dawHost) return;
+        dawEditor = new MusicEditorUI('authorDawStudio', {
+            musicModule: T13NE.getModule?.('Music') || null,
+            onSaveToPackage: (track) => {
+                draftPackage.contents.assetRefs.push({
+                    id: `daw_track_${track.name}`,
+                    kind: 'audio',
+                    path: `/data/tracks/${track.name}.json`,
+                    license: draftPackage.license || 'Author-Original',
+                    trackData: track
+                });
+                refreshPackageSummary();
+            }
+        });
+        dawEditor.initialize();
+    };
 }
 
 function setupInspector() {
@@ -544,10 +939,12 @@ function setupCharacterCreator() {
             const geometryModule = T13NE.getModule('T13Geometry');
             const ichingModule = T13NE.getModule('IChing');
 
-            const geoResult = geometryModule?.getGeometryFromString
-                ? geometryModule.getGeometryFromString(name)
-                : { full: Array.from(name).reduce((sum, ch) => sum + ch.charCodeAt(0), 0) };
-            const geoVal = geoResult?.full || 13;
+            const fullGeo = geometryModule?.calculateFullGeo
+                ? geometryModule.calculateFullGeo(name)
+                : null;
+            const geoVal = fullGeo?.GeometryNumber
+                ?? (geometryModule?.getGeometryFromString ? geometryModule.getGeometryFromString(name) : null)
+                ?? (Array.from(name).reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 13 || 7);
             const hexagramNum = (geoVal % 64) || 1;
             const hexagramData = ichingModule?.getHexagramData
                 ? await ichingModule.getHexagramData(hexagramNum).catch(() => null)
@@ -593,6 +990,7 @@ function setupCharacterCreator() {
                 species: speciesDescendant,
                 incarna: speciesDescendant.incarna || 'Nature',
                 scaleModifier: speciesDescendant.scaleModifier || 0,
+                ...(fullGeo ? { geometry: fullGeo } : {}),
                 boons,
                 facetweb: { Scale: speciesDescendant.scaleModifier || 0, Stats: stats },
                 sway: { Chi: 3, 'Tao:Yin': 1, 'Tao:Yang': 1, Karma: 0, Renown: 0 },
@@ -659,11 +1057,14 @@ function mountLiveAvatarPreview(mesh, controller) {
     }
     try {
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0b0f19);
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.8));
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+        scene.background = new THREE.Color(0x0c071c);
+        scene.add(new THREE.HemisphereLight(0xf3ecd8, 0x261e47, 1.75));
+        const keyLight = new THREE.DirectionalLight(0xfff4d6, 1.85);
         keyLight.position.set(1.5, 2.5, 3);
         scene.add(keyLight);
+        const rimLight = new THREE.DirectionalLight(0x38e8ff, 0.7);
+        rimLight.position.set(-2, 1.5, -2);
+        scene.add(rimLight);
         scene.add(mesh);
 
         const w = canvas.clientWidth || 240;
@@ -699,10 +1100,41 @@ function mountLiveAvatarPreview(mesh, controller) {
 
 function setupVTuberWidget() {
     const btnWebcam = document.getElementById('toggleWebcam');
-    const btnProcedural = document.getElementById('btnProceduralAvatar');
-    const btnLoadVRM = document.getElementById('btnLoadVRM');
+    const btnVoiceSync = document.getElementById('btnVoiceSync');
+    const btnCustomize = document.getElementById('btnCustomizeAvatar');
+    const statusBadge = document.getElementById('vtuberStatusBadge');
+    const pipEl = document.getElementById('vtuberPip');
     const widget = document.getElementById('vtuberWidget');
     const headerTitle = widget?.querySelector('.vtuber-header h3');
+
+    if (pipEl && liveAvatarController) {
+        liveAvatarController.setPipVideoElement(pipEl);
+    }
+
+    const refreshWidgetUI = (errorText = null) => {
+        const mode = liveAvatarController?.mode || 'idle';
+        const backend = liveAvatarController?.vtuber?.webcamBackend || 'none';
+        if (btnWebcam) btnWebcam.classList.toggle('active', mode === 'webcam');
+        if (btnVoiceSync) btnVoiceSync.classList.toggle('active', mode === 'audio');
+        if (pipEl) {
+            pipEl.style.display = mode === 'webcam' && liveAvatarController?.vtuber?._mediaStream ? 'block' : 'none';
+        }
+        if (statusBadge) {
+            statusBadge.classList.remove('live', 'warn');
+            if (errorText) {
+                statusBadge.textContent = errorText;
+                statusBadge.classList.add('warn');
+            } else if (mode === 'webcam') {
+                statusBadge.textContent = backend === 'mediapipe' ? 'Webcam (FaceMesh)' : 'Webcam (Camera)';
+                statusBadge.classList.add('live');
+            } else if (mode === 'audio') {
+                statusBadge.textContent = 'Voice Sync';
+                statusBadge.classList.add('live');
+            } else {
+                statusBadge.textContent = 'Idle';
+            }
+        }
+    };
 
     if (headerTitle && widget) {
         headerTitle.style.cursor = 'pointer';
@@ -715,29 +1147,40 @@ function setupVTuberWidget() {
     if (btnWebcam) {
         btnWebcam.addEventListener('click', async () => {
             if (!liveAvatarController) return;
-            const nextMode = liveAvatarController.mode === 'webcam' ? 'audio' : 'webcam';
+            liveAvatarController.setPipVideoElement(pipEl);
+            const nextMode = liveAvatarController.mode === 'webcam' ? 'idle' : 'webcam';
             try {
                 await liveAvatarController.setMode(nextMode, voipManager);
-                btnWebcam.textContent = nextMode === 'webcam' ? 'Webcam Live (On)' : 'Enable Webcam';
+                refreshWidgetUI();
             } catch (err) {
-                console.warn('Webcam mode unavailable, switching to audio puppeting:', err?.message);
-                await liveAvatarController.setMode('audio', voipManager);
-                btnWebcam.textContent = 'Audio Puppet Mode';
+                console.warn('Webcam unavailable:', err?.message);
+                await liveAvatarController.setMode('audio', voipManager).catch(() => {});
+                refreshWidgetUI('Cam Denied • Voice');
             }
         });
     }
-    if (btnProcedural) {
-        btnProcedural.addEventListener('click', async () => {
+    if (btnVoiceSync) {
+        btnVoiceSync.addEventListener('click', async () => {
             if (!liveAvatarController) return;
-            await liveAvatarController.setMode('audio', voipManager);
+            const nextMode = liveAvatarController.mode === 'audio' ? 'idle' : 'audio';
+            await liveAvatarController.setMode(nextMode, voipManager);
+            refreshWidgetUI();
         });
     }
-    if (btnLoadVRM) {
-        btnLoadVRM.addEventListener('click', () => {
+    if (btnCustomize) {
+        btnCustomize.addEventListener('click', async () => {
+            const charLink = document.querySelector('#playNavLinks a[data-panel="character"]');
+            if (charLink) {
+                navLinks.forEach(l => l.classList.remove('active'));
+                charLink.classList.add('active');
+            }
+            activatePanel('character');
             const charSheet = activeCharacterSheet || document.querySelector('t13-character-sheet');
-            charSheet?.openAvatarMaker?.();
+            await charSheet?.openAvatarMaker?.();
         });
     }
+
+    refreshWidgetUI();
 }
 
 function setupNetworking() {

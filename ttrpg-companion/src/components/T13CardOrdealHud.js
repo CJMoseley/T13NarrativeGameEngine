@@ -9,8 +9,12 @@ export function formatSessionLogEntry(evt) {
     switch (evt.type) {
         case 'Test:Resolved': {
             const r = p.result || {};
-            const rolls = r.diceRolls || r.rolls;
-            return `Test (${r.facet || 'Facet'}): ${r.outcome ?? r.successLevel ?? 'Resolved'} Total=${r.total ?? r.score ?? '-'}${rolls ? ` [${rolls.join(', ')}]` : ''}`;
+            const rolls = r.diceRolls || r.rolls || (Array.isArray(r.diceResults) ? r.diceResults.flatMap(d => d.rolls || []) : null);
+            const outcome = r.resultType ?? r.outcome ?? r.successLevel ?? (r.success === true ? 'Success' : r.success === false ? 'Failure' : 'Resolved');
+            const critText = r.critical?.triggered ? ` [CRIT: ${r.critical.facet} ${r.critical.name}]` : '';
+            const fumbleText = r.fumble?.triggered ? ` [FUMBLE: ${r.fumble.facet} ${r.fumble.name}]` : '';
+            const slFl = (r.successLevels !== undefined || r.failureLevels !== undefined) ? ` (SL:${r.successLevels ?? 0} FL:${r.failureLevels ?? 0})` : '';
+            return `Test (${r.activeFacet || r.facet || 'Facet'}): ${outcome}${slFl} Total=${r.total ?? r.score ?? '-'}${rolls?.length ? ` [${rolls.join(', ')}]` : ''}${critText}${fumbleText}`;
         }
         case 'Card:DrawnPrivate':
             return `Dealt ${p.cards?.length ?? 1} card(s) to ${p.targetActorId || 'Player'} (${p.cardContext || 'Ordeal'})`;
@@ -28,8 +32,11 @@ export function formatSessionLogEntry(evt) {
                 : '';
             return `Stage ${(p.stageIndex ?? 0) + 1} Drawn: Difficulty ${p.stage?.difficulty ?? '?'}${ratio ? ` (${ratio})` : ''}`;
         }
-        case 'Ordeal:CardsPlayed':
-            return `${p.actorId} ${p.actionType} action: ${p.actionPips} action pips (RT:${p.rt}, GRT:${p.grt})${p.tricks?.length ? ` Tricks: ${p.tricks.map(t => t.name || t).join(', ')}` : ''}`;
+        case 'Ordeal:CardsPlayed': {
+            const crits = p.criticals?.length ? ` CRIT: ${p.criticals.map(c => `${c.facet} ${c.name}`).join(', ')}` : '';
+            const fumbles = p.fumbles?.length ? ` FUMBLE: ${p.fumbles.map(f => `${f.facet} ${f.name}`).join(', ')}` : '';
+            return `${p.actorId} ${p.actionType} action: ${p.actionPips} action pips (RT:${p.rt}, GRT:${p.grt})${p.tricks?.length ? ` Tricks: ${p.tricks.map(t => t.name || t).join(', ')}` : ''}${crits}${fumbles}`;
+        }
         case 'Ordeal:DefenseResolved':
             return `Defense resolved for ${p.defenderId}: ${p.effect?.summary || p.effect?.mode || 'Parry'}`;
         case 'Ordeal:Resolved':
@@ -39,7 +46,15 @@ export function formatSessionLogEntry(evt) {
         case 'Drama:PoolRolled':
             return `Drama Pool rolled (${p.rolledDice?.length ?? 0} dice)${p.triggered?.length ? ` — ${p.triggered.length} Drama triggered` : ''}`;
         case 'Hitch:Evaluated':
-            return `Hitch (${p.hitch?.facet}): ${p.hitch?.tier} Marks=${p.hitch?.marks} Ruins=${p.hitch?.ruins}`;
+            return `Hitch (${p.hitch?.facet}): ${p.hitch?.tier} Marks=${p.hitch?.marks} Ruins=${p.hitch?.ruins}${p.compensation?.reason ? ` (${p.compensation.reason})` : ''}`;
+        case 'Hitch:Revolved':
+            return `Hitch Revolved (${p.hitch?.facet}): Bane ${p.hitch?.bane} (${p.hitch?.tier})`;
+        case 'Hitch:Resolved':
+            return `Hitch Resolved as ${p.resolvedAs}: ${p.hitch?.facet}`;
+        case 'Location:Activated':
+            return `Active Location: ${p.location?.name || p.locationId} (${p.location?.terrainType || 'Closed'}, Size ${p.location?.size ?? '?'})`;
+        case 'Session:RulesConfigured':
+            return `T13 Rule Settings: preset '${p.ruleSettings?.preset || 'custom'}'`;
         case 'Wound:Applied':
             return `Wound Applied: ${p.wound?.name} (Lvl ${p.wound?.level})`;
         case 'Sway:Adjusted':
@@ -266,69 +281,78 @@ export class T13CardOrdealHud extends BaseElement {
         const connectedCount = Math.max(1, sessionActors.length);
 
         const style = SafeDOM.el('style', {}, `
-            :host { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-family: 'Inter', sans-serif; color: #e2e8f0; pointer-events: none; }
+            :host { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-family: 'Jura', 'Trebuchet MS', sans-serif; color: #f3ecd8; pointer-events: none; }
             .drawer {
                 pointer-events: auto;
-                width: min(760px, 100%);
-                max-height: 290px;
+                width: min(780px, 100%);
+                max-height: 300px;
                 overflow-y: auto;
-                background: rgba(11, 15, 28, 0.94);
-                border: 1px solid rgba(96, 165, 250, 0.35);
-                border-radius: 12px;
+                background: linear-gradient(170deg, rgba(18, 13, 46, 0.96), rgba(7, 4, 18, 0.97));
+                border: 4px double rgba(216, 178, 54, 0.52);
+                border-radius: 10px;
                 padding: 12px 14px;
-                backdrop-filter: blur(12px);
-                box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+                backdrop-filter: blur(14px);
+                box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 18px rgba(56, 232, 255, 0.1);
                 display: flex;
                 flex-direction: column;
                 gap: 10px;
             }
-            .drawer-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 6px; }
-            .drawer-title { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #93c5fd; }
-            .drawer-close { background: transparent; color: #94a3b8; border: 1px solid #334155; border-radius: 5px; padding: 2px 8px; cursor: pointer; font-size: 0.72rem; }
+            .drawer-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px ridge rgba(216, 178, 54, 0.35); padding-bottom: 6px; }
+            .drawer-title { font-family: 'Cinzel', 'Jura', serif; font-size: 0.85rem; font-weight: 800; letter-spacing: 1px; font-variant: small-caps; color: #f2cf66; }
+            .drawer-close { background: rgba(16, 12, 42, 0.9); color: #f3ecd8; border: 1px solid rgba(216, 178, 54, 0.45); border-radius: 4px; padding: 2px 9px; cursor: pointer; font-size: 0.72rem; }
+            .drawer-close:hover { border-color: #38e8ff; color: #38e8ff; }
             .dock {
                 pointer-events: auto;
                 display: flex;
                 flex-wrap: wrap;
                 gap: 6px;
-                padding: 6px 8px;
-                background: rgba(11, 15, 28, 0.88);
-                border: 1px solid rgba(148, 163, 184, 0.3);
-                border-radius: 10px;
+                padding: 6px 9px;
+                background: linear-gradient(180deg, rgba(16, 12, 42, 0.94), rgba(6, 4, 16, 0.96));
+                border: 3px double rgba(216, 178, 54, 0.48);
+                border-radius: 8px;
                 backdrop-filter: blur(10px);
-                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72);
             }
             .dock-pill {
-                background: #1e293b;
-                color: #e2e8f0;
-                border: 1px solid #334155;
-                border-radius: 7px;
+                background: linear-gradient(180deg, rgba(26, 22, 68, 0.92), rgba(12, 9, 32, 0.96));
+                color: #f3ecd8;
+                border: 1px solid rgba(216, 178, 54, 0.36);
+                border-radius: 5px;
                 padding: 6px 11px;
-                font-size: 0.76rem;
+                font-family: 'Cinzel', 'Jura', sans-serif;
+                font-size: 0.74rem;
                 font-weight: 700;
+                font-variant: small-caps;
+                letter-spacing: 0.5px;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                transition: background 0.15s, border-color 0.15s;
+                transition: all 0.15s;
             }
-            .dock-pill:hover { border-color: #60a5fa; background: #263449; }
-            .dock-pill.active { background: #2563eb; border-color: #93c5fd; color: #fff; }
+            .dock-pill:hover { border-color: #38e8ff; color: #38e8ff; background: rgba(34, 34, 92, 0.95); }
+            .dock-pill.active {
+                background: linear-gradient(180deg, #e7c65a 0%, #b38922 100%);
+                border-color: #f7db7a;
+                color: #130b04;
+                box-shadow: 0 0 12px rgba(242, 207, 102, 0.4);
+            }
             .fanned-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; padding-top: 4px; }
             .fanned-row.compact-fan { gap: 0; padding-left: 14px; }
             .fanned-row.compact-fan > * { margin-left: -14px; transition: margin 0.15s; }
             .fanned-row.compact-fan > *:hover { margin-right: 12px; z-index: 25; }
-            .pool-label { font-size: 0.74rem; color: #cbd5e1; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
-            .reserve-chip { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 5px 9px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 8px; }
+            .pool-label { font-size: 0.75rem; color: #f2cf66; font-weight: 700; font-variant: small-caps; letter-spacing: 0.8px; margin-top: 2px; }
+            .reserve-chip { background: rgba(20, 16, 52, 0.9); color: #f3ecd8; border: 1px solid rgba(216, 178, 54, 0.38); border-radius: 5px; padding: 5px 9px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 8px; }
             .action-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-            .hud-btn { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 6px 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
-            .hud-btn.secondary { background: #475569; }
-            .hud-btn.warn { background: #d97706; }
-            .voip-peer { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #1e293b; border-radius: 6px; padding: 6px 10px; font-size: 0.78rem; }
+            .hud-btn { background: linear-gradient(180deg, #e7c65a 0%, #b38922 100%); color: #130b04; border: 1px outset #e7c65a; border-radius: 5px; padding: 5px 10px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+            .hud-btn.secondary { background: rgba(26, 24, 72, 0.94); color: #f3ecd8; border: 1px solid rgba(216, 178, 54, 0.45); }
+            .hud-btn.warn { background: linear-gradient(180deg, #e04848, #991b1b); color: #fff; border: 1px solid #f87171; }
+            .voip-peer { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: rgba(18, 14, 48, 0.9); border: 1px solid rgba(216, 178, 54, 0.25); border-radius: 6px; padding: 6px 10px; font-size: 0.78rem; }
             .speaking-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; display: inline-block; }
-            .speaking-dot[data-speaking="true"] { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
-            .log-list { max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: #cbd5e1; }
-            .log-item { padding: 4px 8px; background: rgba(30,41,59,0.75); border-left: 3px solid #38bdf8; border-radius: 3px; }
-            .hud-error { pointer-events: auto; background: #450a0a; border: 1px solid #ef4444; color: #fecaca; padding: 6px 10px; border-radius: 6px; font-size: 0.78rem; }
+            .speaking-dot[data-speaking="true"] { background: #2ed59a; box-shadow: 0 0 8px #2ed59a; }
+            .log-list { max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: #dcdcf4; }
+            .log-item { padding: 4px 8px; background: rgba(20, 16, 52, 0.8); border-left: 3px solid #d8b236; border-radius: 3px; }
+            .hud-error { pointer-events: auto; background: rgba(80, 14, 24, 0.94); border: 1px solid #e04848; color: #fecaca; padding: 6px 10px; border-radius: 6px; font-size: 0.78rem; }
         `);
 
         const renderDrawerContent = () => {

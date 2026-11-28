@@ -167,4 +167,140 @@ export class T13Effects {
 
         return { input, output, lfo };
     }
+
+    /**
+     * Creates a stereo / ping-pong delay effect with feedback safety cap (<= 0.9).
+     */
+    createDelay(time = 0.25, feedback = 0.35, wet = 0.3, pingPong = true) {
+        if (typeof this.ctx?.createDelay !== 'function') {
+            const pass = this.ctx.createGain();
+            return { input: pass, output: pass };
+        }
+        const input = this.ctx.createGain();
+        const output = this.ctx.createGain();
+        const dryGain = this.ctx.createGain();
+        const wetGain = this.ctx.createGain();
+        const clampedWet = Math.max(0, Math.min(1, Number(wet ?? 0.3)));
+        const clampedFb = Math.max(0, Math.min(0.9, Number(feedback ?? 0.35)));
+        const delaySec = Math.max(0.01, Math.min(4.0, Number(time ?? 0.25)));
+
+        dryGain.gain.value = pingPong && wet >= 0.99 ? 0 : 1 - clampedWet * 0.5;
+        wetGain.gain.value = clampedWet;
+
+        const delayL = this.ctx.createDelay(4.0);
+        const delayR = this.ctx.createDelay(4.0);
+        delayL.delayTime.value = delaySec;
+        delayR.delayTime.value = pingPong ? delaySec * 0.75 : delaySec;
+
+        const fbL = this.ctx.createGain();
+        const fbR = this.ctx.createGain();
+        fbL.gain.value = clampedFb;
+        fbR.gain.value = clampedFb;
+
+        input.connect(dryGain);
+        dryGain.connect(output);
+
+        input.connect(delayL);
+        if (pingPong) {
+            delayL.connect(fbL);
+            fbL.connect(delayR);
+            delayR.connect(fbR);
+            fbR.connect(delayL);
+        } else {
+            input.connect(delayR);
+            delayL.connect(fbL);
+            fbL.connect(delayL);
+            delayR.connect(fbR);
+            fbR.connect(delayR);
+        }
+
+        if (typeof this.ctx.createChannelMerger === 'function') {
+            const merger = this.ctx.createChannelMerger(2);
+            delayL.connect(merger, 0, 0);
+            delayR.connect(merger, 0, 1);
+            merger.connect(wetGain);
+        } else {
+            delayL.connect(wetGain);
+            delayR.connect(wetGain);
+        }
+        wetGain.connect(output);
+
+        return {
+            input,
+            output,
+            setTime: (t) => {
+                const safeT = Math.max(0.01, Math.min(4.0, Number(t)));
+                delayL.delayTime.setTargetAtTime(safeT, this.ctx.currentTime ?? 0, 0.05);
+                delayR.delayTime.setTargetAtTime(pingPong ? safeT * 0.75 : safeT, this.ctx.currentTime ?? 0, 0.05);
+            },
+            setFeedback: (fb) => {
+                const safeFb = Math.max(0, Math.min(0.9, Number(fb)));
+                fbL.gain.setTargetAtTime(safeFb, this.ctx.currentTime ?? 0, 0.05);
+                fbR.gain.setTargetAtTime(safeFb, this.ctx.currentTime ?? 0, 0.05);
+            }
+        };
+    }
+
+    /**
+     * Creates a 3-band EQ channel strip (Low 180Hz, Mid 1.2kHz, High 6kHz).
+     */
+    createThreeBandEQ(lowGain = 0, midGain = 0, highGain = 0) {
+        if (typeof this.ctx?.createBiquadFilter !== 'function') {
+            const pass = this.ctx.createGain();
+            return { input: pass, output: pass, setGains: () => {} };
+        }
+        const low = this.ctx.createBiquadFilter();
+        low.type = 'lowshelf';
+        low.frequency.value = 180;
+        low.gain.value = Number(lowGain) || 0;
+
+        const mid = this.ctx.createBiquadFilter();
+        mid.type = 'peaking';
+        mid.frequency.value = 1200;
+        mid.Q.value = 1.0;
+        mid.gain.value = Number(midGain) || 0;
+
+        const high = this.ctx.createBiquadFilter();
+        high.type = 'highshelf';
+        high.frequency.value = 6000;
+        high.gain.value = Number(highGain) || 0;
+
+        low.connect(mid);
+        mid.connect(high);
+        return {
+            input: low,
+            output: high,
+            setGains: (l = 0, m = 0, h = 0) => {
+                const now = this.ctx.currentTime ?? 0;
+                low.gain.setTargetAtTime(l, now, 0.02);
+                mid.gain.setTargetAtTime(m, now, 0.02);
+                high.gain.setTargetAtTime(h, now, 0.02);
+            }
+        };
+    }
+
+    /**
+     * Creates a stepped WaveShaper bitcrusher for retro lo-fi / weirdfiction textures.
+     */
+    createBitcrusher(bits = 6) {
+        if (typeof this.ctx?.createWaveShaper !== 'function') {
+            return this.ctx.createGain();
+        }
+        const clampedBits = Math.max(2, Math.min(16, Math.round(bits)));
+        const key = `crush_${clampedBits}`;
+        if (!this.curveCache.has(key)) {
+            const n = 2048;
+            const steps = Math.pow(2, clampedBits - 1);
+            const curve = new Float32Array(n);
+            for (let i = 0; i < n; i++) {
+                const x = (i * 2) / (n - 1) - 1;
+                curve[i] = Math.round(x * steps) / steps;
+            }
+            this.curveCache.set(key, curve);
+        }
+        const node = this.ctx.createWaveShaper();
+        node.curve = this.curveCache.get(key);
+        node.oversample = 'none';
+        return node;
+    }
 }

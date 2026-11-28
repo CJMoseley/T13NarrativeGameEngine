@@ -1,7 +1,9 @@
-﻿import T13NE from '/src/t13ne/T13NE.js';
-import Logger from "/src/t13ne/core/Logger.js";
+﻿import T13NE from '../../T13NE.js';
+import Logger from '../../core/Logger.js';
 import UI from './t13ne-UI.js';
-import { TIE } from "/src/t13ne/modules/mechanics/t13ne-knots.js";
+import { TIE } from '../mechanics/t13ne-knots.js';
+import { calculateAnnexBoon, calculateAnnexChiCost, calculateAnnexRTandGRT, evaluateNimbedProgression } from '../mechanics/T13AnnexRules.js';
+import { isSafeProficiencyId } from '../codex/ProficiencyIdentity.js';
 
 /**
  * T13NE Knots UI Module
@@ -244,7 +246,7 @@ class KnotsUI {
             html += '</ul>';
         }
 
-        // Determine Type
+        // Runtime calculator output via T13AnnexRules
         let count = (this.workbench.root ? 1 : 0) + (this.workbench.channel ? 1 : 0) + this.workbench.umbrals.length + this.workbench.nimbeds.length;
         let type = 'Proficiency';
         if (count === 2) type = 'Skill';
@@ -252,7 +254,34 @@ class KnotsUI {
         else if (count > 5) type = 'Power';
 
         if (count > 0) {
-            html = `<div style="margin-bottom:0.5rem"><span class="status-badge">${type}</span></div>` + html;
+            const draftAnnex = {
+                name: 'Preview',
+                type,
+                rootFacet: rootFacet?.FacetName || null,
+                channelFacet: channelFacet?.FacetName || null,
+                umbralFacets: [],
+                nimbedFacets: []
+            };
+            for (const pid of this.workbench.umbrals) {
+                const f = await getFacetData(pid);
+                if (f?.FacetName) draftAnnex.umbralFacets.push(f.FacetName);
+            }
+            for (const pid of this.workbench.nimbeds) {
+                const f = await getFacetData(pid);
+                if (f?.FacetName) draftAnnex.nimbedFacets.push(f.FacetName);
+            }
+            const boonInfo = calculateAnnexBoon(draftAnnex, {});
+            const timing = calculateAnnexRTandGRT(draftAnnex, { boon: boonInfo.boon });
+            const chiCost = calculateAnnexChiCost(draftAnnex, { boon: boonInfo.boon });
+            const nimbedProg = evaluateNimbedProgression(draftAnnex.nimbedFacets, draftAnnex.umbralFacets.length);
+
+            html = `<div style="margin-bottom:0.5rem; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                <span class="status-badge">${type}</span>
+                <span class="status-badge">Boon ${boonInfo.boon} (Score ${boonInfo.score} • Draw ${boonInfo.draw})</span>
+                <span class="status-badge">RT ${timing.rt} / GRT ${timing.grt}</span>
+                <span class="status-badge">Chi ${chiCost.totalChiCost}</span>
+                ${!nimbedProg.withinLimit ? `<span class="status-badge" style="color:#fca5a5;">Nimbed limit exceeded (${nimbedProg.totalNimbeds}/${nimbedProg.maxNimbeds})</span>` : ''}
+            </div>` + html;
         }
 
         previewEl.innerHTML = html;
@@ -320,10 +349,16 @@ class KnotsUI {
         const description = document.getElementById('annex-desc-input').value;
 
         const proficiencies = [];
-        if (this.workbench.root) proficiencies.push({ profId: this.workbench.root, knot: TIE.ROOT | TIE.THREAD });
-        if (this.workbench.channel) proficiencies.push({ profId: this.workbench.channel, knot: TIE.CHANNEL | TIE.THREAD });
-        this.workbench.umbrals.forEach(p => proficiencies.push({ profId: p, knot: TIE.UMBRAL | TIE.THREAD }));
-        this.workbench.nimbeds.forEach(p => proficiencies.push({ profId: p, knot: TIE.NIMBED | TIE.THREAD }));
+        const addProfSlot = (pId, knot) => {
+            if (!isSafeProficiencyId(String(pId))) {
+                throw new Error(`Unsafe proficiency identifier '${pId}'.`);
+            }
+            proficiencies.push({ profId: pId, knot });
+        };
+        if (this.workbench.root) addProfSlot(this.workbench.root, TIE.ROOT | TIE.THREAD);
+        if (this.workbench.channel) addProfSlot(this.workbench.channel, TIE.CHANNEL | TIE.THREAD);
+        this.workbench.umbrals.forEach(p => addProfSlot(p, TIE.UMBRAL | TIE.THREAD));
+        this.workbench.nimbeds.forEach(p => addProfSlot(p, TIE.NIMBED | TIE.THREAD));
 
         const newAnnex = await AnnexFactory.create({ name, description, proficiencies });
 
@@ -345,7 +380,7 @@ class KnotsUI {
 }
 
 const knotsUI = new KnotsUI();
-window.KnotsUI = knotsUI; // Expose for inline event handlers
+if (typeof window !== 'undefined') window.KnotsUI = knotsUI; // Expose for inline event handlers
 export default knotsUI;
 
 

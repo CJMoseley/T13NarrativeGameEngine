@@ -11,6 +11,7 @@ import { AvatarStage } from '../../procgen/uhpp/AvatarStage.js';
 import { sharedAvatarCache } from '../../procgen/avatar/AvatarCache.js';
 import { BODY_PLANS, resolveBodyPlan } from '../../procgen/avatar/BodyPlanSchema.js';
 import { buildUHPPPropMesh } from '../../procgen/uhpp/UHPPPropBuilder.js';
+import { loadVTTModelAsset } from './VTTModelAssetLoader.js';
 
 export const ALLEGIANCE_COLOURS = Object.freeze({
     ally: 0x38bdf8,
@@ -186,7 +187,16 @@ export async function buildVttToken(tokenSpec = {}, options = {}) {
     group.add(baseGroup);
 
     let modelObject = null;
-    if ((tokenType === 'prop' || tokenType === 'terrain') && tokenSpec.propSpec) {
+    if (tokenSpec.modelAsset?.modelUrl) {
+        modelObject = await loadVTTModelAsset(tokenSpec.modelAsset);
+        modelObject.scale.multiplyScalar(tokenScale);
+        if (tokenSpec.modelAsset.isSetDecoration || tokenType === 'terrain') {
+            baseGroup.visible = false;
+            modelObject.position.y = 0;
+        } else {
+            modelObject.position.y = 0.06;
+        }
+    } else if ((tokenType === 'prop' || tokenType === 'terrain') && tokenSpec.propSpec) {
         modelObject = buildUHPPPropMesh({
             ...tokenSpec.propSpec,
             incarna: tokenSpec.incarna ?? tokenSpec.propSpec.incarna ?? 'Burden'

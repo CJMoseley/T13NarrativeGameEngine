@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>T13 TTRPG Companion & 3D VTT</title>
+  <title>T13 System — Narrative Companion &amp; 3D Tabletop</title>
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
@@ -11,8 +11,9 @@
   <!-- Sidebar Navigation -->
   <aside class="sidebar">
     <div class="brand">
+      <img src="/media/images/t13logo.png" alt="T13" class="brand-logo">
       <h1>T13 System</h1>
-      <span>Narrative Companion</span>
+      <span>Weirdfiction Companion</span>
     </div>
     
     <div class="mode-switcher" id="modeSwitcher" role="tablist" aria-label="Companion Mode">
@@ -61,6 +62,16 @@
           </a>
         </li>
         <li class="nav-item">
+          <a class="nav-link" data-panel="author" data-wb-view="packages">
+            <span>Packages &amp; Assets</span>
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" data-panel="author" data-wb-view="daw">
+            <span>Synth Studio (DAW)</span>
+          </a>
+        </li>
+        <li class="nav-item">
           <a class="nav-link" data-panel="rulebook">
             <span>Rules Handbook</span>
           </a>
@@ -75,7 +86,7 @@
         <input type="text" id="roomIdInput" placeholder="Room Name (e.g. Sector7)">
         <button class="btn" id="btnHostRoom">Host Session</button>
         <button class="btn btn-secondary" id="btnJoinRoom">Join Session</button>
-        <div id="connectionStatus" style="font-size: 0.75rem; color: #64748b; margin-top: 8px; text-align: center;">
+        <div id="connectionStatus" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; text-align: center;">
           Initializing...
         </div>
       </div>
@@ -97,23 +108,23 @@
     <div class="panel-view" id="view-character">
       <div class="char-sheet-wrapper">
         <div class="char-card">
-          <div id="characterViewHeader" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-              <h2 style="font-family: var(--font-header); font-size: 1.8rem; color: var(--text-accent); text-transform: uppercase; margin: 0;">
-                Character Sheet
+          <div id="characterViewHeader" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+              <h2 style="font-family: var(--font-header); font-size: 1.7rem; color: var(--text-accent); font-variant: small-caps; letter-spacing: 2px; margin: 0;">
+                Character Chronicle
               </h2>
               <button class="btn btn-secondary" id="btnShowCreator">Create New</button>
           </div>
 
           <!-- Character Creator -->
           <div id="characterCreatorContent" style="display: none;">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;">
               <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 0.85rem; text-transform: uppercase; font-weight: 700;">Character Name</label>
-                <input type="text" id="inputCharName" value="Kaelen Weaver" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+                <label class="creator-label" for="inputCharName">Character Name</label>
+                <input type="text" id="inputCharName" class="t13-input" value="Kaelen Weaver">
               </div>
               <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 0.85rem; text-transform: uppercase; font-weight: 700;">Character Type</label>
-                <select id="selectCharType" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+                <label class="creator-label" for="selectCharType">Character Type</label>
+                <select id="selectCharType" class="t13-select">
                   <option value="Hero">Hero (Full Character)</option>
                   <option value="Cast">Cast (Named NPC)</option>
                   <option value="Chorus">Chorus (Group)</option>
@@ -122,8 +133,8 @@
                 </select>
               </div>
               <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 0.85rem; text-transform: uppercase; font-weight: 700;">Creation Model</label>
-                <select id="selectCreationModel" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+                <label class="creator-label" for="selectCreationModel">Creation Model</label>
+                <select id="selectCreationModel" class="t13-select">
                   <option value="Extra">Extra</option>
                   <option value="Lite">Lite</option>
                   <option value="Archetype">Archetype</option>
@@ -132,8 +143,8 @@
                 </select>
               </div>
               <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 0.85rem; text-transform: uppercase; font-weight: 700;">Species Descendant</label>
-                <select id="selectSpeciesDescendant" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+                <label class="creator-label" for="selectSpeciesDescendant">Species Descendant</label>
+                <select id="selectSpeciesDescendant" class="t13-select">
                   <option value="Human" selected>Human</option>
                   <option value="Insectoid">Insectoid</option>
                   <option value="Mech">Mech</option>
@@ -142,7 +153,7 @@
                 </select>
               </div>
             </div>
-            <button class="btn" id="btnGenerateCatalyst">Calculate Hexagram & Stats</button>
+            <button class="btn" id="btnGenerateCatalyst">Calculate Hexagram &amp; Stats</button>
           </div>
 
           <div id="characterRoster" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;"></div>
@@ -165,14 +176,16 @@
     <div class="panel-view" id="view-author">
       <div class="char-sheet-wrapper">
         <div class="char-card">
-          <h2 style="font-family: var(--font-header); font-size: 1.8rem; color: var(--text-accent); text-transform: uppercase; margin-bottom: 20px;">
+          <h2 style="font-family: var(--font-header); font-size: 1.7rem; color: var(--text-accent); font-variant: small-caps; letter-spacing: 2px; margin-bottom: 18px;">
             Author Mode
           </h2>
           <div id="workbench-container">
-            <div class="workbench-nav" style="display: flex; gap: 10px; margin-bottom: 20px;">
+            <div class="workbench-nav" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
               <button type="button" class="btn btn-secondary wb-nav-btn active" data-wb-view="narrative">Plot Daemons</button>
               <button type="button" class="btn btn-secondary wb-nav-btn" data-wb-view="knots">Knots &amp; Annexes</button>
               <button type="button" class="btn btn-secondary wb-nav-btn" data-wb-view="chars">Characters &amp; Species</button>
+              <button type="button" class="btn btn-secondary wb-nav-btn" data-wb-view="packages">Packages &amp; Assets</button>
+              <button type="button" class="btn btn-secondary wb-nav-btn" data-wb-view="daw">Synth Studio (DAW)</button>
             </div>
             <div id="workbench-content">
               <div id="wb-pane-narrative" class="wb-pane">
@@ -186,14 +199,28 @@
               </div>
               <div id="wb-pane-knots" class="wb-pane" style="display: none;">
                 <p style="color: var(--text-muted); margin-bottom: 12px;">
-                  Compose Proficiencies into Knotted Annexes and Hitches.
+                  Compose Proficiencies into Knotted Annexes, test Merge/Cut transforms, and add them to your active Package.
                 </p>
+                <div id="authorAnnexBuilder"></div>
                 <div id="knots-grid"></div>
               </div>
               <div id="wb-pane-chars" class="wb-pane" style="display: none;">
-                <p style="color: var(--text-muted);">
-                  Author reusable Character templates and T13 Species Descendant packages for campaigns.
+                <p style="color: var(--text-muted); margin-bottom: 12px;">
+                  Author validated T13 Species Descendant packages (Formation Incarna, Size Matrix, Voice FX, Natural Annexes) and register them into sessions or export bundles.
                 </p>
+                <div id="authorSpeciesBuilder"></div>
+              </div>
+              <div id="wb-pane-packages" class="wb-pane" style="display: none;">
+                <p style="color: var(--text-muted); margin-bottom: 12px;">
+                  Validate, preview in an isolated sandboxed T13Session, export/import versioned packages, and browse indexed Model &amp; Audio asset catalogs.
+                </p>
+                <div id="authorPackageStudio"></div>
+              </div>
+              <div id="wb-pane-daw" class="wb-pane" style="display: none;">
+                <p style="color: var(--text-muted); margin-bottom: 12px;">
+                  T13 Synth Studio (DAW): compose Mode-locked procedural tracks from T13 tags, design Subtractive/FM/Additive synth patches, mix channel strips, and export .WAV stems.
+                </p>
+                <div id="authorDawStudio"></div>
               </div>
             </div>
           </div>
@@ -206,18 +233,20 @@
       <iframe class="rulebook-frame" src="./rulebook/index.html" title="T13 Rules"></iframe>
     </div>
 
-    <!-- Floating Vtuber Widget -->
+    <!-- Floating Live Avatar Widget -->
     <div class="vtuber-box" id="vtuberWidget">
       <div class="vtuber-header">
         <h3>Live Avatar</h3>
-        <span style="font-size: 0.75rem; color: #94a3b8; cursor: pointer;" id="toggleWebcam">Webcam Off</span>
+        <span class="vtuber-status-badge" id="vtuberStatusBadge">Idle</span>
       </div>
       <div class="vtuber-canvas-container">
         <canvas class="vtuber-canvas" id="vtuberCanvas"></canvas>
+        <video class="vtuber-pip" id="vtuberPip" autoplay playsinline muted style="display: none;"></video>
       </div>
       <div class="vtuber-controls">
-        <button class="btn btn-secondary" style="flex: 1; font-size: 0.7rem;" id="btnLoadVRM">VRM</button>
-        <button class="btn btn-secondary" style="flex: 1; font-size: 0.7rem;" id="btnProceduralAvatar">ProcGen</button>
+        <button type="button" class="btn btn-secondary vtuber-btn" id="toggleWebcam">Webcam</button>
+        <button type="button" class="btn btn-secondary vtuber-btn" id="btnVoiceSync">Voice Sync</button>
+        <button type="button" class="btn btn-secondary vtuber-btn" id="btnCustomizeAvatar">Customize</button>
       </div>
     </div>
 

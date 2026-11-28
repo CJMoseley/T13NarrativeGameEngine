@@ -14,12 +14,13 @@ export const VTT_GRID_TYPES = Object.freeze(['square', 'hex', 'none']);
 export const VTT_VIEW_MODES = Object.freeze(['2d-topdown', '3d-orbit', 'psychosocial']);
 export const VTT_TOKEN_TYPES = Object.freeze(['character', 'extra', 'creature', 'prop', 'terrain']);
 export const VTT_ALLEGIANCES = Object.freeze(['ally', 'enemy', 'neutral', 'prop']);
-export const VTT_ZONE_KINDS = Object.freeze(['Open', 'Closed', 'Difficult', 'Hazard', 'Custom']);
+export const VTT_ZONE_KINDS = Object.freeze(['Open', 'Closed', 'Confined', 'Difficult', 'Hazard', 'Custom']);
 
 export function createDefaultVTTTableState() {
     return {
         tokens: {},
         activeOrdeal: null,
+        activeLocationId: null,
         ordealHistory: [],
         board: {
             width: 20,
@@ -29,7 +30,9 @@ export function createDefaultVTTTableState() {
             snapEnabled: true,
             viewMode: '3d-orbit',
             backdropUrl: null,
-            actionSpaceType: 'Battle-board'
+            environmentPreset: 'outpost-courtyard',
+            actionSpaceType: 'Battle-board',
+            terrainType: 'Open'
         },
         zones: {},
         fogOfWar: {
@@ -45,6 +48,7 @@ export function ensureVTTTableShape(table) {
     const defaults = createDefaultVTTTableState();
     if (!table || typeof table !== 'object') return defaults;
     if (!table.tokens || typeof table.tokens !== 'object') table.tokens = {};
+    if (table.activeLocationId === undefined) table.activeLocationId = null;
     if (!Array.isArray(table.ordealHistory)) table.ordealHistory = [];
     if (!table.board || typeof table.board !== 'object') {
         table.board = defaults.board;
@@ -80,8 +84,8 @@ function validatePosition(pos, fallback = { x: 0, y: 0, z: 0 }) {
 
 function validateBackdropUrl(url) {
     if (url === null || url === undefined || url === '') return null;
-    if (typeof url !== 'string' || url.length > 2048) {
-        const err = new Error('backdropUrl must be a string up to 2048 characters or null.');
+    if (typeof url !== 'string') {
+        const err = new Error('backdropUrl must be a string or null.');
         err.code = 'INVALID_BOARD_CONFIG';
         throw err;
     }
@@ -91,7 +95,50 @@ function validateBackdropUrl(url) {
         err.code = 'INVALID_BOARD_CONFIG';
         throw err;
     }
+    if (/^data:/i.test(trimmed)) {
+        if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+            const err = new Error('Only base64 image data URLs are allowed for backdrop uploads.');
+            err.code = 'INVALID_BOARD_CONFIG';
+            throw err;
+        }
+        if (trimmed.length > 4 * 1024 * 1024) {
+            const err = new Error('Uploaded map image exceeds 4 MB data URL limit.');
+            err.code = 'INVALID_BOARD_CONFIG';
+            throw err;
+        }
+        return trimmed;
+    }
+    if (trimmed.length > 2048) {
+        const err = new Error('backdropUrl must be a string up to 2048 characters or null.');
+        err.code = 'INVALID_BOARD_CONFIG';
+        throw err;
+    }
     return trimmed;
+}
+
+function sanitizeModelAsset(raw) {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+        const err = new Error('modelAsset must be an object or null.');
+        err.code = 'INVALID_TOKEN';
+        throw err;
+    }
+    const modelUrl = validateBackdropUrl(raw.modelUrl ?? raw.path);
+    if (!modelUrl) {
+        const err = new Error('modelAsset requires a valid modelUrl.');
+        err.code = 'INVALID_TOKEN';
+        throw err;
+    }
+    const mtlUrl = raw.mtlUrl ? validateBackdropUrl(raw.mtlUrl) : null;
+    const targetSize = Number(raw.targetSize);
+    return {
+        assetId: raw.assetId ? String(raw.assetId).slice(0, 160) : null,
+        modelUrl,
+        ...(mtlUrl ? { mtlUrl } : {}),
+        format: raw.format ? String(raw.format).toLowerCase().slice(0, 16) : null,
+        targetSize: Number.isFinite(targetSize) && targetSize > 0.1 && targetSize <= 20 ? targetSize : 1.6,
+        isSetDecoration: Boolean(raw.isSetDecoration)
+    };
 }
 
 function isValidSkinSummary(doc) {
@@ -160,6 +207,7 @@ export function registerVTTCommands(session) {
                     maxStress: Math.max(1, Math.trunc(raw.status?.maxStress ?? 6))
                 },
                 propSpec: raw.propSpec ? clone(raw.propSpec) : null,
+                modelAsset: raw.modelAsset ? sanitizeModelAsset(raw.modelAsset) : null,
                 createdAtRevision: revision
             };
 
@@ -237,6 +285,9 @@ export function registerVTTCommands(session) {
                     maxStress: Math.max(1, Math.trunc(patch.status.maxStress ?? token.status?.maxStress ?? 6))
                 };
             }
+            if (patch.modelAsset !== undefined) {
+                token.modelAsset = sanitizeModelAsset(patch.modelAsset);
+            }
             if (isAuthority && patch.hidden !== undefined) token.hidden = Boolean(patch.hidden);
             if (isAuthority && patch.ownerActorId !== undefined) token.ownerActorId = String(patch.ownerActorId);
 
@@ -305,7 +356,15 @@ export function registerVTTCommands(session) {
                 board.viewMode = payload.viewMode;
             }
             if (payload.backdropUrl !== undefined) board.backdropUrl = validateBackdropUrl(payload.backdropUrl);
+            if (payload.environmentPreset !== undefined) {
+                board.environmentPreset = payload.environmentPreset === null || payload.environmentPreset === ''
+                    ? null
+                    : String(payload.environmentPreset).slice(0, 64);
+            }
             if (payload.actionSpaceType !== undefined) board.actionSpaceType = String(payload.actionSpaceType);
+            if (payload.terrainType !== undefined && ['Open', 'Closed', 'Confined'].includes(payload.terrainType)) {
+                board.terrainType = payload.terrainType;
+            }
 
             emit('VTT:BoardConfigUpdated', { board: clone(board) }, 'public');
             return { board: clone(board) };
