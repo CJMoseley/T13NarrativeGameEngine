@@ -442,7 +442,12 @@ wss.on('connection', (ws) => {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'register' || msg.type === 'SESSION_JOIN') {
         const auth = PermissionService.resolveTokenAuth(msg.token);
-        clientId = msg.clientId || `client_${Math.floor(Math.random() * 100000)}`;
+        const nextClientId = msg.clientId || clientId || `client_${Math.floor(Math.random() * 100000)}`;
+        if (clientId && clientId !== nextClientId) {
+          clients.delete(clientId);
+          wsPuppetRateState.delete(clientId);
+        }
+        clientId = nextClientId;
         const sessionId = msg.sessionId ? String(msg.sessionId) : (auth.sessionId || 'default');
         const actorId = String(msg.actorId || auth.actorId || clientId);
         const role = auth.role === 'referee' ? 'referee' : 'player';
@@ -451,6 +456,7 @@ wss.on('connection', (ws) => {
         Logger.info(`Registered client ${clientId} (${actorId}) in session ${sessionId} [ROLE: ${role}, auth: ${auth.authMethod}]`);
 
         const session = await getOrCreateSession(sessionId);
+        let actorChanged = false;
         if (!session.getActorRole(actorId)) {
           session.dispatch({
             id: `ws-join-${actorId}-${session.revision}`,
@@ -459,14 +465,16 @@ wss.on('connection', (ws) => {
             type: 'Session:Join',
             payload: { actorId, role, name: msg.name || actorId }
           });
-        } else if (role === 'referee' && session.getActorRole(actorId) !== 'referee') {
+          actorChanged = true;
+        } else if (session.getActorRole(actorId) !== role) {
           session.dispatch({
-            id: `ws-elevate-${actorId}-${session.revision}`,
+            id: `ws-role-${actorId}-${role}-${session.revision}`,
             sessionId: session.sessionId,
             actorId: session.refereeId,
             type: 'Session:Join',
-            payload: { actorId, role: 'referee', name: msg.name || actorId }
+            payload: { actorId, role, name: msg.name || actorId }
           });
+          actorChanged = true;
         }
 
         const viewer = { role, actorId };
@@ -490,6 +498,19 @@ wss.on('connection', (ws) => {
           projection: session.getProjection(viewer),
           lastSeq: latestSeq
         }));
+
+        if (actorChanged) {
+          for (const [otherId, other] of clients.entries()) {
+            if (otherId === clientId || other.sessionId !== session.sessionId || other.ws.readyState !== WebSocket.OPEN) continue;
+            const otherViewer = { role: other.role || 'player', actorId: other.actorId || otherId };
+            other.ws.send(JSON.stringify({
+              type: 'STATE_PROJECTION',
+              sessionId: session.sessionId,
+              projection: session.getProjection(otherViewer),
+              lastSeq: other.lastSeq || 0
+            }));
+          }
+        }
       } else if (msg.type === 'SESSION_SYNC_REQUEST') {
         const client = clientId ? clients.get(clientId) : null;
         if (!client) return;

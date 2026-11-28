@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import P2PNetworkManager from '/src/t13ne/core/P2PNetworkManager.js';
 import { EventBus } from '/src/t13ne/core/EventBus.js';
 import { VTTBoardController } from '/src/t13ne/modules/vtt/VTTBoardController.js';
-import { buildVttToken, disposeVttToken, setTokenSpeakingState, updateTokenStatusPips } from '/src/t13ne/modules/vtt/VTTTokenBuilder.js';
+import { buildVttToken, disposeVttToken, setTokenOwnershipVisual, setTokenSpeakingState, updateTokenStatusPips } from '/src/t13ne/modules/vtt/VTTTokenBuilder.js';
 import { decodeSkinSyncPayload } from '/src/t13ne/procgen/avatar/AvatarSkinDocument.js';
 
 export class T13VttCanvas extends HTMLElement {
@@ -16,8 +16,11 @@ export class T13VttCanvas extends HTMLElement {
         this.boardController = null;
         this.sessionClient = null;
         this.viewerRole = 'player';
+        this.viewerActorId = null;
+        this.activeCharacterId = null;
         this.tokens = new Map();
         this._tokenSpecs = new Map();
+        this._labelEls = new Map();
         this._pendingTokens = new Set();
         this.dice = [];
         this._frameId = null;
@@ -42,6 +45,23 @@ export class T13VttCanvas extends HTMLElement {
                 .vtt-toolbar button.active { background: #2563eb; border-color: #60a5fa; }
                 .vtt-measure { margin-left: auto; color: #facc15; font-family: monospace; font-weight: 700; }
                 #container { width: 100%; height: 100%; }
+                #vtt-labels-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
+                .vtt-token-label {
+                    position: absolute; transform: translate(-50%, -100%);
+                    padding: 2px 8px; border-radius: 999px; font: 700 11px/1.3 system-ui, sans-serif;
+                    white-space: nowrap; background: rgba(15, 23, 42, 0.88);
+                    border: 2px solid #38bdf8; color: #e0f2fe;
+                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+                }
+                .vtt-token-label.mine {
+                    border-color: #22c55e; background: rgba(6, 78, 59, 0.92); color: #dcfce7;
+                    box-shadow: 0 0 10px rgba(34, 197, 94, 0.45);
+                }
+                .vtt-token-label.ally { border-color: #38bdf8; color: #e0f2fe; }
+                .vtt-token-label.npc { border-color: #f59e0b; background: rgba(69, 26, 3, 0.88); color: #fef3c7; }
+                .vtt-token-label.enemy { border-color: #ef4444; background: rgba(69, 10, 10, 0.88); color: #fee2e2; }
+                .vtt-token-label.prop { border-color: #94a3b8; color: #e2e8f0; }
+                .vtt-token-label.hidden-tok { border-style: dashed; opacity: 0.9; }
                 #psychosocial-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 15; display: none; }
             </style>
             <div class="vtt-shell">
@@ -63,6 +83,7 @@ export class T13VttCanvas extends HTMLElement {
                     <span class="vtt-measure" id="vtt-measure-readout">Reach: —</span>
                 </div>
                 <div id="container"></div>
+                <div id="vtt-labels-overlay"></div>
                 <div id="psychosocial-overlay"></div>
             </div>
         `;
@@ -190,6 +211,136 @@ export class T13VttCanvas extends HTMLElement {
         });
     }
 
+    setActiveCharacterId(charId) {
+        this.activeCharacterId = charId || null;
+        this._refreshTokenOwnershipVisuals();
+    }
+
+    isTokenMine(spec) {
+        if (!spec) return false;
+        if (spec.characterId) {
+            return this.activeCharacterId
+                ? spec.characterId === this.activeCharacterId
+                : (Boolean(this.viewerActorId) && spec.ownerActorId === this.viewerActorId);
+        }
+        return spec.tokenType === 'character'
+            && spec.allegiance === 'ally'
+            && !String(spec.id || '').startsWith('npc-')
+            && Boolean(this.viewerActorId)
+            && spec.ownerActorId === this.viewerActorId;
+    }
+
+    _classifyTokenBadge(spec = {}) {
+        const name = String(spec.name ?? spec.id ?? 'Token');
+        const isMine = this.isTokenMine(spec);
+        let cssClass = 'ally';
+        let labelText = name;
+        let strokeColor = '#38bdf8';
+
+        if (isMine) {
+            cssClass = 'mine';
+            labelText = `★ ${name} (You)`;
+            strokeColor = '#22c55e';
+        } else if (spec.allegiance === 'enemy' || spec.tokenType === 'creature') {
+            cssClass = 'enemy';
+            labelText = name;
+            strokeColor = '#ef4444';
+        } else if (spec.allegiance === 'neutral' || spec.tokenType === 'extra') {
+            cssClass = 'npc';
+            labelText = `${name} (NPC)`;
+            strokeColor = '#f59e0b';
+        } else if (spec.tokenType === 'prop' || spec.tokenType === 'terrain') {
+            cssClass = 'prop';
+            labelText = name;
+            strokeColor = '#94a3b8';
+        }
+
+        if (spec.hidden) {
+            cssClass += ' hidden-tok';
+            labelText += ' [Hidden]';
+        }
+
+        return { isMine, cssClass, labelText, strokeColor };
+    }
+
+    _upsertTokenLabel(tokenId, spec) {
+        const overlay = this.shadowRoot?.getElementById('vtt-labels-overlay');
+        if (!overlay) return;
+        let el = this._labelEls.get(tokenId);
+        if (!el) {
+            el = document.createElement('div');
+            el.setAttribute('data-token-label-id', tokenId);
+            overlay.appendChild(el);
+            this._labelEls.set(tokenId, el);
+        }
+        const badge = this._classifyTokenBadge(spec);
+        el.className = `vtt-token-label ${badge.cssClass}`;
+        el.textContent = badge.labelText;
+    }
+
+    _removeTokenLabel(tokenId) {
+        const el = this._labelEls.get(tokenId);
+        if (el) {
+            el.remove();
+            this._labelEls.delete(tokenId);
+        }
+    }
+
+    _refreshTokenOwnershipVisuals() {
+        for (const [tokenId, obj] of this.tokens.entries()) {
+            const spec = this._tokenSpecs.get(tokenId);
+            if (!spec) continue;
+            const isMine = this.isTokenMine(spec);
+            setTokenOwnershipVisual(obj, {
+                isMine,
+                allegiance: spec.allegiance ?? 'ally',
+                tokenType: spec.tokenType ?? 'character',
+                hidden: Boolean(spec.hidden),
+                color: spec.color ?? null
+            });
+            this._upsertTokenLabel(tokenId, spec);
+        }
+        if (this.boardController?.viewMode === 'psychosocial') {
+            const overlay = this.shadowRoot?.getElementById('psychosocial-overlay');
+            if (overlay) this._renderPsychosocialGraph(overlay);
+        }
+    }
+
+    _updateProjectedLabels() {
+        const overlay = this.shadowRoot?.getElementById('vtt-labels-overlay');
+        const container = this.shadowRoot?.getElementById('container');
+        const camera = this.boardController?.activeCamera;
+        if (!overlay || !container || !camera) return;
+
+        if (this.boardController?.viewMode === 'psychosocial') {
+            overlay.style.display = 'none';
+            return;
+        }
+        overlay.style.display = 'block';
+
+        const width = container.clientWidth || 800;
+        const height = container.clientHeight || 500;
+        const proj = new THREE.Vector3();
+
+        for (const [tokenId, obj] of this.tokens.entries()) {
+            const el = this._labelEls.get(tokenId);
+            if (!el) continue;
+            const spec = this._tokenSpecs.get(tokenId);
+            const yOffset = this.boardController?.viewMode === '2d-topdown' ? 0.85 : 1.45 * (spec?.scale || 1);
+            proj.set(obj.position.x, (obj.position.y || 0) + yOffset, obj.position.z);
+            proj.project(camera);
+            if (proj.z > 1 || proj.z < -1) {
+                el.style.display = 'none';
+                continue;
+            }
+            const x = (proj.x * 0.5 + 0.5) * width;
+            const y = (-proj.y * 0.5 + 0.5) * height;
+            el.style.display = 'block';
+            el.style.left = `${x.toFixed(1)}px`;
+            el.style.top = `${y.toFixed(1)}px`;
+        }
+    }
+
     setViewMode(mode) {
         if (!this.boardController) return;
         const cam = this.boardController.setViewMode(mode);
@@ -205,6 +356,7 @@ export class T13VttCanvas extends HTMLElement {
                 this._renderPsychosocialGraph(overlay);
             }
         }
+        this._updateProjectedLabels();
     }
 
     _renderPsychosocialGraph(container) {
@@ -216,32 +368,37 @@ export class T13VttCanvas extends HTMLElement {
         const cy = (container.clientHeight || 400) / 2;
         const tokens = Array.from(this.tokens.entries());
         tokens.forEach(([id, obj], i) => {
+            const spec = this._tokenSpecs.get(id) || { id, name: obj.userData?.nameplate?.text || id };
+            const badge = this._classifyTokenBadge(spec);
             const x = cx + (obj.position.x || (i * 2 - 2)) * 28;
             const y = cy + (obj.position.z || 0) * 28;
             const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
             const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             c.setAttribute('cx', String(x));
             c.setAttribute('cy', String(y));
-            c.setAttribute('r', '18');
-            c.setAttribute('fill', '#1e293b');
-            c.setAttribute('stroke', '#38bdf8');
-            c.setAttribute('stroke-width', '2');
+            c.setAttribute('r', badge.isMine ? '22' : '18');
+            c.setAttribute('fill', badge.isMine ? '#064e3b' : '#1e293b');
+            c.setAttribute('stroke', badge.strokeColor);
+            c.setAttribute('stroke-width', badge.isMine ? '3' : '2');
+            if (spec.hidden) c.setAttribute('stroke-dasharray', '4 3');
             const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
             t.setAttribute('x', String(x));
             t.setAttribute('y', String(y + 4));
             t.setAttribute('text-anchor', 'middle');
             t.setAttribute('fill', '#f8fafc');
             t.setAttribute('font-size', '10');
-            t.textContent = obj.userData?.nameplate?.text || id;
+            t.setAttribute('font-weight', badge.isMine ? '700' : '600');
+            t.textContent = badge.labelText;
             g.append(c, t);
             svg.appendChild(g);
         });
         container.appendChild(svg);
     }
 
-    bindSessionClient(client, viewerRole = 'player') {
+    bindSessionClient(client, viewerRole = 'player', viewerActorId = null) {
         this.sessionClient = client;
         this.viewerRole = viewerRole;
+        this.viewerActorId = viewerActorId || client?.actorId || this.viewerActorId;
         if (!client) return;
         client.on('projection', (proj) => this.syncFromProjection(proj, this.viewerRole));
         client.on('event', (evt) => {
@@ -252,6 +409,11 @@ export class T13VttCanvas extends HTMLElement {
                     ?? evt.payload?.results
                     ?? evt.payload?.dice?.rolls;
                 if (Array.isArray(rolls) && rolls.length) this.spawnDice(rolls.slice(0, 12));
+            } else if (evt.type === 'Drama:PoolRolled') {
+                const rolls = Array.isArray(evt.payload?.rolledDice)
+                    ? evt.payload.rolledDice.map(d => Number(d.roll ?? d.value)).filter(n => Number.isFinite(n))
+                    : [];
+                if (rolls.length) this.spawnDice(rolls.slice(0, 12));
             }
         });
         if (client.projection) {
@@ -262,6 +424,9 @@ export class T13VttCanvas extends HTMLElement {
     async syncFromProjection(projection, viewerRole = 'player') {
         if (!projection?.table) return;
         this.viewerRole = viewerRole;
+        if (this.sessionClient?.actorId && !this.viewerActorId) {
+            this.viewerActorId = this.sessionClient.actorId;
+        }
         const table = projection.table;
         if (table.board) {
             this.boardController?.configureBoard(table.board);
@@ -280,6 +445,7 @@ export class T13VttCanvas extends HTMLElement {
                 disposeVttToken(obj);
                 this.tokens.delete(existingId);
                 this._tokenSpecs.delete(existingId);
+                this._removeTokenLabel(existingId);
                 this.boardController?.unregisterTokenObject(existingId);
             }
         }
@@ -294,9 +460,23 @@ export class T13VttCanvas extends HTMLElement {
             } else {
                 prev.position.set(spec.position?.x || 0, spec.position?.y || 0, spec.position?.z || 0);
                 if (Number.isFinite(spec.facing)) prev.rotation.y = spec.facing;
+                this._tokenSpecs.set(tokenId, { ...this._tokenSpecs.get(tokenId), ...spec });
+                setTokenOwnershipVisual(prev, {
+                    isMine: this.isTokenMine(spec),
+                    allegiance: spec.allegiance ?? 'ally',
+                    tokenType: spec.tokenType ?? 'character',
+                    hidden: Boolean(spec.hidden),
+                    color: spec.color ?? null
+                });
+                this._upsertTokenLabel(tokenId, spec);
                 updateTokenStatusPips(prev, spec.status);
             }
         }
+        if (this.boardController?.viewMode === 'psychosocial') {
+            const overlay = this.shadowRoot?.getElementById('psychosocial-overlay');
+            if (overlay) this._renderPsychosocialGraph(overlay);
+        }
+        this._updateProjectedLabels();
     }
 
     setupEventListeners() {
@@ -334,10 +514,12 @@ export class T13VttCanvas extends HTMLElement {
             color,
             ...spec
         };
+        const isMine = this.isTokenMine(tokenSpec);
         try {
             let group;
             try {
                 group = await buildVttToken(tokenSpec, {
+                    isMine,
                     character: spec.character ?? null,
                     species: spec.species ?? null,
                     skinDocument: spec.skinDocument ?? null
@@ -346,7 +528,7 @@ export class T13VttCanvas extends HTMLElement {
                 console.warn(`VTT token build fallback for '${id}':`, err?.message || err);
                 group = new THREE.Group();
                 const geo = new THREE.CylinderGeometry(0.32, 0.38, 1.1, 10);
-                const mat = new THREE.MeshLambertMaterial({ color: Number.isInteger(color) ? color : 0x3b82f6 });
+                const mat = new THREE.MeshLambertMaterial({ color: isMine ? 0x22c55e : (Number.isInteger(color) ? color : 0x3b82f6) });
                 const mesh = new THREE.Mesh(geo, mat);
                 mesh.position.y = 0.55;
                 group.add(mesh);
@@ -357,6 +539,8 @@ export class T13VttCanvas extends HTMLElement {
                 this.tokens.set(id, group);
                 this._tokenSpecs.set(id, tokenSpec);
                 this.boardController?.registerTokenObject(id, group);
+                this._upsertTokenLabel(id, tokenSpec);
+                this._updateProjectedLabels();
             }
             return this.tokens.get(id);
         } finally {
@@ -413,6 +597,7 @@ export class T13VttCanvas extends HTMLElement {
         if (this.renderer && this.scene && this.boardController?.activeCamera) {
             this.renderer.render(this.scene, this.boardController.activeCamera);
         }
+        this._updateProjectedLabels();
     }
 }
 

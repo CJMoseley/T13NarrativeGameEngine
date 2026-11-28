@@ -7,10 +7,11 @@ import { EventBus } from '/src/t13ne/core/EventBus.js';
 import { createHumanSpeciesDescendant, createSpeciesDescendant } from '/src/t13ne/modules/characters/T13SpeciesDescendant.js';
 import T13NE_AudioDirector from '/src/t13ne/modules/audio/t13ne-audio-director.js';
 import { LiveAvatarController } from '/src/t13ne/procgen/avatar/LiveAvatarController.js';
-import { AvatarEngine } from '/src/t13ne/procgen/avatar/AvatarEngine.js';
+import { AvatarStage } from '/src/t13ne/procgen/uhpp/AvatarStage.js';
+import { resolveBodyPlan } from '/src/t13ne/procgen/avatar/BodyPlanSchema.js';
 
 import '/src/components/T13VttCanvas.js';
-import '/src/components/T13CharacterSheet.js';
+import { frameAvatarPortraitCamera } from '/src/components/T13CharacterSheet.js';
 import '/src/components/T13PlotWidget.js';
 import '/src/components/T13YarnCardWidget.js';
 import '/src/components/T13ProficiencyWidget.js';
@@ -44,8 +45,8 @@ function getTabActorId() {
 const storedRefToken = typeof localStorage !== 'undefined' ? localStorage.getItem('t13ne_referee_token') : null;
 window.T13NE_Auth = {
   mode: CLIENT_MODE,
-  isAuthorized: CLIENT_MODE === 'referee' && Boolean(storedRefToken),
-  token: CLIENT_MODE === 'referee' ? storedRefToken : (typeof localStorage !== 'undefined' ? localStorage.getItem('t13ne_player_token') : null)
+  isAuthorized: false,
+  token: storedRefToken || (typeof localStorage !== 'undefined' ? localStorage.getItem('t13ne_player_token') : null)
 };
 
 window.getAuthHeaders = () => {
@@ -144,6 +145,39 @@ let voipManager = null;
 let liveAvatarController = null;
 let activeCharacterSheet = null;
 let activeCharacterId = null;
+let _livePreviewCleanup = null;
+
+async function updateLiveAvatarForCharacter(charData = null) {
+    try {
+        const subject = charData || { id: 'live-preview', name: 'Live Avatar', species: 'Human', incarna: 'Nature' };
+        const speciesObj = typeof subject.species === 'object' ? subject.species : null;
+        const bodyPlan = speciesObj?.bodyPlan ? resolveBodyPlan(speciesObj.bodyPlan) : null;
+        const bodyPlanKey = bodyPlan?.name?.toLowerCase() || 'humanoid';
+        const stage = new AvatarStage('HUMANOID');
+        const built = await stage.execute({
+            character: subject,
+            ...(bodyPlan ? { bodyPlan } : {}),
+            ...(speciesObj ? { species: speciesObj } : {}),
+            avatarSeed: (Array.isArray(subject.name) ? subject.name[0] : subject.name) || subject.id || 'live-preview'
+        });
+        const previewMesh = built?.avatar;
+        if (!previewMesh) return;
+        if (!liveAvatarController) {
+            liveAvatarController = new LiveAvatarController(previewMesh, bodyPlanKey, {
+                onPuppetPacket: (packet) => bridge.client?.sendPuppetFrame(packet)
+            });
+            await liveAvatarController.init();
+            liveAvatarController.attachVOIP(voipManager);
+        } else {
+            liveAvatarController.bodyPlanType = bodyPlanKey;
+            liveAvatarController.mesh = previewMesh;
+            if (liveAvatarController.blender) liveAvatarController.blender.mesh = previewMesh;
+        }
+        mountLiveAvatarPreview(previewMesh, liveAvatarController);
+    } catch (avatarErr) {
+        console.warn('LiveAvatarController init deferred:', avatarErr);
+    }
+}
 
 window.__T13_COMPANION__ = {
   bridge,
@@ -164,20 +198,10 @@ async function initApp() {
         await voipManager.init();
         voipManager.setupVAD();
 
-        try {
-            const avatarEngine = new AvatarEngine();
-            const previewMesh = avatarEngine.createAvatarMesh({ gender: 'neutral', height: 1.75 });
-            liveAvatarController = new LiveAvatarController(previewMesh, 'humanoid', {
-                onPuppetPacket: (packet) => bridge.client?.sendPuppetFrame(packet)
-            });
-            await liveAvatarController.init();
-            liveAvatarController.attachVOIP(voipManager);
-            mountLiveAvatarPreview(previewMesh, liveAvatarController);
-        } catch (avatarErr) {
-            console.warn('LiveAvatarController init deferred:', avatarErr);
-        }
+        await updateLiveAvatarForCharacter(null);
 
         setupAuthUI();
+        bridge.onRoleChange(() => syncAuthPanelFromBridge());
         setupNetworking();
         setupPlotSystem();
         setupCharacterCreator();
@@ -229,6 +253,8 @@ function syncAuthPanelFromBridge() {
     const deElevateContainer = document.getElementById('deElevateContainer');
     const authModeLabel = document.getElementById('authModeLabel');
     const refereeConsole = document.getElementById('refereeConsole');
+    const navItemReferee = document.getElementById('navItemReferee');
+    const viewReferee = document.getElementById('view-referee');
 
     if (authModeLabel) authModeLabel.textContent = isRef ? 'referee' : window.T13NE_Auth.mode;
     if (authStatusText) {
@@ -237,6 +263,12 @@ function syncAuthPanelFromBridge() {
     }
     if (authForm) authForm.style.display = isRef ? 'none' : 'flex';
     if (deElevateContainer) deElevateContainer.style.display = isRef ? 'block' : 'none';
+    if (navItemReferee) navItemReferee.style.display = isRef ? '' : 'none';
+    if (!isRef && viewReferee?.classList.contains('active')) {
+        navLinks.forEach(l => l.classList.remove('active'));
+        document.querySelector('#playNavLinks a[data-panel="vtt"]')?.classList.add('active');
+        activatePanel('vtt');
+    }
     if (refereeConsole?.setAuthorized) refereeConsole.setAuthorized(Boolean(isRef));
 }
 
@@ -454,7 +486,9 @@ function setupCharacterCreator() {
         }
         bridge.attachComponents({ characterSheet: sheet });
         document.getElementById('cardOrdealHud')?.setActiveCharacterId?.(charData.id);
+        document.querySelector('t13-vtt-canvas')?.setActiveCharacterId?.(charData.id);
         voipManager?.setLocalVoiceProfile?.(charData);
+        updateLiveAvatarForCharacter(charData);
     };
 
     const renderRoster = (proj) => {
@@ -610,43 +644,19 @@ function setupCharacterCreator() {
 }
 
 function setupVttControls() {
-    const btnRoll = document.getElementById('btnRollDice');
-    const btnClear = document.getElementById('btnClearDice');
     const vttContainer = document.getElementById('vtt-canvas');
-
+    if (!vttContainer) return;
     const vttCanvas = document.createElement('t13-vtt-canvas');
     vttContainer.appendChild(vttCanvas);
-
-    if (btnRoll) {
-        btnRoll.addEventListener('click', () => {
-            if (bridge.client && activeCharacterId) {
-                bridge.client.sendCommand('Test:Perform', {
-                    characterId: activeCharacterId,
-                    testType: 'dice',
-                    options: { facet: 'Trial', difficulty: 2 }
-                });
-            } else if (bridge.client) {
-                bridge.client.sendCommand('RNG:Draw', { count: 3, min: 1, max: 6 });
-            } else {
-                const rolls = [Math.floor(Math.random()*6)+1, Math.floor(Math.random()*6)+1, Math.floor(Math.random()*6)+1];
-                vttCanvas.spawnDice(rolls);
-            }
-        });
-    }
-
-    if (btnClear) {
-        btnClear.addEventListener('click', () => {
-            vttCanvas.clearDice();
-            if (bridge.client && bridge.role === 'referee') {
-                bridge.client.sendCommand('VTT:ClearTable', {});
-            }
-        });
-    }
 }
 
 function mountLiveAvatarPreview(mesh, controller) {
     const canvas = document.getElementById('vtuberCanvas');
     if (!canvas || !mesh) return;
+    if (_livePreviewCleanup) {
+        try { _livePreviewCleanup(); } catch (_) {}
+        _livePreviewCleanup = null;
+    }
     try {
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x0b0f19);
@@ -656,27 +666,32 @@ function mountLiveAvatarPreview(mesh, controller) {
         scene.add(keyLight);
         scene.add(mesh);
 
-        const box = new THREE.Box3().setFromObject(mesh);
-        const size = box.getSize(new THREE.Vector3());
-        const upperY = box.min.y + size.y * 0.72;
         const w = canvas.clientWidth || 240;
         const h = canvas.clientHeight || 220;
-        const camera = new THREE.PerspectiveCamera(32, w / h, 0.05, 30);
-        camera.position.set(0, upperY, Math.max(size.y * 0.72, 0.75));
-        camera.lookAt(0, upperY - size.y * 0.04, 0);
+        const camera = new THREE.PerspectiveCamera(34, w / h, 0.05, 30);
+        frameAvatarPortraitCamera(mesh, camera);
 
         const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
         renderer.setSize(w, h, false);
 
+        let rafId = null;
+        let disposed = false;
         let lastTime = performance.now();
         const tick = (now) => {
+            if (disposed) return;
             const dt = Math.min(0.1, (now - lastTime) / 1000);
             lastTime = now;
             controller?.blender?.update?.(dt);
             renderer.render(scene, camera);
-            requestAnimationFrame(tick);
+            rafId = requestAnimationFrame(tick);
         };
-        requestAnimationFrame(tick);
+        rafId = requestAnimationFrame(tick);
+        _livePreviewCleanup = () => {
+            disposed = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            scene.remove(mesh);
+            renderer.dispose();
+        };
     } catch (err) {
         console.warn('Live Avatar WebGL preview unavailable:', err?.message);
     }
@@ -686,6 +701,16 @@ function setupVTuberWidget() {
     const btnWebcam = document.getElementById('toggleWebcam');
     const btnProcedural = document.getElementById('btnProceduralAvatar');
     const btnLoadVRM = document.getElementById('btnLoadVRM');
+    const widget = document.getElementById('vtuberWidget');
+    const headerTitle = widget?.querySelector('.vtuber-header h3');
+
+    if (headerTitle && widget) {
+        headerTitle.style.cursor = 'pointer';
+        headerTitle.title = 'Click to collapse/expand';
+        headerTitle.addEventListener('click', () => {
+            widget.classList.toggle('minimized');
+        });
+    }
 
     if (btnWebcam) {
         btnWebcam.addEventListener('click', async () => {

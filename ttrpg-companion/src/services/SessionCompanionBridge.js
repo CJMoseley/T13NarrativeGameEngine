@@ -35,7 +35,20 @@ export class SessionCompanionBridge {
             liveAvatarController: null
         };
         this._commandListeners = new Set();
+        this._roleListeners = new Set();
         this._eventUnsubs = [];
+        this._usedStoredRefereeToken = false;
+    }
+
+    onRoleChange(fn) {
+        this._roleListeners.add(fn);
+        return () => this._roleListeners.delete(fn);
+    }
+
+    _emitRoleChange() {
+        for (const fn of this._roleListeners) {
+            try { fn(this.role); } catch (_) {}
+        }
     }
 
     attachComponents(targets = {}) {
@@ -61,7 +74,7 @@ export class SessionCompanionBridge {
         }
 
         if (vttCanvas?.bindSessionClient) {
-            vttCanvas.bindSessionClient(this.client, this.role);
+            vttCanvas.bindSessionClient(this.client, this.role, this.actorId);
         }
         if (characterSheet?.bindSessionClient) {
             characterSheet.bindSessionClient(this.client);
@@ -69,7 +82,9 @@ export class SessionCompanionBridge {
         }
         if (cardHud?.bindSessionClient) {
             cardHud.bindSessionClient(this.client, this.actorId);
+            cardHud.setViewerRole?.(this.role);
             cardHud.setVOIPManager(voipManager);
+            cardHud.setVttCanvas?.(vttCanvas);
         }
         if (refereeConsole?.bindSessionClient) {
             refereeConsole.bindSessionClient(this.client);
@@ -158,6 +173,7 @@ export class SessionCompanionBridge {
 
         // Re-join active WS session or upgrade offline host role
         if (this.wsAdapter && this.wsAdapter.connected) {
+            this.wsAdapter.token = this.token;
             this.wsAdapter.send({
                 type: 'SESSION_JOIN',
                 sessionId: this.sessionId,
@@ -175,6 +191,7 @@ export class SessionCompanionBridge {
             this.client?.requestSync();
         }
         this._syncBindings();
+        this._emitRoleChange();
         return verified;
     }
 
@@ -182,11 +199,13 @@ export class SessionCompanionBridge {
         if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('t13ne_referee_token');
         }
+        this._usedStoredRefereeToken = false;
         this.role = 'player';
         this.token = null;
         try {
             await this.fetchPlayerToken();
             if (this.wsAdapter && this.wsAdapter.connected) {
+                this.wsAdapter.token = this.token;
                 this.wsAdapter.send({
                     type: 'SESSION_JOIN',
                     sessionId: this.sessionId,
@@ -207,11 +226,13 @@ export class SessionCompanionBridge {
             }
         }
         this._syncBindings();
+        this._emitRoleChange();
     }
 
     async connect({ sessionId = this.sessionId, actorId = this.actorId, storedRefereeToken = null } = {}) {
         this.sessionId = sessionId || 'default';
         this.actorId = actorId || this.actorId;
+        this._usedStoredRefereeToken = Boolean(storedRefereeToken);
         this.token = storedRefereeToken || this.token;
 
         try {
@@ -233,11 +254,21 @@ export class SessionCompanionBridge {
             await adapter.connect({
                 onMessage: (msg) => {
                     if (msg?.type === 'registered' && msg.role) {
+                        if (this._usedStoredRefereeToken && msg.role !== 'referee') {
+                            this._usedStoredRefereeToken = false;
+                            this.token = null;
+                            if (typeof localStorage !== 'undefined') {
+                                localStorage.removeItem('t13ne_referee_token');
+                            }
+                        }
                         this.role = msg.role;
                         this._boundTargets.refereeConsole?.setAuthorized(this.role === 'referee');
+                        this._boundTargets.cardHud?.setViewerRole?.(this.role);
                         if (this._boundTargets.vttCanvas) {
                             this._boundTargets.vttCanvas.viewerRole = this.role;
+                            this._boundTargets.vttCanvas.viewerActorId = this.actorId;
                         }
+                        this._emitRoleChange();
                     }
                     client.handleServerMessage(msg);
                 }
@@ -277,6 +308,7 @@ export class SessionCompanionBridge {
         this.client = client;
         this.transportMode = 'offline';
         this._syncBindings();
+        this._emitRoleChange();
         return { transportMode: 'offline', role: this.role, client };
     }
 

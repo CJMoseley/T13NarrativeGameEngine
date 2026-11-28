@@ -32,7 +32,7 @@
             <span>Character Sheet</span>
           </a>
         </li>
-        <li class="nav-item">
+        <li class="nav-item" id="navItemReferee" style="display: none;">
           <a class="nav-link" data-panel="referee">
             <span>Referee Console</span>
           </a>
@@ -88,12 +88,8 @@
     <!-- 3D VTT View (Default Play Mode View) -->
     <div class="panel-view active" id="view-vtt">
       <div id="vtt-container">
-        <div class="vtt-controls">
-          <button class="btn btn-secondary" id="btnRollDice">Roll Dice (3d6)</button>
-          <button class="btn btn-secondary" id="btnClearDice">Clear Table</button>
-        </div>
         <div id="vtt-canvas"></div>
-        <t13-card-ordeal-hud id="cardOrdealHud" style="display:block; margin-top: 12px;"></t13-card-ordeal-hud>
+        <t13-card-ordeal-hud id="cardOrdealHud"></t13-card-ordeal-hud>
       </div>
     </div>
     

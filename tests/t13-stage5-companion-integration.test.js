@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { T13Session } from '../src/t13ne/modules/systems/T13Session.js';
 import { InMemoryTransportHub, VTTSessionClient, VTTSessionHost } from '../src/t13ne/modules/vtt/VTTTransportService.js';
 import { createSpeciesDescendant } from '../src/t13ne/modules/characters/T13SpeciesDescendant.js';
-import { buildCharacterSheetAvatar, buildDescendantSheetAvatar } from '../ttrpg-companion/src/components/T13CharacterSheet.js';
+import { buildCharacterSheetAvatar, buildDescendantSheetAvatar, frameAvatarPortraitCamera } from '../ttrpg-companion/src/components/T13CharacterSheet.js';
+import * as THREE from 'three';
 import { formatSessionLogEntry } from '../ttrpg-companion/src/components/T13CardOrdealHud.js';
+import { resolveCardSvgUrl } from '../ttrpg-companion/src/components/T13YarnCardWidget.js';
 import { buildMinimalHexagramTable } from '../ttrpg-companion/src/components/T13RefereeConsole.js';
 import { SessionCompanionBridge } from '../ttrpg-companion/src/services/SessionCompanionBridge.js';
+import { buildVttToken, OWNERSHIP_COLOURS } from '../src/t13ne/modules/vtt/VTTTokenBuilder.js';
 
 test('Stage 5 integration: SessionCompanionBridge offline host/client & role-filtered secret non-disclosure', async () => {
     const bridge = new SessionCompanionBridge({
@@ -154,4 +157,53 @@ test('Stage 5 integration: buildCharacterSheetAvatar, buildDescendantSheetAvatar
     });
     assert.match(logLine, /Trial/);
     assert.match(logLine, /17/);
+});
+
+test('Stage 5 polish: canonical SVG card URLs, Drama pool commands, and VTT token ownership halo', async () => {
+    assert.match(resolveCardSvgUrl({ rank: 'Ace', suit: 'Diamonds' }), /\/ad\.svg$/);
+    assert.match(resolveCardSvgUrl({ rank: '8', suit: 'Clubs' }), /\/8C\.svg$/);
+    assert.match(resolveCardSvgUrl({ isJoker: true, rank: 'Light' }), /\/Joker0\.svg$/);
+    assert.match(resolveCardSvgUrl({ rank: 'Ace', suit: 'Spades' }, { faceDown: true }), /\/cardback\.svg$/);
+
+    const bridge = new SessionCompanionBridge({
+        sessionId: 'stage5-drama-test',
+        actorId: 'referee-1',
+        mode: 'referee'
+    });
+    bridge.connectOfflineFallback();
+    bridge.client.sendCommand('Drama:AddDie', { type: 'Dramatic', source: 'referee-1', fixedRoll: 4 });
+    bridge.client.sendCommand('Drama:AddDie', { type: 'Dramatic', source: 'referee-1', fixedRoll: 4 });
+    assert.equal(bridge.client.projection.drama.pool.length, 2);
+    bridge.client.sendCommand('Drama:RollPool', {});
+    assert.equal(bridge.client.projection.drama.pool.length, 0);
+    assert.equal(bridge.client.projection.drama.activeDramas.length, 1);
+    bridge.dispose();
+
+    const mineTok = await buildVttToken({ id: 'pc-mine', name: 'Krix', tokenType: 'character' }, { isMine: true });
+    assert.equal(mineTok.getObjectByName('vtt-owner-halo').visible, true);
+    assert.equal(mineTok.getObjectByName('vtt-allegiance-ring').material.color.getHex(), OWNERSHIP_COLOURS.mine);
+
+    const npcTok = await buildVttToken({ id: 'npc-1', name: 'Clockwork Sentinel', tokenType: 'character', allegiance: 'neutral' }, { isMine: false });
+    assert.equal(npcTok.getObjectByName('vtt-owner-halo').visible, false);
+    assert.equal(npcTok.getObjectByName('vtt-allegiance-ring').material.color.getHex(), OWNERSHIP_COLOURS.neutral);
+
+    const enemyTok = await buildVttToken({ id: 'enemy-1', name: 'Void Stalker', tokenType: 'creature', allegiance: 'enemy' }, { isMine: false });
+    assert.equal(enemyTok.getObjectByName('vtt-owner-halo').visible, false);
+    assert.equal(enemyTok.getObjectByName('vtt-allegiance-ring').material.color.getHex(), OWNERSHIP_COLOURS.enemy);
+
+    // Verify eye-height portrait camera keeps eyes at eye level & crown unclipped [-0.95, 0.95]
+    for (const char of [
+        { id: 'pc-hum', name: 'Vesper', species: 'Human', incarna: 'Wyrd' },
+        { id: 'pc-ins', name: 'Krix Chitin', species: { id: 't13-species-insectoid', name: 'Insectoid', bodyPlan: 'insectoid', incarna: 'Trial' }, incarna: 'Trial' }
+    ]) {
+        const built = await buildCharacterSheetAvatar(char);
+        const cam = new THREE.PerspectiveCamera(34, 240 / 220, 0.05, 30);
+        const framed = frameAvatarPortraitCamera(built.avatar, cam);
+        assert.ok(Math.abs(cam.position.y - framed.eyePos.y) <= 0.15, `${char.name} camera Y not at eye height`);
+        const eyeNdc = framed.eyePos.clone().project(cam);
+        assert.ok(Math.abs(eyeNdc.x) <= 0.95, `${char.name} eye X out of frame: ${eyeNdc.x}`);
+        assert.ok(Math.abs(eyeNdc.y) <= 0.95, `${char.name} eye Y out of frame: ${eyeNdc.y}`);
+        const topHeadNdc = new THREE.Vector3(framed.eyePos.x, framed.box.max.y, framed.eyePos.z).project(cam);
+        assert.ok(Math.abs(topHeadNdc.y) <= 0.95, `${char.name} crown Y clipped: ${topHeadNdc.y}`);
+    }
 });

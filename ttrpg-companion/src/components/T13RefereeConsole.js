@@ -91,6 +91,7 @@ export class T13RefereeConsole extends BaseElement {
             tokenLabel: 'Clockwork Sentinel',
             tokenKind: 'character',
             tokenSpecies: 'Mech',
+            tokenAllegiance: 'neutral',
             tokenHidden: false,
             voicePreset: 'synth-vocoder',
             stakes: 'High',
@@ -152,10 +153,11 @@ export class T13RefereeConsole extends BaseElement {
 
     setSessionState(projection) {
         this.sessionState = projection || null;
-        const actors = Object.values(projection?.actors || {}).filter(a => a.role !== 'system');
-        const preferred = actors.find(a => a.role === 'player') || actors[0];
-        if ((!this._form.targetActorId || this._form.targetActorId === 'system') && preferred) {
-            this._form.targetActorId = preferred.id;
+        const players = Object.values(projection?.actors || {}).filter(a => a.role === 'player');
+        if (players.length && !players.some(a => a.id === this._form.targetActorId)) {
+            this._form.targetActorId = players[0].id;
+        } else if (!players.length) {
+            this._form.targetActorId = '';
         }
         const chars = Object.values(projection?.characters || {});
         if (!this._form.targetCharId && chars.length) {
@@ -311,6 +313,11 @@ export class T13RefereeConsole extends BaseElement {
                 fieldInput('Name', f.tokenLabel, (v) => { f.tokenLabel = v; }),
                 fieldSelect('Type', f.tokenKind, VTT_TOKEN_TYPES.map(t => ({ value: t, label: TOKEN_TYPE_LABELS[t] || humanizeLabel(t) })), (v) => { f.tokenKind = v; }),
                 fieldSelect('Species', f.tokenSpecies, ['Human', 'Insectoid', 'Mech', 'Giant', 'Fae'], (v) => { f.tokenSpecies = v; }),
+                fieldSelect('Allegiance', f.tokenAllegiance, [
+                    { value: 'neutral', label: 'Neutral (NPC)' },
+                    { value: 'enemy', label: 'Enemy (Hostile)' },
+                    { value: 'ally', label: 'Ally' }
+                ], (v) => { f.tokenAllegiance = v; }),
                 SafeDOM.el('label', { style: 'flex-direction:row; align-items:center; gap:6px;' }, [hiddenToggle, 'Hidden from Players'])
             ]),
             SafeDOM.el('div', { class: 'row' }, [
@@ -322,6 +329,7 @@ export class T13RefereeConsole extends BaseElement {
                         name: f.tokenLabel || 'NPC',
                         tokenType: f.tokenKind,
                         speciesId: f.tokenSpecies,
+                        allegiance: f.tokenKind === 'creature' && f.tokenAllegiance === 'neutral' ? 'enemy' : f.tokenAllegiance,
                         incarna: 'Trial',
                         hidden: f.tokenHidden,
                         position: {
@@ -339,23 +347,27 @@ export class T13RefereeConsole extends BaseElement {
         ]);
 
         // 4. Deck & Ordeal Director
-        const visibleActors = actors.filter(a => a.role !== 'system');
-        const actorOpts = visibleActors.length
-            ? visibleActors.map(a => ({ value: a.id, label: `${a.name || a.id} (${humanizeLabel(a.role)})` }))
-            : [{ value: 'player-1', label: 'Player 1' }];
+        const playerActors = actors.filter(a => a.role === 'player');
+        const actorOpts = playerActors.length
+            ? playerActors.map(a => ({ value: a.id, label: `${a.name || a.id} (${humanizeLabel(a.role)})` }))
+            : [{ value: '', label: '(No Players connected)' }];
+        const activeTargetActorId = playerActors.some(a => a.id === f.targetActorId)
+            ? f.targetActorId
+            : (playerActors[0]?.id || '');
         const ordealCard = SafeDOM.el('div', { class: 'ref-card' }, [
             SafeDOM.el('div', { class: 'ref-title' }, 'Deck & Ordeals'),
             SafeDOM.el('div', { class: 'row' }, [
                 fieldSelect('Stakes', f.stakes, Object.keys(STAKES_RULES), (v) => { f.stakes = v; }),
-                fieldSelect('Recipient', f.targetActorId || actorOpts[0].value, actorOpts, (v) => { f.targetActorId = v; })
+                fieldSelect('Recipient', activeTargetActorId, actorOpts, (v) => { f.targetActorId = v; })
             ]),
             SafeDOM.el('div', { class: 'row' }, [
                 SafeDOM.el('button', { type: 'button', 'data-ref-action': 'init-deck', onclick: () => this._sendCommand('Deck:Initialize', { deckCount: 1 }) }, 'Init Deck'),
                 SafeDOM.el('button', {
                     type: 'button',
                     'data-ref-action': 'deal-card',
-                    onclick: () => this._sendCommand('Card:Draw', {
-                        targetActorId: f.targetActorId || actorOpts[0].value,
+                    ...(playerActors.length === 0 ? { disabled: 'disabled', title: 'Waiting for a Player to join' } : {}),
+                    onclick: () => activeTargetActorId && this._sendCommand('Card:Draw', {
+                        targetActorId: activeTargetActorId,
                         count: 1,
                         cardContext: 'Ordeal'
                     })
@@ -365,7 +377,7 @@ export class T13RefereeConsole extends BaseElement {
                     'data-ref-action': 'start-ordeal',
                     onclick: () => this._sendCommand('Ordeal:Start', {
                         stakes: f.stakes,
-                        participants: actors.filter(a => a.role === 'player').map(a => a.id)
+                        participants: playerActors.map(a => a.id)
                     })
                 }, 'Start Ordeal'),
                 SafeDOM.el('button', { type: 'button', class: 'secondary', 'data-ref-action': 'draw-stage', onclick: () => this._sendCommand('Ordeal:DrawStage', { cardCount: 2 }) }, 'Draw Stage'),

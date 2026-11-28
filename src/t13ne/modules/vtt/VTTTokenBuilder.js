@@ -19,7 +19,23 @@ export const ALLEGIANCE_COLOURS = Object.freeze({
     prop: 0x94a3b8
 });
 
-function createBaseRing(color, scale = 1) {
+export const OWNERSHIP_COLOURS = Object.freeze({
+    mine: 0x22c55e,
+    ally: 0x38bdf8,
+    enemy: 0xef4444,
+    neutral: 0xf59e0b,
+    prop: 0x94a3b8
+});
+
+function resolveTokenRingHex({ isMine = false, allegiance = 'ally', tokenType = 'character', color = null } = {}) {
+    if (isMine) return OWNERSHIP_COLOURS.mine;
+    if (allegiance === 'enemy' || tokenType === 'creature') return OWNERSHIP_COLOURS.enemy;
+    if (allegiance === 'neutral' || tokenType === 'extra') return OWNERSHIP_COLOURS.neutral;
+    if (tokenType === 'prop' || tokenType === 'terrain') return OWNERSHIP_COLOURS.prop;
+    return Number.isInteger(color) ? color : OWNERSHIP_COLOURS.ally;
+}
+
+function createBaseRing(color, scale = 1, { isMine = false } = {}) {
     const baseGroup = new THREE.Group();
     baseGroup.name = 'vtt-token-base';
 
@@ -36,6 +52,19 @@ function createBaseRing(color, scale = 1) {
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.06;
     baseGroup.add(ring);
+
+    const haloGeo = new THREE.TorusGeometry(0.58 * scale, 0.03, 6, 24);
+    const haloMat = new THREE.MeshLambertMaterial({
+        color: OWNERSHIP_COLOURS.mine,
+        emissive: 0x15803d,
+        emissiveIntensity: 0.75
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.name = 'vtt-owner-halo';
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.055;
+    halo.visible = Boolean(isMine);
+    baseGroup.add(halo);
 
     const speakGeo = new THREE.TorusGeometry(0.54 * scale, 0.025, 6, 20);
     const speakMat = new THREE.MeshLambertMaterial({
@@ -54,7 +83,7 @@ function createBaseRing(color, scale = 1) {
 
     // Facing wedge pointing +Z
     const arrowGeo = new THREE.ConeGeometry(0.10 * scale, 0.18 * scale, 4);
-    const arrowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const arrowMat = new THREE.MeshLambertMaterial({ color: isMine ? 0x4ade80 : 0xfacc15 });
     const arrow = new THREE.Mesh(arrowGeo, arrowMat);
     arrow.name = 'vtt-facing-arrow';
     arrow.rotation.x = Math.PI / 2;
@@ -66,6 +95,37 @@ function createBaseRing(color, scale = 1) {
     baseGroup.add(pipsGroup);
 
     return { baseGroup, speakRing, pipsGroup };
+}
+
+export function setTokenOwnershipVisual(tokenGroup, {
+    isMine = false,
+    allegiance = 'ally',
+    tokenType = 'character',
+    hidden = false,
+    color = null
+} = {}) {
+    if (!tokenGroup) return;
+    const ringHex = resolveTokenRingHex({ isMine, allegiance, tokenType, color });
+    const ring = tokenGroup.getObjectByName?.('vtt-allegiance-ring');
+    if (ring?.material?.color?.setHex) {
+        ring.material.color.setHex(ringHex);
+    }
+    const halo = tokenGroup.getObjectByName?.('vtt-owner-halo');
+    if (halo) {
+        halo.visible = Boolean(isMine);
+    }
+    const arrow = tokenGroup.getObjectByName?.('vtt-facing-arrow');
+    if (arrow?.material?.color?.setHex) {
+        arrow.material.color.setHex(isMine ? 0x4ade80 : 0xfacc15);
+    }
+    tokenGroup.userData = tokenGroup.userData || {};
+    tokenGroup.userData.ownership = {
+        isMine: Boolean(isMine),
+        allegiance,
+        tokenType,
+        hidden: Boolean(hidden),
+        ringHex
+    };
 }
 
 export function updateTokenStatusPips(tokenGroup, status = {}) {
@@ -109,7 +169,8 @@ export async function buildVttToken(tokenSpec = {}, options = {}) {
     const tokenId = String(tokenSpec.id ?? 'token');
     const tokenType = tokenSpec.tokenType ?? 'character';
     const allegiance = tokenSpec.allegiance ?? (tokenType === 'prop' || tokenType === 'terrain' ? 'prop' : 'ally');
-    const ringColor = tokenSpec.color ?? ALLEGIANCE_COLOURS[allegiance] ?? 0x38bdf8;
+    const isMine = Boolean(options.isMine ?? tokenSpec.isMine);
+    const ringColor = resolveTokenRingHex({ isMine, allegiance, tokenType, color: tokenSpec.color });
     const tokenScale = Number.isFinite(tokenSpec.scale) && tokenSpec.scale > 0 ? tokenSpec.scale : 1;
 
     const group = new THREE.Group();
@@ -121,7 +182,7 @@ export async function buildVttToken(tokenSpec = {}, options = {}) {
         tokenType
     };
 
-    const { baseGroup } = createBaseRing(ringColor, Math.min(2, tokenScale));
+    const { baseGroup } = createBaseRing(ringColor, Math.min(2, tokenScale), { isMine });
     group.add(baseGroup);
 
     let modelObject = null;
@@ -187,6 +248,13 @@ export async function buildVttToken(tokenSpec = {}, options = {}) {
 
     updateTokenStatusPips(group, tokenSpec.status);
     setTokenSpeakingState(group, false);
+    setTokenOwnershipVisual(group, {
+        isMine,
+        allegiance,
+        tokenType,
+        hidden: Boolean(tokenSpec.hidden),
+        color: tokenSpec.color ?? null
+    });
     return group;
 }
 

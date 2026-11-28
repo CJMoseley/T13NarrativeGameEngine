@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SafeDOM } from '../utils/SafeDOM.js';
 import { AvatarStage } from '../../../src/t13ne/procgen/uhpp/AvatarStage.js';
+import { resolveBodyPlan } from '../../../src/t13ne/procgen/avatar/BodyPlanSchema.js';
 import {
     facetBoonsFromStats,
     appearanceFromFacets,
@@ -30,9 +31,11 @@ export async function buildCharacterSheetAvatar(characterData, options = {}) {
     const boons = stats ? facetBoonsFromStats(stats) : {};
     const sizeInfo = calculateSpeciesSize({ boons, character: characterData, species });
     const { descriptors } = appearanceFromFacets(boons);
+    const bodyPlan = species?.bodyPlan ? resolveBodyPlan(species.bodyPlan) : null;
 
     const context = await stage.execute({
         character: { ...characterData, species: characterData.species ?? 'Human' },
+        ...(bodyPlan ? { bodyPlan } : {}),
         ...(typeof characterData.species === 'object' ? { species: characterData.species } : {}),
         ...(options.scene ? { scene: options.scene } : {}),
         ...(options.skinDocument ? { skinDocument: options.skinDocument } : {}),
@@ -75,6 +78,83 @@ export async function buildDescendantSheetAvatar(descendantData, options = {}) {
         measurements: context.avatarMeasurements,
         descendantInfo
     };
+}
+
+/**
+ * Resolves exact world eye position from SkinnedMesh eye vertices (`faceFeature === 1`),
+ * falling back to the head bone or upper bounding box, and frames a PerspectiveCamera
+ * in front of the avatar at close to eye height (never center-of-mass).
+ */
+export function frameAvatarPortraitCamera(avatar, camera) {
+    avatar.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(avatar);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const isUpright = size.y > Math.max(size.x, size.z) * 1.15;
+
+    const eyeSum = new THREE.Vector3();
+    let eyeCount = 0;
+    const vPos = new THREE.Vector3();
+    avatar.traverse?.((obj) => {
+        const geom = obj?.geometry;
+        const posAttr = geom?.attributes?.position;
+        const featAttr = geom?.attributes?.faceFeature;
+        if (!posAttr || !featAttr) return;
+        for (let i = 0; i < featAttr.count; i++) {
+            if (Math.round(featAttr.getX(i)) !== 1) continue;
+            vPos.fromBufferAttribute(posAttr, i);
+            if (obj.isSkinnedMesh && typeof obj.applyBoneTransform === 'function') {
+                obj.applyBoneTransform(i, vPos);
+            }
+            vPos.applyMatrix4(obj.matrixWorld);
+            eyeSum.add(vPos);
+            eyeCount++;
+        }
+    });
+
+    const eyePos = new THREE.Vector3();
+    if (eyeCount > 0) {
+        eyePos.copy(eyeSum).divideScalar(eyeCount);
+    } else {
+        const headObj = avatar.getObjectByName('head')
+            || avatar.getObjectByName('cephalothorax')
+            || avatar.getObjectByName('head_segment');
+        if (headObj) {
+            headObj.getWorldPosition(eyePos);
+            eyePos.y += isUpright ? 0.14 : 0.04;
+        } else {
+            eyePos.set(center.x, box.min.y + size.y * 0.88, box.max.z);
+        }
+    }
+
+    const vFovRad = THREE.MathUtils.degToRad(camera.fov || 34);
+    const aspect = camera.aspect || 1;
+    const tanHalfV = Math.tan(vFovRad * 0.5);
+    const tanHalfH = tanHalfV * aspect;
+
+    let targetY;
+    if (isUpright) {
+        const headroom = Math.max(0.18, (box.max.y + Math.max(0.06, size.y * 0.04)) - eyePos.y);
+        const portraitHalfW = Math.max(0.22, size.x * 0.36);
+        const dist = Math.max((headroom / tanHalfV) * 1.45, (portraitHalfW / tanHalfH) * 1.15);
+        targetY = eyePos.y - headroom * 0.18;
+        camera.position.set(eyePos.x + dist * 0.10, eyePos.y, eyePos.z + dist);
+        camera.lookAt(eyePos.x, targetY, eyePos.z);
+    } else {
+        targetY = eyePos.y;
+        const spanV = Math.max(0.32, Math.max((box.max.y - eyePos.y) * 2.2, size.y * 1.15));
+        const spanH = Math.max(0.45, Math.max(size.x, size.z) * 1.05);
+        const dist = Math.max((spanV * 0.5) / tanHalfV, (spanH * 0.5) / tanHalfH) * 1.25;
+        camera.position.set(
+            eyePos.x + dist * 0.16,
+            eyePos.y + Math.max(0.04, size.y * 0.12),
+            Math.max(eyePos.z, box.max.z) + dist
+        );
+        camera.lookAt(center.x, eyePos.y, eyePos.z);
+    }
+
+    camera.updateMatrixWorld(true);
+    return { eyePos, headPos: eyePos, targetY, isUpright, box };
 }
 
 const BaseElement = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
@@ -671,12 +751,8 @@ export class T13CharacterSheet extends BaseElement {
             }
             this._previewAvatar = avatar;
 
-            const box = new THREE.Box3().setFromObject(avatar);
-            const size = box.getSize(new THREE.Vector3());
-            const upperCenterY = box.min.y + size.y * 0.68;
-            const camera = new THREE.PerspectiveCamera(30, 140 / 180, 0.05, 50);
-            camera.position.set(0, upperCenterY, Math.max(size.y * 1.15, 0.8));
-            camera.lookAt(0, upperCenterY - size.y * 0.04, 0);
+            const camera = new THREE.PerspectiveCamera(34, 140 / 180, 0.05, 50);
+            frameAvatarPortraitCamera(avatar, camera);
 
             const renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(140, 180, false);
@@ -812,6 +888,7 @@ export class T13CharacterSheet extends BaseElement {
         const char = this.characterData;
         const displayName = Array.isArray(char.name) ? char.name[0] : (char.name || char.id);
         const speciesId = char.speciesDescendantId ?? (typeof char.species === 'object' ? char.species.id || char.species.name : (char.species || 'Human'));
+        const bodyPlan = typeof char.species === 'object' ? (char.species.bodyPlan ?? null) : null;
         return this._sendSessionCommand('VTT:SpawnToken', {
             id: `token-${char.id}`,
             name: displayName,
@@ -819,6 +896,7 @@ export class T13CharacterSheet extends BaseElement {
             characterId: char.id,
             ownerActorId: char.ownerActorId ?? null,
             speciesId,
+            ...(bodyPlan ? { bodyPlan } : {}),
             incarna: char.incarna || 'Nature',
             position: { x: 0, y: 0, z: 0 }
         });

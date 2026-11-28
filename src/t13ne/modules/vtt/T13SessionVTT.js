@@ -149,7 +149,7 @@ export function registerVTTCommands(session) {
                 bodyPlan: raw.bodyPlan ?? null,
                 incarna: raw.incarna ?? null,
                 allegiance,
-                color: Number.isInteger(raw.color) ? raw.color : (allegiance === 'enemy' ? 0xef4444 : allegiance === 'prop' ? 0x94a3b8 : 0x3b82f6),
+                color: Number.isInteger(raw.color) ? raw.color : (allegiance === 'enemy' ? 0xef4444 : allegiance === 'neutral' ? 0xf59e0b : allegiance === 'prop' ? 0x94a3b8 : 0x3b82f6),
                 scale: Number.isFinite(raw.scale) && raw.scale > 0.1 && raw.scale <= 20 ? Number(raw.scale) : 1,
                 facing: Number.isFinite(raw.facing) ? Number(raw.facing) : 0,
                 position: validatePosition(raw.position),

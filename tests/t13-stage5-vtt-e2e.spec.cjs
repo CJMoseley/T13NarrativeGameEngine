@@ -124,11 +124,20 @@ test.describe('Milestone M2 Two-Client VTT & Companion E2E', () => {
 
       await playerPage.locator('a[data-panel="vtt"]').click();
       const playerHud = playerPage.locator('#cardOrdealHud');
+      await expect(playerHud.locator('[data-dock-tab="wyrd"]')).toBeVisible({ timeout: 8000 });
+      await expect(playerHud.locator('[data-dock-tab="drama"]')).toHaveCount(0);
+      await playerHud.locator('[data-dock-tab="hand"]').click();
       await expect(playerHud.locator('[data-role="private-hand"] t13-yarn-card')).toHaveCount(1, { timeout: 8000 });
+      await expect(playerHud.locator('[data-role="private-hand"] t13-yarn-card img.t13ne-svgcard')).toHaveCount(1);
+
+      await playerHud.locator('[data-dock-tab="ordeal"]').click();
       await expect(playerHud.locator('[data-panel="active-ordeal"]')).toContainText('Medium', { timeout: 8000 });
 
+      // Player's VTT canvas identifies their own token clearly as "★ Krix Chitin (You)"
+      await expect(playerPage.locator('t13-vtt-canvas .vtt-token-label.mine')).toContainText('Krix Chitin (You)', { timeout: 8000 });
+
       // Player plays a card from their Ordeal pool using Full Action
-      const poolChip = playerHud.locator('[data-panel="active-ordeal"] button[data-pool-kind="ordeal"]').first();
+      const poolChip = playerHud.locator('[data-panel="active-ordeal"] t13-yarn-card[data-pool-kind="ordeal"]').first();
       await poolChip.click();
       await playerHud.locator('button[data-ordeal-action="full"]').click();
 
