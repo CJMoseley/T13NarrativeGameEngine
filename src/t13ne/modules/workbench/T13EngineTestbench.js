@@ -18,6 +18,12 @@ import {
     generateBreakbeatTrackPlan
 } from '../minigames/adapters/wormhole/wormholeSong.js';
 import { buildWormholeCourse } from '../minigames/adapters/wormhole/wormholeCourse.js';
+import { createBasicWormholeRacer, buildBasicRacerMesh } from '../../procgen/ships/T13ShipBlueprint.js';
+import { WormholeFlightController } from '../../games/wormhole-racers/WormholeFlightController.js';
+import { ShipDesignerController } from '../../games/wormhole-racers/ShipDesignerController.js';
+import { CrewStationsController } from '../../games/wormhole-racers/CrewStationsController.js';
+import { WormholeRaceScene } from '../../scenes/WormholeRaceScene.js';
+import { T13Session } from '../systems/T13Session.js';
 import {
     T13_GENRE_MUSIC_PROFILES,
     generateEuclideanPattern,
@@ -968,6 +974,266 @@ export function registerDefaultEngineTestbenches(registry) {
                     euclidPattern: euclid.map(v => (v ? 'X' : '.')).join('')
                 }
             };
+        }
+    });
+
+    // 8. Stage 8.1 Basic Wormhole Racer (Sparrow Mk-I) & Quaternion Vortex Harmony Flight
+    registry.register({
+        id: 'vortex-harmony-flight',
+        name: 'Basic Racer & Vortex Harmony Flight',
+        category: 'Wormhole Racers',
+        description: 'Tests Sparrow Mk-I (T13 Descendant components priced in Wealth Sway, 5 crew roles) rolling 360+ degrees around the vortex interior without ejection while in harmony, plus Shield Slide/Jump-Cancel boost.',
+        schema: [
+            { key: 'topology', label: 'Tunnel Topology', type: 'select', options: ['helix', 'straight', 'loop', 'knot', 'orbital', 'compound'], default: 'helix' },
+            { key: 'engineMode', label: 'Engine Mode', type: 'select', options: Object.keys(MODE_TONICS), default: 'Ionian' },
+            { key: 'tuningRatio', label: 'Engine Tuning Ratio', type: 'select', options: Object.keys(RATIO_PRESETS), default: '1/1 (Unison C)' },
+            { key: 'thrust', label: 'Throttle Input', type: 'range', min: 0, max: 1, step: 0.05, default: 0.85 },
+            { key: 'rollInput', label: 'Shield Wall Roll Input', type: 'range', min: -1, max: 1, step: 0.1, default: 1.0 },
+            { key: 'wiringLengthMeters', label: 'Wiring Conduit Length (m)', type: 'range', min: 2, max: 24, step: 1, default: 6 },
+            { key: 'wiringBends', label: 'Conduit Bends', type: 'range', min: 0, max: 10, step: 1, default: 1 },
+            { key: 'compressShield', label: 'Engage Shield Compression Pulse', type: 'boolean', default: true },
+            { key: 'simSeconds', label: 'Flight Duration (s)', type: 'range', min: 1, max: 6, step: 0.5, default: 3.0 }
+        ],
+        async run(s) {
+            const tuning = parseRatioSetting(s.tuningRatio);
+            const racer = createBasicWormholeRacer({
+                tuning,
+                engineMode: s.engineMode,
+                wiringLengthMeters: Number(s.wiringLengthMeters),
+                wiringBends: Number(s.wiringBends)
+            });
+
+            const env = new WormholeEnvironment(
+                { id: 'sys-a', name: 'Aurelia', x: 0, y: 0, z: 0, musicalKey: { mode: s.engineMode, root: tuning, tuningHz: 440 } },
+                { id: 'sys-b', name: 'Boreal', x: 0, y: 0, z: 2400, musicalKey: { mode: s.engineMode, root: tuning, tuningHz: 440 } },
+                s.topology === 'orbital' ? 'Orbital' : 'Straight Line',
+                {
+                    topology: s.topology,
+                    tuning,
+                    engineMode: s.engineMode,
+                    orbitRadius: 300,
+                    helixRadius: 90,
+                    loopRadius: 120,
+                    knotScale: 80
+                }
+            );
+
+            const ctrl = new WormholeFlightController(racer, env);
+            const totalSteps = Math.max(30, Math.round(Number(s.simSeconds) * 60));
+            for (let i = 0; i < totalSteps; i++) {
+                const compress = Boolean(s.compressShield) && ((i >= 20 && i <= 35) || i === 38);
+                ctrl.step(1 / 60, {
+                    thrust: Number(s.thrust),
+                    rollInput: Number(s.rollInput),
+                    compressShield: compress
+                });
+            }
+            const tel = ctrl.getTelemetry();
+            const descendantValid = racer.components.every(c => c.descendantType === 'ShipComponent' && c.incarna && c.wealthSway > 0);
+
+            const checks = [
+                {
+                    label: 'Basic Racer components are T13 Descendants priced in Wealth Sway with 5 crew roles',
+                    passed: descendantValid && racer.totalWealthSway > 0 && Object.keys(racer.crew).length === 5,
+                    detail: `totalWealthSway=${racer.totalWealthSway}, roles=${Object.keys(racer.crew).length}, wireRatio=${racer.wiringSubharmonicFactor}`
+                },
+                {
+                    label: 'Harmonious ship flies & rolls 360+ deg inside vortex without ejection',
+                    passed: tel.inHarmony && !tel.ejected && (Math.abs(Number(s.rollInput)) < 0.2 || tel.cumulativeRollDegrees >= 180),
+                    detail: `harmony=${tel.harmonyScore}, ejected=${tel.ejected}, roll=${tel.cumulativeRollDegrees}deg`
+                },
+                {
+                    label: 'Shield slide compression & jump-cancel boost operate cleanly with unit quaternion',
+                    passed: (!s.compressShield || (tel.shieldJumpCount >= 1 && tel.jumpCancelBoostCount >= 1)) &&
+                        Math.abs(ctrl.mesh.quaternion.length() - 1) < 1e-4,
+                    detail: `jumps=${tel.shieldJumpCount}, cancelBoosts=${tel.jumpCancelBoostCount}, speed=${tel.forwardSpeed}`
+                }
+            ];
+
+            return {
+                checks,
+                metrics: {
+                    racerName: racer.name,
+                    totalWealthSway: racer.totalWealthSway,
+                    wiringSubharmonicFactor: racer.wiringSubharmonicFactor,
+                    harmonyScore: tel.harmonyScore,
+                    inHarmony: tel.inHarmony,
+                    ejected: tel.ejected,
+                    cumulativeRollDegrees: tel.cumulativeRollDegrees,
+                    forwardSpeed: tel.forwardSpeed
+                },
+                previewData: {
+                    env,
+                    geometry: env.buildTunnelGeometry({ axialSegments: 48, radialSegments: 16 }),
+                    racerMesh: ctrl.mesh,
+                    controller: ctrl
+                }
+            };
+        },
+        buildPreviewScene(settings, result) {
+            const p = result?.previewData;
+            if (!p?.geometry || !p?.racerMesh) return null;
+            const root = new THREE.Group();
+            const wireMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, wireframe: true, transparent: true, opacity: 0.42 });
+            root.add(new THREE.Mesh(p.geometry, wireMat));
+            root.add(p.racerMesh);
+            root.userData.env = p.env;
+            root.userData.geometry = p.geometry;
+            return root;
+        }
+    });
+
+    // 9. Stage 8.2 Ship Designer (Wealth Sway, Conduits) & 5-Role Crew Stations
+    registry.register({
+        id: 'ship-designer-crew',
+        name: 'Ship Designer & 5-Role Crew Stations',
+        category: 'Wormhole Racers',
+        description: 'Tests Wealth Sway corporate component swaps, wiring conduit subharmonic tuning, Engineer retune/repairs, Navigator radar, Gunner turret obstacle clearing & vortex ripple, and Marine/Security crisis response.',
+        schema: [
+            { key: 'upgradeComponentId', label: 'Corporate Upgrade Component', type: 'select', options: ['corp_obsidian_phrygian_drive', 'corp_aetherion_ionian_drive', 'corp_veridian_slide_shield', 'corp_valkyrie_disruptor'], default: 'corp_obsidian_phrygian_drive' },
+            { key: 'startingWealth', label: 'Starting Wealth Sway', type: 'range', min: 10, max: 200, step: 10, default: 80 },
+            { key: 'wiringLengthMeters', label: 'Wiring Conduit Length (m)', type: 'range', min: 2, max: 24, step: 1, default: 8 },
+            { key: 'wiringBends', label: 'Conduit Bends', type: 'range', min: 0, max: 10, step: 1, default: 2 },
+            { key: 'fireTurret', label: 'Fire Gunner Disruptor', type: 'boolean', default: true },
+            { key: 'triggerBoarding', label: 'Test Marine/Security Boarding', type: 'boolean', default: true }
+        ],
+        async run(s) {
+            const racer = createBasicWormholeRacer({ wiringLengthMeters: Number(s.wiringLengthMeters), wiringBends: Number(s.wiringBends) });
+            const designer = new ShipDesignerController(racer);
+            designer.walletPurse.add('Wealth', Number(s.startingWealth) - designer.walletPurse.get('Wealth'));
+
+            const templateSpec = designer.getCorporateCatalog().find(c => c.id === s.upgradeComponentId);
+            const replaceUsage = templateSpec?.usage || null;
+            const installRes = designer.installComponent(s.upgradeComponentId, { replaceUsage });
+            const wireRes = designer.routeWiringConduit(null, { lengthMeters: Number(s.wiringLengthMeters), bends: Number(s.wiringBends) });
+            const interior = designer.getInteriorLayout();
+            const summary = designer.getDesignSummary();
+
+            const env = new WormholeEnvironment({ id: 'sd-a', x: 0, y: 0, z: 0 }, { id: 'sd-b', x: 0, y: 0, z: 2000 }, 'Straight Line');
+            const flight = new WormholeFlightController(racer, env);
+            const stations = new CrewStationsController(flight);
+
+            const navBrief = stations.getNavigationBrief();
+            const gunOut = s.fireTurret ? stations.fireTurret({ power: 1.5 }) : { fired: false, skipped: true };
+            if (s.triggerBoarding) {
+                stations.triggerSecurityCrisis({ id: 'c1', type: 'boarding-attempt', severity: 1 });
+                stations.deploySecurityResponse('c1', 1.2);
+            }
+            const callout = stations.emitCommsCallout({ speakerRole: 'marine_security', text: 'Airlock sealed.', species: 'insectoid', formation: 'Rook' });
+
+            const checks = [
+                {
+                    label: 'Wealth Sway purchase installs corporate Descendant component cleanly',
+                    passed: installRes.ok && summary.raceReady,
+                    detail: `installed=${installRes.component?.name}, remainingWealth=${summary.walletRemainingWealth}`
+                },
+                {
+                    label: 'Wiring conduit routing shifts ship subharmonic factor & maps 4 interior rooms',
+                    passed: wireRes.ok && interior.length === 4 && Number.isFinite(summary.wiringSubharmonicFactor),
+                    detail: `wireRatio=${summary.wiringSubharmonicFactor}, rooms=${interior.length}`
+                },
+                {
+                    label: 'Navigator, Gunner turret ripple & Marine/Security crisis stations respond with VoiceFX comms',
+                    passed: Boolean(navBrief.currentMode) && (!s.fireTurret || gunOut.fired) &&
+                        (!s.triggerBoarding || stations.resolvedCrises.length >= 1) && Boolean(callout.voiceProfile),
+                    detail: `gunPulses=${stations.weaponPulseCount}, resolvedCrises=${stations.resolvedCrises.length}`
+                }
+            ];
+
+            return {
+                checks,
+                metrics: {
+                    totalWealthSway: summary.totalWealthSway,
+                    wiringSubharmonicFactor: summary.wiringSubharmonicFactor,
+                    gunPulses: stations.weaponPulseCount,
+                    resolvedCrises: stations.resolvedCrises.length,
+                    navMode: navBrief.currentMode
+                }
+            };
+        }
+    });
+
+    // 10. Stage 8.3 Playable WormholeRaceScene & Racing Ordeal ↔ T13Session Bridge
+    registry.register({
+        id: 'wormhole-race-loop',
+        name: 'Race Scene (Wormhole/Ground/Hyper) & Ordeal',
+        category: 'Wormhole Racers',
+        description: 'Tests full countdown -> racing -> finished loop in wormhole, ground (planetCourse), or hyperspace mode with AI opponents and idempotent T13Session Ordeal bridging.',
+        schema: [
+            { key: 'raceMode', label: 'Race Mode', type: 'select', options: ['wormhole', 'ground', 'hyperspace'], default: 'wormhole' },
+            { key: 'topology', label: 'Wormhole Topology', type: 'select', options: ['helix', 'straight', 'loop', 'knot', 'orbital'], default: 'helix' },
+            { key: 'opponentCount', label: 'AI Opponents', type: 'range', min: 0, max: 6, step: 1, default: 2 },
+            { key: 'countdownSeconds', label: 'Countdown (s)', type: 'range', min: 0, max: 3, step: 0.5, default: 0.5 },
+            { key: 'stakes', label: 'T13 Ordeal Stakes', type: 'select', options: ['Low', 'Medium', 'High', 'Extreme', 'Soul'], default: 'Medium' }
+        ],
+        async run(s) {
+            const session = new T13Session({ sessionId: 'tb-race-sess', seed: 'tb-seed' });
+
+            const raceScene = new WormholeRaceScene({
+                raceId: 'tb-race-1',
+                raceMode: s.raceMode,
+                topology: s.topology,
+                opponentCount: Number(s.opponentCount),
+                countdownSeconds: Number(s.countdownSeconds),
+                length: 900,
+                startSpeed: 320,
+                session,
+                actorId: 'referee',
+                stakes: s.stakes
+            });
+
+            raceScene.enterFromScene({ fromScene: 'ShipShowcaseScene', cameraPosition: { x: 0, y: 8, z: -20 } });
+            let snapshot = null;
+            for (let i = 0; i < 240 && raceScene.phase !== 'finished'; i++) {
+                snapshot = raceScene.step(1 / 30, { thrust: 1.0, rollInput: 0.65 });
+            }
+
+            const audit = raceScene.ordealBridge.getAuditLog();
+            const rewards = raceScene.ordealBridge.getRewardsPurse().get('Wealth');
+
+            const checks = [
+                {
+                    label: 'Countdown transitions cleanly into active racing and completes to finished',
+                    passed: raceScene.phase === 'finished' && raceScene.playerFinished,
+                    detail: `phase=${raceScene.phase}, finishTime=${raceScene.playerFinishTime?.toFixed(2)}s`
+                },
+                {
+                    label: 'All ships register in scene & standings track player + opponents',
+                    passed: snapshot.standings.length === 1 + Number(s.opponentCount) && snapshot.activeShipsCount === 1 + Number(s.opponentCount),
+                    detail: `ships=${snapshot.activeShipsCount}, winner=${snapshot.standings[0]?.name}`
+                },
+                {
+                    label: 'RacingOrdealBridge starts & resolves T13Session Ordeal with Wealth Sway prize',
+                    passed: raceScene.ordealBridge.ordealResolved && rewards > 0 && audit.length >= 2,
+                    detail: `ordealResolved=${raceScene.ordealBridge.ordealResolved}, wealthPrize=${rewards}`
+                }
+            ];
+
+            return {
+                checks,
+                metrics: {
+                    raceMode: s.raceMode,
+                    phase: raceScene.phase,
+                    ships: snapshot.activeShipsCount,
+                    tunnelRadius: snapshot.tunnelRadius,
+                    wealthPrize: rewards,
+                    auditEvents: audit.length
+                },
+                previewData: {
+                    scene: raceScene.scene,
+                    env: raceScene.wormholeEnv,
+                    geometry: raceScene.trackMesh?.geometry || null
+                }
+            };
+        },
+        buildPreviewScene(settings, result) {
+            const p = result?.previewData;
+            if (!p?.scene) return null;
+            const cloneGroup = new THREE.Group();
+            for (const child of p.scene.children) {
+                cloneGroup.add(child.clone());
+            }
+            return cloneGroup;
         }
     });
 

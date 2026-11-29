@@ -187,30 +187,30 @@ Goal: Fix the physics foundation and build the signature physics-reactive, music
 
 ---
 
-## Stage 8: Wormhole Racers Playable Race Loop & Crew Stations (Week 4–5)
+## Stage 8: Wormhole Racers Playable Race Loop & Crew Stations (Week 4–5) — COMPLETED
 
-Goal: Achieve **Milestone M3 (Playable Racing Vertical Slice)** with single-player flight, crew role mechanics, puppeted comms, and T13 Ordeal integration.
+Goal: Achieve **Milestone M3 (Playable Racing Vertical Slice)** with T13 Descendant ship engineering, full multi-crew stations (including Gunners & Marines/Security), puppeted comms, and T13 Ordeal integration.
 
-- [ ] **8.1 Build `WormholeRaceScene` & Core Race Loop:**
-  - Create `WormholeRaceScene` (and planet-surface course hook via `planetCourse.js`) with pre-race loading screen ship/100-avatar prewarm, countdown, spline/beat progression, checkpoint & fork traversal, shield/hull collision handling, AI opponent ships, and finish results.
-  - Verify continuous camera/scene handoffs from the intro sequence (`LocalSpaceScene`, `PlanetaryOrbitScene`, `ShipShowcaseScene`).
-- [ ] **8.2 Playable Multi-Role Crew Stations & Comms (Single-Player + AI Crew Assist):**
-  - **Pilot:** 6-DOF / tube-riding ship flight controls, boost, and fork selection (`Controls.js`).
-  - **Engineer (`EngineersConsole`):** Interactive live engine Mode and ratio tuning to match wormhole segment Modes (including transposed final choruses), component power routing, and resonance heat/strain management.
-  - **Navigator:** Upcoming song-section Mode, harmonic overlap (`modeOverlap`), and fork stability readout HUD.
-  - **Weapons / Tactical:** Shield friction/phase modulation and T13-backed tactical actions.
-  - **Live Crew / Rival Comms:** Reuse Stage 4's speaking/puppeted 3D Avatar view and Wormhole Racers → T13 Species voice FX for rival hails and crew callouts.
-- [ ] **8.3 Racing Ordeal ↔ T13 Session Bridge:**
-  - Frame races as T13 Action Sequences / Ordeals: coalesce key simulation observations (out-of-mode instability spikes, wall impacts, overtakes, stage completions) into idempotent `T13Session` intents, applying resulting Component Hitches, Character Stress/Wounds, Sway/Chi rewards, and Plot updates.
+- [x] **8.1 Starter Basic Wormhole Racer (`Sparrow Mk-I`), T13 Descendant Components (Wealth Sway) & Quaternion Vortex Harmony Flight (`T13ShipBlueprint.js`, `WormholeFlightController.js`) — COMPLETED:**
+  - Wrapped modular ship components as canonical **T13 Descendants** (`descendantType: 'ShipComponent'`, Facet Incarna hints, Wealth Sway pricing via `T13SwayPurse` & `DESCENDANT_BASE_CHI`, Engineer conduit wiring subharmonics, and `tasksBits`/`materialsBits` bit flags) and formalized all 5 crew roles (`pilot`, `navigator`, `engineer`, `gunner`, `marine_security`) with solo AI fill-in defaults.
+  - Built quaternion-native 6-DOF `WormholeFlightController` (`WormholeEnvironment` Parallel-Transport frames, full 360°+ interior wall rolling without ejection when in harmony, Shield Compression slide → release inward jump → jump-cancel forward boost, live Mode retuning, and discordant `unsolid` ejection), plus registered the **`vortex-harmony-flight`** 3D Testbench suite and `tests/t13-stage81-basic-racer-flight.test.js`.
+- [x] **8.2 In-Game Ship Designer, Wiring Subharmonics & Playable Multi-Role Crew Stations (`ShipDesignerController.js`, `CrewStationsController.js`) — COMPLETED:**
+  - Built `ShipDesignerController` managing rival corporate catalogs across distinct musical Modes, Wealth Sway purchase/salvage transactions via `T13SwayPurse`, Engineer conduit wiring routing (`routeWiringConduit`), explorable 4-deck interior rooms, and bitmask/power validation (`getDesignSummary`).
+  - Built `CrewStationsController` covering all 5 playable + AI-assisted crew stations (**Pilot**, **Engineer** live Mode retuning/power routing/repairs, **Navigator** Mode overlap & obstacle radar, **Gunner / Weapons** turret clearing + vortex standing-wave ripples, and **Marines / Security** boarding/breach containment) plus puppeted Avatar + `VoiceFXChain` comms callouts (`emitCommsCallout`).
+- [x] **8.3 `WormholeRaceScene`, Ground/Hyperspace Tutorial Modes & Racing Ordeal ↔ `T13Session` Bridge (`WormholeRaceScene.js`, `RacingOrdealBridge.js`) — COMPLETED:**
+  - Built `WormholeRaceScene` supporting `'wormhole'`, `'ground'` (`planetCourse.js`), and dual-floor `'hyperspace'` league modes with `enterFromScene` camera continuity, `prewarmRoster(100)` hook, countdown → racing → finished state machine, AI opponent racers expanding/vibrating the tunnel, and live standings HUD snapshots.
+  - Built idempotent `RacingOrdealBridge` coalescing out-of-mode spikes, wall ejections, stage completions, and race placement into deduplicated `T13Session` `Ordeal:Start`/`Ordeal:AdvanceRound`/`Ordeal:Resolve`/`Hitch:Evaluate`/`Wound:Apply`/`Plot:Update` commands and Wealth Sway prize purses, registered **`ship-designer-crew`** & **`wormhole-race-loop`** in [T13EngineTestbench.js](../../src/t13ne/modules/workbench/T13EngineTestbench.js), and added `tests/t13-stage8-race-crew-ordeal.test.js`.
 
 ---
 
-## Stage 9: Wormhole Racers Campaign Loop, Multi-Crew Networking & Hardening (Week 5–6+)
+## Stage 9: Wormhole Racers Campaign Loop, Economy, Multi-Crew Networking & Hardening (Week 5–6+)
 
-Goal: Connect racing, exploration, ship customization, story progression, and multiplayer crew play into a cohesive release candidate.
+Goal: Connect racing, exploration, coherent Galactic → Local System histories, Stations/Ports/Shops (Wealth Sway economy), and multiplayer crew play into a release candidate.
 
-- [ ] **9.1 Star System, Station Dialogue & Shipyard Loop:**
-  - Connect `GalaxyMapScene` → `LocalSpaceScene` → `PlanetaryOrbitScene` / Station docking (`DialogueScene` using cached, puppeted 3D NPC avatars) → `ShipyardScene` (modular component fitting, bitwise tech-tree fog-of-war unlocks, CSG ship interiors) → League Race entry.
+- [ ] **9.1 Coherent Galactic → Local System History, Stations, Ports, Corporate Shops & Shipyard Loop:**
+  - Ensure `GalacticHistory`, `SystemHistoryGenerator`, `PlanetarySystemGenerator`, and `SystemGenerator` form one coherent, causal procedural pipeline (galactic era/wars/relics seeding system histories, corporate territories, leagues, and local musical Keys/Modes).
+  - Build dockable **Stations, Space Ports, and Corporate Component Shops** (stocked with procedural T13 Descendant components & cargo priced in Wealth Sway, tied to rival corporate tunings) connecting `GalaxyMapScene` → `LocalSpaceScene` → `PlanetaryOrbitScene` / Station (`DialogueScene` with puppeted 3D NPC avatars) → `ShipyardScene` → League Race entry.
+  - Ensure every new Stage 8–9 component registers a live suite in [T13EngineTestbench.js](../../src/t13ne/modules/workbench/T13EngineTestbench.js).
 - [ ] **9.2 Multiplayer Crew, VOIP & Race Synchronization:**
   - Synchronize multi-player crew stations aboard a shared ship (Pilot, Navigator, Engineer, Weapons) and competing ships over `WebRTCManager` / authoritative session state, with ship-intercom VOIP + alien species voice FX and graceful AI-crew takeover on disconnect.
 - [ ] **9.3 Performance, Security & End-to-End Release Verification:**
