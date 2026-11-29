@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>T13NGE — Engine Component Testbench &amp; Calibration Lab</title>
+  <link rel="stylesheet" href="./ttrpg-companion/css/styles.css" />
+  <style>
+    body {
+      margin: 0;
+      padding: 18px;
+      min-height: 100vh;
+      background: radial-gradient(circle at top center, #14113b 0%, #060410 75%);
+      color: #ece6ff;
+      font-family: Jura, system-ui, sans-serif;
+    }
+    .tb-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding: 10px 14px;
+      border: 2px ridge #d8b236;
+      background: rgba(12, 10, 34, 0.9);
+    }
+    .tb-topbar a {
+      color: #38e8ff;
+      text-decoration: none;
+      margin-left: 14px;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="tb-topbar">
+    <div style="display:flex; align-items:center; gap:12px;">
+      <strong style="color:#d8b236; letter-spacing:1.5px; font-variant:small-caps;">T13 Narrative Game Engine · Component Testbench Lab</strong>
+    </div>
+    <nav>
+      <a href="./index.html">Wormhole Racers</a>
+      <a href="./ttrpg-companion/index.html?mode=referee">Author &amp; Companion</a>
+    </nav>
+  </header>
+  <main id="t13-standalone-testbench"></main>
+  <script type="module">
+    import { EngineTestbenchUI } from './src/t13ne/modules/workbench/t13ne-testbench-ui.js';
+    const ui = new EngineTestbenchUI('t13-standalone-testbench');
+    ui.initialize();
+    window.__T13_TESTBENCH_UI__ = ui;
+  </script>
+</body>
+</html>

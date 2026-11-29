@@ -1,100 +1,126 @@
-import { THREE } from 'enable3d';
+import * as THREE from 'three';
 
+/**
+ * Dynamic plasma shader for the rebuilt Wormhole Racers tunnel.
+ * Responds to ship standing waves, harmonic consonance/instability, gravity wells,
+ * breakbeat pulses, and ship wall-contact pressure.
+ */
 export const WormholeShader = {
-  uniforms: {
-    u_time: { value: 0.0 },
-    u_freqs: { value: new THREE.Vector4(300, 400, 150, 250) },
-    u_env1: { value: new THREE.Vector4(15, 0.2, 600.0, 0.05) },
-    u_noiseStrength: { value: 0.5 },
-  },
-  vertexShader: `
-    uniform float u_time;
-    uniform vec4 u_freqs;
-    uniform vec4 u_env1;
-    uniform float u_noiseStrength;
+    uniforms: {
+        u_time: { value: 0.0 },
+        u_speed: { value: 1.0 },
+        u_instability: { value: 0.2 },
+        u_consonance: { value: 1.0 },
+        u_turbulence: { value: 0.3 },
+        u_funnelRatio: { value: 0.12 },
+        u_tuningRatio: { value: 1.0 },
+        u_gravityWell: { value: 0.0 },
+        u_beatPulse: { value: 0.0 },
+        u_noiseStrength: { value: 0.5 },
+        u_waveFreqs: { value: new THREE.Vector4(1.0, 2.0, 3.0, 4.0) },
+        u_waveAmps: { value: new THREE.Vector4(0.4, 0.25, 0.15, 0.1) },
+        u_contactPoint: { value: new THREE.Vector3(0.5, 0.0, 0.0) },
+        u_freqs: { value: new THREE.Vector4(300, 400, 150, 250) },
+        u_env1: { value: new THREE.Vector4(15, 0.2, 600.0, 0.05) },
+        u_baseColor: { value: new THREE.Color(0x161642) },
+        u_accentColor: { value: new THREE.Color(0x38e8ff) },
+        u_forkColor: { value: new THREE.Color(0xd8b236) }
+    },
+    vertexShader: `
+        uniform float u_time;
+        uniform float u_instability;
+        uniform float u_turbulence;
+        uniform float u_beatPulse;
+        uniform vec4 u_waveFreqs;
+        uniform vec4 u_waveAmps;
+        uniform vec3 u_contactPoint;
 
+        varying vec2 v_uv;
+        varying float v_standingWave;
+        varying float v_contactGlow;
+        varying float v_instabilityBand;
 
-    varying vec3 v_color;
-    varying float v_stripes;
-    varying float v_ribs;
+        void main() {
+            v_uv = uv;
+            float u = uv.y;
+            float theta = uv.x * 6.28318530718;
 
-    float hash13(vec3 p3) {
-        p3  = fract(p3 * .1031);
-        p3 += dot(p3, p3.yzx + 33.33);
-        return fract((p3.x + p3.y) * p3.z);
-    }
+            // Standing-wave ("guitar string") vibration from active ship frequencies
+            float w1 = sin(3.14159265 * 1.0 * u) * cos(u_time * u_waveFreqs.x + theta) * u_waveAmps.x;
+            float w2 = sin(3.14159265 * 2.0 * u) * cos(u_time * u_waveFreqs.y + 2.0 * theta) * u_waveAmps.y;
+            float w3 = sin(3.14159265 * 3.0 * u) * cos(u_time * u_waveFreqs.z + 3.0 * theta) * u_waveAmps.z;
+            float w4 = sin(3.14159265 * 4.0 * u) * cos(u_time * u_waveFreqs.w + 4.0 * theta) * u_waveAmps.w;
+            v_standingWave = w1 + w2 + w3 + w4;
 
-    float valueNoise(vec3 p) {
-        vec3 i = floor(p);
-        vec3 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
+            // Local wall-contact ripple & opposite-node counter-flex cue
+            float du = u - u_contactPoint.x;
+            float contactDist = abs(du);
+            v_contactGlow = u_contactPoint.z * exp(-contactDist * 28.0) * max(0.0, cos(theta - u_contactPoint.y));
+            v_instabilityBand = clamp(u_instability + u_turbulence * sin(3.14159265 * u) * 0.4 + u_beatPulse * 0.2, 0.0, 1.0);
 
-        return mix(
-            mix(mix(hash13(i + vec3(0,0,0)), hash13(i + vec3(1,0,0)), f.x),
-                mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y),
-            mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x),
-                mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z
-        );
-    }
+            vec3 displaced = position + normal * (v_standingWave * 0.25);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+        }
+    `,
+    fragmentShader: `
+        uniform float u_time;
+        uniform float u_speed;
+        uniform float u_consonance;
+        uniform float u_tuningRatio;
+        uniform float u_gravityWell;
+        uniform float u_beatPulse;
+        uniform vec3 u_baseColor;
+        uniform vec3 u_accentColor;
+        uniform vec3 u_forkColor;
 
-    vec3 hue2rgb(float h) {
-        float s = 1.0;
-        float v = 1.0;
-        float c = v * s;
-        float x = c * (1.0 - abs(mod(h * 6.0, 2.0) - 1.0));
-        vec3 rgb;
-        if (h < 1.0/6.0) rgb = vec3(c, x, 0.0);
-        else if (h < 2.0/6.0) rgb = vec3(x, c, 0.0);
-        else if (h < 3.0/6.0) rgb = vec3(0.0, c, x);
-        else if (h < 4.0/6.0) rgb = vec3(0.0, x, c);
-        else if (h < 5.0/6.0) rgb = vec3(x, 0.0, c);
-        else rgb = vec3(c, 0.0, x);
-        return rgb + (v - c);
-    }
+        varying vec2 v_uv;
+        varying float v_standingWave;
+        varying float v_contactGlow;
+        varying float v_instabilityBand;
 
-    void main() {
-        float noiseScale = 0.05;
-        float timeScale = 0.5;
-        float raw = valueNoise(position * noiseScale + vec3(0.0, 0.0, u_time * timeScale));
-        
-        float radiusFactor = 1.0 + (raw - 0.5) * u_noiseStrength;
-        float baseRadius = 40.0; 
-        float radius = baseRadius * radiusFactor;
+        void main() {
+            float u = v_uv.y;
+            float theta = v_uv.x * 6.28318530718;
 
-        vec3 displacedPosition = position + normal * (radius - length(position.xy));
+            // Scrolling breakbeat & velocity rings + harmonic longitudinal lanes/ribs
+            float ringPhase = u * 96.0 - u_time * (6.0 * u_speed);
+            float rings = pow(0.5 + 0.5 * sin(ringPhase), 6.0);
+            float ribs = pow(0.5 + 0.5 * sin(theta * (8.0 + floor(u_tuningRatio * 4.0))), 4.0);
 
-        float hue = fract(0.6 + raw * 0.15);
-        v_color = hue2rgb(hue);
+            vec3 col = mix(u_baseColor, u_accentColor, clamp(rings * (0.45 + 0.45 * u_beatPulse) + ribs * 0.35, 0.0, 1.0));
+            col = mix(col, u_forkColor, clamp(v_instabilityBand * 0.65 + u_gravityWell * 0.25, 0.0, 1.0));
 
-        // Calculate motion stripes (axial rings)
-        float stripeScale = 0.5;
-        float stripeSpeed = 5.0;
-        v_stripes = 0.5 + 0.5 * sin(position.z * stripeScale - u_time * stripeSpeed);
-        
-        // Calculate longitudinal "ribs"
-        float angle = atan(position.y, position.x);
-        float ribCount = 12.0;
-        v_ribs = 0.5 + 0.5 * sin(angle * ribCount);
+            // Highlight standing-wave crests & wall contact pressure
+            col += u_accentColor * abs(v_standingWave) * 0.35 * clamp(u_consonance, 0.2, 1.0);
+            col += vec3(1.0, 0.45, 0.15) * clamp(v_contactGlow, 0.0, 1.0);
 
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(displacedPosition, 1.0);
-    }
-  `,
-  fragmentShader: `
-    varying vec3 v_color;
-    varying float v_stripes;
-    varying float v_ribs;
-
-    void main() {
-      // Create a pattern of bright energy stripes
-      float pattern = pow(v_stripes, 8.0) * 0.8; // Sharp scrolling rings
-      pattern += pow(v_ribs, 4.0) * 0.2; // Softer longitudinal ribs
-      
-      vec3 finalColor = mix(v_color, vec3(0.0, 0.8, 1.0), pattern);
-      
-      // Add "energy" glow to the stripes
-      finalColor += vec3(0.0, 0.4, 0.8) * pattern;
-      
-      gl_FragColor = vec4(finalColor, 1.0);
-    }
-  `,
+            gl_FragColor = vec4(col, 0.92);
+        }
+    `
 };
+
+/**
+ * Instantiates a configured Three.js ShaderMaterial backed by WormholeShader.
+ * @param {object} [options]
+ * @returns {THREE.ShaderMaterial}
+ */
+export function createWormholeShaderMaterial(options = {}) {
+    const uniforms = THREE.UniformsUtils.clone(WormholeShader.uniforms);
+    if (Number.isFinite(options.noiseStrength)) uniforms.u_noiseStrength.value = options.noiseStrength;
+    if (Number.isFinite(options.funnelRatio)) uniforms.u_funnelRatio.value = options.funnelRatio;
+    if (Number.isFinite(options.speed)) uniforms.u_speed.value = options.speed;
+    if (Number.isFinite(options.instability)) uniforms.u_instability.value = options.instability;
+    if (Number.isFinite(options.consonance)) uniforms.u_consonance.value = options.consonance;
+    if (Number.isFinite(options.tuningRatio)) uniforms.u_tuningRatio.value = options.tuningRatio;
+    if (options.baseColor) uniforms.u_baseColor.value = new THREE.Color(options.baseColor);
+    if (options.accentColor) uniforms.u_accentColor.value = new THREE.Color(options.accentColor);
+    if (options.forkColor) uniforms.u_forkColor.value = new THREE.Color(options.forkColor);
+
+    return new THREE.ShaderMaterial({
+        uniforms,
+        vertexShader: WormholeShader.vertexShader,
+        fragmentShader: WormholeShader.fragmentShader,
+        transparent: options.transparent !== false,
+        side: options.side ?? THREE.DoubleSide
+    });
+}

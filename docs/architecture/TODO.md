@@ -169,19 +169,21 @@ Goal: Achieve **Milestone M4 (Creator & Dev-Ready Engine)** so new settings, sce
 
 ---
 
-## Stage 7: Wormhole Racers Foundation — Physics & Dynamic Wormhole Tunnel (Week 3–4)
+## Stage 7: Wormhole Racers Foundation — Physics & Dynamic Wormhole Tunnel (Week 3–4) — COMPLETED
 
 Goal: Fix the physics foundation and build the signature physics-reactive, musical 3D Wormhole tunnel.
 
-- [ ] **7.1 Repair `PhysXProvider` & Ship Colliders (`PhysXProvider.js`, `AdvancedPhysicsEngine.js`):**
-  - Implement `addCapsule` (fixing the crash in `AdvancedPhysicsEngine.create()`), validate `createConvexHull` / compound colliders from `ShipFactory`, and verify deterministic-step rigid-body sliding, collisions, and cleanup in a standalone test harness.
-- [ ] **7.2 Live `HyperphysicsEngine` Coupling (`HyperphysicsEngine.js`):**
-  - Replace number-only logging with real PhysX coupling: map modular ship component frequencies, resonance stress, shield friction, elasticity, and calibrated T13 `PhysicalValueTest` / Annex effects directly onto PhysX body forces and materials.
-- [ ] **7.3 Rebuild 3D `WormholeEnvironment` & Shader/Collider Pipeline (`WormholeEnvironment.js`, `WormholeShader.js`):**
-  - Replace the deprecated prototype with the true Wormhole specification:
-    - Opening entry funnel → stabilized racing tube → closing exit funnel.
-    - Driven by `wormholeCourse.js` & `wormholeSong.js` (288-beat song structure, musical Modes, root transpositions on final choruses, consonance/harmonic instability, and solid vs. unsolid/fast/slow forks).
-    - Standing-wave ("guitar string") wall vibrations induced by each ship's component frequencies, wall-contact displacement with opposite-node reaction forces, and 12D-cycled Perlin realspace turbulence near entrances, mid-realspace, and exits.
+- [x] **7.1 Repair `PhysXProvider` & Ship Colliders (`PhysXProvider.js`, `AdvancedPhysicsEngine.js`) — COMPLETED:**
+  - Implemented `addCapsule` (rotating PhysX X-aligned capsules by `PI/2` around Z to match Three.js Y-up `CapsuleGeometry`), `addSphere`, `addSoftBody` (native or spring-damped shield collider proxy), `addConvexHull`, `addCompoundCollider` (for multi-part `ShipFactory` hulls), `removeActor`, `applyLocalForce`/`applyLocalTorque`/`applyTorque`, `getOrientation`/`setOrientation`, `setBodyMaterial`, `setDamping`, and `computeBoundingBox()` guards in `PhysXProvider.js`, backed by a zero-GC quaternion-native `DeterministicPhysicsBackend` (module-level scratch vectors/quaternions, 3D surface-friction rolling spin under zero down-gravity, and `'wormhole-frame'` radial gravity perpendicular to arbitrary 3D tangents).
+  - Converted all `/src/t13ne/` root-slash imports in `AdvancedPhysicsEngine.js` to relative ESM paths, fixed `calculateHarmonyFactor()` via octave-folded ratio matching, replaced `updateCamera()` & roll extraction with Parallel-Transport quaternion `slerp` + swing-twist decomposition, wired `setupEnvironment()` ground collider cleanup via `removeActor()`, and mounted dynamic `WormholeEnvironment` + `WormholeShader` meshes.
+  - Tidied top-level repo clutter into `archive/prototypes/`, `archive/scripts/`, `archive/data/`, `archive/logs/`, `docs/prompts/`, and `docs/notes/`.
+- [x] **7.2 Live `HyperphysicsEngine` Coupling (`HyperphysicsEngine.js`) — COMPLETED:**
+  - Replaced number-only logging with live PhysX mutation: `calculateShipState()` extracts modular ship `componentFrequencies`, dark-energy `vortex_generator_power`, `harmonic_consonance` against the wormhole segment root/tuning, `resonance_stress`, lane-sensitive `shield_friction`, `elasticity`, damping, `resonance_force`/`torque`, and calibrated T13 `PhysicalValueTest` + `annexBonus` payloads, invoking `applyHyperphysics()` directly onto PhysX bodies and materials.
+- [x] **7.3 Rebuild 3D `WormholeEnvironment`, Stellar-System Keys, Fast Breakbeats, Ordeal Surface Splits & Tunnel Obstacles (`wormholeSong.js`, `wormholeCourse.js`, `WormholeEnvironment.js`, `WormholeShader.js`) — COMPLETED:**
+  - Extended `wormholeSong.js` and `wormholeCourse.js` with `resolveSystemMusicalKey()`, `buildSongSectionsForSystems()` (every stellar system on a route adds its musical Key, Mode, root ratio, and `tuningHz` to the 288-beat song & key changes), `generateBreakbeatTrackPlan()` (fast 172 BPM complex breakbeats & Euclidean fills evolving synchronously with track instability, forks, twists, and engine retuning), and `ordealStagesByKey` (`Fork` / `Cross` forcing diverging surface `wallPaths` on the tunnel wall while preserving safe melodic routes and `tunnelBranches: false`).
+  - Rebuilt `WormholeEnvironment.js` per Author specification: opening entry funnel → stabilized racing tube (scaled by `shipCount` & `vortexPower`) → closing exit funnel; complex 3D topologies (`straight`, `helix`, `loop`, `knot`, `orbital`, `compound`) with Parallel-Transport (Bishop) frames; softened gravitational lensing bends and dynamic orbital planetary tidal perturbations; multi-ship guitar-string standing waves + wall-contact displacement & opposite-node reaction forces; `sin(π u)` mid-tunnel turbulence + deterministic `CyclicPerlin12D` stepping every 23 ticks; procedural tunnel obstacles (`realspace-breach`, entry/exit `dragged-debris`, and unofficial-race `mega-vessel` freighters/tankers/liners with `findSqueezeCorridor()` wave-clearance traversal); and `createWormholeShaderMaterial()` in `WormholeShader.js` (`three`).
+  - Added [T13EngineTestbench.js](../../src/t13ne/modules/workbench/T13EngineTestbench.js), [t13ne-testbench-ui.js](../../src/t13ne/modules/workbench/t13ne-testbench-ui.js), standalone [testbench.html](../../testbench.html), and Author Mode `Testbench Lab` tab (`#wb-pane-testbench` + `t13ne-workbench.js`) providing an extensible component calibration & test suite with live sliders/selects, Three.js 3D preview, breakbeat matrix readout, `localStorage`/JSON persistence, and Package attachment. Any new Stage 8–9 components should register a harness on `EngineTestbench`.
+  - Added `tests/t13-stage7-physics-wormhole.test.js` and `tests/t13-stage7-testbench.test.js` covering Stages 7.1–7.3 and the Testbench Lab.
 
 ---
 

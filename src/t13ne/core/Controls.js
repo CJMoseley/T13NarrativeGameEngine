@@ -27,12 +27,13 @@ class ControlsManager {
 
     setLockingEnabled(enabled) {
         this.lockingEnabled = enabled;
-        if (!enabled && document.pointerLockElement) {
+        if (!enabled && typeof document !== 'undefined' && document.pointerLockElement) {
             document.exitPointerLock();
         }
     }
 
     initMouseListeners() {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
         window.addEventListener('mousedown', (e) => {
             const key = `mouse${e.button}`;
             if (this.mouseState[key] !== undefined) this.mouseState[key] = true;
@@ -88,7 +89,7 @@ class ControlsManager {
      * Should be called every frame.
      */
     update() {
-        const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const gamepads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
         // Use the first active gamepad found
         for (let i = 0; i < gamepads.length; i++) {
             const gp = gamepads[i];

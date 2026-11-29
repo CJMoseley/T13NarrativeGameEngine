@@ -1,38 +1,50 @@
 import * as THREE from 'three';
-import Logger from '/src/t13ne/core/Logger.js';
-import { PhysXProvider } from '/src/t13ne/core/physics/PhysXProvider.js';
-import { PlanetaryRenderer } from '/src/t13ne/rendering/PlanetaryRenderer.js';
-import { WormholeShader } from '/src/t13ne/rendering/WormholeShader.js';
-import { PlanetSurfaceEnvironment } from '/src/t13ne/procgen/planet/PlanetSurfaceEnvironment.js';
-import { WormholeEnvironment } from '/src/t13ne/procgen/galaxy/WormholeEnvironment.js';
-import { Controls } from '/src/t13ne/core/Controls.js';
-import { ComponentDefs } from '/src/t13ne/procgen/ships/components/ComponentDefs.js';
+import Logger from './Logger.js';
+import { PhysXProvider } from './physics/PhysXProvider.js';
+import { PlanetaryRenderer } from '../rendering/PlanetaryRenderer.js';
+import { WormholeShader, createWormholeShaderMaterial } from '../rendering/WormholeShader.js';
+import { PlanetSurfaceEnvironment } from '../procgen/planet/PlanetSurfaceEnvironment.js';
+import { WormholeEnvironment } from '../procgen/galaxy/WormholeEnvironment.js';
+import { Controls } from './Controls.js';
+import { ComponentDefs } from '../procgen/ships/components/ComponentDefs.js';
 import { applyPhysicalValueTest } from '../modules/mechanics/PhysicalValueTest.js';
+import { octaveReducedRatio } from '../modules/minigames/adapters/wormhole/wormholeCourse.js';
 
 export class AdvancedPhysicsEngine {
-    constructor(gameEngine) {
-        console.log("%c ADVANCED PHYSICS ENGINE CONSTRUCTOR FIRING ", "color: red; font-size: 2em; font-weight: bold;");
+    constructor(gameEngine = null) {
         const funcName = 'AdvancedPhysicsEngine.constructor';
         Logger.start(funcName);
-        this.engine = gameEngine;
+        this.engine = gameEngine || { playerShip: null, activeEnvironment: null };
         this.physx = new PhysXProvider();
-        this.playerShip = { physicsBody: null, pxBody: null }; // Initialize to avoid null pointer
+        this.playerShip = { physicsBody: null, pxBody: null, physics: { rollAngle: 0, harmonyFactor: 0 } };
         this.shield = null;
+        this.wormhole = null;
+        this.wormholeEnvironment = null;
         this.scene = null;
         this.physics = null;
         this.camera = null;
         this.input = null;
         this.renderer = null;
         this.planetaryRenderer = null;
-        this.planetGroundCollider = null; // PhysX body for the planetary ground
+        this.planetGroundCollider = null;
+        this.planetGroundMesh = null;
+        this.keys = {
+            w: { isDown: false },
+            a: { isDown: false },
+            s: { isDown: false },
+            d: { isDown: false },
+            space: { isDown: false },
+            q: { isDown: false }
+        };
+        this._keysInitialized = false;
 
         this.events = {
             listeners: {},
-            on: function (event, fn) {
+            on(event, fn) {
                 if (!this.listeners[event]) this.listeners[event] = [];
                 this.listeners[event].push(fn);
             },
-            emit: function (event, ...args) {
+            emit(event, ...args) {
                 if (this.listeners[event]) {
                     this.listeners[event].forEach(fn => fn(...args));
                 }
@@ -43,30 +55,28 @@ export class AdvancedPhysicsEngine {
 
     setContext(scene) {
         this.sceneContext = scene;
-        this.scene = scene.scene;
-        this.physics = scene.physics;
-        this.camera = scene.camera;
-        this.renderer = scene.renderer;
-        this.time = scene.time;
-        // Instantiate planetaryRenderer only when scene is available
+        this.scene = scene?.scene || null;
+        this.physics = scene?.physics || null;
+        this.camera = scene?.camera || null;
+        this.renderer = scene?.renderer || null;
+        this.time = scene?.time || null;
         if (this.scene) {
             this.planetaryRenderer = new PlanetaryRenderer(this.scene);
         }
     }
 
-    async init() {
+    async init(options = {}) {
         const funcName = 'AdvancedPhysicsEngine.init';
         Logger.start(funcName);
 
-        // Initialize PhysX WASM
-        await this.physx.init();
-        console.log("%c >>> PHYSICS ENGINE: PHYSX 5 <<<", "color: gold; font-weight: bold; background: black; padding: 10px; border: 2px solid gold; border-radius: 5px;");
+        await this.physx.init(options);
 
         if (this.renderer) {
             this.renderer.setPixelRatio(1);
-            this.renderer.setSize(window.innerWidth, window.innerHeight);
+            if (typeof window !== 'undefined') {
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+            }
 
-            // Ensure Canvas Visibility (CSS Fix)
             if (this.renderer.domElement) {
                 this.renderer.domElement.style.position = 'absolute';
                 this.renderer.domElement.style.top = '0';
@@ -77,159 +87,187 @@ export class AdvancedPhysicsEngine {
             }
         }
         Logger.end(funcName);
+        return this;
     }
 
-    async create() {
+    async create(options = {}) {
         const funcName = 'AdvancedPhysicsEngine.create';
         Logger.start(funcName);
-        // setup scene (light, ground, grid, sky, orbitControls)
         if (this.sceneContext && this.sceneContext.warpSpeed) {
             this.sceneContext.warpSpeed('-ground', '-orbitControls');
         }
 
-        // Add robust lighting (mirroring BasicPhysicsEngine for consistency)
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
-        hemiLight.position.set(0, 20, 0);
-        this.scene.add(hemiLight);
+        if (this.scene) {
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
+            hemiLight.position.set(0, 20, 0);
+            this.scene.add(hemiLight);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
-        dirLight.position.set(10, 50, 20);
-        this.scene.add(dirLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            dirLight.position.set(10, 50, 20);
+            this.scene.add(dirLight);
+        }
 
-        // Physics Material: Low friction, low restitution (bounciness)
-        // This is shared between the ship and the wormhole to ensure smooth sliding.
-        const slipperyMaterial = this.physx.createMaterial(0.5, 0.5, 0.0);
+        const slipperyMaterial = this.physx.createMaterial(0.15, 0.12, 0.1);
+        const shipMesh = options.shipMesh || this.engine?.playerShip?.mesh || new THREE.Mesh(
+            new THREE.CapsuleGeometry(0.75, 2.5, 8, 16),
+            new THREE.MeshLambertMaterial({ color: 0xff3344 })
+        );
+        if (!options.shipMesh && !this.engine?.playerShip?.mesh) {
+            shipMesh.position.set(0, 10, 0);
+        }
+        if (this.scene && !shipMesh.parent) this.scene.add(shipMesh);
 
-        // Create a physics body for the ship using PhysX
-        // Use a Capsule for a smooth collider that won't snag on the wormhole's triangle mesh.
-        // Dimensions: radius: 0.75, length of cylinder part: 2.5 -> total length 4.
-        const shipGeometry = new THREE.CapsuleGeometry(0.75, 2.5, 8, 16);
-        const shipMesh = new THREE.Mesh(shipGeometry, new THREE.MeshPhongMaterial({ color: 0xff0000, wireframe: true }));
-        shipMesh.position.set(0, 10, 0); // Start higher
-        this.scene.add(shipMesh);
-
-        const shipBody = this.physx.addCapsule(shipMesh, 1, slipperyMaterial);
-        this.playerShip.physicsBody = shipMesh;
-        this.playerShip.pxBody = shipBody;
-
-        // Add a small light to the ship so we can see it
-        const shipLight = new THREE.PointLight(0xffffff, 2, 20);
-        shipMesh.add(shipLight);
-
-        // Add the shield
+        this.createShipPhysics(shipMesh, this.engine?.playerShip, slipperyMaterial);
         this.createShield(slipperyMaterial);
-
-        // Add the wormhole
-        this.createWormhole(slipperyMaterial);
-
+        this.createWormhole(slipperyMaterial, options.wormholeEnvironment || this.engine?.activeEnvironment);
         this.initKeys();
-
         this.setupEnvironment();
         Logger.end(funcName);
     }
 
-    createShield(material) {
+    createShipPhysics(shipMesh, ship = null, material = null) {
+        if (!shipMesh) return null;
+        const mat = material || this.physx.createMaterial(0.25, 0.2, 0.15);
+        const mass = Number.isFinite(ship?.mass) ? Math.max(0.1, ship.mass) : 1.0;
+
+        let pxBody = null;
+        if (Array.isArray(shipMesh.children) && shipMesh.children.some(c => c.isMesh && c.geometry)) {
+            pxBody = this.physx.addCompoundCollider(shipMesh, [], mass, mat);
+        } else if (shipMesh.geometry?.type === 'CapsuleGeometry') {
+            pxBody = this.physx.addCapsule(shipMesh, mass, mat);
+        } else if (shipMesh.geometry?.attributes?.position) {
+            pxBody = this.physx.addConvexHull(shipMesh, mass, mat);
+        } else {
+            pxBody = this.physx.addCapsule(shipMesh, mass, mat);
+        }
+
+        this.playerShip.physicsBody = shipMesh;
+        this.playerShip.pxBody = pxBody;
+        if (ship) {
+            ship.physicsBody = shipMesh;
+            ship.pxBody = pxBody;
+            ship.physics = ship.physics || { rollAngle: 0, harmonyFactor: 0 };
+        }
+        return pxBody;
+    }
+
+    createShield(material = null) {
         const funcName = 'AdvancedPhysicsEngine.createShield';
         Logger.start(funcName);
 
         try {
-            // The visual representation of the shield
-            const shieldGeometry = new THREE.SphereGeometry(2, 16, 16); // Reduced segments for performance
-            const shieldMaterial = new THREE.MeshPhongMaterial({
-                color: 0x00ffff,
+            const shieldGeometry = new THREE.SphereGeometry(2, 16, 16);
+            const shieldMaterial = new THREE.MeshLambertMaterial({
+                color: 0x38e8ff,
                 transparent: true,
-                opacity: 0.3,
+                opacity: 0.35,
                 wireframe: true
             });
 
             this.shield = new THREE.Mesh(shieldGeometry, shieldMaterial);
-            this.scene.add(this.shield);
+            if (this.playerShip?.physicsBody) {
+                this.shield.position.copy(this.playerShip.physicsBody.position);
+            }
+            if (this.scene) this.scene.add(this.shield);
 
-            const shieldComponent = this.engine.playerShip.components.find(c => c.definition.hasTrait(ComponentDefs.TASKS.SHIELD));
+            const components = Array.isArray(this.engine?.playerShip?.components)
+                ? this.engine.playerShip.components
+                : [];
+            const shieldComponent = components.find(c =>
+                c?.definition?.hasTrait && c.definition.hasTrait(ComponentDefs.TASKS.SHIELD)
+            );
 
             let softBodyOptions = {
                 mass: 0.5,
                 stiffness: 50.0,
                 damping: 0.2,
                 stretchStiffness: 100.0,
+                anchorMesh: this.playerShip?.physicsBody || null
             };
 
-            if (shieldComponent && shieldComponent.definition.hyperphysics_interactions) {
-                softBodyOptions = shieldComponent.definition.hyperphysics_interactions;
-                Logger.message("Found shield component properties:", softBodyOptions);
-            } else {
-                Logger.message("No shield component properties found, using defaults.");
+            if (shieldComponent?.definition?.hyperphysics_interactions) {
+                softBodyOptions = {
+                    ...softBodyOptions,
+                    ...shieldComponent.definition.hyperphysics_interactions
+                };
             }
 
-            // Create the soft body representation in PhysX
             const shieldBody = this.physx.addSoftBody(this.shield, softBodyOptions);
-
             if (shieldBody) {
                 this.shield.userData.physicsBody = shieldBody;
-                Logger.message("Soft body shield created successfully.");
             } else {
-                Logger.error("Failed to create soft body shield. Falling back to rigid body.");
-                // Fallback to a rigid body if soft body creation fails
                 const rigidShieldBody = this.physx.addBox(this.shield, 0.5, material);
                 this.shield.userData.physicsBody = rigidShieldBody;
             }
-
         } catch (error) {
-            Logger.message(`ERROR in createShield: ${error.message}`);
+            Logger.warn(`ERROR in createShield: ${error.message}`);
         }
         Logger.end(funcName);
+        return this.shield;
     }
 
-    createWormhole(material) {
+    createWormhole(material = null, wormholeEnvOrOptions = null) {
         const funcName = 'AdvancedPhysicsEngine.createWormhole';
         Logger.start(funcName);
 
         try {
-            const raceLength = 5000;
-            const wormholeGeometry = new THREE.CylinderGeometry(40, 40, raceLength, 64, 500, true);
-            wormholeGeometry.rotateX(-Math.PI / 2); // Bake rotation
-            wormholeGeometry.translate(0, 0, raceLength / 2);
+            let env = null;
+            if (wormholeEnvOrOptions instanceof WormholeEnvironment) {
+                env = wormholeEnvOrOptions;
+            } else if (this.engine?.activeEnvironment instanceof WormholeEnvironment) {
+                env = this.engine.activeEnvironment;
+            } else {
+                const start = wormholeEnvOrOptions?.startSystem || { id: 'origin', name: 'Origin', x: 0, y: 0, z: 0 };
+                const end = wormholeEnvOrOptions?.endSystem || { id: 'terminus', name: 'Terminus', x: 0, y: 0, z: 5000 };
+                env = new WormholeEnvironment(start, end, wormholeEnvOrOptions?.raceType || 'Straight Line', wormholeEnvOrOptions || {});
+            }
 
-            const wormholeMaterial = new THREE.ShaderMaterial({
-                uniforms: THREE.UniformsUtils.clone(WormholeShader.uniforms),
-                vertexShader: WormholeShader.vertexShader,
-                fragmentShader: WormholeShader.fragmentShader,
-                transparent: true,
-                side: THREE.DoubleSide
+            this.wormholeEnvironment = env;
+            const wormholeGeometry = env.buildTunnelGeometry({
+                axialSegments: 96,
+                radialSegments: 24,
+                length: env.length || 5000
             });
-            wormholeMaterial.uniforms.u_noiseStrength.value = 0.5;
+            const wormholeMaterial = createWormholeShaderMaterial({
+                noiseStrength: 0.5,
+                funnelRatio: 0.12
+            });
+
+            if (this.wormhole) {
+                this.physx.removeActor(this.wormhole);
+                if (this.scene && this.wormhole.parent === this.scene) {
+                    this.scene.remove(this.wormhole);
+                }
+            }
 
             this.wormhole = new THREE.Mesh(wormholeGeometry, wormholeMaterial);
-            this.scene.add(this.wormhole);
+            if (this.scene) this.scene.add(this.wormhole);
 
-            // Static wormhole body for collisions
-            // Use the newly added addTriMesh method to create a collider from the visual mesh
             this.wormhole.userData.physicsBody = this.physx.addTriMesh(this.wormhole, material);
-            Logger.message("Wormhole mesh created visually, and PhysX triangle mesh collider added.");
+            this.wormhole.userData.wormholeEnvironment = env;
+            Logger.message('Dynamic Wormhole mesh and collider created.');
         } catch (error) {
-            Logger.message(`ERROR in createWormhole: ${error.message}`);
+            Logger.warn(`ERROR in createWormhole: ${error.message}`);
         }
         Logger.end(funcName);
+        return this.wormhole;
     }
 
     initKeys() {
         const funcName = 'AdvancedPhysicsEngine.initKeys';
         Logger.start(funcName);
 
-        // Try to get input from scene context
         const input = this.sceneContext ? this.sceneContext.input : null;
         const keyboard = input ? input.keyboard : null;
 
         if (!keyboard) {
-            // we don't need this spamming all the time Logger.message("WARN: Input or Keyboard manager not found in scene context. Controls may not work.");
-            // We set it to a dummy object so the game doesn't crash on this.keys[k]
             this.keys = {
                 w: { isDown: false },
                 a: { isDown: false },
                 s: { isDown: false },
                 d: { isDown: false },
                 space: { isDown: false },
-                q: { isDown: false },
+                q: { isDown: false }
             };
             this._keysInitialized = false;
             Logger.end(funcName);
@@ -251,44 +289,74 @@ export class AdvancedPhysicsEngine {
         return applyPhysicalValueTest({ ...options, physics: this.physx });
     }
 
-    applyThrust() {
+    /**
+     * Applies live hyperphysical ship state (material friction/restitution, damping,
+     * resonance forces/torques, and optional calibrated T13 PhysicalValueTest) directly to PhysX.
+     */
+    applyHyperphysics(ship, state) {
+        if (!ship || !state) return null;
+        const targetMesh = ship.physicsBody || this.playerShip?.physicsBody;
+        if (!targetMesh || !this.physx?.initialized) return null;
+
+        const hasBody = this.physx.bodies.has(targetMesh);
+        if (hasBody) {
+            const frictionObj = typeof state.shield_friction === 'object' && state.shield_friction !== null
+                ? state.shield_friction
+                : { staticFriction: state.shield_friction, dynamicFriction: state.shield_friction };
+            this.physx.setBodyMaterial(targetMesh, {
+                staticFriction: frictionObj.staticFriction,
+                dynamicFriction: frictionObj.dynamicFriction,
+                restitution: state.elasticity
+            });
+
+            if (Number.isFinite(state.linear_damping) || Number.isFinite(state.angular_damping)) {
+                this.physx.setDamping(
+                    targetMesh,
+                    Number.isFinite(state.linear_damping) ? state.linear_damping : 0.02,
+                    Number.isFinite(state.angular_damping) ? state.angular_damping : 0.05
+                );
+            }
+
+            if (state.resonance_force && !this.physx.bodies.get(targetMesh).isStatic) {
+                this.physx.applyLocalForce(targetMesh, state.resonance_force);
+            }
+            if (state.external_world_force && !this.physx.bodies.get(targetMesh).isStatic) {
+                const ew = state.external_world_force;
+                if (ew.x !== 0 || ew.y !== 0 || ew.z !== 0) {
+                    this.physx.applyForce(targetMesh, ew);
+                }
+            }
+            if (state.resonance_torque && !this.physx.bodies.get(targetMesh).isStatic) {
+                this.physx.applyLocalTorque(targetMesh, state.resonance_torque);
+            }
+        }
+
+        let testResult = null;
+        if (state.physicalValueTest && hasBody) {
+            testResult = this.applyPhysicalValueTest({
+                ...state.physicalValueTest,
+                target: targetMesh
+            });
+        }
+
+        ship.hyperphysicsState = state;
+        return { applied: hasBody, state, physicalValueTestResult: testResult };
+    }
+
+    applyThrust(thrustAmount = 15.0) {
         if (!this.playerShip || !this.playerShip.physicsBody) return;
-
-        const thrust = 15.0; // Increased base thrust
-        const forward = new THREE.Vector3(0, 0, thrust);
-        forward.applyQuaternion(this.playerShip.physicsBody.quaternion);
-
-        this.physx.applyForce(this.playerShip.physicsBody, forward);
+        this.physx.applyLocalForce(this.playerShip.physicsBody, { x: 0, y: 0, z: thrustAmount });
     }
 
     applySteering(sideForce) {
         if (!this.playerShip || !this.playerShip.physicsBody) return;
-
-        // Apply a side force for steering
-        const force = new THREE.Vector3(sideForce, 0, 0);
-        force.applyQuaternion(this.playerShip.physicsBody.quaternion);
-        this.physx.applyForce(this.playerShip.physicsBody, force);
-
-        // Apply a small torque to bank the ship
-        const torque = new THREE.Vector3(0, 0, -sideForce * 0.2);
-        // We'll need to add applyTorque to PhysXProvider
-        const entry = this.physx.bodies.get(this.playerShip.physicsBody);
-        if (entry && !entry.isStatic) {
-            entry.body.addTorque({ x: torque.x, y: torque.y, z: torque.z }, this.physx.physx.PxForceMode.eFORCE);
-        }
+        this.physx.applyLocalForce(this.playerShip.physicsBody, { x: sideForce, y: 0, z: 0 });
+        this.physx.applyLocalTorque(this.playerShip.physicsBody, { x: 0, y: 0, z: -sideForce * 0.2 });
     }
 
     applyRoll(rollForce) {
-        console.log(`Applying Roll. Force: ${rollForce}`);
         if (!this.playerShip || !this.playerShip.physicsBody) return;
-
-        const entry = this.physx.bodies.get(this.playerShip.physicsBody);
-        if (entry && !entry.isStatic) {
-            // Apply torque around the ship's local Z-axis (forward axis)
-            const localTorque = new THREE.Vector3(0, 0, rollForce);
-            const worldTorque = localTorque.applyQuaternion(this.playerShip.physicsBody.quaternion);
-            entry.body.addTorque({ x: worldTorque.x, y: worldTorque.y, z: worldTorque.z }, this.physx.physx.PxForceMode.eFORCE);
-        }
+        this.physx.applyLocalTorque(this.playerShip.physicsBody, { x: 0, y: 0, z: rollForce });
     }
 
     updateCamera() {
@@ -296,12 +364,11 @@ export class AdvancedPhysicsEngine {
 
         const mesh = this.playerShip.physicsBody;
         const shipPos = mesh.position;
+        const wormholeEnv = this.engine?.activeEnvironment instanceof WormholeEnvironment
+            ? this.engine.activeEnvironment
+            : this.wormholeEnvironment;
 
-        // Check if we are in a racing environment
-        const isRacing = this.engine.activeEnvironment instanceof WormholeEnvironment;
-
-        if (!isRacing) {
-            // Auto-rotation mode for Shipyard / Loading screen
+        if (!wormholeEnv) {
             const time = Date.now() * 0.0005;
             const dist = 25;
             this.camera.position.x = shipPos.x + Math.sin(time) * dist;
@@ -311,158 +378,191 @@ export class AdvancedPhysicsEngine {
             return;
         }
 
-        // 1. Unified Wormhole Camera Geometry
-        // Based on user spec: Variable radius from center (1/4 of total radius), locked behind and ABOVE.
-        // For now, base radius is 40. In the future, this can be dynamic.
-        const wormholeRadius = 40.0;
-        const cameraRadius = wormholeRadius * 0.25;
-        const camZOffset = 25.0; // Distance behind
+        // Pure quaternion + Parallel-Transport frame camera (no world-Z or Math.atan2 pole flips)
+        const frame = wormholeEnv.getClosestFrameForPosition(shipPos, 48);
+        const frameQuat = wormholeEnv.getFrameQuaternionAt(frame.u, 48);
+        const shipQuat = this.physx.getOrientation(mesh);
+        const wormholeRadius = wormholeEnv.getStabilizedTubeRadius();
+        const radialOffset = shipPos.clone().sub(frame.position);
+        radialOffset.addScaledVector(frame.tangent, -radialOffset.dot(frame.tangent));
+        const radialDir = radialOffset.lengthSq() > 1e-4
+            ? radialOffset.normalize()
+            : frame.normal.clone();
 
-        // Use ship's current angular position for camera placement
-        const theta = Math.atan2(shipPos.y, shipPos.x);
+        const targetCamPos = shipPos.clone()
+            .addScaledVector(frame.tangent, -25.0)
+            .addScaledVector(radialDir, -wormholeRadius * 0.15);
 
-        // Target Camera Position: Fixed radius 10, same theta as ship, but behind in Z
-        const targetCamPos = new THREE.Vector3(
-            Math.cos(theta) * cameraRadius,
-            Math.sin(theta) * cameraRadius,
-            shipPos.z - camZOffset
-        );
-
-        // 2. Direct Z Tracking & Radial Interpolation
         if (this.camera.far < 10000) {
             this.camera.far = 10000;
-            this.camera.updateProjectionMatrix();
+            if (typeof this.camera.updateProjectionMatrix === 'function') {
+                this.camera.updateProjectionMatrix();
+            }
         }
 
-        this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, targetCamPos.z, 0.8);
-        this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, targetCamPos.x, 0.1);
-        this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, targetCamPos.y, 0.1);
-
-        // 3. Dynamic Look-At
-        // We look at a target ahead of the ship in its direction.
-        const direction = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
-        const lookTarget = shipPos.clone().add(direction.multiplyScalar(20));
-        this.camera.lookAt(lookTarget);
-
-        // 4. Stabilized UP Vector
-        // Points towards the center of the wormhole (Inward)
-        const targetUp = new THREE.Vector3(-Math.cos(theta), -Math.sin(theta), 0).normalize();
-
-        // Stabilize up vector to prevent the 90-degree bounce
-        if (targetUp.lengthSq() > 0.1) {
-            this.camera.up.lerp(targetUp, 0.1);
-        }
+        this.camera.position.lerp(targetCamPos, 0.25);
+        const blendedQuat = frameQuat.clone().slerp(shipQuat, 0.65).normalize();
+        this.camera.quaternion.slerp(blendedQuat, 0.2);
     }
 
     setupEnvironment() {
         const funcName = 'AdvancedPhysicsEngine.setupEnvironment';
         Logger.start(funcName);
 
-        if (this.engine.activeEnvironment instanceof PlanetSurfaceEnvironment) {
+        const activeEnv = this.engine?.activeEnvironment;
+        if (activeEnv instanceof PlanetSurfaceEnvironment) {
             this.physx.setGravity('central', 9.81, { x: 0, y: 0, z: 0 });
             if (this.wormhole) this.wormhole.visible = false;
             if (this.shield) this.shield.visible = false;
 
-            // --- NEW: Add terrain collider for PlanetSurfaceEnvironment ---
-            if (!this.planetGroundCollider) { // Ensure it's added only once
-                // Create a placeholder ground mesh. In a full implementation, this would come from PlanetSurfaceGenerator.
-                const groundSize = 5000; // Large enough plane
+            if (!this.planetGroundCollider) {
+                const groundSize = 5000;
                 const groundGeometry = new THREE.PlaneGeometry(groundSize, groundSize, 10, 10);
-                groundGeometry.rotateX(-Math.PI / 2); // Rotate to lie flat (Y-up is standard)
-                // An invisible mesh is sufficient for collision detection
+                groundGeometry.rotateX(-Math.PI / 2);
                 const groundMesh = new THREE.Mesh(groundGeometry, new THREE.MeshBasicMaterial({ visible: false }));
-                groundMesh.position.set(0, 0, 0); // Position at y=0, assumed ground level
-                this.scene.add(groundMesh); // Add to Three.js scene (though invisible)
+                groundMesh.position.set(0, 0, 0);
+                if (this.scene) this.scene.add(groundMesh);
 
+                this.planetGroundMesh = groundMesh;
                 this.planetGroundCollider = this.physx.addTriMesh(groundMesh);
-                Logger.message("Added static terrain collider for PlanetSurfaceEnvironment.");
             }
-            // --- END NEW ---
-
-        } else if (this.engine.activeEnvironment instanceof WormholeEnvironment) {
-            this.physx.setGravity('radial', 1.0, { x: 0, y: 0, z: 0 });
+        } else if (activeEnv instanceof WormholeEnvironment || this.wormholeEnvironment) {
+            const env = activeEnv instanceof WormholeEnvironment ? activeEnv : this.wormholeEnvironment;
+            this.physx.setGravity('wormhole-frame', 1.0, {
+                frameProvider: (pos) => env.getClosestFrameForPosition(pos, 32)
+            });
             if (this.wormhole) this.wormhole.visible = true;
             if (this.shield) this.shield.visible = true;
-            // If switching from planet environment, remove/deactivate the ground collider
-            if (this.planetGroundCollider) {
-                // For a proper cleanup, would need to remove the actor from the PhysX scene
-                // this.physx.removeActor(this.planetGroundCollider.physxBody); // Assuming such a method exists
-                this.planetGroundCollider = null; // Mark for re-creation if re-entering planet environment
-            }
+            this._cleanupPlanetGround();
         } else {
             this.physx.setGravity('none');
-            // If switching from planet environment, remove/deactivate the ground collider
-            if (this.planetGroundCollider) {
-                // this.physx.removeActor(this.planetGroundCollider.physxBody);
-                this.planetGroundCollider = null;
-            }
+            this._cleanupPlanetGround();
         }
         Logger.end(funcName);
+    }
+
+    _cleanupPlanetGround() {
+        if (this.planetGroundMesh) {
+            this.physx.removeActor(this.planetGroundMesh);
+            if (this.scene && this.planetGroundMesh.parent === this.scene) {
+                this.scene.remove(this.planetGroundMesh);
+            }
+            this.planetGroundMesh = null;
+        }
+        this.planetGroundCollider = null;
+    }
+
+    /**
+     * Swing-twist quaternion decomposition extracting ship roll twist around local
+     * forward axis relative to the local Wormhole Parallel-Transport frame.
+     */
+    extractFrameTwistAngle(shipQuat, frameQuat) {
+        const qRel = frameQuat.clone().invert().multiply(shipQuat).normalize();
+        const twistLen = Math.hypot(qRel.z, qRel.w);
+        if (twistLen < 1e-6) return 0;
+        const tz = qRel.z / twistLen;
+        const tw = qRel.w / twistLen;
+        return 2 * Math.atan2(tz, tw);
     }
 
     handleShieldInteraction(ship, environment) {
+        if (!ship?.physicsBody || !environment) return 0;
         const funcName = 'AdvancedPhysicsEngine.handleShieldInteraction';
         Logger.start(funcName);
 
-        const shipBaseFrequency = ship.currentTuning ? ship.currentTuning.frequency : 440;
-        const progress = (ship.physicsBody.position.z / environment.length);
-        const currentChord = environment.getCurrentChord(progress);
-        const targetNote = environment.getNoteFromChord(currentChord);
-        const targetFrequency = this.getFrequencyForNote(targetNote, environment.song.key);
-        const rollSemitoneOffset = (ship.physics.rollAngle / (2 * Math.PI)) * 12;
+        const frame = typeof environment.getClosestFrameForPosition === 'function'
+            ? environment.getClosestFrameForPosition(ship.physicsBody.position, 48)
+            : { u: Math.min(1, Math.max(0, ship.physicsBody.position.z / Math.max(1, environment.length || 5000))) };
+        const progress = frame.u;
+        const envState = typeof environment.getStateAt === 'function' ? environment.getStateAt(progress) : null;
+
+        let rollAngle = ship.physics?.rollAngle || 0;
+        if (typeof environment.getFrameQuaternionAt === 'function') {
+            const frameQuat = environment.getFrameQuaternionAt(progress, 48);
+            const shipQuat = this.physx.getOrientation(ship.physicsBody);
+            rollAngle = this.extractFrameTwistAngle(shipQuat, frameQuat);
+            ship.physics = ship.physics || {};
+            ship.physics.rollAngle = rollAngle;
+        }
+
+        const shipBaseFrequency = ship.currentTuning?.frequency || 440;
+        const rollSemitoneOffset = (rollAngle / (2 * Math.PI)) * 12;
         const shipEffectiveFrequency = shipBaseFrequency * Math.pow(2, rollSemitoneOffset / 12);
+
+        let targetFrequency = envState?.tuningHz || 440;
+        if (!envState?.tuningHz && typeof environment.getCurrentChord === 'function') {
+            const currentChord = environment.getCurrentChord(progress);
+            const targetNote = environment.getNoteFromChord(currentChord);
+            targetFrequency = this.getFrequencyForNote(targetNote, environment.song?.key || 'C');
+        }
+
         const harmonyFactor = this.calculateHarmonyFactor(shipEffectiveFrequency, targetFrequency);
-        Logger.logVariables({ harmonyFactor });
+        ship.physics = ship.physics || {};
         ship.physics.harmonyFactor = harmonyFactor;
+
         const maxBoost = 50;
         const boostMagnitude = maxBoost * harmonyFactor;
-        const mesh = ship.physicsBody;
-
-        const boostForce = new THREE.Vector3(0, 0, boostMagnitude);
-        boostForce.applyQuaternion(mesh.quaternion);
-        this.physx.applyForce(mesh, boostForce);
+        if (this.physx.bodies.has(ship.physicsBody) && !this.physx.bodies.get(ship.physicsBody).isStatic) {
+            this.physx.applyLocalForce(ship.physicsBody, { x: 0, y: 0, z: boostMagnitude });
+        }
 
         Logger.end(funcName);
+        return harmonyFactor;
     }
 
+    /**
+     * Measures octave-folded consonance between two frequencies (1.0 for unison/octave,
+     * 0.9 for fifth 3:2, 0.85 for fourth 4:3, ~0.7 for thirds, decaying for dissonant ratios).
+     */
     calculateHarmonyFactor(freq1, freq2) {
-        const funcName = 'AdvancedPhysicsEngine.calculateHarmonyFactor';
-        Logger.start(funcName);
+        if (!Number.isFinite(freq1) || !Number.isFinite(freq2) || freq1 <= 0 || freq2 <= 0) {
+            return 0;
+        }
+        let ratio = Math.max(freq1, freq2) / Math.min(freq1, freq2);
+        while (ratio >= 2.0) ratio /= 2.0;
+        while (ratio < 1.0) ratio *= 2.0;
 
-        const ratio = Math.max(freq1, freq2) / Math.min(freq1, freq2);
-        const perfectRatios = [
-            { ratio: 1, quality: 1.0 },
-            { ratio: 2, quality: 1.0 },
+        // Fold near-octave 1.97..2.0 back toward unison 1.0
+        const distFromOctave = Math.abs(ratio - 2.0);
+        const effectiveRatio = distFromOctave < 0.08 ? 1.0 + distFromOctave : ratio;
+
+        const consonantTargets = [
+            { ratio: 1.0, quality: 1.0 },
             { ratio: 1.5, quality: 0.9 },
-            { ratio: 1.333, quality: 0.8 }
+            { ratio: 4 / 3, quality: 0.85 },
+            { ratio: 5 / 4, quality: 0.78 },
+            { ratio: 6 / 5, quality: 0.72 },
+            { ratio: 5 / 3, quality: 0.68 },
+            { ratio: 9 / 8, quality: 0.55 }
         ];
+
+        const tolerance = 0.06;
         let bestQuality = 0;
-        const tolerance = 0.05;
-        for (const pRatio of perfectRatios) {
-            if (Math.abs(ratio - pRatio.ratio) < tolerance || Math.abs(ratio - (1 / pRatio.ratio)) < tolerance) {
-                if (Math.abs((ratio / 2) - pRatio.ratio) < tolerance || Math.abs(ratio - (pRatio.ratio * 2)) < tolerance) {
-                    bestQuality = Math.max(bestQuality, pRatio.quality);
-                }
+        for (const target of consonantTargets) {
+            const diff = Math.abs(effectiveRatio - target.ratio);
+            if (diff <= tolerance) {
+                const falloff = 1 - (diff / tolerance) * 0.25;
+                bestQuality = Math.max(bestQuality, target.quality * falloff);
             }
         }
-        Logger.end(funcName, bestQuality);
         return bestQuality;
     }
 
-    getFrequencyForNote(noteName, key) {
-        const funcName = 'AdvancedPhysicsEngine.getFrequencyForNote';
-        Logger.start(funcName);
-
-        const noteOffsets = { 'A': 0, 'A#': 1, 'B': 2, 'C': 3, 'C#': 4, 'D': 5, 'D#': 6, 'E': 7, 'F': 8, 'F#': 9, 'G': 10, 'G#': 11 };
-        const baseFrequency = 440;
-        const targetNote = noteName.substring(0, noteName.length > 1 && (noteName[1] === '#' || noteName[1] === 'b') ? 2 : 1);
-        const targetOffset = noteOffsets[targetNote];
-        const keyNote = key.substring(0, key.length > 1 && (key[1] === '#' || key[1] === 'b') ? 2 : 1);
-        const keyOffset = noteOffsets[keyNote];
-        let semitonesFromA4 = targetOffset - keyOffset;
-        const frequency = baseFrequency * Math.pow(2, semitonesFromA4 / 12);
-        Logger.end(funcName, frequency);
-        return frequency;
+    getFrequencyForNote(noteName = 'C', key = 'C') {
+        const noteOffsets = {
+            'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3,
+            'E': 4, 'F': 5, 'F#': 6, 'Gb': 6, 'G': 7, 'G#': 8, 'Ab': 8,
+            'A': 9, 'A#': 10, 'Bb': 10, 'B': 11
+        };
+        const parseNote = (str) => {
+            const s = String(str || 'C').trim();
+            return s.length > 1 && (s[1] === '#' || s[1] === 'b') ? s.slice(0, 2) : s.slice(0, 1);
+        };
+        const targetOffset = noteOffsets[parseNote(noteName)] ?? 0;
+        const keyOffset = noteOffsets[parseNote(key)] ?? 0;
+        const semitonesFromA4 = (targetOffset - 9) + (keyOffset > 0 ? 0 : 0);
+        void keyOffset;
+        return 440 * Math.pow(2, semitonesFromA4 / 12);
     }
 
     update(time, delta) {
@@ -472,46 +572,44 @@ export class AdvancedPhysicsEngine {
             this.initKeys();
         }
 
-        if (this.keys.w.isDown) {
-            this.applyThrust();
-        }
-        if (this.keys.a.isDown) {
-            this.applyRoll(50.0); // Apply roll to the left
-        }
-        if (this.keys.d.isDown) {
-            this.applyRoll(-50.0); // Apply roll to the right
-        }
+        if (this.keys.w?.isDown) this.applyThrust();
+        if (this.keys.a?.isDown) this.applyRoll(50.0);
+        if (this.keys.d?.isDown) this.applyRoll(-50.0);
 
-        // Mouse Steering (Nose Pointing) - Applying side forces
         const mouseDeltas = Controls.consumeMouseMovement();
         if (mouseDeltas.x !== 0) {
             this.applySteering(mouseDeltas.x * 0.1);
         }
 
-        // Camera Update
         this.updateCamera();
 
-        if (this.engine.activeEnvironment && !(this.engine.activeEnvironment instanceof PlanetSurfaceEnvironment)) {
-            this.handleShieldInteraction(this.playerShip, this.engine.activeEnvironment);
+        const dtSec = Math.max(0, Number(delta) || 0) / 1000;
+        const activeEnv = this.engine?.activeEnvironment || this.wormholeEnvironment;
+
+        if (activeEnv instanceof WormholeEnvironment && this.wormhole) {
+            const uniformUpdate = activeEnv.updateTunnelGeometry(this.wormhole.geometry, dtSec);
+            const uniforms = this.wormhole.material?.uniforms;
+            if (uniforms && uniformUpdate) {
+                if (uniforms.u_time) uniforms.u_time.value = time / 1000;
+                if (uniforms.u_instability && Number.isFinite(uniformUpdate.instability)) uniforms.u_instability.value = uniformUpdate.instability;
+                if (uniforms.u_consonance && Number.isFinite(uniformUpdate.consonance)) uniforms.u_consonance.value = uniformUpdate.consonance;
+                if (uniforms.u_turbulence && Number.isFinite(uniformUpdate.turbulence)) uniforms.u_turbulence.value = uniformUpdate.turbulence;
+                if (uniforms.u_beatPulse && Number.isFinite(uniformUpdate.beatPulse)) uniforms.u_beatPulse.value = uniformUpdate.beatPulse;
+            }
+            this.handleShieldInteraction(this.playerShip, activeEnv);
+        } else if (activeEnv && !(activeEnv instanceof PlanetSurfaceEnvironment)) {
+            this.handleShieldInteraction(this.playerShip, activeEnv);
         }
 
-        if (this.wormhole) {
-            // Update shader uniforms
-            this.wormhole.material.uniforms.u_time.value = time / 1000;
-        }
-
-        // Update Ship Shader Time (for Voronoi animation)
-        if (this.engine.playerShip && this.engine.playerShip.mesh) {
+        if (this.engine?.playerShip?.mesh) {
             this.engine.playerShip.mesh.traverse((child) => {
-                if (child.isMesh && child.material.uniforms && child.material.uniforms.time) {
+                if (child.isMesh && child.material?.uniforms?.time) {
                     child.material.uniforms.time.value = time / 1000;
                 }
             });
         }
 
-        // Step PhysX simulation (convert delta to seconds)
-        this.physx.update(delta / 1000);
-
+        this.physx.update(dtSec);
         Logger.end(funcName);
     }
 }

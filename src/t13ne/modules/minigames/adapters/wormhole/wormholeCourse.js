@@ -11,7 +11,12 @@
 import { planSections } from '../../core/sectionPlan.js';
 import { assertValidCourse } from '../../core/courseContract.js';
 import { stageDifficultyRatio } from '../../../systems/ordeals/t13ne-stage-difficulty.js';
-import { SONG_SECTIONS, MODE_TONICS } from './wormholeSong.js';
+import {
+    SONG_SECTIONS,
+    MODE_TONICS,
+    resolveSystemMusicalKey,
+    buildSongSectionsForSystems
+} from './wormholeSong.js';
 import {
     assertRatio,
     octaveReducedRatio,
@@ -74,7 +79,7 @@ export function forkCount(instability, calibration = WORMHOLE_CALIBRATION) {
 /**
  * Splits a song section into its key segments, with each segment's offset inside the section.
  * @param {object} song A song section from wormholeSong.js.
- * @returns {Array<{mode: string, root: [number, number], transposed: boolean, beats: number, offset: number}>}
+ * @returns {Array<{mode: string, root: [number, number], transposed: boolean, beats: number, offset: number, systemId?: string, systemName?: string, tonic?: string, tuningHz?: number}>}
  */
 export function keySegments(song) {
     if (!Array.isArray(song.keys) || song.keys.length === 0) {
@@ -90,7 +95,17 @@ export function keySegments(song) {
         const root = key.root ?? mode.ratio;
         assertRatio(root, `root of section "${song.id}"`);
         const transposed = root[0] !== mode.ratio[0] || root[1] !== mode.ratio[1];
-        const segment = { mode: key.mode, root: [...root], transposed, beats: key.beats, offset };
+        const segment = {
+            mode: key.mode,
+            root: [...root],
+            transposed,
+            beats: key.beats,
+            offset,
+            systemId: key.systemId || null,
+            systemName: key.systemName || null,
+            tonic: key.tonic || mode.tonic,
+            tuningHz: Number.isFinite(key.tuningHz) ? key.tuningHz : 440
+        };
         offset += key.beats;
         return segment;
     });
@@ -100,11 +115,15 @@ export function keySegments(song) {
     return segments;
 }
 
-function buildLanes(instability, forks, calibration) {
+function buildLanes(instability, forks, calibration, ordealType = 'none') {
     const lanes = [
         { id: 'spine', surface: 'solid', traversable: true, speedFactor: calibration.nominalSpeed, main: true, shieldHold: true }
     ];
-    for (let i = 1; i <= forks; i++) {
+    let targetForks = forks;
+    if (ordealType === 'fork') targetForks = Math.max(targetForks, 1);
+    if (ordealType === 'cross') targetForks = Math.max(targetForks, 2);
+
+    for (let i = 1; i <= targetForks; i++) {
         const odd = i % 2 === 1;
         if (instability >= calibration.unsolidThreshold) {
             lanes.push(odd
@@ -119,12 +138,68 @@ function buildLanes(instability, forks, calibration) {
     return lanes;
 }
 
+function buildWallPaths({ ordealSpec, lanes, instability, notes }) {
+    const rawType = String(ordealSpec?.type || 'straight').toLowerCase();
+    const ordealSplitType = (rawType === 'fork' || rawType === 'cross') ? rawType : 'none';
+    const melodicRouteCount = Math.max(1, Number.isInteger(ordealSpec?.melodicRoutes) ? ordealSpec.melodicRoutes : 1);
+
+    const wallPaths = [];
+    // Safe melodic wall routes (parallel consonant ribbons on the tunnel wall)
+    const safeArc = (Math.PI * 1.2) / melodicRouteCount;
+    for (let m = 0; m < melodicRouteCount; m++) {
+        const thetaStart = -Math.PI * 0.6 + m * safeArc;
+        const thetaEnd = thetaStart + safeArc * 0.88;
+        wallPaths.push({
+            id: `melodic-${m + 1}`,
+            kind: 'melodic-safe',
+            surface: 'solid',
+            traversable: true,
+            shieldHold: true,
+            melodicSafe: true,
+            diverging: false,
+            crossing: false,
+            noteRatio: notes && notes.length > 0 ? notes[m % notes.length] : [1, 1],
+            thetaStart,
+            thetaEnd
+        });
+    }
+
+    // Ordeal Fork / Cross forces diverging or crossing surface tracks onto the wormhole wall itself
+    if (ordealSplitType === 'fork' || ordealSplitType === 'cross') {
+        const divergedCount = ordealSplitType === 'cross' ? Math.max(3, lanes.length) : Math.max(2, Math.min(2, lanes.length));
+        const sectorArc = (Math.PI * 2) / divergedCount;
+        for (let d = 0; d < divergedCount; d++) {
+            const laneRef = lanes[d % lanes.length];
+            const thetaStart = d * sectorArc + 0.08;
+            const thetaEnd = (d + 1) * sectorArc - 0.08;
+            wallPaths.push({
+                id: `ordeal-${ordealSplitType}-${d + 1}`,
+                kind: `ordeal-${ordealSplitType}`,
+                laneId: laneRef.id,
+                surface: laneRef.surface,
+                traversable: laneRef.traversable,
+                shieldHold: laneRef.shieldHold,
+                melodicSafe: laneRef.surface !== 'unsolid' && instability < 0.8,
+                diverging: true,
+                crossing: ordealSplitType === 'cross',
+                noteRatio: notes && notes.length > 0 ? notes[(d + 1) % notes.length] : [1, 1],
+                thetaStart,
+                thetaEnd
+            });
+        }
+    }
+
+    return { ordealSplitType, wallPaths };
+}
+
 /**
  * @param {object} args
  * @param {Record<string, Array<{pips: (string|number)}>>} args.stageCardsByKey Difficulty cards per Stage key.
  * @param {[number, number]} [args.tuning=[1, 1]] Engine tuning ratio. Must be a note in the engine mode.
  * @param {string} [args.engineMode='Ionian'] Mode name of the engine.
- * @param {Array<object>} [args.sections=SONG_SECTIONS]
+ * @param {Array<object>} [args.sections] Explicit song sections (defaults to SONG_SECTIONS or derived from `systems`).
+ * @param {Array<object>} [args.systems] Optional stellar systems traversed by this wormhole; each adds a Key to the song.
+ * @param {Record<string, {type?: string, melodicRoutes?: number, stakes?: string}>} [args.ordealStagesByKey] Optional Race Ordeal stage descriptors (straight/fork/cross + melodic routes).
  * @param {object} [args.calibration=WORMHOLE_CALIBRATION]
  * @returns {object} A validated course.
  */
@@ -132,30 +207,42 @@ export function buildWormholeCourse({
     stageCardsByKey,
     tuning = [1, 1],
     engineMode = 'Ionian',
-    sections = SONG_SECTIONS,
+    sections = null,
+    systems = null,
+    ordealStagesByKey = null,
     calibration = WORMHOLE_CALIBRATION
 }) {
     assertRatio(tuning, 'tuning');
     assertTuningInMode(tuning, engineMode);
     const engineNotes = modeNotes(engineMode);
 
+    const activeSections = sections || (Array.isArray(systems) && systems.length > 0
+        ? buildSongSectionsForSystems(systems)
+        : SONG_SECTIONS);
+
+    const systemKeys = Array.isArray(systems) && systems.length > 0
+        ? systems.map((s, idx) => resolveSystemMusicalKey(s, idx))
+        : [];
+
     const difficultyByKey = {};
-    for (const section of sections) {
+    for (const section of activeSections) {
         if (difficultyByKey[section.stageKey] !== undefined) continue;
         const cards = stageCardsByKey && stageCardsByKey[section.stageKey];
         if (!cards) throw new Error(`No Stage cards supplied for "${section.stageKey}"`);
         difficultyByKey[section.stageKey] = stageDifficultyRatio(cards);
     }
 
-    const totalTicks = sections.reduce((sum, s) => sum + s.beats, 0);
+    const totalTicks = activeSections.reduce((sum, s) => sum + s.beats, 0);
     const planned = planSections(
-        sections.map(s => ({ id: s.id, ticks: s.beats, kind: s.kind, stageKey: s.stageKey })),
+        activeSections.map(s => ({ id: s.id, ticks: s.beats, kind: s.kind, stageKey: s.stageKey })),
         difficultyByKey,
         totalTicks
     );
-    const songById = new Map(sections.map(s => [s.id, s]));
+    const songById = new Map(activeSections.map(s => [s.id, s]));
 
     const courseSections = [];
+    let prevSignature = null;
+
     for (const section of planned) {
         keySegments(songById.get(section.id)).forEach((segment, index) => {
             const notes = modeNotes(segment.mode, segment.root);
@@ -164,14 +251,30 @@ export function buildWormholeCourse({
             const modePenalty = inMode ? 0 : calibration.outOfModeInstability;
             const instability = clamp01(harmonicInstability(section.difficulty, c) + modePenalty);
             const forks = forkCount(instability, calibration);
+            const signature = `${segment.mode}:${segment.root[0]}/${segment.root[1]}:${segment.tuningHz}`;
+            const keyChangeFromPrevious = prevSignature !== null && prevSignature !== signature;
+            prevSignature = signature;
+
+            const segId = `${section.id}.${index + 1}`;
+            const ordealSpec = ordealStagesByKey?.[segId] || ordealStagesByKey?.[section.id] || ordealStagesByKey?.[section.stageKey] || null;
+            const rawOrdealType = String(ordealSpec?.type || 'straight').toLowerCase();
+            const normalizedOrdealType = (rawOrdealType === 'fork' || rawOrdealType === 'cross') ? rawOrdealType : 'none';
+            const lanes = buildLanes(instability, forks, calibration, normalizedOrdealType);
+            const { ordealSplitType, wallPaths } = buildWallPaths({ ordealSpec, lanes, instability, notes });
+
             courseSections.push({
-                id: `${section.id}.${index + 1}`,
+                id: segId,
                 songSection: section.id,
                 kind: section.kind,
                 stageKey: section.stageKey,
                 repeat: section.repeat,
                 mode: segment.mode,
+                tonic: segment.tonic,
                 root: segment.root,
+                tuningHz: segment.tuningHz,
+                systemId: segment.systemId,
+                systemName: segment.systemName,
+                keyChangeFromPrevious,
                 transposed: segment.transposed,
                 ticks: segment.beats,
                 startTick: section.startTick + segment.offset,
@@ -185,10 +288,16 @@ export function buildWormholeCourse({
                 instability,
                 wallPlacementFraction: clamp01(calibration.wallBase + calibration.wallRange * section.difficulty),
                 twistsPerSection: Math.round(section.difficulty * calibration.maxTwistsPerSection),
-                lanes: buildLanes(instability, forks, calibration)
+                lanes,
+                tunnelBranches: false,
+                ordealSplitType,
+                ordealStakes: ordealSpec?.stakes || null,
+                wallPaths
             });
         });
     }
 
-    return assertValidCourse({ totalTicks, sections: courseSections });
+    const course = assertValidCourse({ totalTicks, sections: courseSections });
+    course.systemKeys = systemKeys;
+    return course;
 }

@@ -1,119 +1,460 @@
-import ProcGen from '/src/t13ne/procgen/ProcGen.js';
-import { MusicGenerator } from '/src/t13ne/procgen/audio/MusicGenerator.js';
-import Logger from '/src/t13ne/core/Logger.js';
-import { ColourUtils } from '/src/t13ne/utils/ColourUtils.js';
-import { LoreData } from '/src/t13ne/procgen/lore/LoreData.js';
+import * as THREE from 'three';
+import Logger from '../../core/Logger.js';
+import {
+    SONG_TOTAL_BEATS,
+    MODE_TONICS,
+    resolveSystemMusicalKey,
+    generateBreakbeatTrackPlan
+} from '../../modules/minigames/adapters/wormhole/wormholeSong.js';
+import {
+    buildWormholeCourse,
+    WORMHOLE_CALIBRATION
+} from '../../modules/minigames/adapters/wormhole/wormholeCourse.js';
 
-// WormholeEnvironment.js
-// This class defines the wormhole environment for a race erroneously. 
-// This does not wobble and vibrate as required and we probably need to start again with it.
-// The wormole is meant to open with a funnel shape at the start, then stabilize into a tube, and then close with a funnel shape at the end.
-// The wormhole is meant to vibrate and have turbulance based of fthe ship components and the frequencies that they induce into the tunnel (causing the tunnel to vionrate like a complex guitar string)
-// The wormhole is also meant to be affected by both the perlin noise near the entrace and exit of the wormhole as well as the middle of the realspace the wormhole is traverseing past.
-// The perlin noise is sampled for only the first 3 dimensions and then rotated through higher dimensions to create a loop of noise that affects the vertices of the wormhole surface, as well as the tunnel positions (again also combining with the ship component frequencies)
-// The noise cycle is stepped through with each tick of the game loop (actually it might be every 23 ticks or so) to create a dynamic, evolving wormhole environment that reacts to both the ship's configuration and the galactic conditions.
-// multiple ships each have individual effects on the wormhole environment based on their component frequencies, and the actions they are taking, creating a complex interplay of forces within the tunnel.
-// The presence of a ship on the wall should push the wall, and the tunnel in that direction, with a corresponding reaction force beyond the nearest node of the string (treating the tunnel as a guitar string) 
-export class WormholeEnvironment {
-    /**
-     * @param {object} startSystem - The system data object for the start point. Can be a simple {x,y,z} or a full system object.
-     * @param {object} endSystem - The system data object for the end point.
-     * @param {string} raceType - The type of race, e.g., 'Straight Line' or 'Orbital'.
-     */
-    constructor(startSystem, endSystem, raceType = 'Straight Line') {
-        this.startSystem = startSystem;
-        this.endSystem = endSystem;
+const DEFAULT_STAGE_CARDS = {
+    intro: [{ pips: '3' }],
+    verse: [{ pips: '10' }, { pips: '9' }],
+    chorus: [{ pips: '11' }, { pips: '10' }],
+    bridge: [{ pips: '12' }, { pips: '8' }],
+    solo: [{ pips: '14' }, { pips: '13' }],
+    outro: [{ pips: '4' }]
+};
 
-        // Handle both simple {x,y,z} and full system objects for flexibility
-        this.startPoint = startSystem.coords ? this.parseCoords(startSystem.coords) : startSystem;
-        this.destinationPoint = endSystem.coords ? this.parseCoords(endSystem.coords) : endSystem;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const smoothstep01 = (t) => {
+    const x = clamp01(t);
+    return x * x * (3 - 2 * x);
+};
 
-        this.raceType = raceType;
-        this.globalTime = 0; // The simulation time
-        this.obstacles = [];
-        this.wormholes = [];
-
-        // ENFORCEMENT: Check for orbital definition
-        if (raceType === 'Orbital') {
-            // An orbital race requires the start and destination to be the same, 
-            // defining a loop around the central body.
-            if (this.startPoint.x !== this.destinationPoint.x || this.startPoint.y !== this.destinationPoint.y || this.startPoint.z !== this.destinationPoint.z) {
-                Logger.message("WARN: WormholeEnvironment: Orbital race requires start and destination to match. Setting destination to start point.");
-                this.destinationPoint = this.startPoint;
-            }
-            this.length = this.calculateOrbitalLength();
-        } else {
-            this.length = this.calculateStraightLineLength();
-        }
-
-        const prng = ProcGen.createPRNG(ProcGen.deriveSeed(`${this.startPoint.x},${this.startPoint.y},${this.startPoint.z}`, `${this.destinationPoint.x},${this.destinationPoint.y},${this.destinationPoint.z}`, raceType));
-
-        switch (raceType) {
-            case 'Obstacles':
-                for (let i = 0; i < 10; i++) {
-                    this.obstacles.push({
-                        position: {
-                            x: prng.nextDouble() * 500 - 250,
-                            y: prng.nextDouble() * 500 - 250,
-                            z: prng.nextDouble() * this.length,
-                        },
-                        radius: prng.nextDouble() * 50 + 10,
-                    });
-                }
-                break;
-            case 'Wormholes':
-                for (let i = 0; i < 3; i++) {
-                    this.wormholes.push({
-                        entry: {
-                            x: prng.nextDouble() * 400 - 200,
-                            y: prng.nextDouble() * 400 - 200,
-                            z: prng.nextDouble() * this.length * 0.8,
-                        },
-                        exit: {
-                            x: prng.nextDouble() * 400 - 200,
-                            y: prng.nextDouble() * 400 - 200,
-                            z: prng.nextDouble() * this.length * 0.8 + this.length * 0.2,
-                        },
-                        radius: prng.nextDouble() * 30 + 20,
-                    });
-                }
-                break;
-        }
-
-        // Global environmental parameters that feed into the 12D noise (d5-d12) Not sure what the heck this was meant to be 
-        // these seem to be set across the whole galaxy rather than per wormhole, which is not what was asked for, as this was meant to 
-        // be part of the perlin noise.
-
-        // --- MUSIC GENERATION INTEGRATION ---
-        this.musicGenerator = new MusicGenerator();
-        this.song = this.defineWormholeSong();
-        this.chordProgression = this.musicGenerator.generateChordProgression(this.song);
-
-        this.galacticState = {
-            techLevel: 15,
-            safety: 0.8,
-            criminality: 0.2,
-            localTrade: 1.0,
-            aggression: 0.1,
-            darkMatter: 0.05,
-            localColourFreq: 600.0, // Used as a frequency input
-            localColourPhase: 0.1  // Used as a phase input
+function parseCoordsObject(coords) {
+    if (!coords) return { x: 0, y: 0, z: 0 };
+    if (typeof coords === 'string') {
+        const parts = coords.split(',').map(s => parseFloat(s.trim()));
+        return {
+            x: Number.isFinite(parts[0]) ? parts[0] : 0,
+            y: Number.isFinite(parts[1]) ? parts[1] : 0,
+            z: Number.isFinite(parts[2]) ? parts[2] : 0
         };
+    }
+    return {
+        x: Number.isFinite(coords.x) ? coords.x : 0,
+        y: Number.isFinite(coords.y) ? coords.y : 0,
+        z: Number.isFinite(coords.z) ? coords.z : 0
+    };
+}
 
-        Logger.message(`Wormhole Environment created: ${this.raceType}. Length: ${this.length.toFixed(2)}.`);
-        Logger.message(`Wormhole Song Defined: ${this.song.key} ${this.song.scaleName}`);
-        Logger.logVariables({ 'Chord Progression': this.chordProgression });
+/**
+ * Deterministic 3D gradient Perlin noise rotated cyclically through a 12-dimensional basis.
+ * The 12D rotation steps every `cyclePeriodTicks` (default 23 ticks) as required by the Wormhole spec.
+ */
+export class CyclicPerlin12D {
+    constructor(seed = 1337, cyclePeriodTicks = 23) {
+        this.seed = seed >>> 0;
+        this.cyclePeriodTicks = Math.max(1, cyclePeriodTicks);
+        this.perm = new Uint8Array(512);
+        let s = this.seed || 1;
+        const base = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) base[i] = i;
+        for (let i = 255; i > 0; i--) {
+            s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+            const j = s % (i + 1);
+            const tmp = base[i];
+            base[i] = base[j];
+            base[j] = tmp;
+        }
+        for (let i = 0; i < 512; i++) this.perm[i] = base[i & 255];
+    }
+
+    static _fade(t) {
+        return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    static _lerp(a, b, t) {
+        return a + t * (b - a);
+    }
+
+    static _grad3(hash, x, y, z) {
+        const h = hash & 15;
+        const u = h < 8 ? x : y;
+        const v = h < 4 ? y : (h === 12 || h === 14 ? x : z);
+        return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
     }
 
     /**
-     * Helper to parse coordinate strings from system data into {x,y,z} objects.
-     * @param {string} coordString - The coordinate string, e.g., "10, 20, 30".
-     * @returns {{x: number, y: number, z: number}}
+     * Pure 3D Perlin noise sampled in [-1, 1].
      */
+    noise3D(x, y, z) {
+        const p = this.perm;
+        const X = Math.floor(x) & 255;
+        const Y = Math.floor(y) & 255;
+        const Z = Math.floor(z) & 255;
+
+        const xf = x - Math.floor(x);
+        const yf = y - Math.floor(y);
+        const zf = z - Math.floor(z);
+
+        const u = CyclicPerlin12D._fade(xf);
+        const v = CyclicPerlin12D._fade(yf);
+        const w = CyclicPerlin12D._fade(zf);
+
+        const A = p[X] + Y;
+        const AA = p[A] + Z;
+        const AB = p[A + 1] + Z;
+        const B = p[X + 1] + Y;
+        const BA = p[B] + Z;
+        const BB = p[B + 1] + Z;
+
+        return CyclicPerlin12D._lerp(
+            CyclicPerlin12D._lerp(
+                CyclicPerlin12D._lerp(CyclicPerlin12D._grad3(p[AA], xf, yf, zf), CyclicPerlin12D._grad3(p[BA], xf - 1, yf, zf), u),
+                CyclicPerlin12D._lerp(CyclicPerlin12D._grad3(p[AB], xf, yf - 1, zf), CyclicPerlin12D._grad3(p[BB], xf - 1, yf - 1, zf), u),
+                v
+            ),
+            CyclicPerlin12D._lerp(
+                CyclicPerlin12D._lerp(CyclicPerlin12D._grad3(p[AA + 1], xf, yf, zf - 1), CyclicPerlin12D._grad3(p[BA + 1], xf - 1, yf, zf - 1), u),
+                CyclicPerlin12D._lerp(CyclicPerlin12D._grad3(p[AB + 1], xf, yf - 1, zf - 1), CyclicPerlin12D._grad3(p[BB + 1], xf - 1, yf - 1, zf - 1), u),
+                v
+            ),
+            w
+        );
+    }
+
+    /**
+     * Rotates 3D Perlin coordinates through a 12-dimensional cyclic basis, stepping once per 23 ticks.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @param {number} tick
+     * @returns {number} Deterministic sample in [-1, 1]
+     */
+    sample12DCycled(x, y, z, tick = 0) {
+        const cycleStep = Math.floor(Math.max(0, tick) / this.cyclePeriodTicks);
+        const dimA = cycleStep % 12;
+        const dimB = (cycleStep + 4) % 12;
+        const dimC = (cycleStep + 7) % 12;
+
+        const angleA = (dimA / 12) * Math.PI * 2;
+        const angleB = (dimB / 12) * Math.PI * 2;
+        const phaseOffset = (dimC / 12) * 19.37;
+
+        const cosA = Math.cos(angleA);
+        const sinA = Math.sin(angleA);
+        const cosB = Math.cos(angleB);
+        const sinB = Math.sin(angleB);
+
+        const rx = x * cosA - z * sinA + phaseOffset;
+        const ry = y * cosB + (x * sinA + z * cosA) * sinB;
+        const rz = -y * sinB + (x * sinA + z * cosA) * cosB + cycleStep * 0.13;
+
+        return this.noise3D(rx, ry, rz);
+    }
+}
+
+/**
+ * Dynamic, musical, physics-reactive 3D Wormhole Tunnel Environment.
+ *
+ * Implements the full Wormhole specification:
+ *  - Opening entry funnel -> stabilized racing tube -> closing exit funnel.
+ *  - Tube radius determined by ship count + dark-energy vortex generator power.
+ *  - Complex 3D centerline topologies (straight, helix, 360-deg loop, trefoil/torus knot, orbital, compound)
+ *    with smooth Rotation-Minimizing Parallel-Transport frames (no gimbal flip).
+ *  - Gravitational lensing bends around nearby massive stars/wells and orbital planetary tidal perturbations.
+ *  - Per-stellar-system musical Keys (Modes + just-intonation roots + tuningHz) synced with fast,
+ *    complex breakbeat soundtrack patterns and track instability/forks.
+ *  - Multi-ship "guitar string" standing-wave wall vibrations, wall-contact local bulge + opposite-node
+ *    reaction forces, mid-tunnel sine turbulence, and 23-tick 12D-cycled Perlin realspace shear.
+ */
+export class WormholeEnvironment {
+    /**
+     * @param {object} [startSystem]
+     * @param {object} [endSystem]
+     * @param {string} [raceType='Straight Line']
+     * @param {object} [options]
+     */
+    constructor(startSystem = { id: 'origin', x: 0, y: 0, z: 0 }, endSystem = { id: 'terminus', x: 0, y: 0, z: 5000 }, raceType = 'Straight Line', options = {}) {
+        const funcName = 'WormholeEnvironment.constructor';
+        Logger.start(funcName);
+
+        this.startSystem = startSystem || { id: 'origin', x: 0, y: 0, z: 0 };
+        this.endSystem = endSystem || startSystem || { id: 'terminus', x: 0, y: 0, z: 5000 };
+        this.startPoint = parseCoordsObject(this.startSystem.coords || this.startSystem);
+        this.destinationPoint = parseCoordsObject(this.endSystem.coords || this.endSystem);
+        this.raceType = raceType || 'Straight Line';
+
+        // Route systems: every stellar system in the route contributes a musical Key
+        if (Array.isArray(options.systems) && options.systems.length > 0) {
+            this.systems = options.systems;
+        } else if (Array.isArray(options.transitSystems) && options.transitSystems.length > 0) {
+            this.systems = options.transitSystems;
+        } else if (this.raceType === 'Orbital') {
+            this.destinationPoint = { ...this.startPoint };
+            this.systems = [this.startSystem];
+        } else {
+            this.systems = [this.startSystem, this.endSystem];
+        }
+
+        // Physical dimensions & funnel calibration
+        this.length = Number.isFinite(options.length)
+            ? options.length
+            : (this.raceType === 'Orbital' ? this.calculateOrbitalLength() : Math.max(200, this.calculateStraightLineLength() || 5000));
+        this.baseRadius = Number.isFinite(options.baseRadius) ? options.baseRadius : 40;
+        this.radiusPerShip = Number.isFinite(options.radiusPerShip) ? options.radiusPerShip : 3.5;
+        this.radiusPerVortexPower = Number.isFinite(options.radiusPerVortexPower) ? options.radiusPerVortexPower : 1.5;
+        this.entryFunnelEnd = clamp01(options.entryFunnelEnd ?? 0.12);
+        this.exitFunnelStart = clamp01(options.exitFunnelStart ?? 0.88);
+        this.entryFlareMultiplier = Number.isFinite(options.entryFlareMultiplier) ? options.entryFlareMultiplier : 2.25;
+        this.exitFlareMultiplier = Number.isFinite(options.exitFlareMultiplier) ? options.exitFlareMultiplier : 2.25;
+
+        // Complex 3D topology configuration
+        this.topology = options.topology || (this.raceType === 'Orbital' ? 'orbital' : 'compound');
+        this.helixTurns = Number.isFinite(options.helixTurns) ? options.helixTurns : 2.5;
+        this.helixRadius = Number.isFinite(options.helixRadius) ? options.helixRadius : this.length * 0.04;
+        this.loopCount = Number.isFinite(options.loopCount) ? options.loopCount : 1;
+        this.loopRadius = Number.isFinite(options.loopRadius) ? options.loopRadius : this.length * 0.08;
+        this.knotP = Number.isFinite(options.knotP) ? options.knotP : 2;
+        this.knotQ = Number.isFinite(options.knotQ) ? options.knotQ : 3;
+        this.knotScale = Number.isFinite(options.knotScale) ? options.knotScale : this.length * 0.045;
+        this.orbitRadius = Number.isFinite(options.orbitRadius) ? options.orbitRadius : Math.max(200, this.length / (2 * Math.PI));
+
+        // Gravitational sources & planetary orbital perturbators
+        this.gravitationalSources = Array.isArray(options.gravitationalSources)
+            ? options.gravitationalSources.map(src => ({
+                position: parseCoordsObject(src.position || src),
+                strength: Number.isFinite(src.strength) ? src.strength : (Number.isFinite(src.mass) ? src.mass * 200 : 80000),
+                softening: Number.isFinite(src.softening) ? src.softening : 150
+            }))
+            : [];
+
+        const systemPlanets = Array.isArray(options.planets)
+            ? options.planets
+            : (Array.isArray(this.startSystem.planets) ? this.startSystem.planets : []);
+        this.planets = systemPlanets.map((p, idx) => ({
+            id: p.id || p.name || `planet-${idx}`,
+            orbitRadius: Number.isFinite(p.orbitRadius) ? p.orbitRadius : (this.orbitRadius * (0.7 + idx * 0.2)),
+            orbitSpeed: Number.isFinite(p.orbitSpeed) ? p.orbitSpeed : (0.6 + idx * 0.25),
+            phase: Number.isFinite(p.phase) ? p.phase : idx * 1.3,
+            perturbationStrength: Number.isFinite(p.perturbationStrength) ? p.perturbationStrength : (Number.isFinite(p.mass) ? p.mass * 12 : 24),
+            influenceRadius: Number.isFinite(p.influenceRadius) ? p.influenceRadius : 400
+        }));
+
+        // Simulation clock & 12D Perlin stepped every 23 ticks
+        this.globalTime = 0;
+        this.tick = 0;
+        this.noiseCycleTicks = Number.isInteger(options.noiseCycleTicks) && options.noiseCycleTicks > 0
+            ? options.noiseCycleTicks
+            : 23;
+        this.perlin12D = new CyclicPerlin12D(options.seed || 1337, this.noiseCycleTicks);
+        this.ships = new Map();
+
+        // Course + Multi-System Key + Coupled Breakbeat Music + Ordeal Surface Split Pipeline
+        this.stageCardsByKey = options.stageCardsByKey || DEFAULT_STAGE_CARDS;
+        this.ordealStagesByKey = options.ordealStagesByKey || null;
+        this.isOfficialRace = options.isOfficialRace !== undefined ? Boolean(options.isOfficialRace) : true;
+        this.engineMode = options.engineMode || 'Ionian';
+        this.engineTuning = options.tuning || [1, 1];
+        this.bpm = Number.isFinite(options.bpm) ? options.bpm : 172;
+        this.calibration = options.calibration || WORMHOLE_CALIBRATION;
+        this.course = options.course || buildWormholeCourse({
+            stageCardsByKey: this.stageCardsByKey,
+            tuning: this.engineTuning,
+            engineMode: this.engineMode,
+            systems: this.systems,
+            ordealStagesByKey: this.ordealStagesByKey,
+            calibration: this.calibration
+        });
+        this.systemKeys = this.course.systemKeys || this.systems.map((s, idx) => resolveSystemMusicalKey(s, idx));
+        this.keyChanges = this.course.sections.filter(s => s.keyChangeFromPrevious);
+        this.soundtrackPlan = generateBreakbeatTrackPlan(this.course, { bpm: this.bpm });
+
+        // Tunnel Obstacles (realspace shadow breaches, entry/exit dragged objects, & unofficial mega-vessels)
+        this.obstacles = Array.isArray(options.obstacles)
+            ? options.obstacles.map((obs, idx) => ({ id: obs.id || `obstacle-${idx}`, ...obs }))
+            : this.generateTunnelObstacles({ isOfficialRace: this.isOfficialRace, seed: options.seed || 1337 });
+
+        // Backward-compatible `song` summary (strictly using "Mode", never "Scale")
+        const primaryKey = this.systemKeys[0] || resolveSystemMusicalKey(this.startSystem, 0);
+        this.song = {
+            key: primaryKey.tonic,
+            modeName: primaryKey.mode,
+            tuningHz: primaryKey.tuningHz,
+            totalBeats: this.course.totalTicks,
+            bpm: this.soundtrackPlan.bpm,
+            style: this.soundtrackPlan.style
+        };
+
+        this._cachedFrameMap = new Map();
+        this._cachedFrameKey = '';
+        Logger.end(funcName);
+    }
+
+    /**
+     * Procedurally populates tunnel obstacles grounded in wormhole shadow & entrance physics:
+     *  - `realspace-breach`: asteroids/debris along the wormhole shadow protruding through the wall.
+     *  - `dragged-debris`: objects pulled into the tunnel from either the entry or exit funnel.
+     *  - `mega-vessel` (non-official races only): space tanker/liner/freighter nearly filling the cross-section.
+     */
+    generateTunnelObstacles({ isOfficialRace = this.isOfficialRace, seed = 1337 } = {}) {
+        const obstacles = [];
+        let s = (seed >>> 0) || 1;
+        const rand = () => {
+            s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+            return s / 4294967296;
+        };
+
+        // 1. Realspace shadow breaches (asteroids/planetoids clipping the tunnel wall)
+        for (let i = 0; i < 4; i++) {
+            obstacles.push({
+                id: `breach-${i + 1}`,
+                kind: 'realspace-breach',
+                label: 'Realspace Shadow Asteroid',
+                u: 0.18 + i * 0.2 + rand() * 0.05,
+                theta: rand() * Math.PI * 2,
+                penetrationDepth: 12 + rand() * 14,
+                angularHalfWidth: 0.55 + rand() * 0.35,
+                axialDriftSpeed: 0
+            });
+        }
+
+        // 2. Objects dragged in from entrance or exit
+        obstacles.push({
+            id: 'dragged-entry-1',
+            kind: 'dragged-debris',
+            label: 'Entry-Dragged Wreckage',
+            originEnd: 'entry',
+            u: 0.08 + rand() * 0.1,
+            theta: rand() * Math.PI * 2,
+            penetrationDepth: 10 + rand() * 10,
+            angularHalfWidth: 0.45,
+            axialDriftSpeed: 0.008
+        });
+        obstacles.push({
+            id: 'dragged-exit-1',
+            kind: 'dragged-debris',
+            label: 'Exit-Dragged Container',
+            originEnd: 'exit',
+            u: 0.82 + rand() * 0.08,
+            theta: rand() * Math.PI * 2,
+            penetrationDepth: 10 + rand() * 10,
+            angularHalfWidth: 0.45,
+            axialDriftSpeed: -0.008
+        });
+
+        // 3. Unofficial races: massive tanker, liner, or freighter nearly filling the passage
+        if (!isOfficialRace) {
+            const vesselClasses = ['space-tanker', 'star-liner', 'bulk-freighter'];
+            const vesselClass = vesselClasses[Math.floor(rand() * vesselClasses.length)];
+            obstacles.push({
+                id: 'unofficial-mega-1',
+                kind: 'mega-vessel',
+                vesselClass,
+                label: `Stranded ${vesselClass.replace('-', ' ')}`,
+                u: 0.45 + rand() * 0.12,
+                theta: rand() * Math.PI * 2,
+                occupancyRatio: 0.88 + rand() * 0.04,
+                radialOffset: 1.5,
+                axialDriftSpeed: 0.002
+            });
+        }
+
+        return obstacles;
+    }
+
+    /**
+     * Returns active obstacles updated with current axial drift and world 3D coordinates.
+     */
+    getActiveObstacles(time = this.globalTime) {
+        return this.obstacles.map(obs => {
+            const uDrifted = clamp01((obs.u ?? 0.5) + (obs.axialDriftSpeed || 0) * time);
+            const pos = this.getCurvePointAt(uDrifted, time);
+            return {
+                ...obs,
+                currentU: uDrifted,
+                worldPosition: { x: pos.x, y: pos.y, z: pos.z }
+            };
+        });
+    }
+
+    /**
+     * Computes static vs wave-modulated clearance around an obstacle at angular coordinate `theta`.
+     * When a massive freighter/tanker/liner nearly fills the tube, racers rely on ship-induced
+     * standing-wave wall expansion to squeeze through.
+     */
+    getObstacleClearanceAt(obstacle, theta, time = this.globalTime, shipDiameter = 6) {
+        const u = clamp01(obstacle?.currentU ?? obstacle?.u ?? 0.5);
+        const staticWallRadius = this.getProfileRadiusAt(u);
+        const sample = this.sampleWallDisplacement(u, theta, time);
+        const dynamicWallRadius = sample.totalRadius;
+
+        let obstacleExtent = 0;
+        if (obstacle.kind === 'mega-vessel') {
+            const ratio = Math.max(0.5, Math.min(0.96, Number(obstacle.occupancyRatio) || 0.88));
+            const offset = (Number(obstacle.radialOffset) || 0) * Math.cos(theta - (obstacle.theta || 0));
+            obstacleExtent = staticWallRadius * ratio + offset;
+        } else {
+            const halfW = Math.max(0.15, Number(obstacle.angularHalfWidth) || 0.45);
+            const dTheta = Math.abs(Math.atan2(Math.sin(theta - (obstacle.theta || 0)), Math.cos(theta - (obstacle.theta || 0))));
+            const angularFactor = dTheta <= halfW ? Math.cos((dTheta / halfW) * (Math.PI / 2)) : 0;
+            const depth = Math.max(0, Number(obstacle.penetrationDepth) || 12);
+            obstacleExtent = Math.max(0, (staticWallRadius - depth * angularFactor) < staticWallRadius
+                ? (staticWallRadius - (staticWallRadius - depth * angularFactor))
+                : 0);
+            // For wall-protruding obstacles, occupied outer shell narrows available radius from staticWallRadius
+            const clearWithoutWaves = staticWallRadius - depth * angularFactor;
+            const clearWithWaves = dynamicWallRadius - depth * angularFactor;
+            return {
+                u,
+                theta,
+                staticWallRadius,
+                dynamicWallRadius,
+                staticClearance: clearWithoutWaves,
+                dynamicClearance: clearWithWaves,
+                waveBonus: clearWithWaves - clearWithoutWaves,
+                canSqueeze: clearWithWaves >= shipDiameter,
+                blockedWithoutWaves: clearWithoutWaves < shipDiameter
+            };
+        }
+
+        const staticClearance = staticWallRadius - obstacleExtent;
+        const dynamicClearance = dynamicWallRadius - obstacleExtent;
+        return {
+            u,
+            theta,
+            staticWallRadius,
+            dynamicWallRadius,
+            staticClearance,
+            dynamicClearance,
+            waveBonus: sample.standingWave,
+            canSqueeze: dynamicClearance >= shipDiameter,
+            blockedWithoutWaves: staticClearance < shipDiameter
+        };
+    }
+
+    /**
+     * Sweeps angular coordinates around `obstacle` to locate the widest standing-wave squeeze corridor.
+     */
+    findSqueezeCorridor(obstacle, time = this.globalTime, shipDiameter = 6, angularSamples = 48) {
+        let best = null;
+        const steps = Math.max(12, Math.round(angularSamples));
+        for (let i = 0; i < steps; i++) {
+            const theta = (i / steps) * Math.PI * 2;
+            const c = this.getObstacleClearanceAt(obstacle, theta, time, shipDiameter);
+            if (!best || c.dynamicClearance > best.maxClearance) {
+                best = {
+                    bestTheta: theta,
+                    maxClearance: c.dynamicClearance,
+                    staticClearance: c.staticClearance,
+                    canSqueeze: c.canSqueeze,
+                    blockedWithoutWaves: c.blockedWithoutWaves,
+                    requiresWaveSqueeze: c.canSqueeze && c.blockedWithoutWaves
+                };
+            }
+        }
+        return best;
+    }
+
     parseCoords(coordString) {
-        const parts = coordString.split(',').map(s => parseInt(s.trim(), 10));
-        return { x: parts[0] || 0, y: parts[1] || 0, z: parts[2] || 0 };
-    };
+        return parseCoordsObject(coordString);
+    }
 
     calculateStraightLineLength() {
         const dx = this.destinationPoint.x - this.startPoint.x;
@@ -123,141 +464,720 @@ export class WormholeEnvironment {
     }
 
     calculateOrbitalLength() {
-        // Placeholder for a more complex calculation based on system bodies.
-        const assumedRadius = 500;
+        const assumedRadius = Number.isFinite(this.orbitRadius) ? this.orbitRadius : 500;
         return 2 * Math.PI * assumedRadius;
     }
 
-    // This method calculates the GLOBAL characteristic of the race course at any point.
-    // It does NOT calculate the physical wall geometry, but the complexity/difficulty.
-    // not sure what the fuck the AI thought this was mean to be, each ship is meant to add a whole bunch of wobbles that have nothing to do with perlin noise to the tunnel
-    getGlobalCourseComplexity(position, shipFrequencies) {
-        // ShipFrequencies is an object: { f1, f2, f3, f4 }
-        const { f1, f2, f3, f4 } = shipFrequencies;
+    /**
+     * Retunes the engine Mode & ratio dynamically, updating course instability, forks,
+     * and the coupled fast breakbeat soundtrack plan in lockstep.
+     *
+     * @param {[number, number]} tuning
+     * @param {string} [engineMode=this.engineMode]
+     */
+    retuneEngine(tuning, engineMode = this.engineMode) {
+        this.engineTuning = [...tuning];
+        this.engineMode = engineMode;
+        this.course = buildWormholeCourse({
+            stageCardsByKey: this.stageCardsByKey,
+            tuning: this.engineTuning,
+            engineMode: this.engineMode,
+            systems: this.systems,
+            ordealStagesByKey: this.ordealStagesByKey,
+            calibration: this.calibration
+        });
+        this.keyChanges = this.course.sections.filter(s => s.keyChangeFromPrevious);
+        this.soundtrackPlan = generateBreakbeatTrackPlan(this.course, { bpm: this.bpm });
+        this._cachedFrameMap?.clear();
+        return {
+            course: this.course,
+            soundtrackPlan: this.soundtrackPlan
+        };
+    }
 
-        // --- 1. Map Ship Position to Distance Along Course ---
-        // For a 'Straight Line' race, this is simple. For 'Orbital', it would be a curve calculation. 
-        // not really sure what it thought this was for either. This isn't a measure of distance but a single length (not much use on a flexible waving course this)
-        const currentDistance = Math.sqrt(
-            Math.pow(position.x - this.startPoint.x, 2) +
-            Math.pow(position.y - this.startPoint.y, 2) +
-            Math.pow(position.z - this.startPoint.z, 2)
-        );
+    registerShip(shipId, shipState = {}) {
+        const id = String(shipId);
+        const freqs = Array.isArray(shipState.componentFrequencies)
+            ? shipState.componentFrequencies
+            : [{ frequency: shipState.frequency || 440, amplitude: 0.6, harmonicOrder: 1, power: shipState.vortexPower || 1 }];
+        this.ships.set(id, {
+            id,
+            u: clamp01(shipState.u ?? 0.5),
+            theta: Number.isFinite(shipState.theta) ? shipState.theta : 0,
+            wallContactPressure: Math.max(0, Number(shipState.wallContactPressure) || 0),
+            vortexPower: Math.max(0, Number(shipState.vortexPower ?? shipState.vortexGeneratorPower ?? 1.0)),
+            componentFrequencies: freqs
+        });
+        return this.ships.get(id);
+    }
 
-        // --- 2. Define the 12 Independent Inputs for the Noise ---
-        // d1-d4: Spatial (using a scaled position and time for core geometry)
-        // no idea why it decided when I stated in was a 12 dimensional space that one of the 12 spatial dimensions would be time. 
+    updateShipState(shipId, patch = {}) {
+        const id = String(shipId);
+        const existing = this.ships.get(id) || this.registerShip(id, patch);
+        const updated = {
+            ...existing,
+            ...patch,
+            u: patch.u !== undefined ? clamp01(patch.u) : existing.u,
+            theta: Number.isFinite(patch.theta) ? patch.theta : existing.theta,
+            wallContactPressure: patch.wallContactPressure !== undefined ? Math.max(0, patch.wallContactPressure) : existing.wallContactPressure,
+            vortexPower: patch.vortexPower !== undefined ? Math.max(0, patch.vortexPower) : existing.vortexPower,
+            componentFrequencies: Array.isArray(patch.componentFrequencies) ? patch.componentFrequencies : existing.componentFrequencies
+        };
+        this.ships.set(id, updated);
+        return updated;
+    }
 
-        const d1 = position.x * 0.01;
-        const d2 = position.y * 0.01;
-        const d3 = position.z * 0.01;
-        const d4 = this.globalTime * 0.1; // Time evolution of the noise field
+    removeShip(shipId) {
+        return this.ships.delete(String(shipId));
+    }
 
-        // d5-d8: Ship Component Frequencies/Phases (Racer-specific influence)
-        // this is utter bollocks, ships don't affect the galaxy at all. Not sure why it implemented this this way at all. 
-        // These were meant to be calculated frequencies of vibration and phase for the wormhole based on length, width and the masses in the tunnel.
-        // has nothing to do with the ship components at all.
-        const d5 = f1;
-        const d6 = f2;
-        const d7 = f3;
-        const d8 = f4;
+    setShips(shipList = []) {
+        this.ships.clear();
+        for (const s of shipList) {
+            if (!s) continue;
+            this.registerShip(s.id || s.instanceID || `ship-${this.ships.size}`, s);
+        }
+    }
 
-        // d9-d12: Global Environmental Factors (Map-specific influence)
-        // not sure why these are being seeded the way they are. They are meant to vary across the whole galaxy, not be set to a default.
-        const d9 = this.galacticState.techLevel;
-        const d10 = this.galacticState.criminality;
-        const d11 = this.galacticState.localColourFreq;
-        const d12 = this.galacticState.darkMatter;
+    /**
+     * Stabilized racing tube radius before funnel flaring: strictly driven by the
+     * number of ships in the tunnel and the power supplied to dark-energy vortex generators.
+     */
+    getStabilizedTubeRadius() {
+        const shipCount = this.ships.size;
+        let totalVortexPower = 0;
+        for (const ship of this.ships.values()) {
+            totalVortexPower += Math.max(0, Number(ship.vortexPower) || 0);
+        }
+        return this.baseRadius + shipCount * this.radiusPerShip + totalVortexPower * this.radiusPerVortexPower;
+    }
 
-        // --- 3. Calculate 12D Noise for the Global Complexity ---
-        const rawNoise = ProcGen.noise12D(
-            [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12]
-        );
+    /**
+     * Tunnel cross-sectional radius profile along normalized progress `u` in [0, 1]:
+     * Opening entry funnel -> stabilized racing tube -> closing exit funnel.
+     * @param {number} u
+     * @returns {number}
+     */
+    getProfileRadiusAt(u) {
+        const t = clamp01(u);
+        const tubeRadius = this.getStabilizedTubeRadius();
+        if (t < this.entryFunnelEnd && this.entryFunnelEnd > 0) {
+            const k = smoothstep01(t / this.entryFunnelEnd);
+            return tubeRadius * (this.entryFlareMultiplier - (this.entryFlareMultiplier - 1) * k);
+        }
+        if (t > this.exitFunnelStart && this.exitFunnelStart < 1) {
+            const k = smoothstep01((t - this.exitFunnelStart) / (1 - this.exitFunnelStart));
+            return tubeRadius * (1 + (this.exitFlareMultiplier - 1) * k);
+        }
+        return tubeRadius;
+    }
 
-        // --- 4. Translate Noise into Environmental Metrics ---
+    /**
+     * Active wormhole course section & key at normalized progress `u` in [0, 1].
+     */
+    getSectionAt(u) {
+        const t = clamp01(u);
+        const total = Math.max(1, this.course?.totalTicks || SONG_TOTAL_BEATS);
+        const tickPos = t * total;
+        const sections = this.course?.sections || [];
+        for (let i = 0; i < sections.length; i++) {
+            const sec = sections[i];
+            if (tickPos <= sec.startTick + sec.ticks || i === sections.length - 1) {
+                return sec;
+            }
+        }
+        return null;
+    }
 
-        // Noise determines the size/radius of the wormhole (e.g., if noise > 0, the tube is wider)
-        // not sure why this was set this way. the tunnel width is meant to be based on the numbe rof ships inside the tunnel
-        // and the power they supplied to the darkenergy vortex generator at the start of the tunnel.  This makes no sense at all.
-        const wormholeRadiusFactor = 1.0 + rawNoise * 0.5;
+    /**
+     * Returns synchronized fast-breakbeat music cues for normalized progress `u` and time.
+     */
+    getMusicCueAt(u, time = this.globalTime) {
+        const t = clamp01(u);
+        const segs = this.soundtrackPlan?.segments || [];
+        let seg = segs[0] || null;
+        for (const candidate of segs) {
+            if (t >= candidate.startProgress && t <= candidate.endProgress) {
+                seg = candidate;
+                break;
+            }
+        }
+        if (!seg) return null;
 
-        // Noise determines the turbulence/drag at this point on the map
-        // no noise should not be used to detirming drag at all. Drag is meant to be based on the ship componets and the vibration frequencies they induce into the tunnel
-        // and the turbulance is meant to vary as a sine across the length of the tunnel with the highest turnbulance in the middle of the tunnel.
-        // so yeah copilot fucked this up too
-        const turbulenceFactor = Math.abs(rawNoise * 1.5);
-
-        // Noise determines the base colour of the energy field at this point
-        // no the colour is meant to be used as a "local colour" for the aliens and corporations in the area of the galaxy.
-        // the wormhoole does not change colour at all.
-        const baseColour = ColourUtils.curvedFrequencyToHex(
-            this.galacticState.localColourFreq + rawNoise * 100
-        );
+        const beatsPerSec = this.bpm / 60;
+        const totalSixteenths = Math.floor(time * beatsPerSec * 4);
+        const step = ((totalSixteenths % 16) + 16) % 16;
+        const kickHit = seg.patterns.kick[step] === 1;
+        const snareHit = seg.patterns.snare[step] === 1;
+        const hatHit = seg.patterns.hat[step] === 1;
+        const tomHit = seg.patterns.tom[step] === 1;
 
         return {
-            distance: currentDistance,
-            totalLength: this.length,
-            radiusFactor: wormholeRadiusFactor,
-            turbulence: turbulenceFactor,
-            baseColour: baseColour
+            style: this.soundtrackPlan.style,
+            bpm: this.bpm,
+            step,
+            mode: seg.mode,
+            tonic: seg.tonic,
+            root: seg.root,
+            tuningHz: seg.tuningHz,
+            systemId: seg.systemId,
+            systemName: seg.systemName,
+            keyChangeFromPrevious: seg.keyChangeFromPrevious,
+            chopDensity: seg.chopDensity,
+            energy: seg.energy,
+            beatPulse: kickHit ? 1.0 : (snareHit ? 0.75 : (hatHit ? 0.3 : 0.0)),
+            activeHits: {
+                kick: kickHit,
+                snare: snareHit,
+                hat: hatHit,
+                tom: tomHit,
+                bassHz: seg.patterns.bassNotesHz[step] || 0,
+                leadHz: seg.patterns.leadNotesHz[step] || 0
+            }
         };
     }
 
-    // Method to advance the state of the wormhole (e.g., global turbulence changes)
-    update(deltaTime) {
-        this.globalTime += deltaTime;
-        // In a real system, environmental states (galacticState) would also slowly evolve here. No it wouldn't what rot. The galactic state doesn't change, because you have misunderstood what the galactic state is menat to be and conflated the entire fucking thing together.
-
-    }
-
     /**
-     * Uses the MusicGenerator to determine the musical scale and key for this wormhole.
-     * The key is determined by the destination, making the arrival feel like a resolution.
-     * @returns {object} The generated song data.
+     * Current 3D orbital positions of configured planets in the system.
      */
-    defineWormholeSong() {
-        // Re-uses the startPoint and destinationPoint already parsed in the constructor
-        return this.musicGenerator.getWormholeSong(this.startPoint, this.destinationPoint);
+    getPlanetPositions(time = this.globalTime) {
+        const origin = this.startPoint;
+        return this.planets.map(p => {
+            const angle = p.phase + p.orbitSpeed * time;
+            return {
+                ...p,
+                angle,
+                position: new THREE.Vector3(
+                    origin.x + Math.cos(angle) * p.orbitRadius,
+                    origin.y + Math.sin(angle * 0.5) * (p.orbitRadius * 0.08),
+                    origin.z + Math.sin(angle) * p.orbitRadius
+                )
+            };
+        });
     }
 
     /**
-     * Gets the current state of the wormhole at a specific point.
-     * This will eventually include the tunnel's geometry, color, etc.
-     * @param {number} progress - A value from 0 (start) to 1 (end) along the wormhole.
-     * @returns {object} The state of the wormhole at that point.
+     * Evaluates gravitational deflection from stars/black holes and orbital planetary
+     * perturbations at world point `basePos`.
+     */
+    getGravitationalInfluenceAt(u, basePos, time = this.globalTime) {
+        const deflection = new THREE.Vector3();
+        let gravityWellIntensity = 0;
+
+        for (const src of this.gravitationalSources) {
+            const srcPos = new THREE.Vector3(src.position.x, src.position.y, src.position.z);
+            const toSrc = srcPos.sub(basePos);
+            const distSq = toSrc.lengthSq() + src.softening * src.softening;
+            const mag = src.strength / distSq;
+            if (toSrc.lengthSq() > 1e-6) {
+                deflection.addScaledVector(toSrc.normalize(), Math.min(this.length * 0.12, mag));
+            }
+            gravityWellIntensity += Math.min(1, mag / 20);
+        }
+
+        // Orbital planetary perturbations (especially strong in orbital wormholes & near planets)
+        let tidalAmplitude = 0;
+        let tidalAngle = 0;
+        const planetPositions = this.getPlanetPositions(time);
+        for (const p of planetPositions) {
+            const toPlanet = p.position.clone().sub(basePos);
+            const d = toPlanet.length();
+            const effRange = Math.max(50, p.influenceRadius);
+            const falloff = effRange * effRange / (d * d + effRange * effRange);
+            const pull = p.perturbationStrength * falloff;
+            if (d > 1e-4) {
+                deflection.addScaledVector(toPlanet.multiplyScalar(1 / d), pull);
+            }
+            if (pull > tidalAmplitude) {
+                tidalAmplitude = Math.min(this.baseRadius * 0.25, pull * 0.45);
+                tidalAngle = Math.atan2(toPlanet.z, toPlanet.x);
+            }
+        }
+
+        // Taper gravitational centerline deflection smoothly to 0 at endpoints for straight-line entry/exit continuity
+        const endpointTaper = this.topology === 'orbital' ? 1.0 : Math.sin(Math.PI * clamp01(u));
+        deflection.multiplyScalar(endpointTaper);
+
+        return {
+            deflection,
+            gravityWellIntensity: clamp01(gravityWellIntensity),
+            tidalAmplitude,
+            tidalAngle
+        };
+    }
+
+    /**
+     * Base 3D curve point (topology + gravitational bending + planetary orbital perturbation)
+     * BEFORE ship standing-wave centerline flex.
+     */
+    getBaseCenterlinePointAt(u, time = this.globalTime) {
+        const t = clamp01(u);
+        const start = new THREE.Vector3(this.startPoint.x, this.startPoint.y, this.startPoint.z);
+        const end = new THREE.Vector3(this.destinationPoint.x, this.destinationPoint.y, this.destinationPoint.z);
+        const chord = end.clone().sub(start);
+        const chordLen = chord.length();
+        const forward = chordLen > 1e-4 ? chord.clone().normalize() : new THREE.Vector3(0, 0, 1);
+        const upHint = Math.abs(forward.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+        const right = new THREE.Vector3().crossVectors(forward, upHint).normalize();
+        const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+        const pos = new THREE.Vector3();
+        const envelope = Math.sin(Math.PI * t); // smooth 0 at entry & exit
+
+        if (this.topology === 'orbital') {
+            const theta = t * Math.PI * 2;
+            const sec = this.getSectionAt(t);
+            const warp = (sec?.instability || 0) * (this.orbitRadius * 0.08) * Math.sin(theta * 3);
+            pos.set(
+                start.x + Math.cos(theta) * (this.orbitRadius + warp),
+                start.y + Math.sin(theta * 2) * (this.orbitRadius * 0.06),
+                start.z + Math.sin(theta) * (this.orbitRadius + warp)
+            );
+        } else if (this.topology === 'straight') {
+            pos.copy(start).addScaledVector(forward, (chordLen || this.length) * t);
+        } else if (this.topology === 'helix') {
+            pos.copy(start).addScaledVector(forward, (chordLen || this.length) * t);
+            const phi = t * Math.PI * 2 * this.helixTurns;
+            const r = this.helixRadius * envelope;
+            pos.addScaledVector(right, Math.cos(phi) * r);
+            pos.addScaledVector(up, Math.sin(phi) * r);
+        } else if (this.topology === 'loop') {
+            const linearLen = chordLen || this.length;
+            pos.copy(start).addScaledVector(forward, linearLen * t);
+            // Smooth 360-degree vertical rollercoaster loop between u=0.3 and u=0.7
+            if (t > 0.25 && t < 0.75) {
+                const lt = (t - 0.25) / 0.5;
+                const theta = lt * Math.PI * 2 * Math.max(1, Math.round(this.loopCount));
+                const blend = smoothstep01(lt < 0.5 ? lt * 4 : (1 - lt) * 4);
+                const forwardLoopback = -Math.sin(theta) * this.loopRadius * 0.9 * blend;
+                const verticalRise = (1 - Math.cos(theta)) * this.loopRadius * blend;
+                pos.addScaledVector(forward, forwardLoopback);
+                pos.addScaledVector(up, verticalRise);
+                pos.addScaledVector(right, Math.sin(theta * 0.5) * this.loopRadius * 0.25 * blend);
+            }
+        } else if (this.topology === 'knot') {
+            const linearLen = chordLen || this.length;
+            pos.copy(start).addScaledVector(forward, linearLen * t);
+            const phi = t * Math.PI * 2;
+            const R = this.knotScale;
+            const r = this.knotScale * 0.45;
+            const radial = R + r * Math.cos(this.knotQ * phi);
+            const kx = radial * Math.cos(this.knotP * phi);
+            const ky = radial * Math.sin(this.knotP * phi);
+            const kz = r * Math.sin(this.knotQ * phi);
+            pos.addScaledVector(right, (kx - R) * envelope);
+            pos.addScaledVector(up, ky * envelope);
+            pos.addScaledVector(forward, kz * 0.35 * envelope);
+        } else {
+            // 'compound': track topology evolves with course twistsPerSection, key changes, and instability
+            const linearLen = chordLen || this.length;
+            pos.copy(start).addScaledVector(forward, linearLen * t);
+            const sec = this.getSectionAt(t);
+            const twistWeight = 1 + (sec?.twistsPerSection || 1) * 0.45;
+            const instabilityAmp = 0.6 + (sec?.instability || 0.2) * 1.1;
+            const phi = t * Math.PI * 2 * (1.5 + twistWeight * 0.5);
+            const r = (this.helixRadius * 0.75) * envelope * instabilityAmp;
+            pos.addScaledVector(right, Math.cos(phi) * r);
+            pos.addScaledVector(up, (Math.sin(phi) + 0.5 * Math.sin(phi * 2)) * r);
+            if (t > 0.35 && t < 0.65) {
+                const lt = (t - 0.35) / 0.3;
+                const theta = lt * Math.PI * 2;
+                const blend = Math.sin(Math.PI * lt);
+                pos.addScaledVector(up, (1 - Math.cos(theta)) * (this.loopRadius * 0.55) * blend);
+            }
+        }
+
+        const grav = this.getGravitationalInfluenceAt(t, pos, time);
+        pos.add(grav.deflection);
+        return { position: pos, gravity: grav };
+    }
+
+    /**
+     * Builds or queries Parallel-Transport (Bishop) orthonormal frames { position, tangent, normal, binormal }
+     * along `samples` points so loops, knots, and vertical bends never suffer gimbal flips.
+     */
+    _computeFrames(segments = 64, time = this.globalTime) {
+        const cacheKey = `${segments}:${this.tick}:${time.toFixed(5)}:${this.topology}`;
+        if (this._cachedFrameMap && this._cachedFrameKey === cacheKey && this._cachedFrameMap.has(segments)) {
+            return this._cachedFrameMap.get(segments);
+        }
+        if (this._cachedFrameMap && this._cachedFrameKey !== cacheKey) {
+            this._cachedFrameMap.clear();
+            this._cachedFrameKey = cacheKey;
+        }
+
+        const frames = new Array(segments + 1);
+        const eps = 1 / Math.max(64, segments * 4);
+        const qRot = new THREE.Quaternion();
+        const refVec = new THREE.Vector3();
+
+        for (let i = 0; i <= segments; i++) {
+            const u = i / segments;
+            const { position, gravity } = this.getBaseCenterlinePointAt(u, time);
+            const uPrev = Math.max(0, u - eps);
+            const uNext = Math.min(1, u + eps);
+            const pPrev = this.getBaseCenterlinePointAt(uPrev, time).position;
+            const pNext = this.getBaseCenterlinePointAt(uNext, time).position;
+            const tangent = pNext.sub(pPrev);
+            if (tangent.lengthSq() < 1e-8) tangent.set(0, 0, 1);
+            tangent.normalize();
+
+            let normal;
+            let binormal;
+            if (i === 0) {
+                refVec.set(Math.abs(tangent.y) > 0.9 ? 1 : 0, Math.abs(tangent.y) > 0.9 ? 0 : 1, 0);
+                binormal = new THREE.Vector3().crossVectors(tangent, refVec).normalize();
+                normal = new THREE.Vector3().crossVectors(binormal, tangent).normalize();
+            } else {
+                const prev = frames[i - 1];
+                qRot.setFromUnitVectors(prev.tangent, tangent);
+                normal = prev.normal.clone().applyQuaternion(qRot).normalize();
+                normal.addScaledVector(tangent, -normal.dot(tangent)).normalize();
+                binormal = new THREE.Vector3().crossVectors(tangent, normal).normalize();
+            }
+
+            frames[i] = { u, position, tangent, normal, binormal, gravity };
+        }
+
+        if (this._cachedFrameMap) {
+            this._cachedFrameMap.set(segments, frames);
+        }
+        return frames;
+    }
+
+    getFrameAt(u, segments = 64, time = this.globalTime) {
+        const frames = this._computeFrames(segments, time);
+        const t = clamp01(u) * segments;
+        const idx = Math.min(segments, Math.round(t));
+        return frames[idx];
+    }
+
+    /**
+     * Constructs a pure unit Quaternion from the Parallel-Transport frame at normalized `u`
+     * (normal = local X, binormal = local Y, tangent = local +Z forward). Zero gimbal lock.
+     */
+    getFrameQuaternionAt(u, segments = 64, time = this.globalTime) {
+        const frame = this.getFrameAt(u, segments, time);
+        const m = new THREE.Matrix4().makeBasis(frame.normal, frame.binormal, frame.tangent);
+        return new THREE.Quaternion().setFromRotationMatrix(m).normalize();
+    }
+
+    /**
+     * Fast nearest-frame lookup for an arbitrary 3D world position (used for wormhole-frame
+     * radial gravity, camera tracking, and swing-twist roll decomposition).
+     */
+    getClosestFrameForPosition(pos, segments = 32, time = this.globalTime) {
+        const frames = this._computeFrames(segments, time);
+        let best = frames[0];
+        let bestDistSq = Infinity;
+        const px = pos.x || 0;
+        const py = pos.y || 0;
+        const pz = pos.z || 0;
+        for (let i = 0; i < frames.length; i++) {
+            const f = frames[i];
+            const dx = f.position.x - px;
+            const dy = f.position.y - py;
+            const dz = f.position.z - pz;
+            const dSq = dx * dx + dy * dy + dz * dz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = f;
+            }
+        }
+        return best;
+    }
+
+    getCurvePointAt(u, time = this.globalTime) {
+        return this.getBaseCenterlinePointAt(u, time).position;
+    }
+
+    /**
+     * Mid-tunnel sine turbulence combined with 3D-sampled Perlin noise rotated
+     * through 12D stepped cyclically every `noiseCycleTicks` (23 ticks) near
+     * entrance, mid-realspace, and exit. Never alters tunnel color or drag.
+     */
+    getRealspaceNoiseDisplacement(u, theta, tick = this.tick) {
+        const t = clamp01(u);
+        const midSineEnvelope = Math.sin(Math.PI * t); // peaks strictly in mid-tunnel (u=0.5)
+        const portalShear = Math.exp(-t * 14) + Math.exp(-(1 - t) * 14);
+        const weight = midSineEnvelope * 0.75 + portalShear * 0.45;
+
+        const nx = Math.cos(theta) * 1.4;
+        const ny = Math.sin(theta) * 1.4;
+        const nz = t * 6.0;
+        const perlinVal = this.perlin12D.sample12DCycled(nx, ny, nz, tick);
+        return {
+            turbulenceEnvelope: midSineEnvelope,
+            noiseValue: perlinVal,
+            radialOffset: perlinVal * weight * 4.5
+        };
+    }
+
+    /**
+     * Superposes standing-wave ("guitar string") wall vibrations induced by all ships
+     * currently inside the tunnel.
+     */
+    getStandingWaveDisplacement(u, theta, time = this.globalTime) {
+        const t = clamp01(u);
+        let sum = 0;
+        for (const ship of this.ships.values()) {
+            const freqs = ship.componentFrequencies || [];
+            for (let k = 0; k < freqs.length; k++) {
+                const c = freqs[k];
+                const freqHz = Number(c.frequency) || 220;
+                const amp = Number.isFinite(c.amplitude) ? c.amplitude : 0.5;
+                const modeN = Number.isInteger(c.harmonicOrder) && c.harmonicOrder > 0 ? c.harmonicOrder : ((k % 4) + 1);
+                const omega = (freqHz / 80) * Math.PI * 2;
+                const axialEnvelope = Math.sin(modeN * Math.PI * t);
+                const spatialHarmonic = Math.cos(omega * time + modeN * theta);
+                sum += amp * axialEnvelope * spatialHarmonic;
+            }
+        }
+        return sum * 2.2;
+    }
+
+    /**
+     * Computes wall-contact deformation and guitar-string opposite-node reaction force
+     * when a ship presses against the tunnel wall at `(ship.u, ship.theta)`.
+     */
+    computeWallContactResponse(shipState, time = this.globalTime) {
+        if (!shipState || !(shipState.wallContactPressure > 0)) {
+            return {
+                localBulge: 0,
+                oppositeNodeDeflection: 0,
+                reactionForce: { x: 0, y: 0, z: 0 }
+            };
+        }
+
+        const uContact = clamp01(shipState.u ?? 0.5);
+        const thetaContact = Number.isFinite(shipState.theta) ? shipState.theta : 0;
+        const pressure = Math.max(0, shipState.wallContactPressure);
+        const primaryMode = Math.max(1, shipState.componentFrequencies?.[0]?.harmonicOrder || 2);
+        const nodeSpacing = 1 / primaryMode;
+
+        const frame = this.getFrameAt(uContact, 48, time);
+        const outwardDir = frame.normal.clone().multiplyScalar(Math.cos(thetaContact))
+            .addScaledVector(frame.binormal, Math.sin(thetaContact))
+            .normalize();
+
+        // Restoring reaction force pushes ship back inward from wall AND includes standing-wave bounce
+        const forceMag = pressure * 35.0;
+        const reactionForce = {
+            x: -outwardDir.x * forceMag,
+            y: -outwardDir.y * forceMag,
+            z: -outwardDir.z * forceMag
+        };
+
+        return {
+            uContact,
+            thetaContact,
+            nodeSpacing,
+            outwardDirection: { x: outwardDir.x, y: outwardDir.y, z: outwardDir.z },
+            localBulge: pressure * 4.5,
+            oppositeNodeDeflection: -pressure * 2.75,
+            reactionForce
+        };
+    }
+
+    /**
+     * Evaluates wall-contact displacement contribution at arbitrary `(u, theta)` from all ships pressing walls.
+     */
+    getWallContactDisplacementAt(u, theta) {
+        const t = clamp01(u);
+        let total = 0;
+        for (const ship of this.ships.values()) {
+            const p = ship.wallContactPressure;
+            if (!(p > 0)) continue;
+            const uc = clamp01(ship.u);
+            const tc = Number.isFinite(ship.theta) ? ship.theta : 0;
+            const modeN = Math.max(1, ship.componentFrequencies?.[0]?.harmonicOrder || 2);
+            const nodeSpacing = 1 / modeN;
+            const dist = Math.abs(t - uc);
+            const cosAng = Math.cos(theta - tc);
+
+            if (dist < nodeSpacing * 0.45) {
+                // Local push outward in the direction of the ship on the wall
+                const localBell = Math.exp(-(dist * dist) / (2 * Math.pow(nodeSpacing * 0.22, 2)));
+                total += p * 4.5 * localBell * cosAng;
+            } else if (dist >= nodeSpacing * 0.45 && dist <= nodeSpacing * 1.4) {
+                // Corresponding opposite-node counter-displacement beyond nearest string node
+                const oppPhase = -Math.sin(((dist - nodeSpacing * 0.45) / (nodeSpacing * 0.95)) * Math.PI);
+                total += p * 3.0 * oppPhase * cosAng;
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Combined radial surface displacement at `(u, theta)` relative to the frame centerline.
+     */
+    sampleWallDisplacement(u, theta, time = this.globalTime) {
+        const profile = this.getProfileRadiusAt(u);
+        const wave = this.getStandingWaveDisplacement(u, theta, time);
+        const contact = this.getWallContactDisplacementAt(u, theta);
+        const noise = this.getRealspaceNoiseDisplacement(u, theta, this.tick).radialOffset;
+        return {
+            baseProfileRadius: profile,
+            standingWave: wave,
+            contactDisplacement: contact,
+            noiseDisplacement: noise,
+            totalRadius: Math.max(4, profile + wave + contact + noise)
+        };
+    }
+
+    /**
+     * Builds the indexed 3D BufferGeometry for the wormhole tunnel with Parallel-Transport frames,
+     * opening/closing funnels, complex topology, gravitational bends, planetary perturbations,
+     * standing waves, wall contact bulges, and 12D-cycled Perlin surface detail.
+     */
+    buildTunnelGeometry({ axialSegments = 96, radialSegments = 24 } = {}) {
+        const ax = Math.max(16, Math.round(axialSegments));
+        const rad = Math.max(8, Math.round(radialSegments));
+        const vertCount = (ax + 1) * (rad + 1);
+
+        const positions = new Float32Array(vertCount * 3);
+        const uvs = new Float32Array(vertCount * 2);
+        const indices = [];
+
+        for (let j = 0; j < ax; j++) {
+            for (let i = 0; i < rad; i++) {
+                const a = j * (rad + 1) + i;
+                const b = a + 1;
+                const c = (j + 1) * (rad + 1) + i;
+                const d = c + 1;
+                indices.push(a, c, b);
+                indices.push(b, c, d);
+            }
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        geometry.setIndex(indices);
+        geometry.userData.axialSegments = ax;
+        geometry.userData.radialSegments = rad;
+
+        this.updateTunnelGeometry(geometry, 0);
+        return geometry;
+    }
+
+    /**
+     * Advances simulation time/ticks (stepping the 12D noise basis every 23 ticks), updates
+     * vertices in place, and returns live uniform values for WormholeShader.
+     */
+    updateTunnelGeometry(geometry, deltaSeconds = 0) {
+        if (deltaSeconds > 0) {
+            this.update(deltaSeconds);
+        }
+
+        const ax = geometry?.userData?.axialSegments || 96;
+        const rad = geometry?.userData?.radialSegments || 24;
+        const posAttr = geometry?.getAttribute?.('position');
+        const uvAttr = geometry?.getAttribute?.('uv');
+
+        if (posAttr && uvAttr) {
+            const frames = this._computeFrames(ax, this.globalTime);
+            let idx = 0;
+            let uvIdx = 0;
+            for (let j = 0; j <= ax; j++) {
+                const u = j / ax;
+                const frame = frames[j];
+                const { tidalAmplitude, tidalAngle } = frame.gravity;
+                for (let i = 0; i <= rad; i++) {
+                    const v = i / rad;
+                    const theta = v * Math.PI * 2;
+                    const sample = this.sampleWallDisplacement(u, theta, this.globalTime);
+                    const tidalMod = tidalAmplitude * Math.cos(2 * (theta - tidalAngle));
+                    const r = Math.max(4, sample.totalRadius + tidalMod);
+
+                    const dirX = frame.normal.x * Math.cos(theta) + frame.binormal.x * Math.sin(theta);
+                    const dirY = frame.normal.y * Math.cos(theta) + frame.binormal.y * Math.sin(theta);
+                    const dirZ = frame.normal.z * Math.cos(theta) + frame.binormal.z * Math.sin(theta);
+
+                    posAttr.array[idx++] = frame.position.x + dirX * r;
+                    posAttr.array[idx++] = frame.position.y + dirY * r;
+                    posAttr.array[idx++] = frame.position.z + dirZ * r;
+                    uvAttr.array[uvIdx++] = v;
+                    uvAttr.array[uvIdx++] = u;
+                }
+            }
+            posAttr.needsUpdate = true;
+            uvAttr.needsUpdate = true;
+            geometry.computeVertexNormals();
+            geometry.computeBoundingSphere();
+        }
+
+        const midState = this.getStateAt(0.5);
+        return {
+            tick: this.tick,
+            noiseCycleStep: Math.floor(this.tick / this.noiseCycleTicks),
+            instability: midState.instability,
+            consonance: midState.consonance,
+            turbulence: midState.turbulence,
+            beatPulse: midState.musicCue?.beatPulse || 0
+        };
+    }
+
+    update(deltaTime = 0) {
+        const dt = Number.isFinite(deltaTime) ? Math.max(0, deltaTime) : 0;
+        this.globalTime += dt;
+        if (dt > 0) {
+            this.tick += 1;
+        }
+    }
+
+    /**
+     * Backward-compatible + enriched state query along normalized tunnel progress `u` in [0, 1].
      */
     getStateAt(progress) {
-        // Placeholder for future physics and rendering logic.
-        // This is where we would use the this.song and this.chordProgression
-        // to influence the visual and physical properties of the tunnel.
-        const state = {
-            color: this.musicGenerator.curvedFrequencyToHex(440 + progress * 200), // Example color shift
-            radius: 50 + ProcGen.simplex2D(progress * 10, this.startPoint.x) * 10, // Use a seed value
-            // ... other properties like wall texture, turbulence, etc.
+        const u = clamp01(progress);
+        const section = this.getSectionAt(u);
+        const musicCue = this.getMusicCueAt(u, this.globalTime);
+        const radius = this.getProfileRadiusAt(u);
+        const turbulence = Math.sin(Math.PI * u);
+        const { position, gravity } = this.getBaseCenterlinePointAt(u, this.globalTime);
+
+        const nearbyObstacles = this.getActiveObstacles(this.globalTime)
+            .filter(obs => Math.abs((obs.currentU ?? obs.u) - u) <= 0.08);
+
+        return {
+            progress: u,
+            radius,
+            stabilizedRadius: this.getStabilizedTubeRadius(),
+            turbulence,
+            noiseCycleStep: Math.floor(this.tick / this.noiseCycleTicks),
+            centerlinePosition: { x: position.x, y: position.y, z: position.z },
+            gravityWellIntensity: gravity.gravityWellIntensity,
+            mode: section?.mode || 'Ionian',
+            tonic: section?.tonic || 'C',
+            root: section?.root || [1, 1],
+            tuningHz: section?.tuningHz || 440,
+            systemId: section?.systemId || null,
+            systemName: section?.systemName || null,
+            keyChangeFromPrevious: Boolean(section?.keyChangeFromPrevious),
+            consonance: section?.consonance ?? 1,
+            instability: section?.instability ?? 0,
+            lanes: section?.lanes || [],
+            tunnelBranches: false,
+            ordealSplitType: section?.ordealSplitType || 'none',
+            wallPaths: section?.wallPaths || [],
+            nearbyObstacles,
+            musicCue
         };
-        return state;
     }
 
-    /**
-     * Determines the current target chord based on the race progress.
-     * @param {number} progress - A value from 0 to 1.
-     * @returns {string} The current chord (e.g., "I", "V", "vi").
-     */
     getCurrentChord(progress) {
-        const sectionIndex = Math.floor(progress * this.chordProgression.length);
-        return this.chordProgression[sectionIndex % this.chordProgression.length];
+        const sec = this.getSectionAt(progress);
+        if (!sec) return 'I';
+        if (sec.instability >= 0.6) return 'V';
+        if (sec.mode === 'Phrygian' || sec.mode === 'Aeolian') return 'iv';
+        return 'I';
     }
 
-    /**
-     * Gets the root note of a given chord within the wormhole's song.
-     * @param {string} chord - The chord identifier (e.g., "I", "ii", "V").
-     * @returns {string} The note name (e.g., "C", "G", "Am").
-     */
     getNoteFromChord(chord) {
-        const triads = this.song.scaleData.triads;
-        const chordIndex = triads.findIndex(c => c.toLowerCase() === chord.toLowerCase());
-        const semitoneOffset = this.song.scaleData.semitones[chordIndex % triads.length];
-        const keyIndex = LoreData.music.TONE_COLOR_MAP.findIndex(n => n.note === this.song.key);
-        return LoreData.music.TONE_COLOR_MAP[(keyIndex + semitoneOffset) % 12].note;
+        const c = String(chord || 'I').trim();
+        if (c === 'V') return this.song.key === 'C' ? 'G' : 'D';
+        if (c === 'IV' || c === 'iv') return 'F';
+        return this.song.key || 'C';
     }
 }

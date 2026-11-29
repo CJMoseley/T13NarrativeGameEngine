@@ -13,6 +13,7 @@ import { resolveBodyPlan } from '/src/t13ne/procgen/avatar/BodyPlanSchema.js';
 import CharacterUI from '/src/t13ne/modules/workbench/t13ne-chars-UI.js';
 import { AssetBrowser } from '/src/t13ne/modules/workbench/t13ne-asset-browser.js';
 import { MusicEditorUI } from '/src/t13ne/modules/workbench/t13ne-music-editor.js';
+import { EngineTestbenchUI } from '/src/t13ne/modules/workbench/t13ne-testbench-ui.js';
 import { calculateAnnexBoon, calculateAnnexChiCost, calculateAnnexRTandGRT } from '/src/t13ne/modules/mechanics/T13AnnexRules.js';
 import { cutEntity, mergeEntities } from '/src/t13ne/modules/systems/t13ne-editor.js';
 import {
@@ -100,7 +101,8 @@ function activateWorkbenchPane(viewKey) {
         knots: document.getElementById('wb-pane-knots'),
         chars: document.getElementById('wb-pane-chars'),
         packages: document.getElementById('wb-pane-packages'),
-        daw: document.getElementById('wb-pane-daw')
+        daw: document.getElementById('wb-pane-daw'),
+        testbench: document.getElementById('wb-pane-testbench')
     };
     for (const [k, el] of Object.entries(panes)) {
         if (el) el.style.display = k === viewKey ? 'block' : 'none';
@@ -110,6 +112,9 @@ function activateWorkbenchPane(viewKey) {
     });
     if (viewKey === 'daw' && typeof window.__T13_MOUNT_DAW__ === 'function') {
         window.__T13_MOUNT_DAW__();
+    }
+    if (viewKey === 'testbench' && typeof window.__T13_MOUNT_TESTBENCH__ === 'function') {
+        window.__T13_MOUNT_TESTBENCH__();
     }
 }
 
@@ -801,6 +806,26 @@ function setupAuthorWorkbench() {
             }
         });
         dawEditor.initialize();
+    };
+
+    let testbenchUI = null;
+    window.__T13_MOUNT_TESTBENCH__ = () => {
+        if (testbenchUI) return;
+        const tbHost = document.getElementById('authorTestbenchStudio');
+        if (!tbHost) return;
+        testbenchUI = new EngineTestbenchUI('authorTestbenchStudio', {
+            onSaveToPackage: ({ componentId, settings, lastResult }) => {
+                draftPackage.contents.assetRefs.push({
+                    id: `calibration_${componentId}_${Date.now()}`,
+                    kind: 'calibration',
+                    path: `/data/calibrations/${componentId}.json`,
+                    license: draftPackage.license || 'Author-Original',
+                    calibrationData: { componentId, settings, lastResult }
+                });
+                refreshPackageSummary();
+            }
+        });
+        testbenchUI.initialize();
     };
 }
 

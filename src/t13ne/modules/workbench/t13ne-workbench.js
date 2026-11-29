@@ -7,6 +7,7 @@ import ThreadsUI from './t13ne-threads-UI.js';
 import KnotsUI from './t13ne-knots-UI.js';
 import LibraryUI from './t13ne-codex-UI.js';
 import { MusicEditorUI } from './t13ne-music-editor.js';
+import { EngineTestbenchUI } from './t13ne-testbench-ui.js';
 import CardsUI from './t13ne-cards-ui.js';
 import CharacterUI from './t13ne-chars-UI.js';
 import TapestryUI from './t13ne-tapestry-UI.js';
@@ -34,6 +35,7 @@ export default class Workbench {
         this.inspector = new Inspector(this);
         this.terminal = new Terminal(this);
         this.musicEditor = new MusicEditorUI('view-audio');
+        this.testbenchUI = new EngineTestbenchUI('view-testbench');
     }
 
     async init() {
@@ -246,6 +248,7 @@ export default class Workbench {
             case 'library': LibraryUI.refresh(); break;
             case 'cards': CardsUI.render(); break;
             case 'audio': this.musicEditor.render(); break;
+            case 'testbench': this.testbenchUI.render(); break;
         }
     }
 
