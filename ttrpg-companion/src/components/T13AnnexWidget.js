@@ -32,12 +32,21 @@ export class T13AnnexWidget extends BaseElement {
         const timing = calculateAnnexRTandGRT(this.annexData, { boon: boonInfo.boon });
         const dieStr = defaultDiceForBoon(boonInfo.boon);
 
-        const nimbeds = proficiencies.filter(p => p.role === 'nimbed' || (typeof p.knot === 'number' && (p.knot & 256) !== 0));
-        const umbrals = proficiencies.filter(p => p.role === 'umbral' || (typeof p.knot === 'number' && (p.knot & 64) !== 0));
-        const nimbedProg = evaluateNimbedProgression(nimbeds.map(p => p.facet).filter(Boolean), umbrals.length);
-
-        const resolvedRoot = rootFacet || boonInfo.rootFacet || proficiencies.find(p => p.role === 'root' || (p.knot & 16))?.facet || null;
-        const resolvedChannel = channelFacet || boonInfo.channelFacet || proficiencies.find(p => p.role === 'channel' || (p.knot & 32))?.facet || resolvedRoot;
+        const nimbeds = proficiencies.filter(p => p.role === 'nimbed' || (!p.role && typeof p.knot === 'number' && (p.knot & 4096) !== 0));
+        const umbrals = proficiencies.filter(p => p.role === 'umbral' || (!p.role && typeof p.knot === 'number' && (p.knot & 2048) !== 0));
+        const resolvedRoot = rootFacet || boonInfo.rootFacet || proficiencies.find(p => p.role === 'root' || (!p.role && (p.knot & 16)))?.facet || null;
+        const resolvedChannel = channelFacet || boonInfo.channelFacet || proficiencies.find(p => p.role === 'channel' || (!p.role && (p.knot & 32)))?.facet || resolvedRoot;
+        const nimbedProg = evaluateNimbedProgression(
+            nimbeds.map(p => p.facet).filter(Boolean),
+            umbrals.length,
+            'Intrepid',
+            {
+                isSuperAnnex: String(type || '').startsWith('Super'),
+                rootFacet: resolvedRoot,
+                channelFacet: resolvedChannel,
+                umbralFacets: umbrals.map(p => p.facet).filter(Boolean)
+            }
+        );
 
         const style = SafeDOM.el('style', {}, `
             :host {
@@ -123,8 +132,8 @@ export class T13AnnexWidget extends BaseElement {
                     let knotClass = '';
                     if (p.role === 'root' || (p.knot & 16)) knotClass = 'knot-root';
                     else if (p.role === 'channel' || (p.knot & 32)) knotClass = 'knot-channel';
-                    else if (p.role === 'umbral' || (p.knot & 64)) knotClass = 'knot-umbral';
-                    else if (p.role === 'nimbed' || (p.knot & 256)) knotClass = 'knot-nimbed';
+                    else if (p.role === 'umbral' || (p.knot & 2048)) knotClass = 'knot-umbral';
+                    else if (p.role === 'nimbed' || (p.knot & 4096)) knotClass = 'knot-nimbed';
                     const suffix = p.facet ? ` (${p.facet})` : '';
                     return SafeDOM.el('div', { class: `prof-item ${knotClass}` }, SafeDOM.escape(`${p.name}${suffix}`));
                 }))

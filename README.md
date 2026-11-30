@@ -28,3 +28,4 @@ A comprehensive, procedurally-driven narrative engine and 3D Virtual Tabletop (V
 - [Referee's Guide](docs/guides/RefereesGuide.md)
 - [Author's Guide](docs/guides/AuthorsGuide.md)
 - [Developer's Guide](docs/guides/DevelopersGuide.md)
+- [Session Plugins & Gain System Guide](docs/guides/PluginsAndGainsGuide.md)

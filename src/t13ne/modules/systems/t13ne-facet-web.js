@@ -9,8 +9,8 @@ class FacetWeb {
         Object.assign(this, data);
     }
 
-    static getPairs() {
-        return [
+    static getPairs(customPairs = null) {
+        const defaultPairs = [
             { Yang: 0, Yin: 9 },   // Awe - Jeer
             { Yang: 2, Yin: 13 },  // Craft - Nature
             { Yang: 3, Yin: 22 },  // Dominion - Yonder
@@ -24,6 +24,23 @@ class FacetWeb {
             { Yang: 19, Yin: 17 }, // Trial - Rook
             { Yang: 23, Yin: 8 }   // Zeal - Inertia
         ];
+        if (!Array.isArray(customPairs) || customPairs.length === 0) {
+            return defaultPairs;
+        }
+        const resolveIdx = (val) => {
+            if (typeof val === 'number' && Number.isInteger(val)) return val;
+            if (typeof val === 'string') {
+                const byName = FacetWeb.getFacetIndex(val);
+                if (byName !== -1) return byName;
+                const parsed = parseInt(val, 10);
+                if (!Number.isNaN(parsed)) return parsed;
+            }
+            return -1;
+        };
+        const normalized = customPairs
+            .map(p => ({ Yang: resolveIdx(p?.Yang ?? p?.yang), Yin: resolveIdx(p?.Yin ?? p?.yin) }))
+            .filter(p => p.Yang >= 0 && p.Yin >= 0);
+        return normalized.length > 0 ? normalized : defaultPairs;
     }
 
     static getFacetIndex(name) {
@@ -36,14 +53,14 @@ class FacetWeb {
         return map[String(name).toLowerCase()] ?? -1;
     }
 
-    static buildStats(boons = [13], sways = [0]) {
-        const pairs = FacetWeb.getPairs();
+    static buildStats(boons = [13], sways = [0], customPairs = null) {
+        const pairs = FacetWeb.getPairs(customPairs);
         const stats = [];
 
         const boonArr = Array.isArray(boons) ? boons : [boons];
         const swayArr = Array.isArray(sways) ? sways : [sways];
 
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < pairs.length; i++) {
             const pair = pairs[i];
             let yangBoon = 13;
             let yinBoon = 13;

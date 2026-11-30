@@ -155,6 +155,31 @@ export const T13_RULE_DESCRIPTIONS = Object.freeze({
         label: 'Action Space Terrain & Reach',
         category: 'World & VTT',
         description: 'Use Open/Closed/Confined terrain zones, Size Reach, and VTT tactical modifiers.'
+    },
+    autoGains: {
+        label: 'Automatic Gain Event Reactor',
+        category: 'Gains & Economy',
+        description: 'Automatically evaluate Gain triggers from session events via in-session reactors.'
+    },
+    autoPersonaOrdealGains: {
+        label: 'Persona Ordeal Gain Triggers',
+        category: 'Gains & Economy',
+        description: 'Award Persona Ordeal Gain Chi when matching cards/actions occur in Ordeals.'
+    },
+    autoMechanicalIChingGains: {
+        label: 'Mechanical I-Ching Gain Triggers',
+        category: 'Gains & Economy',
+        description: 'Award deterministic I-Ching Hexagram and Changing Line Gains automatically.'
+    },
+    enforceMaxStoredChi: {
+        label: 'Chi Class Max Stored Chi Cap',
+        category: 'Gains & Economy',
+        description: 'Enforce Chi_Class Max_Stored_Chi limits when awarding Chi Gains.'
+    },
+    requireRefereeGainApproval: {
+        label: 'Referee Approval for Narrative Gain Claims',
+        category: 'Gains & Economy',
+        description: 'Require Referee approval for player-submitted narrative Gain claims (Geometry, Facade, subjective I-Ching).'
     }
 });
 
@@ -191,7 +216,11 @@ export const T13_RULE_PRESETS = Object.freeze({
         annexNimbedProgression: false,
         annexCritFumbleHooks: false,
         swayEconomy: false,
-        dramaCards: false
+        dramaCards: false,
+        autoGains: false,
+        autoPersonaOrdealGains: false,
+        autoMechanicalIChingGains: false,
+        enforceMaxStoredChi: false
     }),
     'lite-card': Object.freeze({
         preset: 'lite-card',
@@ -214,7 +243,11 @@ export const T13_RULE_PRESETS = Object.freeze({
         annexNimbedProgression: false,
         annexCritFumbleHooks: false,
         swayEconomy: false,
-        dramaCards: false
+        dramaCards: false,
+        autoGains: false,
+        autoPersonaOrdealGains: false,
+        autoMechanicalIChingGains: false,
+        enforceMaxStoredChi: false
     })
 });
 
@@ -249,6 +282,9 @@ export function createRuleSettings(presetOrOverrides = 'full') {
             next[key] = presetOrOverrides[key];
         }
     }
+    if (presetOrOverrides.facetConfig && typeof presetOrOverrides.facetConfig === 'object') {
+        next.facetConfig = presetOrOverrides.facetConfig;
+    }
     next.preset = detectPresetName(next);
     return next;
 }
@@ -274,6 +310,15 @@ export function mergeRuleSettings(current = null, patch = {}) {
         if (typeof overrides[key] === 'boolean') {
             next[key] = overrides[key];
         }
+    }
+    if (overrides.facetConfig !== undefined) {
+        if (overrides.facetConfig && typeof overrides.facetConfig === 'object') {
+            next.facetConfig = overrides.facetConfig;
+        } else {
+            delete next.facetConfig;
+        }
+    } else if (normalizedCurrent.facetConfig) {
+        next.facetConfig = normalizedCurrent.facetConfig;
     }
     next.preset = detectPresetName(next);
     return next;

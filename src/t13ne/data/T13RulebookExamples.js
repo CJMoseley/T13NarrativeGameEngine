@@ -68,9 +68,9 @@ export const RULEBOOK_DESCENDANTS = Object.freeze([
             proficiencies: [
                 { name: 'Knapping', facet: 'Craft', role: 'root', knot: 16, ProfInAnnex: 0 },
                 { name: 'Prehistoric Weapons', facet: 'Trial', role: 'channel', knot: 32, ProfInAnnex: 1 },
-                { name: 'Stave', facet: 'Quiet', role: 'extra', ProfInAnnex: 4 },
-                { name: 'Flint Tool', facet: 'Burden', role: 'umbral', knot: 64, ProfInAnnex: 6 },
-                { name: 'Leather Bindings', facet: 'Nature', role: 'umbral', knot: 64, ProfInAnnex: 8 }
+                { name: 'Stave', facet: 'Quiet', role: 'extra', ProfInAnnex: 5 },
+                { name: 'Flint Tool', facet: 'Burden', role: 'umbral', knot: 2048, ProfInAnnex: 3 },
+                { name: 'Leather Bindings', facet: 'Nature', role: 'umbral', knot: 2048, ProfInAnnex: 3 }
             ]
         },
         hitches: [
@@ -105,8 +105,8 @@ export const RULEBOOK_DESCENDANTS = Object.freeze([
             proficiencies: [
                 { name: 'Memory', facet: 'Orthodox', role: 'root', knot: 16, ProfInAnnex: 0 },
                 { name: 'Societies', facet: 'Dominion', role: 'channel', knot: 32, ProfInAnnex: 1 },
-                { name: 'Recall', facet: 'Key', role: 'umbral', knot: 64, ProfInAnnex: 2 },
-                { name: 'Addresses', facet: 'Yonder', role: 'nimbed', knot: 256, ProfInAnnex: 7 }
+                { name: 'Recall', facet: 'Key', role: 'umbral', knot: 2048, ProfInAnnex: 3 },
+                { name: 'Addresses', facet: 'Yonder', role: 'nimbed', knot: 4096, ProfInAnnex: 4 }
             ]
         },
         hitches: [],
@@ -139,9 +139,9 @@ export const RULEBOOK_DESCENDANTS = Object.freeze([
             proficiencies: [
                 { name: 'Time', facet: 'Inertia', role: 'root', knot: 16, ProfInAnnex: 0 },
                 { name: 'Spiritual', facet: 'Awe', role: 'channel', knot: 32, ProfInAnnex: 1 },
-                { name: 'Society', facet: 'Dominion', role: 'nimbed', knot: 256, ProfInAnnex: 3 },
-                { name: 'Fashion', facet: 'Awe', role: 'umbral', knot: 64, ProfInAnnex: 6 },
-                { name: 'Fate', facet: 'Wyrd', role: 'nimbed', knot: 256, ProfInAnnex: 7 }
+                { name: 'Society', facet: 'Dominion', role: 'nimbed', knot: 4096, ProfInAnnex: 4 },
+                { name: 'Fashion', facet: 'Awe', role: 'umbral', knot: 2048, ProfInAnnex: 3 },
+                { name: 'Fate', facet: 'Wyrd', role: 'nimbed', knot: 4096, ProfInAnnex: 4 }
             ]
         },
         hitches: [
@@ -191,7 +191,7 @@ export const RULEBOOK_DESCENDANTS = Object.freeze([
                 proficiencies: [
                     { name: 'Acceleration', facet: 'Zeal', role: 'root', knot: 16 },
                     { name: 'Momentum', facet: 'Inertia', role: 'channel', knot: 32 },
-                    { name: 'Precision Steering', facet: 'Craft', role: 'nimbed', knot: 256 }
+                    { name: 'Precision Steering', facet: 'Craft', role: 'nimbed', knot: 4096 }
                 ]
             }
         ],
@@ -229,7 +229,7 @@ export const RULEBOOK_DESCENDANTS = Object.freeze([
             proficiencies: [
                 { name: 'Blade Edge', facet: 'Trial', role: 'root', knot: 16 },
                 { name: 'Two-Handed Strike', facet: 'Zeal', role: 'channel', knot: 32 },
-                { name: 'Half-Swording', facet: 'Craft', role: 'umbral', knot: 64 }
+                { name: 'Half-Swording', facet: 'Craft', role: 'umbral', knot: 2048 }
             ]
         },
         hitches: [],
@@ -261,7 +261,7 @@ export const RULEBOOK_DESCENDANTS = Object.freeze([
             proficiencies: [
                 { name: 'Steadfast', facet: 'Inertia', role: 'root', knot: 16 },
                 { name: 'Emotional Ward', facet: 'Rook', role: 'channel', knot: 32 },
-                { name: 'Bravado', facet: 'Jeer', role: 'umbral', knot: 64 }
+                { name: 'Bravado', facet: 'Jeer', role: 'umbral', knot: 2048 }
             ]
         },
         hitches: [],
@@ -356,7 +356,7 @@ export const RULEBOOK_LOCATIONS = Object.freeze([
                 proficiencies: [
                     { name: 'Stonecraft', facet: 'Burden', role: 'root', knot: 16 },
                     { name: 'Battlements', facet: 'Rook', role: 'channel', knot: 32 },
-                    { name: 'Gloom', facet: 'Enigma', role: 'umbral', knot: 64 }
+                    { name: 'Gloom', facet: 'Enigma', role: 'umbral', knot: 2048 }
                 ]
             }
         ],
@@ -523,9 +523,9 @@ export const RULEBOOK_CHARACTERS = Object.freeze([
                 proficiencies: [
                     { name: 'Work', facet: 'Craft', role: 'root', knot: 16, ProfInAnnex: 0 },
                     { name: 'Hard', facet: 'Rook', role: 'channel', knot: 32, ProfInAnnex: 1 },
-                    { name: 'Progress', facet: 'Inertia', role: 'umbral', knot: 64, ProfInAnnex: 2 },
-                    { name: 'Deception', facet: 'Heresy', role: 'nimbed', knot: 256, ProfInAnnex: 9 },
-                    { name: 'Talking', facet: 'Yonder', role: 'umbral', knot: 64, ProfInAnnex: 8 }
+                    { name: 'Progress', facet: 'Inertia', role: 'umbral', knot: 2048, ProfInAnnex: 3 },
+                    { name: 'Deception', facet: 'Heresy', role: 'nimbed', knot: 4096, ProfInAnnex: 4 },
+                    { name: 'Talking', facet: 'Yonder', role: 'umbral', knot: 2048, ProfInAnnex: 3 }
                 ]
             },
             {
@@ -550,7 +550,7 @@ export const RULEBOOK_CHARACTERS = Object.freeze([
                 proficiencies: [
                     { name: 'People', facet: 'Dominion', role: 'root', knot: 16, ProfInAnnex: 0 },
                     { name: 'Communications', facet: 'Yonder', role: 'channel', knot: 32, ProfInAnnex: 1 },
-                    { name: 'Networks', facet: 'Dominion', role: 'nimbed', knot: 256, ProfInAnnex: 3 }
+                    { name: 'Networks', facet: 'Dominion', role: 'nimbed', knot: 4096, ProfInAnnex: 4 }
                 ]
             }
         ],
@@ -605,7 +605,7 @@ export const RULEBOOK_CHARACTERS = Object.freeze([
                 proficiencies: [
                     { name: 'Numerology', facet: 'Key', role: 'root', knot: 16 },
                     { name: 'Logic', facet: 'Orthodox', role: 'channel', knot: 32 },
-                    { name: 'Intuition', facet: 'Wyrd', role: 'nimbed', knot: 256 }
+                    { name: 'Intuition', facet: 'Wyrd', role: 'nimbed', knot: 4096 }
                 ]
             }
         ],
@@ -645,7 +645,7 @@ export const RULEBOOK_CHARACTERS = Object.freeze([
                 proficiencies: [
                     { name: 'Tracking', facet: 'Key', role: 'root', knot: 16 },
                     { name: 'Wilderness', facet: 'Nature', role: 'channel', knot: 32 },
-                    { name: 'Demonology', facet: 'Orthodox', role: 'nimbed', knot: 256 }
+                    { name: 'Demonology', facet: 'Orthodox', role: 'nimbed', knot: 4096 }
                 ]
             }
         ],
@@ -686,8 +686,8 @@ export const RULEBOOK_CHARACTERS = Object.freeze([
                 proficiencies: [
                     { name: 'Occultism', facet: 'Enigma', role: 'root', knot: 16 },
                     { name: 'Necromancy', facet: 'Miasma', role: 'channel', knot: 32 },
-                    { name: 'Hexes', facet: 'Wyrd', role: 'nimbed', knot: 256 },
-                    { name: 'Bonecraft', facet: 'Craft', role: 'umbral', knot: 64 }
+                    { name: 'Hexes', facet: 'Wyrd', role: 'nimbed', knot: 4096 },
+                    { name: 'Bonecraft', facet: 'Craft', role: 'umbral', knot: 2048 }
                 ]
             }
         ],
@@ -762,7 +762,7 @@ export const RULEBOOK_CHARACTERS = Object.freeze([
                 proficiencies: [
                     { name: 'Swamp Stealth', facet: 'Nature', role: 'root', knot: 16 },
                     { name: 'Mauling', facet: 'Fury', role: 'channel', knot: 32 },
-                    { name: 'Musk Cloud', facet: 'Miasma', role: 'nimbed', knot: 256 }
+                    { name: 'Musk Cloud', facet: 'Miasma', role: 'nimbed', knot: 4096 }
                 ]
             }
         ],

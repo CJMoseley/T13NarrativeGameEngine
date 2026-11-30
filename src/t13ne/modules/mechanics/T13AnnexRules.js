@@ -9,6 +9,18 @@
 import T13Boons from './t13ne-boon.js';
 import { getFacetMeta } from './T13TestRules.js';
 
+export const ANNEX_TIE_MASKS = Object.freeze({
+    ROOT: 1 << 4,    // 16
+    CHANNEL: 1 << 5, // 32
+    VALUE: 1 << 6,   // 64
+    BOON: 1 << 7,    // 128
+    BANE: 1 << 8,    // 256
+    GNARL: 1 << 9,   // 512
+    TANGLE: 1 << 10, // 1024
+    UMBRAL: 1 << 11, // 2048
+    NIMBED: 1 << 12  // 4096
+});
+
 export const ANNEX_BASE_CHI = Object.freeze({
     Proficiency: 1,
     Skill: 2,
@@ -135,12 +147,13 @@ function getEffectiveFacetValue(charBoons, facetName, { scale = 0, monsterFacets
     return baseVal;
 }
 
-function extractAnnexRoleFacets(annex = {}) {
+export function extractAnnexRoleFacets(annex = {}) {
     const profs = Array.isArray(annex.proficiencies) ? annex.proficiencies
         : (Array.isArray(annex.Profs) ? annex.Profs : []);
 
     let rootFacet = annex.rootFacet || annex.RootFacet || null;
     let channelFacet = annex.channelFacet || annex.ChannelFacet || null;
+    let tangleFacet = annex.tangleFacet || annex.TangleFacet || annex.tangle || null;
     const umbralFacets = Array.isArray(annex.umbralFacets) ? [...annex.umbralFacets] : [];
     const nimbedFacets = Array.isArray(annex.nimbedFacets) ? [...annex.nimbedFacets] : [];
 
@@ -148,19 +161,52 @@ function extractAnnexRoleFacets(annex = {}) {
         const facet = p?.facet || p?.Facet || p?.tags?.facets?.[0] || p?.Tags?.Facets?.[0] || null;
         if (!facet) continue;
         const knot = typeof p?.knot === 'number' ? p.knot : 0;
-        if ((p.role === 'root' || (knot & 16) !== 0 || p.ProfInAnnex === 0) && !rootFacet) {
-            rootFacet = facet;
-        } else if ((p.role === 'channel' || (knot & 32) !== 0 || p.ProfInAnnex === 1) && !channelFacet) {
-            channelFacet = facet;
-        } else if (p.role === 'umbral' || (knot & 64) !== 0 || p.ProfInAnnex === 2 || p.ProfInAnnex === 6 || p.ProfInAnnex === 8) {
+        const role = typeof p?.role === 'string' ? p.role.toLowerCase() : '';
+        const pia = p?.ProfInAnnex;
+
+        if (!tangleFacet && (role === 'tangle' || (knot & ANNEX_TIE_MASKS.TANGLE) !== 0 || p?.Tangle === 1 || p?.Tangle === true || pia === 2)) {
+            tangleFacet = facet;
+        }
+
+        if (role === 'root') {
+            if (!rootFacet) rootFacet = facet;
+        } else if (role === 'channel') {
+            if (!channelFacet) channelFacet = facet;
+        } else if (role === 'umbral') {
             umbralFacets.push(facet);
-        } else if (p.role === 'nimbed' || (knot & 256) !== 0 || p.ProfInAnnex === 3 || p.ProfInAnnex === 7 || p.ProfInAnnex === 9) {
+        } else if (role === 'nimbed') {
             nimbedFacets.push(facet);
+        } else if (role === 'tangle') {
+            // Tangle role recorded above; fallback Root/Channel assignment handled below if missing.
+        } else if (!role) {
+            if ((knot & ANNEX_TIE_MASKS.ROOT) !== 0) {
+                if (!rootFacet) rootFacet = facet;
+            } else if ((knot & ANNEX_TIE_MASKS.CHANNEL) !== 0) {
+                if (!channelFacet) channelFacet = facet;
+            } else if ((knot & ANNEX_TIE_MASKS.UMBRAL) !== 0) {
+                umbralFacets.push(facet);
+            } else if ((knot & ANNEX_TIE_MASKS.NIMBED) !== 0) {
+                nimbedFacets.push(facet);
+            } else if (pia === 0) {
+                if (!rootFacet) rootFacet = facet;
+            } else if (pia === 1) {
+                if (!channelFacet) channelFacet = facet;
+            } else if (pia === 3) {
+                umbralFacets.push(facet);
+            } else if (pia === 4) {
+                nimbedFacets.push(facet);
+            }
         }
     }
 
+    // Per canonical PHP createProfAnnex (class-t13-ne-annexes.php:1375-1418):
+    // a Tangle (ProfInAnnex 2) fills in for a missing Root or Channel; otherwise Root serves as default Tangle.
+    if (tangleFacet && !rootFacet) rootFacet = tangleFacet;
+    else if (tangleFacet && !channelFacet) channelFacet = tangleFacet;
     if (!rootFacet && annex.facet) rootFacet = annex.facet;
-    return { rootFacet, channelFacet, umbralFacets, nimbedFacets, profs };
+    if (!tangleFacet && rootFacet) tangleFacet = rootFacet;
+
+    return { rootFacet, channelFacet, tangleFacet, umbralFacets, nimbedFacets, profs };
 }
 
 /**
@@ -202,7 +248,6 @@ export function calculateAnnexBoon(annex = {}, charBoons = {}, { scale = 0, mons
             const fallbackBoon = Number(annex.boon);
             totalValue = Number(T13Boons.getBoonValue(fallbackBoon)) || 0;
         }
-        const boon = totalValue > 0 ? T13Boons.addBoons(totalValue > 0 ? Math.max(1, getBoonForValue(totalValue)) : 0) : 0;
         const resolvedBoon = getBoonForValue(totalValue);
         return {
             type: 'Personality',
@@ -280,7 +325,8 @@ export function calculateAnnexChiCost(annex = {}, { boon = null, charBoons = {},
     const profCount = Math.max(0, (profs.length > 0 ? profs.length - 1 : 0));
     const proficiencyCost = profCount * 2;
     const nimbedCost = nimbedFacets.reduce((sum, f) => sum + resolveFacetBoonValue(charBoons, f, { scale }), 0);
-    const umbralDiscount = umbralFacets.reduce((sum, f) => sum + resolveFacetBoonValue(charBoons, f, { scale }), 0);
+    // Umbral Boon for costs ignores Scale per canonical PHP costicator() and docs/rules/Annexes.md:331
+    const umbralDiscount = umbralFacets.reduce((sum, f) => sum + resolveFacetBoonValue(charBoons, f, { scale: 0 }), 0);
     const totalChiCost = Math.max(1, baseCost + resolvedBoon + proficiencyCost + nimbedCost - umbralDiscount);
 
     return {
@@ -298,14 +344,29 @@ export function calculateAnnexChiCost(annex = {}, { boon = null, charBoons = {},
  * Evaluates Nimbed stacking progression and Game Type caps per docs/rules/Annexes.md:
  * 1st same Facet = Nimbed trick, 2nd = Edge, 3rd = Glow, 4th+ = +1 Automatic Success Level each.
  */
-export function evaluateNimbedProgression(nimbeds = [], umbralCount = 0, gameType = 'Intrepid') {
+export function evaluateNimbedProgression(nimbeds = [], umbralCount = 0, gameType = 'Intrepid', options = {}) {
     const list = Array.isArray(nimbeds) ? nimbeds : [];
+    const {
+        isSuperAnnex = false,
+        rootFacet = null,
+        channelFacet = null,
+        umbralFacets = []
+    } = options || {};
     const countsByFacet = new Map();
     for (const entry of list) {
         const raw = typeof entry === 'string' ? entry : (entry?.facet || entry?.Facet);
         if (!raw) continue;
         const name = getFacetMeta(raw)?.FacetName || String(raw);
         countsByFacet.set(name, (countsByFacet.get(name) || 0) + 1);
+    }
+
+    if (isSuperAnnex) {
+        const autoEntries = [rootFacet, channelFacet, ...(Array.isArray(umbralFacets) ? umbralFacets : [])];
+        for (const raw of autoEntries) {
+            if (!raw) continue;
+            const name = getFacetMeta(raw)?.FacetName || String(raw);
+            countsByFacet.set(name, (countsByFacet.get(name) || 0) + 3);
+        }
     }
 
     const grants = [];
@@ -328,6 +389,7 @@ export function evaluateNimbedProgression(nimbeds = [], umbralCount = 0, gameTyp
 
     return {
         gameType,
+        superAnnex: Boolean(isSuperAnnex),
         umbralCount,
         totalNimbeds: list.length,
         maxNimbeds,
@@ -547,12 +609,14 @@ export function normalizeLocationData(raw = {}) {
 }
 
 export default {
+    ANNEX_TIE_MASKS,
     ANNEX_BASE_CHI,
     ANNEX_GRT_BONUS,
     DESCENDANT_LOCATION_TIERS,
     DESCENDANT_BASE_CHI,
     DESCENDANT_SIZE_TABLE,
     VALID_TERRAIN_TYPES,
+    extractAnnexRoleFacets,
     calculateAnnexBoon,
     calculateAnnexChiCost,
     evaluateNimbedProgression,

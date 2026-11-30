@@ -5,11 +5,13 @@ import T13Boons from '../src/t13ne/modules/mechanics/t13ne-boon.js';
 import {
     FACET_CATALOG,
     doesCardMatchFacetSpec,
+    evaluateFacetAlignment,
     getFacetCriticalFumble,
     hasEndingDoubles,
     resolveActiveFacetForTest,
     resolveCardDrawTest,
     resolveDiceTest,
+    resolveFacetRelations,
     resolveValueTest
 } from '../src/t13ne/modules/mechanics/T13TestRules.js';
 import {
@@ -20,15 +22,19 @@ import {
     mergeRuleSettings
 } from '../src/t13ne/modules/mechanics/T13RuleSettings.js';
 import {
+    ANNEX_TIE_MASKS,
     calculateAnnexBoon,
     calculateAnnexChiCost,
     calculateAnnexRTandGRT,
     calculateDescendantCost,
     calculateSizeShift,
     evaluateNimbedProgression,
+    extractAnnexRoleFacets,
     lookupLocationSizeLabel,
     validatePatternSubAnnexes
 } from '../src/t13ne/modules/mechanics/T13AnnexRules.js';
+import FacetWeb from '../src/t13ne/modules/systems/t13ne-facet-web.js';
+import T13NE_Facets from '../src/t13ne/modules/mechanics/t13ne-facets.js';
 import {
     calculateHitchCompensation,
     classifyDescendantHitchTier,
@@ -361,7 +367,7 @@ test('Annex rules calculate Boon, Super-Annex, Chi Cost, Nimbed progression, Pat
         type: 'Super-Annex',
         proficiencies: [
             ...lockpick.proficiencies,
-            { name: 'Silent', facet: 'Quiet', role: 'umbral', knot: 64 }
+            { name: 'Silent', facet: 'Quiet', role: 'umbral', knot: 2048 }
         ]
     };
     const superBoon = calculateAnnexBoon(superLockpick, { Craft: 13, Key: 16, Quiet: 13 });
@@ -536,4 +542,249 @@ test('T13Location inherits Descendant, SizeAnnex sets boon = size, and SuperKnot
     const mods = await castle.getSizeModifiers();
     assert.equal(mods.reach, 15);
     assert.equal(mods.reactionTime, 7);
+});
+
+test('Canonical TIE bitmasks, PHP ProfInAnnex, unscaled Umbral Chi discount, and Super-Annex Nimbeds', () => {
+    // profInAnnex.json combined TIE bitmasks: Annex_Root=81 (1|16|64), Annex_Channel=97 (1|32|64),
+    // Tangle=1025 (1|1024), Umbral=2113 (1|64|2048), Nimbed=4097 (1|4096).
+    const tieAnnex = {
+        name: 'Canonical TIE Test',
+        type: 'Talent',
+        proficiencies: [
+            { name: 'Root Prof', facet: 'Craft', knot: 81 },
+            { name: 'Channel Prof', facet: 'Key', knot: 97 },
+            { name: 'Tangle Prof', facet: 'Gossamer', knot: 1025 },
+            { name: 'Umbral Prof', facet: 'Quiet', knot: 2113 },
+            { name: 'Nimbed Prof', facet: 'Key', knot: 4097 }
+        ]
+    };
+    const extracted = extractAnnexRoleFacets(tieAnnex);
+    assert.equal(extracted.rootFacet, 'Craft');
+    assert.equal(extracted.channelFacet, 'Key');
+    assert.equal(extracted.tangleFacet, 'Gossamer');
+    assert.deepEqual(extracted.umbralFacets, ['Quiet']);
+    assert.deepEqual(extracted.nimbedFacets, ['Key']);
+    assert.equal(ANNEX_TIE_MASKS.TANGLE, 1024);
+    assert.equal(ANNEX_TIE_MASKS.UMBRAL, 2048);
+    assert.equal(ANNEX_TIE_MASKS.NIMBED, 4096);
+
+    // Dice Test hooks recognize canonical TIE.NIMBED (4096) & TIE.TANGLE (1024) without role strings
+    const hookTest = resolveDiceTest({
+        facet: 'Craft',
+        boon: 10, // 1d6
+        proficiencies: 1,
+        difficulty: 2,
+        annex: {
+            proficiencies: [
+                { name: 'Tangle Prof', facet: 'Gossamer', knot: 1024 },
+                { name: 'Nimbed Prof', facet: 'Key', knot: 4096 }
+            ]
+        },
+        rngInt: seqRng([6])
+    });
+    assert.equal(hookTest.critical?.source, 'annex-key-nimbed');
+
+    // Canonical PHP Nerves of Steel (class-t13-ne-annexes.php:28-35):
+    // ProfInAnnex 2 (Nature, Tangle fills missing Root), 1 (Awe Channel), 3 (Awe Umbral x2), 4 (Rook Nimbed)
+    const nervesOfSteel = {
+        name: 'Nerves of Steel',
+        type: 'Talent',
+        Profs: [
+            { Facet: 'Nature', Prof: 'Nerves', ProfInAnnex: 2, Tangle: 1 },
+            { Facet: 'Awe', Prof: 'Cool', ProfInAnnex: 1, Tangle: 0 },
+            { Facet: 'Awe', Prof: 'Willpower', ProfInAnnex: 3, Tangle: 0 },
+            { Facet: 'Awe', Prof: 'Bravery', ProfInAnnex: 3, Tangle: 0 },
+            { Facet: 'Rook', Prof: 'Resistance', ProfInAnnex: 4, Tangle: 0 }
+        ]
+    };
+    const nervesRoles = extractAnnexRoleFacets(nervesOfSteel);
+    assert.equal(nervesRoles.rootFacet, 'Nature');
+    assert.equal(nervesRoles.channelFacet, 'Awe');
+    assert.equal(nervesRoles.tangleFacet, 'Nature');
+    assert.deepEqual(nervesRoles.umbralFacets, ['Awe', 'Awe']);
+    assert.deepEqual(nervesRoles.nimbedFacets, ['Rook']);
+
+    // Umbral Boon cost ignores Scale while Nimbed Boon cost includes Scale
+    const scaledCost = calculateAnnexChiCost({
+        type: 'Talent',
+        proficiencies: [
+            { name: 'Root', facet: 'Craft', role: 'root', knot: 16 },
+            { name: 'Channel', facet: 'Key', role: 'channel', knot: 32 },
+            { name: 'Umbral', facet: 'Quiet', role: 'umbral', knot: 2048 },
+            { name: 'Nimbed', facet: 'Trial', role: 'nimbed', knot: 4096 }
+        ]
+    }, { charBoons: { Craft: 13, Key: 13, Quiet: 13, Trial: 13 }, scale: 5 });
+    assert.equal(scaledCost.umbralDiscount, 13);
+    assert.equal(scaledCost.nimbedCost, 18);
+
+    // Super-Annex grants 3 automatic Nimbeds (Nimbed + Edge + Glow) for Root, Channel, and Umbrals
+    const superProg = evaluateNimbedProgression([], 1, 'Bold', {
+        isSuperAnnex: true,
+        rootFacet: 'Craft',
+        channelFacet: 'Key',
+        umbralFacets: ['Quiet']
+    });
+    assert.equal(superProg.superAnnex, true);
+    for (const fName of ['Craft', 'Key', 'Quiet']) {
+        const g = superProg.grants.find(item => item.facet === fName);
+        assert.equal(g.count, 3);
+        assert.equal(g.hasNimbed, true);
+        assert.equal(g.hasEdge, true);
+        assert.equal(g.hasGlow, true);
+    }
+});
+
+test('Configurable Anti-Facet pairings and Yin/Yang polarities work across FacetWeb, Tests, Facets, and Session', async () => {
+    // docs/rules/Facet-Folio.md example: Gossamer opposed to Orthodox, Heresy opposed to Burden; Wyrd Yang vs Jeer Yin
+    const customPairs = [
+        { Yang: 'Gossamer', Yin: 'Orthodox' },
+        { Yang: 'Heresy', Yin: 'Burden' },
+        { Yang: 'Wyrd', Yin: 'Jeer' },
+        { Yang: 'Liberty', Yin: 'Awe' }
+    ];
+    const resolvedPairs = FacetWeb.getPairs(customPairs);
+    assert.equal(resolvedPairs.length, 4);
+    const customStats = FacetWeb.buildStats([16, 14, 15, 13], [0], customPairs);
+    const web = new FacetWeb({ Stats: customStats });
+    assert.equal(web.getFacetTao('Wyrd'), 'Yang');
+    assert.equal(web.getFacetTao('Awe'), 'Yin');
+    assert.equal(web.getFacetBoon('Orthodox').Boon, 10);
+
+    const facetConfig = { pairs: customPairs };
+    const wyrdRel = resolveFacetRelations('Wyrd', facetConfig);
+    assert.equal(wyrdRel.Yang, true);
+    assert.equal(wyrdRel.AntiFacet, 9); // Jeer
+
+    const alignAnti = evaluateFacetAlignment('Wyrd', 'Jeer', { facetConfig });
+    assert.equal(alignAnti.isAntiFacet, true);
+    assert.equal(alignAnti.failureLevels, 3);
+
+    const diceCustom = resolveDiceTest({
+        facet: 'Gossamer',
+        trumpFacet: 'Orthodox',
+        boon: 13,
+        difficulty: 2,
+        facetConfig,
+        rngInt: seqRng([5])
+    });
+    assert.equal(diceCustom.alignment.isAntiFacet, true);
+    assert.equal(diceCustom.alignment.failureLevels, 3);
+
+    const cardCustom = resolveCardDrawTest({
+        facet: 'Heresy',
+        trumpFacet: 'Heresy',
+        boon: 13,
+        card: { name: '5 of Clubs', suit: 'Clubs', pips: 5 }, // Burden is Clubs, now Anti-Facet of Heresy
+        difficulty: 10,
+        facetConfig
+    });
+    assert.ok(cardCustom.details.some(d => d.includes('Burden')));
+
+    const valCustom = resolveValueTest({
+        facet: 'Wyrd',
+        opposedFacet: 'Jeer',
+        actorValue: 66,
+        opponentValue: 50,
+        facetConfig
+    });
+    assert.equal(valCustom.failureLevels, 0); // Now opposed Anti-Facets -> no misfit penalty
+
+    const antiOfGossamer = await T13NE_Facets.getAntiFacet('Gossamer', facetConfig);
+    assert.equal(antiOfGossamer.FacetName, 'Orthodox');
+    assert.equal(await T13NE_Facets.getTao('Wyrd', null, facetConfig), 'Yang');
+
+    const session = new T13Session({ sessionId: 'custom-facets-1', seed: 'cf-seed' });
+    const cfgRes = session.dispatch({
+        id: 'cfg-1',
+        sessionId: 'custom-facets-1',
+        actorId: 'referee',
+        type: 'Session:ConfigureRules',
+        payload: { preset: 'full', facetConfig }
+    });
+    assert.equal(cfgRes.ok, true);
+    const testRes = session.dispatch({
+        id: 'tp-1',
+        sessionId: 'custom-facets-1',
+        actorId: 'referee',
+        type: 'Test:Perform',
+        payload: {
+            testType: 'Dice',
+            facet: 'Gossamer',
+            trumpFacet: 'Orthodox',
+            boon: 13,
+            difficulty: 2
+        }
+    });
+    assert.equal(testRes.ok, true);
+    assert.equal(testRes.result.alignment.isAntiFacet, true);
+    assert.equal(testRes.result.alignment.failureLevels, 3);
+});
+
+test('Aligned extended Gnarl handlers and Hitch:Resolve entity grants', () => {
+    const inertia1 = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Inertia'), { bane: 10, marks: 3, ruins: 1, gnarlCount: 1 });
+    assert.deepEqual(inertia1, { kind: 'rt-grt-delay', proficiencyId: null, rtDelta: 3, grtDelta: 0, blackoutDurationSway: 0 });
+    const inertia3 = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Inertia'), { bane: 10, marks: 3, ruins: 1, gnarlCount: 3 });
+    assert.deepEqual(inertia3, { kind: 'rt-grt-delay', proficiencyId: null, rtDelta: 3, grtDelta: 1, blackoutDurationSway: 10 });
+
+    const aweEff = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Awe'), { bane: 10, marks: 3, ruins: 1, gnarlCount: 2 });
+    assert.equal(aweEff.cards, 2);
+    assert.equal(aweEff.pips, 5);
+
+    const quietEff = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Quiet'), { bane: 10, marks: 3, ruins: 1 });
+    assert.equal(quietEff.negatedSuccessLevels, 3);
+    assert.equal(quietEff.everySecondSL, true);
+    assert.equal(quietEff.leftoverConvertedTo, 'Unheard');
+
+    const rookEff = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Rook'), { bane: 10, marks: 3, ruins: 1 });
+    assert.equal(rookEff.blockedProficiencies, 3);
+
+    const domEff = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Dominion'), { bane: 10, marks: 3, ruins: 1 });
+    assert.equal(domEff.maxRangeScore, 42);
+    assert.equal(domEff.maxCardPips, 13);
+    assert.equal(domEff.maxCards, 3);
+
+    const heresyEff = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Heresy'), { bane: 10, marks: 3, ruins: 1 });
+    assert.equal(heresyEff.removeLetters, 10);
+    assert.equal(heresyEff.alterWords, 3);
+    assert.equal(heresyEff.addWords, 1);
+
+    const zealEff = resolveFacetGnarlSync(FACET_CATALOG.find(f => f.FacetName === 'Zeal'), { bane: 10, marks: 3, ruins: 1 });
+    assert.equal(zealEff.opposingAnnexCount, 3);
+    assert.equal(zealEff.nimbedsPerAnnex, 1);
+    assert.equal(zealEff.nimbedBoon, 10);
+
+    // Session Hitch:Evaluate groups duplicate Gnarl facets and Hitch:Resolve persists Edge/Persona/Core/Monster grants
+    const session = new T13Session({ sessionId: 'hitch-resolve-1', seed: 'hr-seed' });
+    seedRulebookExamplesIntoSession(session, { actorId: 'referee' });
+
+    const evalInertia = session.dispatch({
+        id: 'he-1',
+        sessionId: 'hitch-resolve-1',
+        actorId: 'referee',
+        type: 'Hitch:Evaluate',
+        payload: {
+            characterId: 'char_desi',
+            hitchId: 'hitch_inertia_test',
+            facet: 'Inertia',
+            bane: 14,
+            triggered: true,
+            gnarlFacets: ['Inertia', 'Inertia']
+        }
+    });
+    assert.equal(evalInertia.ok, true);
+    assert.equal(evalInertia.result.effects.length, 1);
+    assert.equal(evalInertia.result.effects[0].grtDelta, 1);
+
+    const resEdge = session.dispatch({
+        id: 'hres-edge',
+        sessionId: 'hitch-resolve-1',
+        actorId: 'referee',
+        type: 'Hitch:Resolve',
+        payload: { characterId: 'char_desi', hitchId: 'hitch_inertia_test', resolvedAs: 'Edge' }
+    });
+    assert.equal(resEdge.ok, true);
+    assert.equal(resEdge.result.granted.kind, 'Edge');
+    const desiAfter = session.getProjection().characters.char_desi;
+    assert.ok(desiAfter.edges.some(e => e.sourceHitchId === 'hitch_inertia_test'));
+    assert.ok(desiAfter.resolvedHitches.some(r => r.sourceHitchId === 'hitch_inertia_test'));
 });

@@ -140,194 +140,212 @@ export const coreFacetRuleRegistry = createCoreFacetRuleRegistry();
 
 const EXTRA_GNARL_SPECS = Object.freeze({
     Inertia: {
-        inputs: ['proficiencyId', 'bane', 'marks', 'ruins'],
-        dependencies: ['RT', 'GRT'],
-        handler: ({ context }) => ({
-            kind: 'rt-grt-delay',
-            proficiencyId: context.proficiencyId ?? null,
-            rtDelta: context.marks ?? 1,
-            grtDelta: 1,
-            blackoutDurationChi: context.bane ?? 1
-        })
+        inputs: ['proficiencyId', 'bane', 'marks', 'ruins', 'gnarlCount'],
+        dependencies: ['RT', 'GRT', 'Extend Duration'],
+        handler: ({ context }) => {
+            const count = Math.max(1, context.gnarlCount ?? 1);
+            return {
+                kind: 'rt-grt-delay',
+                proficiencyId: context.proficiencyId ?? null,
+                rtDelta: context.marks ?? 1,
+                grtDelta: count >= 2 ? (context.ruins ?? 1) : 0,
+                blackoutDurationSway: count >= 3 ? (context.bane ?? 1) : 0
+            };
+        }
     },
     Yonder: {
-        inputs: ['proficiencyId', 'bane', 'marks'],
-        dependencies: ['Position', 'Size'],
+        inputs: ['proficiencyId', 'bane'],
+        dependencies: ['Movement', 'Size', 'Potency'],
         handler: ({ context }) => ({
             kind: 'displacement',
             proficiencyId: context.proficiencyId ?? null,
-            distanceMetres: context.marks ?? 1,
-            sizePenalty: 1,
-            bane: context.bane ?? 1
+            movementScore: context.bane ?? 1,
+            orSizeShift: true,
+            scalesByPotency: true
         })
     },
     Key: {
-        inputs: ['proficiencyId', 'marks'],
-        dependencies: ['Stealth', 'Reveal'],
+        inputs: ['proficiencyId', 'bane', 'marks'],
+        dependencies: ['Group Size', 'Location Size', 'Difficulty'],
         handler: ({ context }) => ({
             kind: 'exposed',
             proficiencyId: context.proficiencyId ?? null,
-            stealthPenalty: context.marks ?? 1,
-            revealHidden: true
+            hideGroupOrLocationSway: context.bane ?? 1,
+            hideDifficultyScore: context.bane ?? 1,
+            hideDifficultyPips: context.marks ?? 1
         })
     },
     Rook: {
-        inputs: ['proficiencyId', 'marks', 'ruins'],
-        dependencies: ['Proficiencies', 'ActionSpace'],
+        inputs: ['proficiencyId', 'marks'],
+        dependencies: ['Proficiencies'],
         handler: ({ context }) => ({
             kind: 'blockage',
             proficiencyId: context.proficiencyId ?? null,
-            blockedProficiencies: Math.max(1, context.ruins ?? 1),
-            difficultyScore: context.marks ?? 1
+            blockedProficiencies: context.marks ?? 1
         })
     },
     Dominion: {
         inputs: ['proficiencyId', 'bane', 'marks', 'ruins'],
-        dependencies: ['Pips', 'Range'],
+        dependencies: ['Score', 'Pips', 'Ordeal Cards'],
         handler: ({ context }) => ({
             kind: 'limit',
             proficiencyId: context.proficiencyId ?? null,
-            maxScore: context.marks ?? 1,
-            maxCards: Math.max(1, context.ruins ?? 1),
-            bane: context.bane ?? 1
+            maxRangeScore: Math.max(0, 52 - (context.bane ?? 1)),
+            maxCardPips: Math.max(0, 16 - (context.marks ?? 1)),
+            maxCards: Math.max(0, 4 - (context.ruins ?? 1))
         })
     },
     Sin: {
         inputs: ['proficiencyId', 'bane', 'ruins'],
-        dependencies: ['Wounds', 'Attack'],
+        dependencies: ['Wounds', 'Attack', 'Stakes'],
         handler: ({ context }) => ({
             kind: 'harm-attack',
             proficiencyId: context.proficiencyId ?? null,
             attackCards: Math.max(1, context.ruins ?? 1),
+            soakable: true,
+            stakes: 'current',
             bane: context.bane ?? 1
         })
     },
     Awe: {
-        inputs: ['proficiencyId', 'ruins', 'marks'],
-        dependencies: ['Emotional Attack'],
+        inputs: ['proficiencyId', 'bane', 'gnarlCount'],
+        dependencies: ['Psych Attack', 'Emotions', 'Stakes'],
         handler: ({ context }) => ({
             kind: 'psych-emotion',
             suit: 'Diamonds',
             proficiencyId: context.proficiencyId ?? null,
-            effectCards: Math.max(1, context.ruins ?? 1),
-            pips: context.marks ?? 1
+            cards: Math.max(1, context.gnarlCount ?? 1),
+            pips: (context.bane ?? 1) / 2,
+            stakes: 'current'
         })
     },
     Jeer: {
-        inputs: ['proficiencyId', 'ruins', 'marks'],
-        dependencies: ['Emotional Attack'],
+        inputs: ['proficiencyId', 'marks', 'gnarlCount'],
+        dependencies: ['Psych Attack', 'Emotions', 'Stakes'],
         handler: ({ context }) => ({
             kind: 'psych-emotion',
             suit: 'Clubs',
             proficiencyId: context.proficiencyId ?? null,
-            effectCards: Math.max(1, context.ruins ?? 1),
-            pips: context.marks ?? 1
+            cards: Math.max(1, context.gnarlCount ?? 1),
+            bonusPips: context.marks ?? 1,
+            target: 'observers',
+            stakes: 'current'
         })
     },
     Quiet: {
-        inputs: ['proficiencyId', 'ruins'],
-        dependencies: ['Success Levels'],
+        inputs: ['proficiencyId', 'marks'],
+        dependencies: ['Success Levels', 'Unheard Successes'],
         handler: ({ context }) => ({
             kind: 'suppression',
             proficiencyId: context.proficiencyId ?? null,
-            negatedSuccessLevels: Math.max(1, context.ruins ?? 1)
+            negatedSuccessLevels: context.marks ?? 1,
+            everySecondSL: true,
+            leftoverConvertedTo: 'Unheard'
         })
     },
     Phoenix: {
-        inputs: ['proficiencyId', 'marks', 'bane'],
-        dependencies: ['Boon Reduction'],
+        inputs: ['proficiencyId', 'marks', 'ruins'],
+        dependencies: ['Boon Reduction', 'Anti-Facet Link'],
         handler: ({ context }) => ({
             kind: 'burning-drain',
             proficiencyId: context.proficiencyId ?? null,
-            boonDelta: -(context.marks ?? 1),
-            durationChi: context.bane ?? 1
+            totalBoonLoss: context.marks ?? 1,
+            maxPerAnnexLoss: context.ruins ?? 1,
+            characterFacetBoonLoss: context.ruins ?? 1,
+            unlinksAffectedFacets: true
         })
     },
     Fury: {
         inputs: ['proficiencyId', 'ruins'],
-        dependencies: ['Ordeal Action', 'Attack'],
+        dependencies: ['Annex Activation', 'RT'],
         handler: ({ context }) => ({
             kind: 'berserk',
             proficiencyId: context.proficiencyId ?? null,
-            extraAttackCards: Math.max(1, context.ruins ?? 1),
-            defensePenaltyCards: 1
+            activatesStrongestReadyAnnex: true,
+            overrideAnnexRT: context.ruins ?? 1,
+            randomTargetInLocation: true
         })
     },
     Virtue: {
-        inputs: ['proficiencyId', 'bane'],
-        dependencies: ['Ordeal Action'],
+        inputs: ['proficiencyId', 'marks', 'ruins'],
+        dependencies: ['Ordeal Prepare'],
         handler: ({ context }) => ({
             kind: 'prudence-prepare',
             proficiencyId: context.proficiencyId ?? null,
-            requiredPrepareActions: 1,
-            difficulty: context.bane ?? 1
+            totalPrepareCards: context.marks ?? 1,
+            preparePerActionCards: context.ruins ?? 1
         })
     },
     Trial: {
-        inputs: ['proficiencyId', 'bane'],
-        dependencies: ['Tests'],
+        inputs: ['proficiencyId', 'marks'],
+        dependencies: ['Tests', 'Potency'],
         handler: ({ context }) => ({
             kind: 'forced-test',
             proficiencyId: context.proficiencyId ?? null,
-            difficulty: context.bane ?? 1
+            difficultyMarks: context.marks ?? 1,
+            scalesByPotency: true
         })
     },
     Nature: {
-        inputs: ['proficiencyId', 'bane'],
-        dependencies: ['Tests', 'Behavior'],
+        inputs: ['proficiencyId', 'bane', 'marks'],
+        dependencies: ['Action', 'Score', 'Pips'],
         handler: ({ context }) => ({
-            kind: 'instinct-compulsion',
+            kind: 'instinct-action',
             proficiencyId: context.proficiencyId ?? null,
-            resistDifficulty: context.bane ?? 1
+            score: context.bane ?? 1,
+            pips: context.marks ?? 1
         })
     },
     Enigma: {
-        inputs: ['proficiencyId', 'marks'],
-        dependencies: ['Tests', 'Umbral'],
+        inputs: ['proficiencyId', 'bane', 'gnarlCount'],
+        dependencies: ['Umbral'],
         handler: ({ context }) => ({
-            kind: 'umbral-shadows',
+            kind: 'shadow-umbral',
             proficiencyId: context.proficiencyId ?? null,
-            perceptionPenalty: context.marks ?? 1,
-            suppressQuestionsSL: 1
+            umbralBoon: context.bane ?? 1,
+            count: Math.max(1, context.gnarlCount ?? 1)
         })
     },
     Gossamer: {
-        inputs: ['proficiencyId', 'marks'],
-        dependencies: ['Fumbles', 'Movement'],
+        inputs: ['proficiencyId', 'ruins'],
+        dependencies: ['Tangle', 'Umbral'],
         handler: ({ context }) => ({
             kind: 'tangling',
             proficiencyId: context.proficiencyId ?? null,
-            fumbleOnMin: true,
-            movementPenalty: context.marks ?? 1
+            tangleUmbralCount: Math.max(1, context.ruins ?? 1),
+            appliesToAllActions: true
         })
     },
     Heresy: {
-        inputs: ['proficiencyId', 'marks'],
-        dependencies: ['Tests', 'Alignment'],
+        inputs: ['proficiencyId', 'bane', 'marks', 'ruins'],
+        dependencies: ['Communication'],
         handler: ({ context }) => ({
-            kind: 'distorted-alignment',
+            kind: 'distorted-communication',
             proficiencyId: context.proficiencyId ?? null,
-            scorePenalty: context.marks ?? 1,
-            invertAlignment: true
+            removeLetters: context.bane ?? 1,
+            alterWords: context.marks ?? 1,
+            addWords: context.ruins ?? 1
         })
     },
     Wyrd: {
         inputs: ['proficiencyId', 'bane'],
-        dependencies: ['Twists', 'Plot'],
+        dependencies: ['Sway', 'Potency', 'Plot'],
         handler: ({ context }) => ({
             kind: 'fate-ruling',
             proficiencyId: context.proficiencyId ?? null,
-            twistGrantedToReferee: 1,
-            bane: context.bane ?? 1
+            rulingSway: context.bane ?? 1,
+            scalesByPotency: true
         })
     },
     Zeal: {
-        inputs: ['proficiencyId', 'marks'],
-        dependencies: ['Stress', 'Movement'],
+        inputs: ['proficiencyId', 'bane', 'marks', 'ruins'],
+        dependencies: ['Nimbed', 'Opposing Annexes'],
         handler: ({ context }) => ({
-            kind: 'over-intensity',
+            kind: 'intensity-opposing-nimbeds',
             proficiencyId: context.proficiencyId ?? null,
-            stressDelta: Math.max(1, Math.trunc((context.marks ?? 1) / 2))
+            opposingAnnexCount: context.marks ?? 1,
+            nimbedsPerAnnex: context.ruins ?? 1,
+            nimbedBoon: context.bane ?? 1
         })
     }
 });

@@ -46,6 +46,7 @@ import {
     registerStage26Commands,
     triggerFaceDownWyrdTarotOnAction
 } from './T13SessionDramaCards.js';
+import { registerGainSystem } from './T13SessionGains.js';
 import { suitTheme, sumPips } from './ordeals/t13ne-ordeal-rules.js';
 import { stageDifficultyRatio } from './ordeals/t13ne-stage-difficulty.js';
 
@@ -281,6 +282,7 @@ function makeErr(code, message) {
 
 export function registerStage2Commands(session) {
     registerStage26Commands(session, { drawFromSessionDeck, ensureSessionDeck });
+    registerGainSystem(session);
 
     session.registerCommand('Session:ConfigureRules', {
         roles: ['referee', 'system'],
@@ -339,6 +341,7 @@ export function registerStage2Commands(session) {
                     scoreBonus: opts.scoreBonus ?? 0,
                     annex,
                     ruleSettings: rules,
+                    facetConfig: opts.facetConfig ?? rules.facetConfig ?? null,
                     rngInt
                 });
             } else if (testType === 'card') {
@@ -363,7 +366,8 @@ export function registerStage2Commands(session) {
                     strainGain: opts.strainGain ?? 0,
                     shockGain: opts.shockGain ?? 0,
                     annex,
-                    ruleSettings: rules
+                    ruleSettings: rules,
+                    facetConfig: opts.facetConfig ?? rules.facetConfig ?? null
                 });
                 result.complications = extractCardComplications(card);
                 if (character && (opts.chiSpend || opts.stressGain || opts.strainGain || opts.shockGain)) {
@@ -419,7 +423,8 @@ export function registerStage2Commands(session) {
                         card: eCard,
                         difficulty: entry.difficulty ?? opts.difficulty ?? 10,
                         annex: eAnnex,
-                        ruleSettings: rules
+                        ruleSettings: rules,
+                        facetConfig: entry.facetConfig ?? opts.facetConfig ?? rules.facetConfig ?? null
                     };
                 });
                 const ranked = resolveCompetitiveCardDrawTest(preparedEntries, {
@@ -448,6 +453,7 @@ export function registerStage2Commands(session) {
                     geometry: opts.geometry ?? character?.geometry ?? null,
                     annex,
                     ruleSettings: rules,
+                    facetConfig: opts.facetConfig ?? rules.facetConfig ?? null,
                     rngInt
                 });
             } else {
@@ -460,7 +466,15 @@ export function registerStage2Commands(session) {
             }
             if (dramaTrigger) result.dramaDieAdded = dramaTrigger;
 
-            emit('Test:Resolved', { characterId: character?.id ?? null, actorId, testType, result }, 'public');
+            emit('Test:Resolved', {
+                characterId: character?.id ?? null,
+                actorId,
+                testType,
+                usedDescendantId: opts.usedDescendantId ?? opts.descendant?.id ?? null,
+                paidRangeCost: Boolean(opts.paidRangeCost),
+                usedRangeNimbed: Boolean(opts.usedRangeNimbed),
+                result
+            }, 'public');
             return result;
         }
     });
@@ -541,7 +555,15 @@ export function registerStage2Commands(session) {
                 state.preparedReserves[ownerId].push(card);
             }
 
-            emit('Card:Prepared', { ownerId, card, reserveType, styleName, cardContext }, 'public');
+            emit('Card:Prepared', {
+                ownerId,
+                characterId: payload.characterId ?? null,
+                card,
+                reserveType,
+                styleName,
+                cardContext,
+                targetIsAlly: Boolean(payload.targetIsAlly)
+            }, 'public');
             return { ownerId, cardId: card.id, reserveType, styleName, cardContext };
         }
     });
@@ -603,7 +625,14 @@ export function registerStage2Commands(session) {
                 state.deck.discardPile.push(card);
                 discarded.push(card);
             }
-            emit('Card:Discarded', { ownerId, discarded, cardContext }, 'public');
+            emit('Card:Discarded', {
+                ownerId,
+                characterId: payload.characterId ?? null,
+                discarded,
+                cardContext,
+                keptCard: payload.keptCard ? clone(payload.keptCard) : null,
+                discardedLowerCard: Boolean(payload.discardedLowerCard)
+            }, 'public');
             return { ownerId, discardedCount: discarded.length, cardContext };
         }
     });
@@ -1029,9 +1058,24 @@ export function registerStage2Commands(session) {
                 ordeal.roundComplete = true;
             }
 
+            const previousPlayedCard = ordeal.lastPlayedCard ?? null;
+            if (allPlayed.length > 0) {
+                ordeal.lastPlayedCard = clone(allPlayed[allPlayed.length - 1]);
+            }
+
             emit('Ordeal:CardsPlayed', {
                 actorId: participantId,
+                characterId: targetChar?.id ?? payload.characterId ?? null,
                 actionType,
+                intent: payload.intent ?? null,
+                targetActorId: payload.targetActorId ?? null,
+                targetCharacterId: payload.targetCharacterId ?? null,
+                targetIsAlly: Boolean(payload.targetIsAlly),
+                usedDescendantId: payload.usedDescendantId ?? null,
+                paidRangeCost: Boolean(payload.paidRangeCost),
+                usedRangeNimbed: Boolean(payload.usedRangeNimbed),
+                tags: Array.isArray(payload.tags) ? [...payload.tags] : [],
+                previousPlayedCard,
                 drawnCount: drawn.length,
                 played: allPlayed,
                 totalPips,
@@ -1374,6 +1418,9 @@ export function registerStage2Commands(session) {
                 throw makeErr('INVALID_DESCENDANT', 'Descendant:Register requires a descendant with an id.');
             }
             const desc = normalizeDescendantData(raw);
+            if (raw.creatorId ?? raw.creator) {
+                desc.creatorId = String(raw.creatorId ?? raw.creator);
+            }
             const isAuthority = actorRole === 'referee' || actorRole === 'system';
             desc.ownerActorId = isAuthority && (raw.ownerActorId || raw.ownerId)
                 ? String(raw.ownerActorId || raw.ownerId)
@@ -1525,11 +1572,21 @@ export function registerStage2Commands(session) {
 
             const effects = [];
             if (triggered && gnarlFacets.length) {
+                const countsByFacet = new Map();
+                const metasByKey = new Map();
                 for (const gf of gnarlFacets) {
                     const gMeta = getFacetMeta(gf);
-                    if (gMeta) {
-                        effects.push(resolveGnarlSync(gMeta, { bane, marks, ruins, proficiencyId: payload.proficiencyId ?? null }, { extended: true }));
-                    }
+                    if (!gMeta) continue;
+                    const key = gMeta.FacetName;
+                    countsByFacet.set(key, (countsByFacet.get(key) || 0) + 1);
+                    metasByKey.set(key, gMeta);
+                }
+                for (const [key, gMeta] of metasByKey.entries()) {
+                    effects.push(resolveGnarlSync(
+                        gMeta,
+                        { bane, marks, ruins, gnarlCount: countsByFacet.get(key), proficiencyId: payload.proficiencyId ?? null },
+                        { extended: true }
+                    ));
                 }
             }
 
@@ -1614,10 +1671,48 @@ export function registerStage2Commands(session) {
             const prevTier = hitch.tier;
             const prevBane = Number(hitch.bane) || 1;
             const resolvedAs = String(payload.resolvedAs || 'Edge'); // Persona | Core | Edge | Monster
+            const facetMeta = getFacetMeta(hitch.facet);
+            const canonicalFacet = facetMeta?.FacetName || hitch.facet;
             hitch.tier = 'Resolved';
             hitch.resolved = true;
             hitch.resolvedAs = resolvedAs;
             hitch.triggered = false;
+
+            if (!Array.isArray(entity.resolvedHitches)) entity.resolvedHitches = [];
+            const alreadyLogged = entity.resolvedHitches.some(r => r?.sourceHitchId === hitch.id);
+            let granted = null;
+            if (!alreadyLogged) {
+                const normKind = resolvedAs.toLowerCase();
+                if (normKind === 'edge') {
+                    if (!Array.isArray(entity.edges)) entity.edges = [];
+                    const edgeName = facetMeta?.Resolved_Hitch || `${canonicalFacet} Edge`;
+                    granted = { kind: 'Edge', name: edgeName, facet: canonicalFacet, sourceHitchId: hitch.id, rules: facetMeta?.Resolved_Text || '' };
+                    if (!entity.edges.some(e => e?.sourceHitchId === hitch.id)) {
+                        entity.edges.push({ name: edgeName, facet: canonicalFacet, sourceHitchId: hitch.id, rules: facetMeta?.Resolved_Text || '' });
+                    }
+                } else if (normKind === 'persona') {
+                    if (!Array.isArray(entity.personas)) entity.personas = [];
+                    const personaName = facetMeta?.Persona?.Name || `${canonicalFacet} Persona`;
+                    granted = { kind: 'Persona', name: personaName, facet: canonicalFacet, sourceHitchId: hitch.id };
+                    if (!entity.personas.some(p => p?.sourceHitchId === hitch.id)) {
+                        entity.personas.push({ name: personaName, facet: canonicalFacet, sourceHitchId: hitch.id });
+                    }
+                } else if (normKind === 'core') {
+                    if (!Array.isArray(entity.cores)) entity.cores = [];
+                    const coreName = facetMeta?.Core || `${canonicalFacet} Core`;
+                    granted = { kind: 'Core', name: coreName, facet: canonicalFacet, sourceHitchId: hitch.id, rules: facetMeta?.Core_Text || '' };
+                    if (!entity.cores.some(c => c?.sourceHitchId === hitch.id)) {
+                        entity.cores.push({ name: coreName, facet: canonicalFacet, sourceHitchId: hitch.id, rules: facetMeta?.Core_Text || '' });
+                    }
+                } else if (normKind === 'monster') {
+                    if (!Array.isArray(entity.monsterFacets)) entity.monsterFacets = [];
+                    granted = { kind: 'Monster', name: facetMeta?.Monster || canonicalFacet, facet: canonicalFacet, sourceHitchId: hitch.id };
+                    if (!entity.monsterFacets.includes(canonicalFacet)) {
+                        entity.monsterFacets.push(canonicalFacet);
+                    }
+                }
+                if (granted) entity.resolvedHitches.push(granted);
+            }
 
             // Woes that are Resolved with excess Bane can leave behind a smaller Quirk
             let lingeringQuirk = null;
@@ -1644,9 +1739,10 @@ export function registerStage2Commands(session) {
                 targetId,
                 hitch: clone(hitch),
                 resolvedAs,
+                granted: clone(granted),
                 lingeringQuirk: clone(lingeringQuirk)
             }, 'public');
-            return { hitch: clone(hitch), resolvedAs, lingeringQuirk: clone(lingeringQuirk) };
+            return { hitch: clone(hitch), resolvedAs, granted: clone(granted), lingeringQuirk: clone(lingeringQuirk) };
         }
     });
 

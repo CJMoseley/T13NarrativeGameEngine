@@ -14,6 +14,11 @@ This guide is for engineers maintaining the T13 Narrative Engine or developing n
 2. **UI**: Use Custom Elements for reusable UI components.
 3. **Rules**: Rule data is stored in `src/t13ne/data/json/rules/` and compiled using `scripts/extract_rules.js`.
 
+## Session Plugins, Event Reactors & Gain System
+Authoritative gameplay and automated rules run inside `T13Session` (`src/t13ne/modules/systems/T13Session.js`) using session-scoped plugins, rollback-safe event reactors, rule hooks, and command wrappers. Game modes (such as *Wormhole Racers* overriding win/loss Chi Gains per racer) can extend or replace core TTRPG rules cleanly without modifying core engine modules.
+
+- See the full [Session Plugins, Event Reactors & Gain System Guide](./PluginsAndGainsGuide.md) for the Plugin API, Gain trigger registry (`T13GainTriggers.js`), Gain calculators (`T13GainRules.js`), `Gain:Claim`/`Gain:Approve` workflow (`T13SessionGains.js`), and the Wormhole Racers plugin walkthrough.
+
 ## Maintenance
 - **WASM**: C++ source is in `src/cpp/`. Use the root `Makefile` to recompile.
 - **Dependencies**: Managed via `package.json`. Key deps include Three.js, PeerJS, and MediaPipe.

@@ -553,8 +553,8 @@ function setupAuthorWorkbench() {
             const proficiencies = [
                 { name: `${root} Root Thread`, role: 'root', facet: root, knot: 16 },
                 { name: `${channel} Channel Thread`, role: 'channel', facet: channel, knot: 32 },
-                ...(umbral ? [{ name: `${umbral} Umbral Limit`, role: 'umbral', facet: umbral, knot: 64 }] : []),
-                ...(nimbed ? [{ name: `${nimbed} Nimbed Edge`, role: 'nimbed', facet: nimbed, knot: 256 }] : [])
+                ...(umbral ? [{ name: `${umbral} Umbral Limit`, role: 'umbral', facet: umbral, knot: 2048 }] : []),
+                ...(nimbed ? [{ name: `${nimbed} Nimbed Edge`, role: 'nimbed', facet: nimbed, knot: 4096 }] : [])
             ];
             return { id: `ax_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, name, type, rootFacet: root, channelFacet: channel, proficiencies };
         };
@@ -579,7 +579,7 @@ function setupAuthorWorkbench() {
         });
         document.getElementById('wb-merge-annex-demo')?.addEventListener('click', () => {
             const ax = buildDraftAnnex();
-            const partner = { id: 'ax_partner', name: 'Aetheric Lens', type: 'Skill', rootFacet: 'Enigma', proficiencies: [{ name: 'Prism Focus', role: 'umbral', facet: 'Enigma', knot: 64 }] };
+            const partner = { id: 'ax_partner', name: 'Aetheric Lens', type: 'Skill', rootFacet: 'Enigma', proficiencies: [{ name: 'Prism Focus', role: 'umbral', facet: 'Enigma', knot: 2048 }] };
             const merged = mergeEntities(ax, partner);
             const split = cutEntity(merged);
             const out = document.getElementById('wb-annex-metrics');

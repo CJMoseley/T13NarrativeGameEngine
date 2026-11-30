@@ -105,6 +105,69 @@ export function getFacetMeta(identifier) {
     return FACET_CATALOG.find(f => f.FacetName.toLowerCase() === norm) || null;
 }
 
+function normalizeFacetConfig(facetConfig) {
+    if (!facetConfig || typeof facetConfig !== 'object') return null;
+    const antiByIdx = new Map();
+    const yangByIdx = new Map();
+
+    if (Array.isArray(facetConfig.pairs)) {
+        for (const pair of facetConfig.pairs) {
+            const yangMeta = getFacetMeta(pair?.Yang ?? pair?.yang);
+            const yinMeta = getFacetMeta(pair?.Yin ?? pair?.yin);
+            if (!yangMeta || !yinMeta) continue;
+            yangByIdx.set(yangMeta.FacetIndex, true);
+            yangByIdx.set(yinMeta.FacetIndex, false);
+            antiByIdx.set(yangMeta.FacetIndex, yinMeta.FacetIndex);
+            antiByIdx.set(yinMeta.FacetIndex, yangMeta.FacetIndex);
+        }
+    }
+
+    if (facetConfig.antiFacets && typeof facetConfig.antiFacets === 'object') {
+        const entries = Object.entries(facetConfig.antiFacets);
+        for (const [key, val] of entries) {
+            const srcMeta = getFacetMeta(key);
+            const dstMeta = getFacetMeta(val);
+            if (!srcMeta || !dstMeta) continue;
+            antiByIdx.set(srcMeta.FacetIndex, dstMeta.FacetIndex);
+            const hasExplicitReciprocal = entries.some(([k2]) => {
+                const m2 = getFacetMeta(k2);
+                return m2 && m2.FacetIndex === dstMeta.FacetIndex;
+            });
+            if (!hasExplicitReciprocal) {
+                antiByIdx.set(dstMeta.FacetIndex, srcMeta.FacetIndex);
+            }
+        }
+    }
+
+    if (facetConfig.polarities && typeof facetConfig.polarities === 'object') {
+        for (const [key, val] of Object.entries(facetConfig.polarities)) {
+            const meta = getFacetMeta(key);
+            if (!meta) continue;
+            if (typeof val === 'boolean') {
+                yangByIdx.set(meta.FacetIndex, val);
+            } else if (typeof val === 'string') {
+                const norm = val.trim().toLowerCase();
+                if (norm === 'yang') yangByIdx.set(meta.FacetIndex, true);
+                else if (norm === 'yin') yangByIdx.set(meta.FacetIndex, false);
+            }
+        }
+    }
+
+    return { antiByIdx, yangByIdx };
+}
+
+export function resolveFacetRelations(identifier, facetConfig = null) {
+    const meta = getFacetMeta(identifier);
+    if (!meta) return null;
+    const overrides = normalizeFacetConfig(facetConfig);
+    if (!overrides) return meta;
+    const idx = meta.FacetIndex;
+    const AntiFacet = overrides.antiByIdx.has(idx) ? overrides.antiByIdx.get(idx) : meta.AntiFacet;
+    const Yang = overrides.yangByIdx.has(idx) ? overrides.yangByIdx.get(idx) : meta.Yang;
+    if (AntiFacet === meta.AntiFacet && Yang === meta.Yang) return meta;
+    return { ...meta, AntiFacet, Yang };
+}
+
 export function suitColor(suitIdOrName) {
     const id = typeof suitIdOrName === 'number'
         ? suitIdOrName
@@ -233,16 +296,19 @@ function getAnnexTangleAndNimbedInfo(annex) {
     }
     const tangleFacet = annex.tangleFacet || annex.tangle || null;
     const nimbedFacets = Array.isArray(annex.nimbedFacets) ? [...annex.nimbedFacets] : [];
-    const profs = Array.isArray(annex.proficiencies) ? annex.proficiencies : [];
+    const profs = Array.isArray(annex.proficiencies) ? annex.proficiencies
+        : (Array.isArray(annex.Profs) ? annex.Profs : []);
     let resolvedTangle = tangleFacet;
     for (const p of profs) {
-        const pf = p?.facet || p?.Facet || p?.tags?.facets?.[0] || null;
+        const pf = p?.facet || p?.Facet || p?.tags?.facets?.[0] || p?.Tags?.Facets?.[0] || null;
         if (!pf) continue;
         const fName = getFacetMeta(pf)?.FacetName || pf;
-        if (p.role === 'tangle' || (typeof p.knot === 'number' && (p.knot & 128) !== 0)) {
+        const role = typeof p?.role === 'string' ? p.role.toLowerCase() : '';
+        const knot = typeof p?.knot === 'number' ? p.knot : 0;
+        if (role === 'tangle' || (knot & 1024) !== 0 || p?.Tangle === 1 || p?.Tangle === true || p?.ProfInAnnex === 2) {
             if (!resolvedTangle) resolvedTangle = fName;
         }
-        if (p.role === 'nimbed' || (typeof p.knot === 'number' && (p.knot & 256) !== 0)) {
+        if (role === 'nimbed' || (!role && ((knot & 4096) !== 0 || p?.ProfInAnnex === 4))) {
             nimbedFacets.push(fName);
         }
     }
@@ -342,9 +408,9 @@ export function scaleDifficultyForPotency(baseDifficulty = 0, potency = 'Intrepi
  * - Other Facets: +1 Failure Level if Suit color differs (Red vs Black);
  *   +1 Failure Level if Tao polarity differs (Yin vs Yang), unless same suit and ignoreYinYangOnSameSuit.
  */
-export function evaluateFacetAlignment(chosenFacet, trumpFacet, { ignoreYinYangOnSameSuit = false } = {}) {
-    const chosen = getFacetMeta(chosenFacet);
-    const trump = getFacetMeta(trumpFacet);
+export function evaluateFacetAlignment(chosenFacet, trumpFacet, { ignoreYinYangOnSameSuit = false, facetConfig = null } = {}) {
+    const chosen = resolveFacetRelations(chosenFacet, facetConfig);
+    const trump = resolveFacetRelations(trumpFacet, facetConfig);
 
     if (!chosen || !trump) {
         return {
@@ -428,9 +494,11 @@ export function resolveDiceTest(params = {}) {
         scoreBonus = 0,
         annex = null,
         ruleSettings = null,
+        facetConfig = undefined,
         rngInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
     } = params;
 
+    const effectiveFacetConfig = facetConfig ?? ruleSettings?.facetConfig ?? null;
     const activeFacet = resolveActiveFacetForTest({ facet, annex });
     const usePool = Boolean(pool) && isRuleEnabled(ruleSettings, 'dicePoolMode');
     let targetDifficulty = usePool ? difficulty : scaleDifficultyForPotency(difficulty, potency);
@@ -438,8 +506,8 @@ export function resolveDiceTest(params = {}) {
     if (difficultyModifiers) targetDifficulty += difficultyModifiers.score;
 
     const alignment = isRuleEnabled(ruleSettings, 'cardSuitAlignment')
-        ? evaluateFacetAlignment(activeFacet, trumpFacet)
-        : evaluateFacetAlignment(activeFacet, null);
+        ? evaluateFacetAlignment(activeFacet, trumpFacet, { facetConfig: effectiveFacetConfig })
+        : evaluateFacetAlignment(activeFacet, null, { facetConfig: effectiveFacetConfig });
     const resolvedMainStr = mainDieStr || defaultDiceForBoon(boon);
     const mainRoll = rollDiceSpec(resolvedMainStr, rngInt);
     let mainDieScore = mainRoll.score;
@@ -722,16 +790,18 @@ export function resolveCardDrawTest(params = {}) {
         strainGain = 0,
         shockGain = 0,
         annex = null,
-        ruleSettings = null
+        ruleSettings = null,
+        facetConfig = undefined
     } = params;
 
     if (!card) {
         return { error: 'No card provided for Card Draw Test.' };
     }
 
+    const effectiveFacetConfig = facetConfig ?? ruleSettings?.facetConfig ?? null;
     const baseFacetName = resolveActiveFacetForTest({ facet, annex });
-    const baseFacetMeta = getFacetMeta(baseFacetName);
-    const activeFacet = getFacetMeta(trumpFacet) || baseFacetMeta;
+    const baseFacetMeta = resolveFacetRelations(baseFacetName, effectiveFacetConfig);
+    const activeFacet = resolveFacetRelations(trumpFacet, effectiveFacetConfig) || baseFacetMeta;
     const cardSuitId = SUIT_ID_BY_NAME[String(card.suit ?? card.Suit ?? '')] ?? 0;
     const pips = parseInt(card.pips ?? card.Pips ?? 0, 10) || 0;
     const facetDraw = T13Boons.getBoonDraw(boon);
@@ -742,7 +812,7 @@ export function resolveCardDrawTest(params = {}) {
     const details = [`Drawn ${card.name || card.Card || 'Card'} (${pips} Pips)`, `Facet Draw (+${facetDraw})`];
 
     if (activeFacet && isRuleEnabled(ruleSettings, 'cardSuitAlignment')) {
-        const antiMeta = getFacetMeta(activeFacet.AntiFacet);
+        const antiMeta = resolveFacetRelations(activeFacet.AntiFacet, effectiveFacetConfig);
         if (cardSuitId === 0 || cardSuitId === activeFacet.Suit) {
             total += 2;
             details.push(`Trump Suit ${SUIT_NAME_BY_ID[activeFacet.Suit]} (+2 Pips)`);
@@ -869,9 +939,11 @@ export function resolveValueTest(params = {}) {
         geometry = null,
         annex = null,
         ruleSettings = null,
+        facetConfig = undefined,
         rngInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
     } = params;
 
+    const effectiveFacetConfig = facetConfig ?? ruleSettings?.facetConfig ?? null;
     const activeFacet = resolveActiveFacetForTest({ facet, annex });
     let resolvedActorValue;
     if (Array.isArray(actorValues) && actorValues.length > 0) {
@@ -888,8 +960,8 @@ export function resolveValueTest(params = {}) {
     let failureLevels = 0;
 
     // Non-opposed Facet comparison penalties (docs/rules/Test-Value.md)
-    const chosenMeta = getFacetMeta(activeFacet);
-    const targetMeta = getFacetMeta(opposedFacet);
+    const chosenMeta = resolveFacetRelations(activeFacet, effectiveFacetConfig);
+    const targetMeta = resolveFacetRelations(opposedFacet, effectiveFacetConfig);
     if (chosenMeta && targetMeta && chosenMeta.AntiFacet !== targetMeta.FacetIndex && isRuleEnabled(ruleSettings, 'cardSuitAlignment')) {
         if (suitColor(chosenMeta.Suit) !== suitColor(targetMeta.Suit)) {
             failureLevels += 1;

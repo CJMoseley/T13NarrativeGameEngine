@@ -93,6 +93,12 @@ export class T13Session {
         this._commandHandlers = new Map();
         this._processedCommands = new Map();
         this._eventLog = [];
+        this._eventReactors = new Map();
+        this._ruleHooks = new Map();
+        this._plugins = new Map();
+        this._pluginTrackStack = [];
+        this._hookSeq = 0;
+        this._maxReactionPasses = Math.max(1, Math.trunc(options.maxReactionPasses ?? 2));
 
         this._state = {
             actors: {
@@ -111,6 +117,7 @@ export class T13Session {
             wyrdTarotSlots: {},
             preparedReserves: {},
             styleReserves: {},
+            pendingGainClaims: {},
             deck: { drawPile: [], discardPile: [], deckCount: 0 },
             drama: {
                 tensionLevel: 1,
@@ -136,6 +143,12 @@ export class T13Session {
         this._registerBuiltinCommands();
         registerStage2Commands(this);
         registerVTTCommands(this);
+
+        if (Array.isArray(options.plugins)) {
+            for (const plugin of options.plugins) {
+                this.registerPlugin(plugin);
+            }
+        }
     }
 
     nextRandom() {
@@ -163,8 +176,224 @@ export class T13Session {
         if (typeof handler !== 'function') {
             throw new Error(`T13Session.registerCommand: '${type}' requires a handler function.`);
         }
+        const hadExisting = this._commandHandlers.has(type);
+        const previous = hadExisting ? this._commandHandlers.get(type) : null;
         const roles = Array.isArray(definition?.roles) ? [...definition.roles] : ['referee', 'player', 'system'];
         this._commandHandlers.set(type, { roles, handler });
+        const cleanup = () => {
+            if (hadExisting) this._commandHandlers.set(type, previous);
+            else this._commandHandlers.delete(type);
+        };
+        this._trackPluginCleanup(cleanup);
+        return cleanup;
+    }
+
+    _trackPluginCleanup(fn) {
+        if (this._pluginTrackStack.length > 0 && typeof fn === 'function') {
+            this._pluginTrackStack[this._pluginTrackStack.length - 1].push(fn);
+        }
+    }
+
+    /**
+     * Wraps an existing command handler so plugins can intercept, alter, or replace command behavior.
+     * @param {string} type
+     * @param {(ctx: object, next: Function) => any} wrapper
+     * @returns {Function} unwrap function
+     */
+    wrapCommand(type, wrapper) {
+        if (typeof type !== 'string' || !type.trim()) {
+            throw new Error('T13Session.wrapCommand: command type must be a non-empty string.');
+        }
+        if (typeof wrapper !== 'function') {
+            throw new Error(`T13Session.wrapCommand: '${type}' requires a wrapper function.`);
+        }
+        const spec = this._commandHandlers.get(type);
+        if (!spec) {
+            throw new Error(`T13Session.wrapCommand: Unknown command '${type}'.`);
+        }
+        const prevHandler = spec.handler;
+        const wrappedHandler = (ctx) => wrapper(ctx, (overrideCtx = ctx) => prevHandler(overrideCtx));
+        spec.handler = wrappedHandler;
+        let unwrapped = false;
+        const unwrap = () => {
+            if (unwrapped) return;
+            unwrapped = true;
+            const current = this._commandHandlers.get(type);
+            if (current && current.handler === wrappedHandler) {
+                current.handler = prevHandler;
+            }
+        };
+        this._trackPluginCleanup(unwrap);
+        return unwrap;
+    }
+
+    /**
+     * Registers an in-session event reactor executed atomically inside dispatch() transactions.
+     * @param {string|object} specOrId
+     * @param {string|string[]|Function} [eventTypes]
+     * @param {Function} [handler]
+     * @returns {Function} unregister function
+     */
+    registerEventReactor(specOrId, eventTypes = '*', handler = null) {
+        let spec;
+        if (specOrId && typeof specOrId === 'object') {
+            spec = { ...specOrId };
+        } else {
+            if (typeof eventTypes === 'function') {
+                spec = { id: specOrId, eventTypes: '*', handler: eventTypes };
+            } else {
+                spec = { id: specOrId, eventTypes, handler };
+            }
+        }
+        const id = String(spec.id ?? '').trim();
+        if (!id) throw new Error('T13Session.registerEventReactor: reactor id is required.');
+        if (typeof spec.handler !== 'function') {
+            throw new Error(`T13Session.registerEventReactor: '${id}' requires a handler function.`);
+        }
+        const types = spec.eventTypes === '*' || spec.eventTypes == null
+            ? '*'
+            : (Array.isArray(spec.eventTypes) ? spec.eventTypes.map(String) : [String(spec.eventTypes)]);
+        const entry = {
+            id,
+            eventTypes: types,
+            priority: Number(spec.priority ?? 0) || 0,
+            order: ++this._hookSeq,
+            handler: spec.handler
+        };
+        this._eventReactors.set(id, entry);
+        const unregister = () => {
+            if (this._eventReactors.get(id) === entry) {
+                this._eventReactors.delete(id);
+            }
+        };
+        this._trackPluginCleanup(unregister);
+        return unregister;
+    }
+
+    unregisterEventReactor(id) {
+        return this._eventReactors.delete(String(id ?? ''));
+    }
+
+    /**
+     * Registers an extensible rule hook used by T13 rule modules and game plugins.
+     * @param {string} hookName
+     * @param {string|object} specOrId
+     * @param {Function} [handler]
+     * @returns {Function} unregister function
+     */
+    registerRuleHook(hookName, specOrId, handler = null) {
+        const name = String(hookName ?? '').trim();
+        if (!name) throw new Error('T13Session.registerRuleHook: hookName is required.');
+        const spec = (specOrId && typeof specOrId === 'object')
+            ? { ...specOrId }
+            : { id: specOrId, handler };
+        const id = String(spec.id ?? '').trim();
+        if (!id) throw new Error(`T13Session.registerRuleHook('${name}'): hook id is required.`);
+        if (typeof spec.handler !== 'function') {
+            throw new Error(`T13Session.registerRuleHook('${name}', '${id}'): handler function is required.`);
+        }
+        if (!this._ruleHooks.has(name)) {
+            this._ruleHooks.set(name, new Map());
+        }
+        const map = this._ruleHooks.get(name);
+        const entry = {
+            id,
+            priority: Number(spec.priority ?? 0) || 0,
+            replace: Boolean(spec.replace),
+            order: ++this._hookSeq,
+            handler: spec.handler
+        };
+        map.set(id, entry);
+        const unregister = () => {
+            const m = this._ruleHooks.get(name);
+            if (m && m.get(id) === entry) {
+                m.delete(id);
+            }
+        };
+        this._trackPluginCleanup(unregister);
+        return unregister;
+    }
+
+    unregisterRuleHook(hookName, id) {
+        const map = this._ruleHooks.get(String(hookName ?? ''));
+        if (!map) return false;
+        return map.delete(String(id ?? ''));
+    }
+
+    applyRuleHooks(hookName, initialValue, context = {}) {
+        const map = this._ruleHooks.get(String(hookName ?? ''));
+        if (!map || map.size === 0) return initialValue;
+        const hooks = Array.from(map.values()).sort((a, b) => (a.priority - b.priority) || (a.order - b.order));
+        let current = initialValue;
+        for (const hook of hooks) {
+            const out = hook.handler(current, context);
+            if (out && typeof out === 'object' && out.__replaceRule) {
+                current = out.value;
+                if (out.stop || out.__stopHooks) break;
+            } else if (hook.replace) {
+                if (out !== undefined) current = out;
+                if (out && typeof out === 'object' && out.__stopHooks) break;
+            } else if (out !== undefined) {
+                current = out;
+                if (out && typeof out === 'object' && out.__stopHooks) break;
+            }
+        }
+        return current;
+    }
+
+    /**
+     * Registers a game/rule plugin onto this session and tracks its cleanups.
+     * @param {{ id: string, setup: (session: T13Session) => (Function|void) }} plugin
+     */
+    registerPlugin(plugin) {
+        if (!plugin || typeof plugin !== 'object' || typeof plugin.id !== 'string' || !plugin.id.trim()) {
+            throw new Error('T13Session.registerPlugin: plugin must provide a non-empty string id.');
+        }
+        if (typeof plugin.setup !== 'function') {
+            throw new Error(`T13Session.registerPlugin('${plugin.id}'): plugin must provide a setup(session) function.`);
+        }
+        const id = plugin.id.trim();
+        if (this._plugins.has(id)) {
+            throw new Error(`T13Session.registerPlugin: Plugin '${id}' is already registered.`);
+        }
+        const trackedCleanups = [];
+        this._pluginTrackStack.push(trackedCleanups);
+        let customTeardown = null;
+        try {
+            const ret = plugin.setup(this);
+            if (typeof ret === 'function') customTeardown = ret;
+        } catch (err) {
+            this._pluginTrackStack.pop();
+            for (let i = trackedCleanups.length - 1; i >= 0; i--) {
+                try { trackedCleanups[i](); } catch { /* ignore rollback error */ }
+            }
+            throw err;
+        }
+        this._pluginTrackStack.pop();
+        this._plugins.set(id, {
+            id,
+            meta: plugin.meta ? deepClone(plugin.meta) : null,
+            teardown: () => {
+                if (customTeardown) customTeardown(this);
+                for (let i = trackedCleanups.length - 1; i >= 0; i--) {
+                    trackedCleanups[i]();
+                }
+            }
+        });
+        return () => this.unregisterPlugin(id);
+    }
+
+    unregisterPlugin(pluginId) {
+        const id = String(pluginId ?? '').trim();
+        const entry = this._plugins.get(id);
+        if (!entry) return false;
+        this._plugins.delete(id);
+        entry.teardown();
+        return true;
+    }
+
+    listPlugins() {
+        return Array.from(this._plugins.keys());
     }
 
     /**
@@ -291,6 +520,31 @@ export class T13Session {
                 revision: nextRevision,
                 emit
             });
+
+            if (this._eventReactors.size > 0 && stagedEvents.length > 0) {
+                let cursor = 0;
+                let pass = 1;
+                while (pass <= this._maxReactionPasses && cursor < stagedEvents.length) {
+                    const batch = stagedEvents.slice(cursor);
+                    cursor = stagedEvents.length;
+                    const reactors = Array.from(this._eventReactors.values())
+                        .sort((a, b) => (a.priority - b.priority) || (a.order - b.order));
+                    for (const evt of batch) {
+                        for (const reactor of reactors) {
+                            if (reactor.eventTypes !== '*' && !reactor.eventTypes.includes(evt.type)) continue;
+                            reactor.handler({
+                                event: evt,
+                                session: this,
+                                state: this._state,
+                                emit,
+                                pass,
+                                revision: nextRevision
+                            });
+                        }
+                    }
+                    pass++;
+                }
+            }
         } catch (err) {
             this._state = preState;
             this._rng.setState(preRngState);
@@ -423,6 +677,14 @@ export class T13Session {
             drama: deepClone(this._state.drama),
             yarnWeaves: deepClone(this._state.yarnWeaves || []),
             plots: publicPlots,
+            pendingGainClaims: isReferee
+                ? deepClone(this._state.pendingGainClaims || {})
+                : Object.fromEntries(
+                    Object.entries(this._state.pendingGainClaims || {})
+                        .filter(([, c]) => c?.claimedBy === actorId || c?.ownerActorId === actorId)
+                        .map(([k, v]) => [k, deepClone(v)])
+                ),
+            activePlugins: this.listPlugins(),
             table: filteredTable,
             privateHand: actorId && this._state.privateHands[actorId]
                 ? deepClone(this._state.privateHands[actorId])
@@ -494,6 +756,7 @@ export class T13Session {
         if (!session._state.wyrdTarotHands) session._state.wyrdTarotHands = {};
         if (!session._state.publicWyrdTarotCounts) session._state.publicWyrdTarotCounts = {};
         if (!session._state.wyrdTarotSlots) session._state.wyrdTarotSlots = {};
+        if (!session._state.pendingGainClaims) session._state.pendingGainClaims = {};
         if (!session._state.yarnWeaves) session._state.yarnWeaves = [];
         if (!session._state.drama) {
             session._state.drama = {
@@ -520,6 +783,12 @@ export class T13Session {
         if (options.commands && typeof options.commands === 'object') {
             for (const [cmdType, def] of Object.entries(options.commands)) {
                 session.registerCommand(cmdType, def);
+            }
+        }
+
+        if (Array.isArray(options.plugins)) {
+            for (const plugin of options.plugins) {
+                session.registerPlugin(plugin);
             }
         }
 

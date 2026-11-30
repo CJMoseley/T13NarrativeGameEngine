@@ -7,6 +7,7 @@
  */
 
 import { coreFacetRuleRegistry } from './FacetRuleRegistry.js';
+import { resolveFacetRelations } from './T13TestRules.js';
 
 const facets = [
     'awe', 'burden', 'craft', 'dominion', 'enigma', 'fury', 'gossamer', 'heresy',
@@ -113,10 +114,12 @@ const getRuleCatalog = async (registry = coreFacetRuleRegistry) => {
  * @returns {Promise<object|null>} A promise that resolves to the anti-facet object, or null if not found.
  * @async
  */
-const getAntiFacet = async (identifier) => {
+const getAntiFacet = async (identifier, facetConfig = null) => {
     const facet = await getFacet(identifier);
-    if (facet && facet.AntiFacet !== undefined) {
-        return getFacet(facet.AntiFacet);
+    if (!facet) return null;
+    const resolved = facetConfig ? resolveFacetRelations(facet.FacetIndex, facetConfig) : facet;
+    if (resolved && resolved.AntiFacet !== undefined) {
+        return getFacet(resolved.AntiFacet);
     }
     return null;
 };
@@ -231,7 +234,7 @@ const generateDescription = async (statsObj, type = 'Character', count = 7) => {
  * @returns {Promise<string>} A promise that resolves to 'Yin', 'Yang', or 'Balance'.
  * @async
  */
-const getTao = async (identifier, source = null) => {
+const getTao = async (identifier, source = null, facetConfig = null) => {
     let web = source;
     // Handle Character object passed instead of FacetWeb
     if (source && source.facetweb) {
@@ -244,7 +247,8 @@ const getTao = async (identifier, source = null) => {
 
     const facet = await getFacet(identifier);
     if (facet) {
-        return facet.Yang ? 'Yang' : 'Yin';
+        const resolved = facetConfig ? resolveFacetRelations(facet.FacetIndex, facetConfig) : facet;
+        return resolved.Yang ? 'Yang' : 'Yin';
     }
     return 'Balance';
 };

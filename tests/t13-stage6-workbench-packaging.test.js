@@ -54,8 +54,8 @@ test('T13NE_Editor mergeEntities and cutEntity compute recalculated Annex Boons 
         name: 'Aetheric Spark',
         type: 'Skill',
         proficiencies: [
-            { profId: 'p_chan', name: 'Gravity Tether', role: 'channel', facet: 'Burden', knot: 64 },
-            { profId: 'p_nimb', name: 'Arcane Glow', role: 'nimbed', facet: 'Craft', knot: 256 }
+            { profId: 'p_chan', name: 'Gravity Tether', role: 'channel', facet: 'Burden', knot: 1024 },
+            { profId: 'p_nimb', name: 'Arcane Glow', role: 'nimbed', facet: 'Craft', knot: 4096 }
         ]
     };
 
@@ -66,9 +66,9 @@ test('T13NE_Editor mergeEntities and cutEntity compute recalculated Annex Boons 
     assert.equal(merged.proficiencies.length, 3);
     assert.equal(merged.type, 'Talent');
     assert.ok(merged.boon > 0);
-    // Gravity Tether bitwise-OR'd knots (32 | 64 = 96)
+    // Gravity Tether bitwise-OR'd knots (32 | 1024 = 1056)
     const chan = merged.proficiencies.find(p => p.profId === 'p_chan');
-    assert.equal(chan.knot, 32 | 64);
+    assert.equal(chan.knot, 32 | 1024);
 
     // Originals were not mutated
     assert.equal(ax1.proficiencies.length, 2);
