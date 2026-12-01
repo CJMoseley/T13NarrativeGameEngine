@@ -28,6 +28,10 @@ test('planet surfaces produce deterministic, diverse terrain ecology and points 
     assert.ok(first.generator.features.some(feature => feature.type === 'mountain_range'));
     assert.ok(first.generator.features.some(feature => feature.type === 'lake'));
     assert.ok(first.generator.features.some(feature => feature.type === 'river'));
+    assert.ok(first.generator.features.some(feature => feature.type === 'plain'));
+    assert.ok(first.generator.features.some(feature => feature.type === 'valley'));
+    assert.ok(first.generator.features.some(feature => feature.type === 'grove'));
+    assert.ok(first.generator.features.some(feature => feature.type === 'forest'));
     assert.ok(first.generator.pointsOfInterest.length >= 10);
     assert.ok(new Set(first.vegetation.map(plant => plant.variant)).size >= 3);
     assert.ok(first.buildings.length > 10);

@@ -22,6 +22,13 @@ export function createComponentBrochure(component, { seed = component?.id } = {}
             `${Number(component?.frequency_characteristics?.base_frequency_hz || 0).toFixed(2)} Hz · harmonic ${component?.frequency_characteristics?.harmonicOrder || 1}`,
             `${component?.wealthSway || component?.cost || 0} Wealth Sway · ${component?.wealthTier || 'Salvaged'}`
         ],
+        photo: {
+            subject: 'procedural-three-model',
+            resolution: '512x320',
+            lighting: 'catalog-softbox',
+            modelBuilder: 'buildComponentBrochureMesh',
+            transparentBackground: true
+        },
         renderKey: `${component?.id || 'component'}:${component?.condition || 'factory'}:${ProcGen.deriveSeed(seed, 'render')}`,
         lowPolyBudget: 96 + Math.floor(prng.nextDouble() * 160)
     };

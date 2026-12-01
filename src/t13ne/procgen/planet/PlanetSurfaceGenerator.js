@@ -53,6 +53,19 @@ export class PlanetSurfaceGenerator {
                 height += mountain.height * ridge * (0.45 + roughness * 0.55);
             }
         }
+        for (const valley of this.features.filter(feature => feature.type === 'valley')) {
+            const dx = (x - valley.x) / valley.radiusX;
+            const dz = (z - valley.z) / valley.radiusZ;
+            const distance = Math.sqrt(dx * dx + dz * dz);
+            if (distance < 1) height -= valley.depth * Math.pow(1 - distance, 1.4);
+        }
+        for (const plain of this.features.filter(feature => feature.type === 'plain')) {
+            const distance = Math.hypot(x - plain.x, z - plain.z);
+            if (distance < plain.radius) {
+                const blend = Math.pow(1 - distance / plain.radius, 0.8) * 0.62;
+                height = height * (1 - blend) + (this.waterLevel + 8) * blend;
+            }
+        }
         for (const lake of this.features.filter(feature => feature.type === 'lake')) {
             const dx = (x - lake.x) / lake.radiusX;
             const dz = (z - lake.z) / lake.radiusZ;
@@ -81,7 +94,15 @@ export class PlanetSurfaceGenerator {
     }
 
     getDensity(x, z) {
-        return this.procGen.simplex2D(x * 0.004 + this.noiseOffset + 100, z * 0.004 - this.noiseOffset + 100);
+        let density = this.procGen.simplex2D(x * 0.004 + this.noiseOffset + 100, z * 0.004 - this.noiseOffset + 100);
+        for (const woodland of (this.features || []).filter(feature =>
+            feature.type === 'grove' || feature.type === 'forest'
+        )) {
+            if (Math.hypot(x - woodland.x, z - woodland.z) < woodland.radius) {
+                density = Math.max(density, woodland.type === 'forest' ? 0.88 : 0.68);
+            }
+        }
+        return density;
     }
 
     generateCraters(count) {
@@ -151,6 +172,37 @@ export class PlanetSurfaceGenerator {
                 radiusX: 12 + prng.nextDouble() * 28,
                 radiusZ: 8 + prng.nextDouble() * 22,
                 level: this.waterLevel + prng.nextDouble() * 2
+            });
+        }
+        for (let i = 0; i < 3; i++) {
+            features.push({
+                id: `plain-${i}`,
+                type: 'plain',
+                name: ['Open Reach', 'Lowland Plain', 'Windflat'][i],
+                x: (prng.nextDouble() - 0.5) * 350,
+                z: (prng.nextDouble() - 0.5) * 350,
+                radius: 24 + prng.nextDouble() * 52
+            });
+            features.push({
+                id: `valley-${i}`,
+                type: 'valley',
+                name: ['Rift Valley', 'Long Hollow', 'Folded Vale'][i],
+                x: (prng.nextDouble() - 0.5) * 360,
+                z: (prng.nextDouble() - 0.5) * 360,
+                radiusX: 18 + prng.nextDouble() * 45,
+                radiusZ: 8 + prng.nextDouble() * 25,
+                depth: 4 + prng.nextDouble() * 11
+            });
+        }
+        const woodlandCount = this.biome.treeDensity > 0.4 ? 5 : 1;
+        for (let i = 0; i < woodlandCount; i++) {
+            features.push({
+                id: `woodland-${i}`,
+                type: i % 2 ? 'grove' : 'forest',
+                name: i % 2 ? 'Ancient Grove' : 'Wildwood',
+                x: (prng.nextDouble() - 0.5) * 380,
+                z: (prng.nextDouble() - 0.5) * 380,
+                radius: 18 + prng.nextDouble() * (i % 2 ? 18 : 38)
             });
         }
         const riverCount = ['terrestrial', 'ocean'].includes(this.biome.name) ? 3 : 0;
