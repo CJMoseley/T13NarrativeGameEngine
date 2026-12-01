@@ -153,7 +153,20 @@ app.post('/api/v1/auth/verify', (req, res) => {
 
 app.post('/api/v1/auth/player-token', (req, res) => {
   const { actorId, sessionId } = req.body || {};
-  const issued = PermissionService.issuePlayerJWT({ actorId, sessionId });
+  const requestedSessionId = String(sessionId || '').trim();
+  const requestedActorId = String(actorId || '').trim();
+  if (!requestedSessionId || !requestedActorId) {
+    return res.status(400).json({ ok: false, error: 'INVALID_REQUEST', message: 'actorId and sessionId are required.' });
+  }
+  const auth = PermissionService.getAuthContext(req, requestedSessionId);
+  if (auth.authMethod !== 'jwt-es256' || auth.role !== 'referee') {
+    return res.status(auth.authMethod === 'anonymous' || auth.authMethod === 'invalid-token' ? 401 : 403).json({
+      ok: false,
+      error: 'FORBIDDEN',
+      message: 'A referee token for the requested session is required to issue player credentials.'
+    });
+  }
+  const issued = PermissionService.issuePlayerJWT({ actorId: requestedActorId, sessionId: requestedSessionId });
   res.json({ ok: true, ...issued });
 });
 
@@ -163,10 +176,13 @@ app.post('/api/v1/auth/player-token', (req, res) => {
 
 app.get('/api/v1/sessions/:sessionId/projection', async (req, res) => {
   try {
-    const session = await getOrCreateSession(req.params.sessionId);
-    const auth = PermissionService.getAuthContext(req);
-    const actorId = req.query.actorId ? String(req.query.actorId) : auth.actorId;
-    const projection = session.getProjection({ role: auth.role, actorId });
+    const sessionId = String(req.params.sessionId);
+    const auth = PermissionService.getAuthContext(req, sessionId);
+    if (auth.authMethod !== 'jwt-es256' || !auth.actorId) {
+      return res.status(401).json({ ok: false, error: 'UNAUTHORIZED', message: 'A valid session-scoped token is required.' });
+    }
+    const session = await getOrCreateSession(sessionId);
+    const projection = session.getProjection({ role: auth.role, actorId: auth.actorId });
     res.json({ ok: true, role: auth.role, projection });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -175,18 +191,22 @@ app.get('/api/v1/sessions/:sessionId/projection', async (req, res) => {
 
 app.post('/api/v1/sessions/:sessionId/command', async (req, res) => {
   try {
-    const session = await getOrCreateSession(req.params.sessionId);
-    const auth = PermissionService.getAuthContext(req);
+    const sessionId = String(req.params.sessionId);
+    const auth = PermissionService.getAuthContext(req, sessionId);
+    if (auth.authMethod !== 'jwt-es256' || !auth.actorId) {
+      return res.status(401).json({ ok: false, error: 'UNAUTHORIZED', message: 'A valid session-scoped token is required.' });
+    }
+    const session = await getOrCreateSession(sessionId);
     const cmd = req.body?.command ?? req.body;
     if (!cmd || typeof cmd !== 'object') {
       return res.status(400).json({ ok: false, error: 'INVALID_COMMAND', message: 'Command object is required.' });
     }
-    const actorId = String(cmd.actorId || auth.actorId || '');
-    if (!actorId) {
-      return res.status(400).json({ ok: false, error: 'INVALID_COMMAND', message: 'actorId is required.' });
-    }
-    if (auth.authMethod === 'jwt-es256' && auth.actorId && auth.role !== 'referee' && actorId !== auth.actorId) {
+    const actorId = auth.actorId;
+    if (cmd.actorId !== undefined && String(cmd.actorId) !== actorId) {
       return res.status(403).json({ ok: false, error: 'FORBIDDEN', message: 'actorId does not match authenticated token.' });
+    }
+    if (cmd.sessionId !== undefined && String(cmd.sessionId) !== session.sessionId) {
+      return res.status(403).json({ ok: false, error: 'FORBIDDEN', message: 'Command sessionId does not match the route session.' });
     }
     // Ensure server-authenticated role governs Session:Join and privileged commands
     if (cmd.type === 'Session:Join' && auth.role !== 'referee' && cmd.payload?.role === 'referee') {
@@ -241,6 +261,9 @@ app.post('/api/v1/sessions/:sessionId/restore', PermissionService.refereeMiddlew
   try {
     const { T13Session } = await sessionModulePromise;
     const snap = req.body?.snapshot ?? req.body;
+    if (!snap || String(snap.sessionId) !== String(req.params.sessionId)) {
+      return res.status(403).json({ ok: false, error: 'FORBIDDEN', message: 'Snapshot sessionId does not match the route session.' });
+    }
     const restored = T13Session.fromSnapshot(snap);
     sessions.set(restored.sessionId, restored);
     for (const [, c] of clients.entries()) {
@@ -441,15 +464,45 @@ wss.on('connection', (ws) => {
     try {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'register' || msg.type === 'SESSION_JOIN') {
-        const auth = PermissionService.resolveTokenAuth(msg.token);
+        const requestedSessionId = msg.sessionId ? String(msg.sessionId) : null;
+        const auth = PermissionService.resolveTokenAuth(msg.token, {
+          expectedSessionId: requestedSessionId
+        });
+        if (auth.authMethod !== 'jwt-es256' || !auth.actorId || !auth.sessionId) {
+          ws.send(JSON.stringify({
+            type: 'SESSION_ERROR',
+            error: 'UNAUTHORIZED',
+            message: 'A valid token scoped to the requested session is required.'
+          }));
+          return;
+        }
+        if (msg.actorId !== undefined && String(msg.actorId) !== auth.actorId) {
+          ws.send(JSON.stringify({
+            type: 'SESSION_ERROR',
+            error: 'FORBIDDEN',
+            message: 'actorId does not match authenticated token.'
+          }));
+          return;
+        }
+        if (clientId && clients.has(clientId)) {
+          const existing = clients.get(clientId);
+          if (existing.actorId !== auth.actorId || existing.sessionId !== auth.sessionId) {
+            ws.send(JSON.stringify({
+              type: 'SESSION_ERROR',
+              error: 'FORBIDDEN',
+              message: 'An established connection cannot change actor or session.'
+            }));
+            return;
+          }
+        }
         const nextClientId = msg.clientId || clientId || `client_${Math.floor(Math.random() * 100000)}`;
         if (clientId && clientId !== nextClientId) {
           clients.delete(clientId);
           wsPuppetRateState.delete(clientId);
         }
         clientId = nextClientId;
-        const sessionId = msg.sessionId ? String(msg.sessionId) : (auth.sessionId || 'default');
-        const actorId = String(msg.actorId || auth.actorId || clientId);
+        const sessionId = auth.sessionId;
+        const actorId = auth.actorId;
         const role = auth.role === 'referee' ? 'referee' : 'player';
 
         clients.set(clientId, { clientId, ws, info: msg.info || {}, role, sessionId, actorId, lastSeq: 0 });
@@ -514,7 +567,11 @@ wss.on('connection', (ws) => {
       } else if (msg.type === 'SESSION_SYNC_REQUEST') {
         const client = clientId ? clients.get(clientId) : null;
         if (!client) return;
-        const session = await getOrCreateSession(msg.sessionId || client.sessionId);
+        if (msg.sessionId !== undefined && String(msg.sessionId) !== client.sessionId) {
+          ws.send(JSON.stringify({ type: 'SESSION_ERROR', error: 'FORBIDDEN', message: 'Cannot synchronize a different session.' }));
+          return;
+        }
+        const session = await getOrCreateSession(client.sessionId);
         const viewer = { role: client.role, actorId: client.actorId };
         const afterSeq = Number.isFinite(msg.afterSeq) ? msg.afterSeq : 0;
         if (afterSeq > 0) {
@@ -538,7 +595,7 @@ wss.on('connection', (ws) => {
           ws.send(JSON.stringify({ type: 'SESSION_ERROR', error: 'INVALID_COMMAND', message: 'Missing command.' }));
           return;
         }
-        if (cmd.actorId !== client.actorId && client.role !== 'referee') {
+        if (cmd.actorId !== undefined && String(cmd.actorId) !== client.actorId) {
           ws.send(JSON.stringify({
             type: 'SESSION_ERROR',
             commandId: cmd.id,
@@ -547,11 +604,24 @@ wss.on('connection', (ws) => {
           }));
           return;
         }
-        const session = await getOrCreateSession(cmd.sessionId || client.sessionId);
+        if (cmd.sessionId !== undefined && String(cmd.sessionId) !== client.sessionId) {
+          ws.send(JSON.stringify({
+            type: 'SESSION_ERROR',
+            commandId: cmd.id,
+            error: 'FORBIDDEN',
+            message: 'Cannot dispatch a command to a different session.'
+          }));
+          return;
+        }
+        const session = await getOrCreateSession(client.sessionId);
         const prevEvents = session.getEventsSince(0, { role: 'referee', actorId: session.refereeId });
         const prevSeq = prevEvents.length ? prevEvents[prevEvents.length - 1].seq : 0;
 
-        const outcome = session.dispatch(cmd);
+        const outcome = session.dispatch({
+          ...cmd,
+          sessionId: client.sessionId,
+          actorId: client.actorId
+        });
         if (!outcome.ok) {
           ws.send(JSON.stringify({
             type: 'SESSION_ERROR',
@@ -655,6 +725,10 @@ app.post('/assign', (req, res) => {
 
 app.get('/health', (req, res) => res.json({ ok: true, clients: clients.size, sessions: sessions.size }));
 
-server.listen(PORT, () => {
-  Logger.info(`Signaling/task/API server listening on http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    Logger.info(`Signaling/task/API server listening on http://localhost:${PORT}`);
+  });
+}
+
+module.exports = { app, server, wss };

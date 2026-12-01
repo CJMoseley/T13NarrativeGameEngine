@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import ProcGen from '../ProcGen.js';
-import Logger from '/src/t13ne/core/Logger.js';
+import { createCloudTexture, createLiquidTexture, createProceduralTexture } from '../ProceduralTexture.js';
 
 export class PlanetGenerator {
     constructor(physxProvider) {
@@ -19,7 +19,7 @@ export class PlanetGenerator {
         const prng = ProcGen.createPRNG(seed);
 
         // 1. Base Planet Sphere (Oblate Spheroid)
-        const geometry = new THREE.SphereGeometry(radius, 64, 64);
+        const geometry = new THREE.SphereGeometry(radius, 32, 20);
         // Flatten slightly for oblate shape
         geometry.scale(1, 0.95, 1);
 
@@ -27,7 +27,7 @@ export class PlanetGenerator {
         const colors = this._getPlanetColors(planetData, prng);
 
         // Use MeshStandardMaterial instead of ShaderMaterial to ensure rendering stability
-        const material = new THREE.MeshStandardMaterial({
+        const material = new THREE.MeshLambertMaterial({
             color: new THREE.Color(colors.c1),
             roughness: 0.8,
             metalness: 0.1,
@@ -39,13 +39,13 @@ export class PlanetGenerator {
 
         // 2. Water Surface (if applicable)
         if (planetData.type && (planetData.type.includes('Terrestrial') || planetData.type.includes('Ocean'))) {
-            const waterGeo = new THREE.SphereGeometry(radius * 0.995, 64, 64); // Slightly smaller to intersect
-            const waterMat = new THREE.MeshStandardMaterial({
+            const waterGeo = new THREE.SphereGeometry(radius, 32, 20);
+            const waterMat = new THREE.MeshLambertMaterial({
                 color: 0x004488,
+                map: createLiquidTexture(seed, 0x004488),
                 transparent: true,
-                opacity: 0.8,
-                roughness: 0.1,
-                metalness: 0.8
+                opacity: 0.72,
+                depthWrite: false
             });
             const waterMesh = new THREE.Mesh(waterGeo, waterMat);
             group.add(waterMesh);
@@ -53,12 +53,13 @@ export class PlanetGenerator {
 
         // 3. Atmosphere / Clouds
         if (planetData.atmosphere && planetData.atmosphere !== 'None') {
-            const cloudGeo = new THREE.SphereGeometry(radius * 1.02, 64, 64);
-            const cloudMat = new THREE.MeshStandardMaterial({
+            const cloudGeo = new THREE.SphereGeometry(radius * 1.025, 24, 16);
+            const cloudMat = new THREE.MeshLambertMaterial({
                 color: 0xffffff,
                 transparent: true,
-                opacity: 0.4,
-                alphaMap: this._generateCloudTexture(seed), // Procedural cloud texture
+                opacity: 0.42,
+                map: createCloudTexture(seed),
+                depthWrite: false,
                 side: THREE.DoubleSide
             });
             const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
@@ -115,7 +116,7 @@ export class PlanetGenerator {
             vertex.y *= sy;
             vertex.z *= sz;
 
-            const noise = (prng.nextDouble() - 0.5) * size * 0.2;
+            const noise = (prng.nextDouble() - 0.5) * size * 0.32;
             vertex.addScalar(noise);
             posAttribute.setXYZ(i, vertex.x, vertex.y, vertex.z);
         }
@@ -134,13 +135,60 @@ export class PlanetGenerator {
             color.setHSL(hue, sat, lit);
         }
 
-        const material = new THREE.MeshStandardMaterial({
+        const material = new THREE.MeshLambertMaterial({
             color: color,
-            roughness: 0.9,
-            metalness: 0.2
+            map: createProceduralTexture(seed, [color.getHex(), color.clone().multiplyScalar(1.45).getHex()], {
+                width: 16,
+                height: 16,
+                scale: 0.28,
+                threshold: 0.56
+            }),
+            flatShading: true
         });
 
         return new THREE.Mesh(geometry, material);
+    }
+
+    generateCometMesh(seed, size = 5, colorData = null) {
+        const prng = ProcGen.createPRNG(seed);
+        const group = new THREE.Group();
+        group.name = 'procedural-comet';
+        const nucleus = this.generateAsteroidMesh(seed, size, colorData || 0x777b84);
+        nucleus.scale.set(1.4, 0.85, 0.72);
+        group.add(nucleus);
+
+        const glowColor = new THREE.Color(colorData || 0x9fdcff);
+        const coma = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(size * 1.7, 1),
+            new THREE.MeshBasicMaterial({
+                color: glowColor,
+                transparent: true,
+                opacity: 0.16,
+                depthWrite: false,
+                wireframe: false
+            })
+        );
+        group.add(coma);
+
+        const tailMaterial = new THREE.MeshBasicMaterial({
+            color: glowColor,
+            transparent: true,
+            opacity: 0.34,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        for (let i = 0; i < 3; i++) {
+            const tail = new THREE.Mesh(
+                new THREE.ConeGeometry(size * (0.42 - i * 0.08), size * (5 + prng.nextDouble() * 3), 6, 1, true),
+                tailMaterial.clone()
+            );
+            tail.rotation.z = -Math.PI / 2;
+            tail.position.x = size * (2.5 + i * 1.3);
+            tail.position.y = (i - 1) * size * 0.18;
+            tail.material.opacity *= 1 - i * 0.18;
+            group.add(tail);
+        }
+        return group;
     }
 
     _stringToSeed(str) {
@@ -210,79 +258,24 @@ export class PlanetGenerator {
     }
 
     _generateSimplePlanetTexture(seed, colors) {
-        const width = 512;
-        const height = 256;
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-
-        const prng = ProcGen.createPRNG(seed);
-
-        // Fill background
-        ctx.fillStyle = '#' + new THREE.Color(colors.c1).getHexString();
-        ctx.fillRect(0, 0, width, height);
-
-        // Add noise bands/patches
-        for (let i = 0; i < 50; i++) {
-            const x = prng.nextDouble() * width;
-            const y = prng.nextDouble() * height;
-            const r = prng.nextDouble() * 50 + 20;
-
-            ctx.fillStyle = (i % 2 === 0) ? '#' + new THREE.Color(colors.c2).getHexString() : '#' + new THREE.Color(colors.c3).getHexString();
-            ctx.globalAlpha = 0.5;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        return tex;
+        return createProceduralTexture(seed, [colors.c1, colors.c2, colors.c3], {
+            width: 128,
+            height: 64,
+            scale: 0.07,
+            threshold: 0.45
+        });
     }
 
     _generateCloudTexture(seed) {
-        // Create a canvas and draw noise
-        const canvas = document.createElement('canvas');
-        canvas.width = 512;
-        canvas.height = 256;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, 512, 256);
-
-        // Simple random clouds
-        const prng = ProcGen.createPRNG(seed);
-        ctx.fillStyle = '#ffffff';
-        for (let i = 0; i < 100; i++) {
-            const x = prng.nextDouble() * 512;
-            const y = prng.nextDouble() * 256;
-            const r = prng.nextDouble() * 40 + 10;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        return tex;
+        return createCloudTexture(seed);
     }
 
     _generateRingTexture(seed) {
-        const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 1;
-        const ctx = canvas.getContext('2d');
-
-        const prng = ProcGen.createPRNG(seed);
-        const gradient = ctx.createLinearGradient(0, 0, 256, 0);
-
-        for (let i = 0; i < 5; i++) {
-            gradient.addColorStop(prng.nextDouble(), `rgba(255,255,255,${prng.nextDouble()})`);
-        }
-        gradient.addColorStop(0, 'rgba(0,0,0,0)');
-        gradient.addColorStop(1, 'rgba(0,0,0,0)');
-
-        ctx.fillStyle = gradient;
-        ctx.fillRect(0, 0, 256, 1);
-
-        return new THREE.CanvasTexture(canvas);
+        return createProceduralTexture(seed, [0x222222, 0xb3a38c, 0xe1d5b7], {
+            width: 128,
+            height: 4,
+            scale: 0.18,
+            threshold: 0.48
+        });
     }
 }

@@ -38,9 +38,29 @@ export class VegetationGenerator {
         const y = terrainGenerator.getTerrainHeight(x, z);
         const position = { x, y, z };
         const seeds = (this.planetData && this.planetData.seeds) ? this.planetData.seeds : [0.1, 0.2, 0.3, 0.4];
-        const height = this._getSeededRandom([...seeds, x, z, 0.3]) * 10 + 5;
-        const branches = this.generateBranches(position, height, 3);
-        const tree = { position, height, branches };
+        const variantRoll = this._getSeededRandom([...seeds, x, z, 0.3]);
+        const type = String(this.planetData?.type || '').toLowerCase();
+        const variants = type.includes('ice')
+            ? ['crystal_spire', 'frost_fan', 'lichen_mat']
+            : type.includes('desert')
+                ? ['thorn_bush', 'cactus', 'succulent']
+                : type.includes('volcanic')
+                    ? ['ash_stalk', 'ember_moss', 'fungus']
+                    : ['broadleaf', 'conifer', 'palm', 'fungus', 'shrub', 'grass_clump'];
+        const variant = variants[Math.floor(variantRoll * variants.length)];
+        const height = this._getSeededRandom([...seeds, x, z, 0.31]) * 8 + 1.5;
+        const branches = ['broadleaf', 'conifer', 'palm'].includes(variant)
+            ? this.generateBranches(position, height, 2)
+            : [];
+        const tree = {
+            id: `flora-${Math.round(x * 10)}-${Math.round(z * 10)}`,
+            position,
+            height,
+            radius: height * (0.18 + this._getSeededRandom([...seeds, x, z, 0.32]) * 0.2),
+            variant,
+            branches,
+            seed: this.procGen.deriveSeed(this.planetData?.seed ?? seeds.join(','), 'flora', x, z)
+        };
         Logger.end(funcName, `Tree generated at y=${y.toFixed(2)}`);
         return tree;
     }

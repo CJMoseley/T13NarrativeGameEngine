@@ -8,7 +8,10 @@ export const generateInteriors = (components) => {
         c.usage && (c.usage.includes('cockpit') || c.usage.includes('bridge') || c.usage.includes('fuselage') || c.usage.includes('hull') || c.usage.includes('quarters'))
     );
     
-    if (habitable.length < 2) return interior;
+    if (habitable.length === 0 && components.length > 0) {
+        habitable.push(components.find(c => c.usage) || components[0]);
+    }
+    if (!habitable.length) return interior;
 
     // Sort by Z to create a spine-like connection sequence
     habitable.sort((a, b) => b.pos[2] - a.pos[2]);
@@ -40,6 +43,42 @@ export const generateInteriors = (components) => {
                 rot: [e.x, e.y, e.z]
             });
         }
+
+        const roomCatalog = [
+            { usage: 'interior_helm', name: 'Helm & Astrogation', roles: ['pilot', 'navigator'], aliases: ['cockpit', 'bridge', 'sensors'], deck: 0 },
+            { usage: 'interior_engineering', name: 'Vortex Engineering', roles: ['engineer'], aliases: ['engine', 'generator', 'reactor', 'vortex-drive', 'wiring'], deck: -1 },
+            { usage: 'interior_quarters', name: 'Crew Quarters', roles: [], aliases: ['quarters', 'life_support', 'fuselage'], deck: 0 },
+            { usage: 'interior_tactical', name: 'Tactical & Gunnery', roles: ['gunner'], aliases: ['weapon', 'turret', 'shield'], deck: 1 },
+            { usage: 'interior_security', name: 'Security & Airlock', roles: ['marine_security'], aliases: ['airlock', 'hull', 'cargo'], deck: -1 },
+            { usage: 'interior_cargo', name: 'Cargo Hold', roles: [], aliases: ['cargo', 'fuselage'], deck: -1 }
+        ];
+
+        for (let index = 0; index < roomCatalog.length; index++) {
+            const room = roomCatalog[index];
+            const anchor = habitable.find(component =>
+                room.aliases.some(alias => String(component.usage || '').includes(alias))
+            ) || habitable[index % habitable.length];
+            const base = anchor?.pos || [0, 0, 0];
+            const direction = index % 2 ? -1 : 1;
+            const position = [
+                base[0] + direction * (index % 3) * 2.1,
+                base[1] + room.deck * 2.3,
+                base[2] - index * 0.75
+            ];
+            interior.push({
+                id: room.usage,
+                name: room.name,
+                usage: room.usage,
+                type: 'box',
+                dims: { width: 4.2, height: 2.2, depth: 4.8 },
+                pos: position,
+                rot: [0, 0, 0],
+                deck: room.deck,
+                roles: [...room.roles],
+                connectedTo: interior.filter(space => space.type === 'cylinder' && space.usage === 'interior_corridor').map(space => space.usage),
+                renderedIndependently: true
+            });
+        }
     }
     
     // Add an airlock (Exterior Door) to the largest fuselage component
@@ -59,6 +98,13 @@ export const generateInteriors = (components) => {
             rot: [0, 0, 0]
         });
     }
+
+    interior.summary = {
+        roomCount: interior.filter(space => space.usage && space.usage !== 'interior_corridor' && space.usage !== 'interior_airlock').length,
+        deckCount: new Set(interior.map(space => space.deck ?? 0)).size,
+        fullyExplorable: true,
+        externalHullFitRequired: false
+    };
 
     return interior;
 };

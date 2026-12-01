@@ -123,16 +123,21 @@ export class SessionCompanionBridge {
         return () => this._commandListeners.delete(fn);
     }
 
-    async fetchPlayerToken() {
+    async fetchPlayerToken(refereeToken = this.token) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (refereeToken) headers.Authorization = `Bearer ${refereeToken}`;
         const res = await fetch(`${this.apiBase}/api/v1/auth/player-token`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({ actorId: this.actorId, sessionId: this.sessionId })
         });
         if (!res.ok) throw new Error(`Failed to fetch player token (${res.status}).`);
         const data = await res.json();
         this.token = data.token;
         this.role = 'player';
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('t13ne_player_token', this.token);
+        }
         return data;
     }
 
@@ -196,6 +201,7 @@ export class SessionCompanionBridge {
     }
 
     async deElevate() {
+        const refereeToken = this.token;
         if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('t13ne_referee_token');
         }
@@ -203,7 +209,7 @@ export class SessionCompanionBridge {
         this.role = 'player';
         this.token = null;
         try {
-            await this.fetchPlayerToken();
+            await this.fetchPlayerToken(refereeToken);
             if (this.wsAdapter && this.wsAdapter.connected) {
                 this.wsAdapter.token = this.token;
                 this.wsAdapter.send({
@@ -229,15 +235,20 @@ export class SessionCompanionBridge {
         this._emitRoleChange();
     }
 
-    async connect({ sessionId = this.sessionId, actorId = this.actorId, storedRefereeToken = null } = {}) {
+    async connect({
+        sessionId = this.sessionId,
+        actorId = this.actorId,
+        storedRefereeToken = null,
+        storedPlayerToken = null
+    } = {}) {
         this.sessionId = sessionId || 'default';
         this.actorId = actorId || this.actorId;
         this._usedStoredRefereeToken = Boolean(storedRefereeToken);
-        this.token = storedRefereeToken || this.token;
+        this.token = storedRefereeToken || storedPlayerToken || this.token;
 
         try {
             if (!this.token) {
-                await this.fetchPlayerToken();
+                throw new Error('A session-issued player or referee token is required.');
             }
             const adapter = new WebSocketTransportAdapter({
                 wsUrl: this.wsUrl,

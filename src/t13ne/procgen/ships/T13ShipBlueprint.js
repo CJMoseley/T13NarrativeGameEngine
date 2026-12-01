@@ -345,6 +345,35 @@ export function createBasicWormholeRacer(options = {}) {
         engineMode,
         currentTuning: { frequency: driveFreq, ratio: tuning },
         components,
+        interior: options.interior || (components.length ? (() => {
+            const positions = components.map((component, index) => ({
+                usage: component.usage,
+                pos: [component.position.x, component.position.y, component.position.z],
+                id: component.instanceID,
+                index
+            }));
+            const rooms = [
+                ['helm', 0, 'Helm & Astrogation', ['pilot', 'navigator']],
+                ['life_deck', 0, 'Life & Quarters Deck', []],
+                ['engineering', -1, 'Vortex Engineering', ['engineer']],
+                ['tactical', 1, 'Shield & Tactical Deck', ['gunner']],
+                ['security', -1, 'Security & Cargo', ['marine_security']]
+            ];
+            return rooms.map(([id, deck, name, roles], index) => ({
+                id,
+                name,
+                deck,
+                roles,
+                position: positions[index % positions.length]?.pos || [0, deck, 0],
+                components: positions.filter(position => position.usage && (
+                    (id === 'helm' && ['cockpit', 'sensors'].includes(position.usage)) ||
+                    (id === 'engineering' && ['vortex-drive', 'power-plant', 'wiring', 'thrusters'].includes(position.usage)) ||
+                    (id === 'tactical' && ['weapon', 'shield'].includes(position.usage))
+                )).map(position => position.id),
+                transitions: true,
+                externalHullFitRequired: false
+            }));
+        })() : []),
         crew,
         cargo: [],
         physics: {

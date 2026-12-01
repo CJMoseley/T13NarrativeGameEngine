@@ -57,10 +57,11 @@ function getTabActorId() {
 }
 
 const storedRefToken = typeof localStorage !== 'undefined' ? localStorage.getItem('t13ne_referee_token') : null;
+const storedPlayerToken = typeof localStorage !== 'undefined' ? localStorage.getItem('t13ne_player_token') : null;
 window.T13NE_Auth = {
   mode: CLIENT_MODE,
   isAuthorized: false,
-  token: storedRefToken || (typeof localStorage !== 'undefined' ? localStorage.getItem('t13ne_player_token') : null)
+  token: storedRefToken || storedPlayerToken
 };
 
 window.getAuthHeaders = () => {
@@ -248,7 +249,8 @@ async function initApp() {
         const connInfo = await bridge.connect({
             sessionId: bridge.sessionId,
             actorId: bridge.actorId,
-            storedRefereeToken: window.T13NE_Auth.token
+            storedRefereeToken: storedRefToken,
+            storedPlayerToken
         });
 
         // Seed canonical rulebook characters, descendants, locations & starter Bayou encounter into empty local host sessions
@@ -1230,7 +1232,8 @@ function setupNetworking() {
         const info = await bridge.connect({
             sessionId: roomId,
             actorId: bridge.actorId,
-            storedRefereeToken: window.T13NE_Auth.token
+            storedRefereeToken: bridge.role === 'referee' ? window.T13NE_Auth.token : null,
+            storedPlayerToken: bridge.role === 'referee' ? null : window.T13NE_Auth.token
         });
         status.textContent = `${isHost ? 'Hosting' : 'Joined'}: ${roomId} (${info.transportMode})`;
         status.style.color = "#10b981";

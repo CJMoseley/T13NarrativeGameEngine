@@ -14,8 +14,11 @@ export class PlanetSurfaceEnvironment {
         this.vegetationGenerator = new VegetationGenerator(planetData, this.procGen);
         this.buildingGenerator = new BuildingGenerator(planetData, this.procGen);
 
-        this.trees = this.vegetationGenerator.generateTrees(100, this.generator, this.generator);
-        this.buildings = this.buildingGenerator.generateBuildings(50, this.generator, this.generator);
+        const foliageCount = Math.round(220 * this.generator.biome.treeDensity);
+        this.trees = this.vegetationGenerator.generateTrees(Math.max(24, foliageCount), this.generator, this.generator);
+        this.vegetation = this.trees;
+        this.buildings = this.buildingGenerator.generateBuildings(100, this.generator, this.generator);
+        this.pointsOfInterest = this.generator.pointsOfInterest;
         this.mass = this.planetData?.mass || 5.972e24; // Earth mass as default
         this.gravity = { x: 0, y: -9.8 * (this.mass / 5.972e24), z: 0 };
         this.groundLevel = 0;

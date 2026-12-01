@@ -8,6 +8,7 @@ import { generateStation } from '/src/t13ne/core/ship/structures/StationHulls.js
 import { generateWings } from '/src/t13ne/core/ship/structures/WingGenerator.js';
 import { generateInteriors } from '/src/t13ne/core/ship/InteriorGenerator.js';
 import { ShipSynthesizer } from '/src/t13ne/core/ship/ShipSynthesizer.js';
+import { enrichShipComponentsAsDescendants } from '../../procgen/ships/ProceduralShipComponentGenerator.js';
 
 export class ShipGenerator {
     constructor(wiringGenerator, gameEngine) {
@@ -1279,6 +1280,7 @@ export class ShipGenerator {
         // it must be explicitly passed in the 'context' object.
 
         components.interior = generateInteriors(components);
+        enrichShipComponentsAsDescendants(components, seed);
 
         // Return the components array, but also attach the wiring graph to it so it can be retrieved
         components.wiringGraph = wiringGraph;

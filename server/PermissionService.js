@@ -188,17 +188,29 @@ class PermissionService {
   /**
    * Resolves a bearer/WS token to { role, actorId, sessionId, authMethod }.
    */
-  resolveTokenAuth(token) {
+  resolveTokenAuth(token, { expectedSessionId = null } = {}) {
     if (!token || typeof token !== 'string') {
       return { role: 'player', actorId: null, sessionId: null, authMethod: 'anonymous' };
     }
     const jwtCheck = this.verifyJWT(token);
     if (jwtCheck.valid && jwtCheck.claims) {
+      const actorId = typeof jwtCheck.claims.sub === 'string' && jwtCheck.claims.sub
+        ? jwtCheck.claims.sub
+        : null;
+      const sessionId = typeof jwtCheck.claims.sid === 'string' && jwtCheck.claims.sid
+        ? jwtCheck.claims.sid
+        : null;
+      if (!actorId || !sessionId) {
+        return { role: 'player', actorId: null, sessionId: null, authMethod: 'invalid-token' };
+      }
+      if (expectedSessionId && sessionId !== String(expectedSessionId)) {
+        return { role: 'player', actorId, sessionId, authMethod: 'session-mismatch' };
+      }
       const role = jwtCheck.claims.role === 'referee' ? 'referee' : 'player';
       return {
         role,
-        actorId: jwtCheck.claims.sub ?? null,
-        sessionId: jwtCheck.claims.sid ?? null,
+        actorId,
+        sessionId,
         authMethod: 'jwt-es256'
       };
     }
@@ -237,7 +249,7 @@ class PermissionService {
     return this.getAuthContext(req).role;
   }
 
-  getAuthContext(req) {
+  getAuthContext(req, expectedSessionId = null) {
     const authHeader = req?.headers?.['authorization'];
     if (!authHeader) {
       return { role: 'player', actorId: null, sessionId: null, authMethod: 'anonymous' };
@@ -246,7 +258,7 @@ class PermissionService {
     if (!match) {
       return { role: 'player', actorId: null, sessionId: null, authMethod: 'anonymous' };
     }
-    return this.resolveTokenAuth(match[1]);
+    return this.resolveTokenAuth(match[1], { expectedSessionId });
   }
 
   /**
@@ -265,12 +277,22 @@ class PermissionService {
    */
   refereeMiddleware(resourceType = 'state', action = 'update') {
     return (req, res, next) => {
-      const role = this.getRole(req);
+      const expectedSessionId = req.params?.sessionId
+        ? String(req.params.sessionId)
+        : null;
+      const auth = this.getAuthContext(req, expectedSessionId);
+      if (expectedSessionId && auth.authMethod !== 'jwt-es256') {
+        return res.status(403).json({
+          error: 'Forbidden: A valid token scoped to this session is required.',
+          requiresAuthorization: true
+        });
+      }
+      const role = auth.role;
 
       if (this.canWrite(role, resourceType, action)) {
-        next();
+        return next();
       } else {
-        res.status(403).json({
+        return res.status(403).json({
           error: `Forbidden: Role '${role}' is not authorized to '${action}' on '${resourceType}'. Elevate credentials via PermissionService.`,
           requiresAuthorization: true
         });

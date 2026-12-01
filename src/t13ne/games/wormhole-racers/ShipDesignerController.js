@@ -13,6 +13,11 @@ import {
     createBasicWormholeRacer
 } from '../../procgen/ships/T13ShipBlueprint.js';
 import T13SwayPurse from '../../modules/mechanics/T13SwayPurse.js';
+import {
+    buildComponentBrochureMesh,
+    createComponentBrochure,
+    createScrapyardComponent
+} from '../../procgen/ships/ComponentBrochureGenerator.js';
 
 export const CORPORATE_COMPONENT_CATALOG = Object.freeze([
     {
@@ -142,8 +147,21 @@ export class ShipDesignerController {
             ...desc,
             corporation: CORPORATE_COMPONENT_CATALOG.find(c => c.id === desc.id)?.corporation || 'Independent',
             preferredMode: CORPORATE_COMPONENT_CATALOG.find(c => c.id === desc.id)?.preferredMode || 'Ionian',
-            catalogIndex: idx
+            catalogIndex: idx,
+            brochure: createComponentBrochure(desc, { seed: `${desc.id}-brochure-${idx}` })
         }));
+    }
+
+    getScrapyardCatalog(seed = this.ship?.id || 'scrapyard', count = 6) {
+        const corporate = CORPORATE_COMPONENT_CATALOG.map(spec => createShipComponentDescendant(spec));
+        return Array.from({ length: count }, (_, index) => {
+            const source = corporate[index % corporate.length];
+            return createScrapyardComponent(source, { seed: `${seed}-${index}-${source.id}` });
+        });
+    }
+
+    getBrochureModel(component) {
+        return buildComponentBrochureMesh(component);
     }
 
     /**
@@ -279,8 +297,10 @@ export class ShipDesignerController {
 
         return rooms.map(room => ({
             ...room,
-            occupants: room.roles.map(r => this.ship.crew?.[r]).filter(Boolean),
-            components: this.ship.components.filter(c => room.usages.includes(c.usage)).map(c => ({
+            occupants: (room.roles || []).map(r => this.ship.crew?.[r]).filter(Boolean),
+            components: this.ship.components.filter(c =>
+                room.components?.includes(c.instanceID) || room.usages?.includes(c.usage)
+            ).map(c => ({
                 instanceID: c.instanceID,
                 name: c.name,
                 usage: c.usage,

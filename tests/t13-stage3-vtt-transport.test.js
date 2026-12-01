@@ -94,6 +94,214 @@ test('Server PermissionService creates challenges and verifies ES256 JWTs withou
     // Player JWT cannot elevate to referee
     const playerToken = PermissionService.issuePlayerJWT({ actorId: 'p1', sessionId: 'sess-1' });
     assert.equal(PermissionService.resolveTokenAuth(playerToken.token).role, 'player');
+    assert.equal(PermissionService.resolveTokenAuth(playerToken.token, { expectedSessionId: 'sess-1' }).authMethod, 'jwt-es256');
+    assert.equal(PermissionService.resolveTokenAuth(playerToken.token, { expectedSessionId: 'sess-other' }).authMethod, 'session-mismatch');
+    assert.equal(
+        PermissionService.getAuthContext(
+            { headers: { authorization: `Bearer ${playerToken.token}` } },
+            'sess-other'
+        ).authMethod,
+        'session-mismatch'
+    );
+});
+
+test('Server session APIs bind commands and projections to JWT actor and session claims', async (t) => {
+    const { server } = require('../server/index.js');
+    const PermissionService = require('../server/PermissionService.js');
+    await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+    });
+    t.after(() => new Promise(resolve => server.close(resolve)));
+
+    const address = server.address();
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const sessionId = 'api-auth-session';
+    const refereeToken = PermissionService.signJWT({
+        sub: 'referee',
+        sid: sessionId,
+        role: 'referee'
+    });
+    const attackerToken = PermissionService.issuePlayerJWT({
+        actorId: 'attacker',
+        sessionId
+    }).token;
+    const victimToken = PermissionService.issuePlayerJWT({
+        actorId: 'victim',
+        sessionId
+    }).token;
+    const otherSessionToken = PermissionService.issuePlayerJWT({
+        actorId: 'attacker',
+        sessionId: 'other-session'
+    }).token;
+    const authHeader = token => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
+
+    async function postCommand(token, command) {
+        return fetch(`${baseUrl}/api/v1/sessions/${sessionId}/command`, {
+            method: 'POST',
+            headers: authHeader(token),
+            body: JSON.stringify({ command })
+        });
+    }
+
+    for (const actorId of ['attacker', 'victim']) {
+        const response = await postCommand(refereeToken, {
+            id: `join-${actorId}`,
+            type: 'Session:Join',
+            payload: { actorId, role: 'player', name: actorId }
+        });
+        assert.equal(response.status, 200);
+    }
+
+    const dealResponse = await postCommand(refereeToken, {
+        id: 'deal-victim-private',
+        type: 'Hand:DealPrivate',
+        payload: { targetActorId: 'victim', cards: [{ id: 'secret-card', suit: 'Void', pips: 13 }] }
+    });
+    assert.equal(dealResponse.status, 200);
+
+    const spoofedProjection = await fetch(
+        `${baseUrl}/api/v1/sessions/${sessionId}/projection?actorId=victim`,
+        { headers: authHeader(attackerToken) }
+    );
+    assert.equal(spoofedProjection.status, 200);
+    const spoofedBody = await spoofedProjection.json();
+    assert.equal(spoofedBody.projection.privateHand.length, 0);
+
+    const victimProjection = await fetch(
+        `${baseUrl}/api/v1/sessions/${sessionId}/projection`,
+        { headers: authHeader(victimToken) }
+    );
+    assert.equal((await victimProjection.json()).projection.privateHand[0].id, 'secret-card');
+
+    const anonymousProjection = await fetch(`${baseUrl}/api/v1/sessions/${sessionId}/projection`);
+    assert.equal(anonymousProjection.status, 401);
+
+    const wrongSessionProjection = await fetch(
+        `${baseUrl}/api/v1/sessions/${sessionId}/projection`,
+        { headers: authHeader(otherSessionToken) }
+    );
+    assert.equal(wrongSessionProjection.status, 401);
+
+    const spoofedCommand = await postCommand(attackerToken, {
+        id: 'spoof-victim-command',
+        actorId: 'victim',
+        type: 'RNG:Draw',
+        payload: { count: 1, sides: 13 }
+    });
+    assert.equal(spoofedCommand.status, 403);
+
+    const anonymousPlayerToken = await fetch(`${baseUrl}/api/v1/auth/player-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: 'forged', sessionId })
+    });
+    assert.equal(anonymousPlayerToken.status, 401);
+
+    const refereePlayerToken = await fetch(`${baseUrl}/api/v1/auth/player-token`, {
+        method: 'POST',
+        headers: authHeader(refereeToken),
+        body: JSON.stringify({ actorId: 'invited-player', sessionId })
+    });
+    assert.equal(refereePlayerToken.status, 200);
+    assert.equal(PermissionService.resolveTokenAuth((await refereePlayerToken.json()).token).actorId, 'invited-player');
+
+    const snapshotResponse = await fetch(`${baseUrl}/api/v1/sessions/${sessionId}/snapshot`, {
+        headers: authHeader(refereeToken)
+    });
+    const snapshot = (await snapshotResponse.json()).snapshot;
+    const wrongSessionRestore = await fetch(`${baseUrl}/api/v1/sessions/${sessionId}/restore`, {
+        method: 'POST',
+        headers: authHeader(refereeToken),
+        body: JSON.stringify({ snapshot: { ...snapshot, sessionId: 'other-session' } })
+    });
+    assert.equal(wrongSessionRestore.status, 403);
+
+    const serverRequire = createRequire(new URL('../server/package.json', import.meta.url));
+    const WebSocket = serverRequire('ws');
+
+    const registerSocket = async ({ token, actorId, registrationSessionId = sessionId }) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${address.port}`);
+        const messages = [];
+        const waiters = [];
+        ws.on('message', raw => {
+            const message = JSON.parse(raw.toString());
+            messages.push(message);
+            for (let index = waiters.length - 1; index >= 0; index -= 1) {
+                if (waiters[index].predicate(message)) {
+                    const [{ resolve }] = waiters.splice(index, 1);
+                    resolve(message);
+                }
+            }
+        });
+        await new Promise((resolve, reject) => {
+            ws.once('open', resolve);
+            ws.once('error', reject);
+        });
+        const waitFor = predicate => {
+            const existing = messages.find(predicate);
+            if (existing) return Promise.resolve(existing);
+            return new Promise(resolve => waiters.push({ predicate, resolve }));
+        };
+        const firstResponsePromise = waitFor(message =>
+            message.type === 'registered' || message.type === 'SESSION_ERROR'
+        );
+        ws.send(JSON.stringify({
+            type: 'register',
+            clientId: `${actorId}-${Math.random()}`,
+            sessionId: registrationSessionId,
+            actorId,
+            token
+        }));
+        const firstResponse = await firstResponsePromise;
+        return { ws, firstResponse, waitFor, messages };
+    };
+
+    const mismatchedSocket = await registerSocket({
+        token: otherSessionToken,
+        actorId: 'attacker'
+    });
+    assert.equal(mismatchedSocket.firstResponse.error, 'UNAUTHORIZED');
+    mismatchedSocket.ws.close();
+
+    const spoofedSocket = await registerSocket({
+        token: attackerToken,
+        actorId: 'victim'
+    });
+    assert.equal(spoofedSocket.firstResponse.error, 'FORBIDDEN');
+    spoofedSocket.ws.close();
+
+    const validSocket = await registerSocket({
+        token: attackerToken,
+        actorId: 'attacker'
+    });
+    assert.equal(validSocket.firstResponse.type, 'registered');
+    assert.equal(validSocket.firstResponse.actorId, 'attacker');
+
+    const syncErrorPromise = validSocket.waitFor(message =>
+        message.error === 'FORBIDDEN' && message.message.includes('different session')
+    );
+    validSocket.ws.send(JSON.stringify({
+        type: 'SESSION_SYNC_REQUEST',
+        sessionId: 'other-session'
+    }));
+    assert.equal((await syncErrorPromise).error, 'FORBIDDEN');
+
+    const commandErrorPromise = validSocket.waitFor(message =>
+        message.error === 'FORBIDDEN' && message.message.includes("spoof 'victim'")
+    );
+    validSocket.ws.send(JSON.stringify({
+        type: 'SESSION_COMMAND',
+        command: {
+            id: 'ws-spoof',
+            sessionId,
+            actorId: 'victim',
+            type: 'RNG:Draw',
+            payload: { count: 1, sides: 13 }
+        }
+    }));
+    assert.equal((await commandErrorPromise).error, 'FORBIDDEN');
+    validSocket.ws.close();
 });
 
 test('VTTSessionHost enforces role-filtered privacy, anti-spoofing, and reconnect catch-up', async () => {

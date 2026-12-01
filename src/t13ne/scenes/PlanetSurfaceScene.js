@@ -3,6 +3,7 @@ import Logger from '/src/t13ne/core/Logger.js';
 import { PlanetSurfaceEnvironment } from '/src/t13ne/procgen/planet/PlanetSurfaceEnvironment.js';
 import { Scene } from '/src/t13ne/core/Scene.js';
 import { Skybox } from '/src/t13ne/scenes/scenecomponents/skybox.js';
+import { PlanetaryRenderer } from '../rendering/PlanetaryRenderer.js';
 
 /**
  * PlanetSurfaceScene
@@ -16,6 +17,7 @@ export class PlanetSurfaceScene extends Scene {
 
         this.environment = null;
         this.skybox = null;
+        this.surfaceRenderer = null;
     }
 
     async _prepare(onProgress) {
@@ -57,6 +59,8 @@ export class PlanetSurfaceScene extends Scene {
 
         // Create the environment
         this.environment = new PlanetSurfaceEnvironment(this.planetData);
+        this.surfaceRenderer = new PlanetaryRenderer(this.scene);
+        this.surfaceRenderer.render(this.environment);
     }
 
     /**
@@ -111,6 +115,8 @@ export class PlanetSurfaceScene extends Scene {
     update(time, delta) {
         super.update(time, delta);
         if (this.skybox) this.skybox.update(time * 0.001);
+        if (this.environment) this.environment.update(delta);
+        this.surfaceRenderer?.update(delta);
     }
 
     onLoad(sceneData) {
@@ -126,5 +132,6 @@ export class PlanetSurfaceScene extends Scene {
         if (this.environment && typeof this.environment.dispose === 'function') {
             this.environment.dispose();
         }
+        this.surfaceRenderer?.dispose();
     }
 }
