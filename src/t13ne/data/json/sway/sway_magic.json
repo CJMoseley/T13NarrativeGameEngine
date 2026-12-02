@@ -342,6 +342,12 @@
     "Sway_Type_Description": "The magician can change the actual nature of something. Turn water into wine, lead into gold, or paper into steel. Incarna can be altered as can Hitches and Annexes by the transmutation magics, and all sorts of reshaping or bending of physical forms are possible."
   },
   {
+    "Chi": 30,
+    "Element_Type": "Magic",
+    "Type": "Alchemical Tones",
+    "Sway_Type_Description": "Alchemy classifies every vibration as one of the Alchemical Tones or Keys, and transforms things by shifting their Tone. Every alchemical metal (Cardinal, Fixed and Mutable forms of Silver, Quicksilver, Copper, Gold, Iron, Tin and Lead) needs a transmutation step in its creation, so Alchemical Tones start at the cost of Transmutation. Where alchemy has become commonplace in a culture the standard cost may be reduced."
+  },
+  {
     "Chi": 32,
     "Element_Type": "Magic",
     "Type": "Possession (Uncanny)",

@@ -187,7 +187,7 @@ Building Patterns doesn’t come free. You can’t just merge a few Proficiencie
 
  Of course, all of this should be handled by the server, but just in case you need to do it by hand, the cost is calculated as follows.
 
-* The Patterns Cost (see Descendant or Extra Costs on the Sway Table) in Chi. e.g. A Location starts at 16 Chi.
+* The Patterns Cost (see Descendant or Extra Costs on the Sway Table) in Chi. e.g. A Location starts at 12 Chi.
 * +The Master Annex  Cost in Chi. The Annex Cost is calculated from the Boon, + all Nimbed Boons - all Umbral Boons + 1 for each Proficiency in the Annex.
 * +The Annex Cost Reduced of each additional Annex.
 * -The Boon of any Hitches the Pattern may have.
@@ -195,25 +195,49 @@ Building Patterns doesn’t come free. You can’t just merge a few Proficiencie
 This gives the Base Cost of the Pattern. That is then modified by things like the commonality of the Descendant (does everyone have one? must be cheap then). However, only one modifier can be applied.
 
 
-### Descendant Types
+### Commonality
 
-*No items in this dataset.*
+| Type | Description | Cost_Modifier |
+| --- | --- | --- |
+| Ubiquitous | Found literally everywhere, like stones generally, or computers in a Cyberpunk setting. Ubiquitous Pacts typically include the Pacts that Characters are automatically born into, like their citizenship, nationality or species. | Base Cost is paid in Banal Tao Sway. |
+| Everyday | As common as cutlery, a coffee mug, or a daily newspaper. Everyday Pacts are usually memberships of particular social media platforms, or the readership of a particular daily paper, however the most common one is membership of a huge world religion, such as Islam, Hinduism, Buddhism or Christianity. | Base Cost paid in Intrepid Facet Sway. |
+| Common | At one time the Knife, or Cooking were common, most people had them, these days a mobile phone or a car are Common. Common Pacts will obviously vary greatly by setting, in a fantasy setting, your Class Guild would be a Common Membership, in the modern day it might mean a membership to a particular big international charity organization, a smaller world religion such as Sikhism, Judaism, or Zoroastrianism, or working for a huge multi-national company. | Base Cost is paid in Chi or Bold Facet Sway. |
+| Uncommon | Not everyone owns one, in medieval times Armour and Swords were around this Commonality, these days a high specification PC, a sports car, or military equipment is this common. Uncommon Pacts are usually the powerful political party memberships, big national chains, international fan clubs, or religions that are not common to the area although they may be more common elsewhere, like African and Asian "Ethnic" religions such as Shinto, Shamanism, Bantu, San, Akan, Edo religions, etc, Rastafarianism and generic Neopaganism are also around here. | Base Cost × 2 is paid in Chi or Bold Facet Sway. |
+| Rare | Rare objects are extremely expensive, and difficult to source, but are still mass produced objects. In medieval times such objects included Jewellery, field plate armour and even clocks. In the modern era, Super-cars, Jet-liners and pre-production test models are around this Commonality. For Pacts Rare means exclusivity, these may include small sects, secret clubs and societies, a membership of a Coven or particular church may fall at this level. | Base Cost × 3 is paid in Chi or Bold Facet Sway |
+| Unique | Truly one of a kind. These are Artisanal masterpieces, uniquely designed, fitted, tailored, they are usually irreplaceable, and utterly personal. Prototypes and Crown Jewels usually fall into this commonality. Unique Pacts can be tricky to define, as a lot of Pacts are unique, by virtue of their membership being unique, but a truly one of a kind Pact is usually either secretive to the point of obscurity, but powerful, or infamous, but exclusive (and often still powerful). These are societies that hand-pick new members, and always have some strange reason for existing, and often have a cause they are working towards. | Base Cost is paid in Yarn (or Value Chi). |
+
 
 
 The State that you found a physical Descendant in is also important.
 
 
-### Descendant Types
+### State
 
-*No items in this dataset.*
+| Type | Description | Cost_Modifier |
+| --- | --- | --- |
+| Junk | Found literally lying around, it is probably broken. Junk generally has at least one Mortal+ wound, already. A Junk Pact is one that no one wants to join, but that some people end up in, examples mostly include the most severely oppressed minorities. | Base Cost is Reduced (to a minimum of the Type Cost). |
+| Battered | This Descendant is probably already damaged. You might get a few more cautious uses out of it. Battered Descendants usually have at least one  Crippling Wound that stops a Sub-Annex from working. Battered Pacts are typically oppressed minorities, or self-selected outcast groups, they are often viewed with suspicion or pity. | Base Cost is halved. |
+| Dirty | Sure, it could be cleaner, but it works fine, mostly. Okay, so it may be a bit... eh... glitchy or something... Dirty Descendants usually have at least one Maiming Wound usually on a Sub-Annex. Dirty Pacts are looked down on by others, usually because of some criminal activity in the past or other unsavoury nonsense. A lot of religious groups end up in this state after they become associated with repeated scandals and abusive crimes. | Base Cost -8 (to a minimum of the Type Cost). |
+| Like New | Reconditioned, Second Hand, polished up and looks okay. Everything should work, although it might not have the battery life, or range it once had. Like New Descendants generally have at least one Flesh Wound on a Sub-Annex. A Like New Pact is usually one that has undergone a rebranding, some people may remember the bad old days, but most are willing to move past the past and look to the future of the group. Occasionally a newer group may fall to this level after a little while, not due to any scandals or even suspicions, but simply due to a lack of awareness. | Base Cost -5 (to a minimum of the Type Cost). |
+| Pristine | Literally straight out of the box. It works perfectly and doesn’t have a single scratch, yet. Pristine Descendants have no Wounds. Pristine Pacts are typically brand new groups, companies and organisations, they haven’t had time to create or garner bad publicity, and usually little good publicity either, beyond whatever the PR department arranged for the opening. | Base Cost unmodified. |
+| Collector’s-Piece | Not only is this still perfect, but it is either a special edition, or just a perfect example. It might be older, but the owner’s manual has been followed to the letter. If you continue to look after it, it will continue to work for years. Collector’s-piece Pacts are truly rare, very few organisations or companies manage to keep a pristine record, unsullied by previous leaders or public relations disasters, in our world this is is rarely possible, even Pacts that are very respected such as Disney, Apple or the Catholic church have their detractors who know where the bodies are buried. | Base Cost × 4. |
+
 
 
 and finally Age of the Descendant can also affect the cost (although not Locations generally).
 
 
-### Descendant Types
+### Age
 
-*No items in this dataset.*
+| Type | Description | Cost_Modifier |
+| --- | --- | --- |
+| Ancient | If this was in any better condition it would be in a museum. | Base Cost Halved (÷ 2). |
+| Old | Sure there’s some spots of rust, and the leather might be a bit worn, but it still works. | Base Cost Two-Thirded / ÷ 3 and × 2 (× ⅔). |
+| Not new | A few years ago this would have been State of the Art. | Base Cost normal. |
+| Last Season | "Why are you still using that model? Don’t you know there’s a new one out?" | Base Cost Doubled (× 2). |
+| Brand New | The very latest deluxe model, with all the features and packages. Sure, you can look, but don’t touch. | Base Cost Tripled  (× 3). |
+| Anachronistic | So new they don’t even make it yet. It might be a an advanced prototype, the work of a genius ahead of his time, or maybe it fell back from the future. | Base Cost Quintupled (× 5). |
+
 
 
 The Referee has final say which of these modifiers is the most important and you must apply that one, generally this would be modifier that raises the price most. For example, if you were find a Pristine, Ancient sword the Pristine is more important than the Ancient.

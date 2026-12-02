@@ -94,7 +94,7 @@ function unwrap(data) {
 }
 
 // Recursive fallback search for arrays in codex
-function findDataInCodex(arrayName) {
+function findDataInCodex(arrayName, sub = null) {
     const lowerName = arrayName.toLowerCase();
 
     if (lowerName === 'conflictspreads') {
@@ -122,6 +122,8 @@ function findDataInCodex(arrayName) {
             } else if (item.toLowerCase() === targetFileName.toLowerCase()) {
                 try {
                     const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+                    // Some files (e.g. descendantTypes.json) hold several named sub-tables in one object.
+                    if (sub && parsed && !Array.isArray(parsed)) return unwrap(parsed[sub]);
                     return unwrap(parsed);
                 } catch (e) {
                     return null;
@@ -225,6 +227,12 @@ function cleanHtmlToMarkdown(html) {
         '&ndash;': '–',
         '&nbsp;': ' ',
         '&times;': '×',
+        '&divide;': '÷',
+        '&frac12;': '½',
+        '&frac13;': '⅓',
+        '&frac23;': '⅔',
+        '&frac14;': '¼',
+        '&frac34;': '¾',
         '&#39;': "'",
         '&rsquo;': "'",
         '&lsquo;': "'",
@@ -510,13 +518,13 @@ function processShortcodes(markdownContent) {
         if (type === 'table' || type === 'displaytable' || type === 'tabledisplay') {
             const arrayName = attrs.array;
             if (!arrayName) return `\n*[Error: Shortcode missing array attribute]*\n`;
-            const data = findDataInCodex(arrayName);
+            const data = findDataInCodex(arrayName, attrs.sub);
             if (!data || !Array.isArray(data)) {
                 return `\n*[Data for table '${arrayName}' not found or invalid]*\n`;
             }
 
             // Format Table
-            const title = attrs.title || arrayName.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+            const title = attrs.title || (attrs.sub ? attrs.sub.replace(/_/g, ' ') : arrayName.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase()));
             let mdTable = `\n### ${title}\n\n`;
 
             if (data.length === 0) {
@@ -902,6 +910,16 @@ function processShortcodes(markdownContent) {
             md += `- ♠️ [**Spades Reference Guide**](Card-Guide-Spades.md) — 13 cards detailing Misfortune, Suffering, and Lawsuits.\n`;
             md += `- 🃏 [**Wildcards (Jokers) Reference Guide**](Card-Guide-Wildcards.md) — The Red and Black Jokers representing the Omniverse and the Beyond.\n\n`;
             return md;
+        }
+
+        if (type === 'swaytable') {
+            const rows = JSON.parse(fs.readFileSync(path.join(jsonBasePath, 'sway', 'sway.json'), 'utf8'));
+            let md = `\n### Sway Table\n\n`;
+            md += `| Chi | Yarn | Twists | Intrepid (Tao / Score) | Banal (Tao / Score) |\n| ---: | ---: | ---: | ---: | ---: |\n`;
+            for (const r of rows) {
+                md += `| ${r.chi} | ${r.yarn} | ${r.twists} | ${r.intrepid} | ${r.banal} |\n`;
+            }
+            return md + '\n';
         }
 
         return `\n*Placeholder for custom visual block: [type="${type}"]*\n`;

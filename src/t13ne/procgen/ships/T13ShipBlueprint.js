@@ -9,7 +9,7 @@ import Logger from '../../core/Logger.js';
 import { ComponentDefs } from './components/ComponentDefs.js';
 import { getComponentIncarnaCandidates } from './components/ComponentFacetHints.js';
 import T13SwayPurse from '../../modules/mechanics/T13SwayPurse.js';
-import { DESCENDANT_BASE_CHI } from '../../modules/mechanics/T13AnnexRules.js';
+import { costDescendant, techChi, techChiForShipTechLevel } from '../sway/SwayCosting.js';
 
 export const T13_CREW_ROLES = Object.freeze({
     pilot: {
@@ -88,19 +88,33 @@ export function computeWiringSubharmonicRatio(lengthMeters = 6, bends = 2) {
 }
 
 /**
- * Prices a ship component in T13 Wealth Sway (Burden Facet Sway) + equivalent Descendant Chi.
+ * Prices a ship component from the T13 Sway Table. The Descendant Pattern cost (Item base Chi + one Chi per
+ * Task/Material Proficiency + the Boon-Reduced Technology Chi the part needs) is paid in Wealth (Burden Facet) Sway;
+ * a Common part costs its Chi 1:1 as Bold Facet Sway. Optional `commonality`, `state` and `age` apply the Pattern
+ * cost modifiers (only the strongest one applies).
  * @param {object} spec
- * @returns {{wealthSway: number, wealthTier: string, swayPurse: T13SwayPurse, descendantChi: number}}
+ * @returns {{wealthSway: number, wealthTier: string, swayPurse: T13SwayPurse, descendantChi: number, swayCost: object}}
  */
 export function priceComponentInWealthSway(spec = {}) {
     const techLevel = Math.max(1, Number(spec.techLevel) || 3);
-    const power = Math.max(0.5, Number(spec.power) || 1);
-    const taskCount = Math.max(1, countBigIntBits(spec.tasksBits));
-    const matCount = Math.max(1, countBigIntBits(spec.materialsBits));
-    const exoticBonus = ((BigInt(spec.materialsBits || 0) & ComponentDefs.MATERIALS.DARK_MATTER) > 0n ||
-        (BigInt(spec.tasksBits || 0) & ComponentDefs.TASKS.WORMHOLE) > 0n) ? 3 : 0;
+    const tasks = BigInt(spec.tasksBits || 0);
+    const materials = BigInt(spec.materialsBits || 0);
+    const taskCount = Math.max(1, countBigIntBits(tasks));
+    const matCount = Math.max(1, countBigIntBits(materials));
 
-    const wealthSway = Math.max(1, Math.round(techLevel * 1.2 + power * 0.75 + (taskCount + matCount) * 0.6 + exoticBonus));
+    let requiredTechChi = techChiForShipTechLevel(techLevel);
+    if ((tasks & ComponentDefs.TASKS.WORMHOLE) > 0n) requiredTechChi = Math.max(requiredTechChi, techChi('Wormhole Technology'));
+    if ((materials & ComponentDefs.MATERIALS.DARK_MATTER) > 0n) requiredTechChi = Math.max(requiredTechChi, techChi('Baryonite technology'));
+
+    const swayCost = costDescendant({
+        type: 'Item',
+        annexChi: taskCount + matCount,
+        techChi: requiredTechChi,
+        commonality: spec.commonality,
+        state: spec.state,
+        age: spec.age
+    });
+    const wealthSway = Math.max(1, swayCost.chi);
     const wealthTier = wealthSway >= 24 ? 'Twisted'
         : wealthSway >= 16 ? 'Monstrous'
         : wealthSway >= 10 ? 'Bold'
@@ -108,8 +122,7 @@ export function priceComponentInWealthSway(spec = {}) {
         : 'Banal';
 
     const swayPurse = new T13SwayPurse({ Wealth: wealthSway });
-    const descendantChi = (DESCENDANT_BASE_CHI.Item || 6) + Math.floor(techLevel * 0.8) + taskCount;
-    return { wealthSway, wealthTier, swayPurse, descendantChi };
+    return { wealthSway, wealthTier, swayPurse, descendantChi: swayCost.chi, swayCost };
 }
 
 /**

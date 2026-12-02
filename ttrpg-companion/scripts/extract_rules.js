@@ -183,7 +183,7 @@ function processRuleHtml(rawHtml) {
 
         // Sway table
         if (type === 'swaytable') {
-            return `<div class="rule-note"><strong>Sway Reference:</strong> Standard 1-to-1 conversion between Facet Sway and Chi balances during gameplay tests.</div>`;
+            return `<div class="rule-note"><strong>Sway Table:</strong> Look up the Chi (or Yarn, Twists, Intrepid and Banal Tao Sway) required for a given Difficulty; one Chi value converts to every other Sway currency. See the Sway rules for the full table.</div>`;
         }
 
         // Draw / Cards / Spreads
