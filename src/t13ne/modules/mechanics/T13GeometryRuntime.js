@@ -8,13 +8,17 @@
  * canonical Zeroth Impressions synchronously across Node and browser builds.
  */
 
-import rawGeometries from '../../data/json/geometry/geometries.json' with { type: 'json' };
-import rawTonalModes from '../../data/json/geometry/tonalModes.json' with { type: 'json' };
-import rawIntervalRatios from '../../data/json/geometry/interval_ratios.json' with { type: 'json' };
-import rawKeys from '../../data/json/geometry/keys.json' with { type: 'json' };
-import rawNumberTypes from '../../data/json/geometry/numberTypes.json' with { type: 'json' };
+import { GEOMETRY_CODEX } from '../codex/CodexData.js';
 import { calculateValue, crunch, tidyName } from '../world/t13ne-gematria.js';
 import T13Name from '../characters/t13ne-names.js';
+
+const {
+    geometries: rawGeometries,
+    tonalModes: rawTonalModes,
+    intervalRatios: rawIntervalRatios,
+    keys: rawKeys,
+    numberTypes: rawNumberTypes
+} = GEOMETRY_CODEX;
 
 function unwrapList(list) {
     if (!Array.isArray(list)) return [];

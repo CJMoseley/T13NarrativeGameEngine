@@ -10,13 +10,17 @@
  *    gates techniques above the Descendant's Incarna Facet potency ceiling.
  */
 
-import swayData from '../../data/json/sway/sway.json' with { type: 'json' };
-import technologyData from '../../data/json/sway/sway_technology.json' with { type: 'json' };
-import magicData from '../../data/json/sway/sway_magic.json' with { type: 'json' };
-import activityData from '../../data/json/sway/sway_activity.json' with { type: 'json' };
-import settingData from '../../data/procgen/era-genre-techniques.json' with { type: 'json' };
+import { SWAY_CODEX, ERA_GENRE_TECHNIQUES_DATA } from '../../modules/codex/CodexData.js';
 import { DESCENDANT_BASE_CHI } from '../../modules/mechanics/T13AnnexRules.js';
 import T13Boons from '../../modules/mechanics/t13ne-boon.js';
+
+const {
+    sway: swayData,
+    technology: technologyData,
+    magic: magicData,
+    activity: activityData
+} = SWAY_CODEX;
+const settingData = ERA_GENRE_TECHNIQUES_DATA;
 
 export const SWAY_TABLE = Object.freeze(swayData.map(row => Object.freeze({ ...row })));
 const MAX_TABLE_CHI = SWAY_TABLE[SWAY_TABLE.length - 1].chi;

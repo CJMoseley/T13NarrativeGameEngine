@@ -6,18 +6,18 @@ import { createComponentBrochure } from './ComponentBrochureGenerator.js';
 const COMPONENT_PROFILES = {
     engine: { tasks: ['THRUSTERS', 'ACCELERATOR', 'FREQUENCY_CHANGING'], materials: ['METAL', 'PLASMA_WAVEGUIDE'], incarna: 'Zeal', base: 220 },
     'vortex-drive': { tasks: ['WORMHOLE', 'DARK_ENERGY', 'FREQUENCY_CHANGING'], materials: ['DARK_MATTER', 'PLASMA_WAVEGUIDE'], incarna: 'Zeal', base: 440 },
-    thruster: { tasks: ['THRUSTERS', 'GIMBAL', 'BRAKE'], materials: ['METAL', 'CRYSTALLINE'], incarna: 'Inertia', base: 293.66 },
-    thrusters: { tasks: ['THRUSTERS', 'GIMBAL', 'BRAKE'], materials: ['METAL', 'CRYSTALLINE'], incarna: 'Inertia', base: 293.66 },
+    thruster: { tasks: ['THRUSTERS', 'GIMBAL', 'BRAKE'], materials: ['METAL', 'CRYSTALLINE'], incarna: 'Craft', base: 293.66 },
+    thrusters: { tasks: ['THRUSTERS', 'GIMBAL', 'BRAKE'], materials: ['METAL', 'CRYSTALLINE'], incarna: 'Craft', base: 293.66 },
     shield: { tasks: ['SHIELD', 'SHIELD_SLIDE', 'SHIELD_RELEASE', 'TRACTION_CONTROL'], materials: ['PLASMA_WAVEGUIDE', 'SEMI_CONDUCTOR'], incarna: 'Rook', base: 660 },
-    generator: { tasks: ['GENERATION', 'ELECTRICAL', 'PLASMA'], materials: ['RADIOACTIVE', 'CATALYST'], incarna: 'Phoenix', base: 330 },
-    'power-plant': { tasks: ['GENERATION', 'ELECTRICAL', 'PLASMA'], materials: ['RADIOACTIVE', 'CATALYST'], incarna: 'Phoenix', base: 330 },
-    cockpit: { tasks: ['LIFE_SUPPORT', 'COMPUTATION', 'SENSORS'], materials: ['CRYSTALLINE', 'POLYMER'], incarna: 'Key', base: 440 },
-    sensors: { tasks: ['SENSORS', 'COMPUTATION', 'TARGETING'], materials: ['SEMI_CONDUCTOR', 'CRYSTALLINE'], incarna: 'Key', base: 880 },
-    weapon: { tasks: ['WEAPON', 'DISRUPTER', 'TARGETING'], materials: ['METAL', 'PLASMA_WAVEGUIDE'], incarna: 'Fury', base: 523.25 },
+    generator: { tasks: ['GENERATION', 'ELECTRICAL', 'PLASMA'], materials: ['RADIOACTIVE', 'CATALYST'], incarna: 'Virtue', base: 330 },
+    'power-plant': { tasks: ['GENERATION', 'ELECTRICAL', 'PLASMA'], materials: ['RADIOACTIVE', 'CATALYST'], incarna: 'Virtue', base: 330 },
+    cockpit: { tasks: ['LIFE_SUPPORT', 'COMPUTATION', 'SENSORS'], materials: ['CRYSTALLINE', 'POLYMER'], incarna: 'Craft', base: 440 },
+    sensors: { tasks: ['SENSORS', 'COMPUTATION', 'TARGETING'], materials: ['SEMI_CONDUCTOR', 'CRYSTALLINE'], incarna: 'Craft', base: 880 },
+    weapon: { tasks: ['WEAPON', 'DISRUPTER', 'TARGETING'], materials: ['METAL', 'PLASMA_WAVEGUIDE'], incarna: 'Trial', base: 523.25 },
     wiring: { tasks: ['ELECTRICAL', 'FREQUENCY_CHANGING'], materials: ['ELECTRICAL_CONDUCTOR', 'PLASMA_WAVEGUIDE'], incarna: 'Craft', base: 550 },
     life_support: { tasks: ['LIFE_SUPPORT', 'BIOCHEMICAL'], materials: ['ORGANIC', 'POLYMER'], incarna: 'Nature', base: 174.61 },
-    fuselage: { tasks: ['PHYSICAL_STABILIZATION'], materials: ['METAL', 'POLYMER'], incarna: 'Burden', base: 164.81 },
-    hull: { tasks: ['PHYSICAL_STABILIZATION', 'DEFENCE'], materials: ['METAL', 'NANO_ALLOYS'], incarna: 'Burden', base: 146.83 }
+    fuselage: { tasks: ['PHYSICAL_STABILIZATION'], materials: ['METAL', 'POLYMER'], incarna: 'Trial', base: 164.81 },
+    hull: { tasks: ['PHYSICAL_STABILIZATION', 'DEFENCE'], materials: ['METAL', 'NANO_ALLOYS'], incarna: 'Trial', base: 146.83 }
 };
 
 const QUALITY_NAMES = ['Salvaged', 'Standard', 'Tuned', 'Resonant', 'Prototype'];

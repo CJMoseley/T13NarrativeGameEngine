@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { COMPONENT_TYPES, MIXINS, TRAITS, BODY_PLANS } from './BodyPlanSchema.js';
+import { COMPONENT_TYPES, MIXINS, TRAITS, BODY_PLANS, buildDynamicBodyPlan } from './BodyPlanSchema.js';
 import ModelLoader from '../../core/ModelLoader.js';
 import { hashSeed, mulberry32 } from './avatarRandom.js';
 import { AvatarAtlas, ATLAS_VERSION, LEGACY_ATLAS_SIZE, CLOTH_PATTERNS, mapUVsToRegion, paintAtlas, createAtlasTexture, ATLAS_SIZE } from './AvatarAtlas.js';
@@ -11,7 +11,10 @@ import {
     tintSkin,
     materialForFormation,
     calculateSpeciesSize,
-    resolveFormation
+    resolveFormation,
+    resolveFormationFacetBoonReduced,
+    resolvePrimaryGeometryNodeCount,
+    resolveHarmonicToneColors
 } from './AvatarFacetBody.js';
 import {
     createHumanoidTorso, createQuadrupedTorso, createAnimalHead, createOvoid,
@@ -82,7 +85,7 @@ export function makeFaceVariant(seed) {
  * @param {object|null} [options.phenotype] - Optional phenotype map (sex, caste, race, etc.) for species size rules.
  * @returns {object}
  */
-export function makeHumanoidVariant(seed, { prosthetics = [], facetBoons = null, incarna = null, species = null, character = null, phenotype = null } = {}) {
+export function makeHumanoidVariant(seed, { prosthetics = [], facetBoons = null, incarna = null, species = null, character = null, phenotype = null, geometry = null, pilotIdentity = null } = {}) {
     const rand = mulberry32(hashSeed(String(seed)));
     const range = (lo, hi) => lo + (hi - lo) * rand();
     const pick = (list) => list[Math.floor(rand() * list.length)];
@@ -109,6 +112,18 @@ export function makeHumanoidVariant(seed, { prosthetics = [], facetBoons = null,
         ? sizeInfo.heightScale
         : (fromFacets ? fromFacets.height : seededHeight);
 
+    const hasFormationTrait = Boolean(facetBoons || character || species || incarna != null);
+    const hasGeometryTrait = Boolean(geometry || character?.geometry || pilotIdentity?.geometry);
+    const crystalCount = hasFormationTrait
+        ? resolveFormationFacetBoonReduced({ facetBoons, character, species, incarna, defaultFormation: 'Burden' }).reducedCount
+        : null;
+    const nodeCount = hasGeometryTrait
+        ? resolvePrimaryGeometryNodeCount({ geometry, character, pilotIdentity, fallbackCount: 4 })
+        : null;
+    const harmonicColors = hasGeometryTrait
+        ? resolveHarmonicToneColors({ geometry, character, pilotIdentity }).hexColors
+        : [];
+
     return {
         height: resolvedHeight,
         build: fromFacets ? fromFacets.build : seededBuild,
@@ -126,7 +141,10 @@ export function makeHumanoidVariant(seed, { prosthetics = [], facetBoons = null,
             mottle: appearance.mottle,
             descriptors: appearance.descriptors
         } : {}),
-        ...(formation !== 'Nature' ? { formation, material } : {})
+        ...(formation !== 'Nature' ? { formation, material } : {}),
+        ...(crystalCount != null ? { crystalCount } : {}),
+        ...(nodeCount != null ? { nodeCount } : {}),
+        ...(harmonicColors.length > 0 ? { harmonicColors } : {})
     };
 }
 
@@ -203,17 +221,66 @@ export class AvatarEngine {
         this.regionCounts = new Map();
         this.legacyRegionKeys = {};
 
+        const explicitHarmonicColors = Array.isArray(this.variant.harmonicColors)
+            ? this.variant.harmonicColors.filter(c => Number.isFinite(Number(c))).map(c => Number(c))
+            : null;
+        const resolvedHarmonics = explicitHarmonicColors ?? resolveHarmonicToneColors({
+            geometry: this.variant.geometry,
+            character: this.variant.character,
+            pilotIdentity: this.variant.pilotIdentity,
+            name: this.variant.name
+        }).hexColors;
+
+        const hasFormationInputs = Boolean(
+            this.variant.facetBoons || this.variant.character || this.variant.species
+            || this.variant.incarna || this.variant.formation
+        );
+        const resolvedCrystalCount = Number.isFinite(this.variant.crystalCount)
+            ? this.variant.crystalCount
+            : (bodyPlan?.name === 'Crystalline' && hasFormationInputs
+                ? resolveFormationFacetBoonReduced({
+                    facetBoons: this.variant.facetBoons,
+                    character: this.variant.character,
+                    species: this.variant.species,
+                    incarna: this.variant.incarna ?? this.variant.formation,
+                    defaultFormation: 'Burden'
+                }).reducedCount
+                : null);
+
+        const hasGeometryInputs = Boolean(
+            this.variant.primaryGeometryNumber != null || this.variant.geometry
+            || this.variant.character || this.variant.pilotIdentity || this.variant.name
+        );
+        const resolvedNodeCount = Number.isFinite(this.variant.nodeCount)
+            ? this.variant.nodeCount
+            : (bodyPlan?.name === 'Networked' && hasGeometryInputs
+                ? resolvePrimaryGeometryNodeCount({
+                    primaryGeometryNumber: this.variant.primaryGeometryNumber,
+                    geometry: this.variant.geometry,
+                    character: this.variant.character,
+                    pilotIdentity: this.variant.pilotIdentity,
+                    name: this.variant.name,
+                    fallbackCount: 4
+                })
+                : null);
+
+        const effectivePlan = buildDynamicBodyPlan(bodyPlan, {
+            crystalCount: resolvedCrystalCount,
+            nodeCount: resolvedNodeCount,
+            useHarmonicTones: resolvedHarmonics.length > 0
+        });
+
         // 1. Build Skeleton
-        const { bones, rootBone } = this._buildSkeleton(bodyPlan);
+        const { bones, rootBone } = this._buildSkeleton(effectivePlan);
         const skeleton = new THREE.Skeleton(bones);
         // Geometry is baked into bind-pose world space, so bone world matrices must be current.
         rootBone.updateMatrixWorld(true);
 
         // 2. Generate Geometry
-        const { geometry, features } = this._generateGeometry(bodyPlan, bones);
+        const { geometry, features } = this._generateGeometry(effectivePlan, bones);
 
         // 3. Setup Morph Targets on Geometry
-        const morphNames = this._setupMorphTargets(geometry, bodyPlan, bones);
+        const morphNames = this._setupMorphTargets(geometry, effectivePlan, bones);
 
         const supplied = this.variant.atlasPixels;
         if (supplied != null && (!(supplied instanceof Uint8Array) || supplied.length !== ATLAS_SIZE * ATLAS_SIZE * 4)) {
@@ -243,6 +310,7 @@ export class AvatarEngine {
             clothing: resolvedClothing,
             mottle,
             material: materialFamily,
+            harmonicColors: resolvedHarmonics,
             skinTintFn: skinTint === 0 ? null : (hex) => tintSkin(hex, skinTint),
             preserveSkin: Boolean(this.variant.preserveSpeciesSkin),
             preserveHair: Boolean(this.variant.preserveSpeciesHair)
@@ -257,7 +325,7 @@ export class AvatarEngine {
         mesh.morphTargetDictionary = Object.fromEntries(morphNames.map((name, i) => [name, i]));
         mesh.morphTargetInfluences = new Array(morphNames.length).fill(0);
         for (const featureGeometry of features) {
-            this._setupMorphTargets(featureGeometry, bodyPlan, bones);
+            this._setupMorphTargets(featureGeometry, effectivePlan, bones);
             const feature = new THREE.SkinnedMesh(featureGeometry, material);
             feature.name = 'avatar-face-feature';
             mesh.add(feature);
@@ -267,12 +335,17 @@ export class AvatarEngine {
         }
         mesh.userData.avatarAtlas = {
             version: ATLAS_VERSION,
-            bodyPlan: bodyPlan.name,
+            bodyPlan: effectivePlan.name,
             material: materialFamily,
             regions: Object.fromEntries(this.atlas.regions),
             legacyRegions: Object.fromEntries(this.legacyAtlas.regions),
             legacyRegionKeys: this.legacyRegionKeys,
             pixels
+        };
+        mesh.userData.avatarGeometryTraits = {
+            crystalCount: resolvedCrystalCount ?? null,
+            nodeCount: resolvedNodeCount ?? null,
+            harmonicColors: [...resolvedHarmonics]
         };
 
         return mesh;

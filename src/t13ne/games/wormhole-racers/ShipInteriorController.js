@@ -7,6 +7,11 @@
  */
 import * as THREE from 'three';
 import { generateInteriors } from '../../core/ship/InteriorGenerator.js';
+import {
+    resolveFormationFacetBoonReduced,
+    resolvePrimaryGeometryNodeCount,
+    resolveHarmonicToneColors
+} from '../../procgen/avatar/AvatarFacetBody.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
@@ -319,7 +324,19 @@ export class ShipInteriorController {
             ? 'insectoid'
             : rawSpeciesId.includes('ARACHNOID')
                 ? 'spider'
-                : (rawSpeciesId.includes('KATHORRI') ? 'quadruped' : 'humanoid');
+                : (rawSpeciesId.includes('CRUSTACEAN') || rawSpeciesId.includes('DECAPOD'))
+                    ? 'decapod'
+                    : (rawSpeciesId.includes('MYRIAPOD') || rawSpeciesId.includes('CENTIPEDE'))
+                        ? 'centipede'
+                        : rawSpeciesId.includes('KATHORRI')
+                            ? 'crystalline'
+                            : (rawSpeciesId.includes('THFTHF') || rawSpeciesId.includes('THF_THF'))
+                                ? 'amorphous'
+                                : rawSpeciesId.includes('DRACO')
+                                    ? 'draco'
+                                    : (rawSpeciesId.includes('DRONES') || rawSpeciesId.includes('VEMLEK') || rawSpeciesId.includes('CONVERGENT'))
+                                        ? 'networked'
+                                        : 'humanoid';
         const bodyPlan = String(crew.playerProfile?.speciesDescendant?.bodyPlan || crew.playerProfile?.bodyPlan || inferredPlan).toLowerCase();
 
         const root = new THREE.Group();
@@ -380,6 +397,13 @@ export class ShipInteriorController {
 
         root.add(head, torso, leftArm, rightArm, leftLeg, rightLeg);
 
+        const harmonicPalette = resolveHarmonicToneColors({
+            geometry: crew.playerProfile?.pilotIdentity?.geometry || crew.geometry,
+            character: crew.playerProfile?.character,
+            pilotIdentity: crew.playerProfile?.pilotIdentity,
+            name: crew.playerProfile?.callsign || crew.crewId
+        });
+
         const extraLimbs = [];
         if (bodyPlan === 'spider' || bodyPlan === 'insectoid') {
             const pairs = bodyPlan === 'spider' ? 3 : 2;
@@ -392,6 +416,92 @@ export class ShipInteriorController {
                 sideMeshR.rotation.z = -0.45;
                 root.add(sideMeshL, sideMeshR);
                 extraLimbs.push(sideMeshL, sideMeshR);
+            }
+        } else if (bodyPlan === 'decapod') {
+            for (let p = 0; p < 4; p++) {
+                const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.08), suitMat);
+                legL.position.set(-0.38 - p * 0.05, -0.22, -0.14 + p * 0.11);
+                legL.rotation.z = 0.5;
+                const legR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.08), suitMat);
+                legR.position.set(0.38 + p * 0.05, -0.22, -0.14 + p * 0.11);
+                legR.rotation.z = -0.5;
+                root.add(legL, legR);
+                extraLimbs.push(legL, legR);
+            }
+            const pincerL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.34), skinMat);
+            pincerL.position.set(-0.34, 0.18, 0.38);
+            const pincerR = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.34), skinMat);
+            pincerR.position.set(0.34, 0.18, 0.38);
+            root.add(pincerL, pincerR);
+            extraLimbs.push(pincerL, pincerR);
+        } else if (bodyPlan === 'centipede') {
+            for (let p = 0; p < 5; p++) {
+                const segLegL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 0.07), suitMat);
+                segLegL.position.set(-0.32, -0.32, -0.18 + p * 0.11);
+                segLegL.rotation.z = 0.55;
+                const segLegR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 0.07), suitMat);
+                segLegR.position.set(0.32, -0.32, -0.18 + p * 0.11);
+                segLegR.rotation.z = -0.55;
+                root.add(segLegL, segLegR);
+                extraLimbs.push(segLegL, segLegR);
+            }
+        } else if (bodyPlan === 'draco') {
+            const tailMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.72), skinMat);
+            tailMesh.position.set(0, -0.04, -0.38);
+            tailMesh.rotation.x = -0.22;
+            tailMesh.name = 'rig_draco_tail';
+            root.add(tailMesh);
+            extraLimbs.push(tailMesh);
+        } else if (bodyPlan === 'crystalline') {
+            const shardCount = Number.isFinite(crew.playerProfile?.crystalCount)
+                ? Math.max(1, Math.min(13, Math.trunc(crew.playerProfile.crystalCount)))
+                : resolveFormationFacetBoonReduced({
+                    facetBoons: crew.playerProfile?.facetBoons,
+                    character: crew.playerProfile?.character,
+                    species: crew.playerProfile?.speciesDescendant,
+                    defaultFormation: 'Burden'
+                }).reducedCount;
+            for (let s = 0; s < shardCount; s++) {
+                const angle = (s / shardCount) * Math.PI * 2 + Math.PI / 4;
+                const yOff = shardCount > 6 ? (s % 2 === 0 ? 0.42 : 0.28) : 0.36;
+                const shardColor = harmonicPalette.hexColors[s % Math.max(1, harmonicPalette.hexColors.length)] ?? 0x8be2ff;
+                const crystalMat = new THREE.MeshLambertMaterial({ color: shardColor, transparent: true, opacity: 0.78 });
+                const shard = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.36, 0.10), crystalMat);
+                shard.position.set(Math.cos(angle) * 0.28, yOff, Math.sin(angle) * 0.22);
+                shard.rotation.z = -Math.cos(angle) * 0.45;
+                root.add(shard);
+                extraLimbs.push(shard);
+            }
+        } else if (bodyPlan === 'amorphous') {
+            const bubbleMat = new THREE.MeshLambertMaterial({ color: skinHex, transparent: true, opacity: 0.42 });
+            const shell = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.76, 0.54), bubbleMat);
+            shell.position.set(0, 0.34, 0.04);
+            const lobeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.22), bubbleMat);
+            lobeL.position.set(-0.32, 0.28, 0.02);
+            const lobeR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.22), bubbleMat);
+            lobeR.position.set(0.32, 0.28, 0.02);
+            root.add(shell, lobeL, lobeR);
+            extraLimbs.push(shell, lobeL, lobeR);
+        } else if (bodyPlan === 'networked') {
+            const nodeCount = Number.isFinite(crew.playerProfile?.nodeCount)
+                ? Math.max(1, Math.min(13, Math.trunc(crew.playerProfile.nodeCount)))
+                : resolvePrimaryGeometryNodeCount({
+                    geometry: crew.playerProfile?.pilotIdentity?.geometry || crew.geometry,
+                    character: crew.playerProfile?.character,
+                    pilotIdentity: crew.playerProfile?.pilotIdentity,
+                    name: crew.playerProfile?.callsign || crew.crewId,
+                    fallbackCount: 4
+                });
+            for (let n = 0; n < nodeCount; n++) {
+                const angle = (n / nodeCount) * Math.PI * 2 + Math.PI / 4;
+                const yOff = nodeCount > 6 ? (n % 2 === 0 ? 0.50 : 0.36) : 0.44;
+                const nodeColor = harmonicPalette.hexColors[n % Math.max(1, harmonicPalette.hexColors.length)] ?? 0x26436e;
+                const nodeMat = new THREE.MeshLambertMaterial({ color: nodeColor });
+                const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.08), nodeMat);
+                strut.position.set(Math.cos(angle) * 0.27, yOff, Math.sin(angle) * 0.20);
+                strut.rotation.z = -Math.cos(angle) * 0.4;
+                root.add(strut);
+                extraLimbs.push(strut);
             }
         }
 
@@ -410,7 +520,8 @@ export class ShipInteriorController {
             rightFoot,
             extraLimbs,
             bodyPlan,
-            skinColorHex: skinHex
+            skinColorHex: skinHex,
+            harmonicColors: [...harmonicPalette.hexColors]
         };
         this._bodyRigs.set(crew.crewId, rig);
         return rig;
@@ -441,6 +552,7 @@ export class ShipInteriorController {
             lookingAtHands: crew.pitch <= -0.25 || Boolean(crew.seatedConsoleId),
             bodyPlan: rig.bodyPlan,
             skinColorHex: rig.skinColorHex,
+            harmonicColors: [...(rig.harmonicColors || [])],
             extraLimbCount: rig.extraLimbs.length,
             magBootsGlow: Boolean(crew.magBootsEnabled),
             magGlovesGlow: Boolean(crew.magGlovesEnabled)

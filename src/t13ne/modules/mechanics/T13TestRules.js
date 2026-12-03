@@ -9,31 +9,7 @@
 import T13Boons from './t13ne-boon.js';
 import { getDifficultyModifiers } from './FacetRuleEffects.js';
 import { isRuleEnabled } from './T13RuleSettings.js';
-
-import awe from '../../data/facets/awe.js';
-import burden from '../../data/facets/burden.js';
-import craft from '../../data/facets/craft.js';
-import dominion from '../../data/facets/dominion.js';
-import enigma from '../../data/facets/enigma.js';
-import fury from '../../data/facets/fury.js';
-import gossamer from '../../data/facets/gossamer.js';
-import heresy from '../../data/facets/heresy.js';
-import inertia from '../../data/facets/inertia.js';
-import jeer from '../../data/facets/jeer.js';
-import key from '../../data/facets/key.js';
-import liberty from '../../data/facets/liberty.js';
-import miasma from '../../data/facets/miasma.js';
-import nature from '../../data/facets/nature.js';
-import orthodox from '../../data/facets/orthodox.js';
-import phoenix from '../../data/facets/phoenix.js';
-import quiet from '../../data/facets/quiet.js';
-import rook from '../../data/facets/rook.js';
-import sin from '../../data/facets/sin.js';
-import trial from '../../data/facets/trial.js';
-import virtue from '../../data/facets/virtue.js';
-import wyrd from '../../data/facets/wyrd.js';
-import yonder from '../../data/facets/yonder.js';
-import zeal from '../../data/facets/zeal.js';
+import { FACETS } from '../codex/CodexData.js';
 
 export const SUIT_NAME_BY_ID = Object.freeze({
     0: 'Wildcard',
@@ -65,12 +41,8 @@ export const SUIT_ID_BY_NAME = Object.freeze({
     '4': 4
 });
 
-// Canonical 24 Facets imported directly from src/t13ne/data/facets/*.js
-export const FACET_CATALOG = Object.freeze([
-    awe, burden, craft, dominion, enigma, fury, gossamer, heresy,
-    inertia, jeer, key, liberty, miasma, nature, orthodox, phoenix,
-    quiet, rook, sin, trial, virtue, wyrd, yonder, zeal
-]);
+// Canonical 24 Facets loaded centrally via CodexData
+export const FACET_CATALOG = FACETS;
 
 // Main Boon -> Die progression from src/t13ne/data/json/tests/dice.json
 const MAIN_BOON_DICE = Object.freeze([

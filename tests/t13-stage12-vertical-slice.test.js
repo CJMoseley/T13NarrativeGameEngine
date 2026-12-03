@@ -40,6 +40,14 @@ import {
     PLAYABLE_SPECIES_SHORTLIST,
     getHomePlanetShortlist
 } from '../src/t13ne/games/wormhole-racers/PlayerCharacterGenerator.js';
+import { AvatarEngine } from '../src/t13ne/procgen/avatar/AvatarEngine.js';
+import { BODY_PLANS, resolveBodyPlan } from '../src/t13ne/procgen/avatar/BodyPlanSchema.js';
+import {
+    FACET_INDEX,
+    resolveFormationFacetBoonReduced,
+    resolvePrimaryGeometryNodeCount,
+    resolveHarmonicToneColors
+} from '../src/t13ne/procgen/avatar/AvatarFacetBody.js';
 import { WormholeRacersTitleApp } from '../games/wormhole-racers/main.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -184,6 +192,47 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
 
         const body3p = largeInterior.getFirstPersonBodyState('eng-big', 'third_person');
         assert.equal(body3p.headHiddenInFirstPerson, false);
+
+        // Non-humanoid 1st-person body silhouettes match Decapod and Draco plans
+        largeInterior.spawnCrewInRole('deca-1', 'pilot', { speciesId: 'SPECIES_CRUSTACEAN' });
+        const decaBody = largeInterior.getFirstPersonBodyState('deca-1', 'first_person');
+        assert.equal(decaBody.bodyPlan, 'decapod');
+        assert.equal(decaBody.extraLimbCount, 10);
+
+        largeInterior.spawnCrewInRole('draco-1', 'gunner', { speciesId: 'SPECIES_DRACO' });
+        const dracoBody = largeInterior.getFirstPersonBodyState('draco-1', 'first_person');
+        assert.equal(dracoBody.bodyPlan, 'draco');
+        assert.equal(dracoBody.extraLimbCount, 1);
+
+        // Crystalline shard count from Formation Facet Boon Reduced & Networked node count from Primary Geometry Number (not Soul)
+        largeInterior.spawnCrewInRole('kathi-1', 'navigator', {
+            speciesId: 'SPECIES_KATHORRI',
+            playerProfile: {
+                callsign: 'Cryo Kathorri',
+                speciesId: 'SPECIES_KATHORRI',
+                speciesDescendant: adaptWormholeSpeciesToT13Descendant({ id: 'SPECIES_KATHORRI', name: 'Kathorri' }),
+                facetBoons: { [FACET_INDEX.BURDEN]: 26 },
+                pilotIdentity: { geometry: { GeometryNumber: 5, Soul: 2, GeoHarmonics: { Harmonic: [0, 7], key: 0 } } }
+            }
+        });
+        const kathiBody = largeInterior.getFirstPersonBodyState('kathi-1', 'first_person');
+        assert.equal(kathiBody.bodyPlan, 'crystalline');
+        assert.equal(kathiBody.extraLimbCount, 7);
+        assert.deepEqual(kathiBody.harmonicColors, [0xff0000, 0xff6500]);
+
+        largeInterior.spawnCrewInRole('drone-1', 'engineer', {
+            speciesId: 'SPECIES_VEMLEK',
+            playerProfile: {
+                callsign: 'Vemlek Seven',
+                speciesId: 'SPECIES_VEMLEK',
+                speciesDescendant: adaptWormholeSpeciesToT13Descendant({ id: 'SPECIES_VEMLEK', name: 'Vemleki' }),
+                pilotIdentity: { geometry: { GeometryNumber: 7, Soul: 2, GeoHarmonics: { Harmonic: [2, 9], key: 2 } } }
+            }
+        });
+        const droneBody = largeInterior.getFirstPersonBodyState('drone-1', 'first_person');
+        assert.equal(droneBody.bodyPlan, 'networked');
+        assert.equal(droneBody.extraLimbCount, 7);
+        assert.deepEqual(droneBody.harmonicColors, [0xf8f9fa, 0x2fcd30]);
     });
 
     it('species-linked horizontal FOV (70-120 Human -> 360 Arachnid), acceleration scaling, hybrid 360 multi-eye perceptual matrix & Character Generator work end-to-end', () => {
@@ -199,7 +248,54 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         assert.equal(SPECIES_FOV_PROFILES.SPECIES_FIRST_RELIC, undefined);
         assert.equal(resolveSpeciesFovProfile('SPECIES_FIRST_RELIC'), null);
         assert.equal(PLAYABLE_SPECIES_SHORTLIST.some(s => s.id === 'SPECIES_FIRST_RELIC'), false);
-        assert.equal(adaptWormholeSpeciesToT13Descendant({ id: 'SPECIES_FIRST_RELIC', name: 'The First' }).sourceMetadata.extinct, true);
+        const firstRelic = adaptWormholeSpeciesToT13Descendant({ id: 'SPECIES_FIRST_RELIC', name: 'The First' });
+        assert.equal(firstRelic.sourceMetadata.extinct, true);
+        assert.equal(firstRelic.sourceMetadata.symbolicAvatarOnly, true);
+        assert.equal(firstRelic.bodyPlan, 'spider');
+        const firstRelicStatueMesh = new AvatarEngine().generateProceduralAvatar(resolveBodyPlan(firstRelic));
+        assert.ok(firstRelicStatueMesh.isSkinnedMesh, 'extinct First Relics retain a procedural statue avatar for symbolic relic appearances');
+
+        // Dedicated 3D rigs & canon species bodyPlan mappings
+        assert.equal(resolveBodyPlan('decapod').name, 'Decapod');
+        assert.equal(resolveBodyPlan('crustacean').name, 'Decapod');
+        assert.equal(resolveBodyPlan('draco').name, 'Draco');
+        const avatarEngine = new AvatarEngine();
+        assert.ok(avatarEngine.generateProceduralAvatar(resolveBodyPlan('decapod')).isSkinnedMesh);
+        assert.ok(avatarEngine.generateProceduralAvatar(resolveBodyPlan('draco')).isSkinnedMesh);
+        for (const [id, expectedPlan] of [
+            ['SPECIES_KATHORRI', 'crystalline'],
+            ['SPECIES_THFTHF', 'amorphous'],
+            ['SPECIES_VEMLEK', 'networked'],
+            ['SPECIES_DRACO', 'draco'],
+            ['SPECIES_CRUSTACEAN', 'decapod']
+        ]) {
+            assert.equal(adaptWormholeSpeciesToT13Descendant({ id, name: id }).bodyPlan, expectedPlan);
+        }
+
+        // Dynamic Crystalline count from Formation Facet Boon Reduced & Networked count from Primary Geometry Number (not Soul Number)
+        assert.equal(resolveFormationFacetBoonReduced({ facetBoons: { [FACET_INDEX.BURDEN]: 6 }, defaultFormation: 'Burden' }).reducedCount, 2);
+        assert.equal(resolveFormationFacetBoonReduced({ facetBoons: { [FACET_INDEX.BURDEN]: 13 }, defaultFormation: 'Burden' }).reducedCount, 4);
+        assert.equal(resolveFormationFacetBoonReduced({ facetBoons: { [FACET_INDEX.BURDEN]: 26 }, defaultFormation: 'Burden' }).reducedCount, 7);
+        assert.equal(resolvePrimaryGeometryNodeCount({ geometry: { GeometryNumber: 7, Soul: 2 } }), 7);
+
+        const customHarmonicGeo = { GeometryNumber: 7, Soul: 2, GeoHarmonics: { Harmonic: [0, 7, 11], key: 0 } };
+        const harmonicColors = resolveHarmonicToneColors({ geometry: customHarmonicGeo });
+        assert.deepEqual(harmonicColors.hexColors, [0xff0000, 0xff6500, 0x0000fe]);
+
+        const crystalMesh = avatarEngine.generateProceduralAvatar(BODY_PLANS.CRYSTALLINE, {
+            incarna: 'Burden',
+            facetBoons: { [FACET_INDEX.BURDEN]: 26 },
+            geometry: customHarmonicGeo
+        });
+        assert.equal(crystalMesh.skeleton.bones.filter(b => /^shard_\d+$/.test(b.name)).length, 7);
+        assert.ok(crystalMesh.userData.avatarAtlas.regions['shard_0:harmonic_0']);
+        assert.deepEqual(crystalMesh.userData.avatarGeometryTraits.harmonicColors, [0xff0000, 0xff6500, 0x0000fe]);
+
+        const networkedMesh = avatarEngine.generateProceduralAvatar(BODY_PLANS.NETWORKED, {
+            geometry: customHarmonicGeo
+        });
+        assert.equal(networkedMesh.skeleton.bones.filter(b => /^node_\d+$/.test(b.name)).length, 7);
+        assert.ok(networkedMesh.userData.avatarAtlas.regions['node_6:harmonic_6']);
 
         // Arthropod clade covers Insectoid, Arachnoid, Crustacean/Decapod, and Myriapod subgroups
         assert.deepEqual(ARTHROPOD_SUBGROUPS, ['insectoid', 'arachnoid', 'crustacean', 'decapod', 'myriapod']);

@@ -29,7 +29,7 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
     SPECIES_DRONES: {
         category: 'alien',
         incarna: 'Trial',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'networked',
         voiceProfile: { preset: 'metallic-ring', pitchSemitones: 0, formantShift: 0.15, dryWet: 0.55 }
     },
     SPECIES_FIRST_RELIC: {
@@ -37,6 +37,7 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
         incarna: 'Enigma',
         bodyPlan: 'spider',
         extinct: true,
+        symbolicAvatarOnly: true,
         sizeMatrix: {
             mode: 'fixedCm',
             baseHeightCm: 500,
@@ -48,7 +49,7 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
     SPECIES_DRACO: {
         category: 'alien',
         incarna: 'Nature',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'draco',
         voiceProfile: { preset: 'subharmonic-growl', pitchSemitones: -3, formantShift: -0.2, dryWet: 0.45 }
     },
     SPECIES_GRENK: {
@@ -60,31 +61,31 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
     SPECIES_VEMLEK: {
         category: 'alien',
         incarna: 'Trial',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'networked',
         voiceProfile: { preset: 'synth-vocoder', pitchSemitones: -1, formantShift: 0.2, dryWet: 0.7 }
     },
     SPECIES_VEMLEKO: {
         category: 'alien',
         incarna: 'Trial',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'networked',
         voiceProfile: { preset: 'synth-vocoder', pitchSemitones: 1, formantShift: 0.1, dryWet: 0.5 }
     },
     SPECIES_CONVERGENT: {
         category: 'alien',
         incarna: 'Orthodox',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'networked',
         voiceProfile: { preset: 'synth-vocoder', pitchSemitones: 0, formantShift: 0, dryWet: 0.75 }
     },
     SPECIES_KATHORRI: {
         category: 'alien',
         incarna: 'Burden',
-        bodyPlan: 'quadruped',
+        bodyPlan: 'crystalline',
         voiceProfile: { preset: 'hive-chorus', pitchSemitones: 2, formantShift: 0.25, dryWet: 0.65 }
     },
     SPECIES_THFTHF: {
         category: 'alien',
         incarna: 'Gossamer',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'amorphous',
         voiceProfile: { preset: 'ethereal-shimmer', pitchSemitones: 3, formantShift: 0.3, dryWet: 0.6 }
     },
     SPECIES_ARACHNOID: {
@@ -106,7 +107,7 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
     SPECIES_CRUSTACEAN: {
         category: 'alien',
         incarna: 'Burden',
-        bodyPlan: 'insectoid',
+        bodyPlan: 'decapod',
         taxonomicClade: 'arthropod',
         arthropodSubgroup: 'crustacean',
         voiceProfile: { preset: 'chitin-click', pitchSemitones: -2, formantShift: -0.2, dryWet: 0.55 }
@@ -198,7 +199,12 @@ function inferBodyPlan(wrSpecies) {
     const raw = String(wrSpecies?.bodyPlan ?? wrSpecies?.baseTraits?.bodyPlan ?? '').toLowerCase();
     if (raw.includes('octopod') || raw.includes('spider') || raw.includes('arachn')) return 'spider';
     if (raw.includes('centipede') || raw.includes('myriapod') || raw.includes('millipede')) return 'centipede';
-    if (raw.includes('insect') || raw.includes('hexapod') || raw.includes('crustacean') || raw.includes('decapod') || raw.includes('arthropod')) return 'insectoid';
+    if (raw.includes('crustacean') || raw.includes('decapod') || raw.includes('crab') || raw.includes('lobster')) return 'decapod';
+    if (raw.includes('insect') || raw.includes('hexapod') || raw.includes('arthropod')) return 'insectoid';
+    if (raw.includes('draco') || raw.includes('dino') || raw.includes('saurian')) return 'draco';
+    if (raw.includes('crystal') || raw.includes('lattice')) return 'crystalline';
+    if (raw.includes('amorphous') || raw.includes('bubble') || raw.includes('gas')) return 'amorphous';
+    if (raw.includes('network') || raw.includes('synthetic') || raw.includes('drone') || raw.includes('vemlek')) return 'networked';
     if (raw.includes('quadruped') || wrSpecies?.baseTraits?.locomotiveLimbs === 4) return 'quadruped';
     return 'humanoid';
 }
@@ -278,6 +284,7 @@ export function adaptWormholeSpeciesToT13Descendant(wrSpecies = {}) {
             taxonomicClade: profile?.taxonomicClade ?? wrSpecies.taxonomicClade ?? null,
             arthropodSubgroup: profile?.arthropodSubgroup ?? wrSpecies.arthropodSubgroup ?? null,
             extinct: Boolean(profile?.extinct ?? wrSpecies.extinct),
+            symbolicAvatarOnly: Boolean(profile?.symbolicAvatarOnly ?? wrSpecies.symbolicAvatarOnly),
             traits: Array.isArray(wrSpecies.traits) ? [...wrSpecies.traits] : [],
             color: wrSpecies.color ?? null,
             derivedTraits: wrSpecies.derivedTraits ?? null

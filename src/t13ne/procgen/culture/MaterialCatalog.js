@@ -8,7 +8,7 @@
  */
 
 import { canonicalTechName, canonicalTechniqueName, techChi, techniqueChi } from '../sway/SwayCosting.js';
-import alchemyData from '../../data/json/other/alchemy.json' with { type: 'json' };
+import { ALCHEMY_DATA as alchemyData } from '../../modules/codex/CodexData.js';
 
 // A material names the Sway Table technology it needs; unknown names throw so typos surface immediately.
 const t = (name) => {

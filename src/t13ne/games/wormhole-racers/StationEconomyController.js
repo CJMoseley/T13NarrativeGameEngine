@@ -21,9 +21,9 @@ import { deriveLocalSeed, regenerateCharacterLife, generateLocationStory } from 
 const MODE_NAMES = Object.keys(MODE_TONICS);
 
 const CARGO_COMMODITIES = Object.freeze([
-    { id: 'cargo_orichalcum_ingots', name: 'Orichalcum Ingots', category: 'metal', baseWealth: 8, supplyTags: ['gold', 'copper'], incarna: 'Burden' },
-    { id: 'cargo_focus_crystals', name: 'Harmonic Focus Crystals', category: 'crystal', baseWealth: 10, supplyTags: ['quartz', 'crystal', 'diamond'], incarna: 'Key' },
-    { id: 'cargo_vortex_coils', name: 'Vortex Resonance Coils', category: 'tech', baseWealth: 12, supplyTags: ['titanium', 'tungsten', 'cobalt'], incarna: 'Zeal' },
+    { id: 'cargo_orichalcum_ingots', name: 'Orichalcum Ingots', category: 'metal', baseWealth: 8, supplyTags: ['gold', 'copper'], incarna: 'Trial' },
+    { id: 'cargo_focus_crystals', name: 'Harmonic Focus Crystals', category: 'crystal', baseWealth: 10, supplyTags: ['quartz', 'crystal', 'diamond'], incarna: 'Burden' },
+    { id: 'cargo_vortex_coils', name: 'Vortex Resonance Coils', category: 'tech', baseWealth: 12, supplyTags: ['titanium', 'tungsten', 'cobalt'], incarna: 'Craft' },
     { id: 'cargo_refined_fuel', name: 'Deuterium Plasma Cells', category: 'fuel', baseWealth: 5, supplyTags: ['hydrogen', 'helium-3', 'hydrocarbons'], incarna: 'Phoenix' },
     { id: 'cargo_precursor_relics', name: 'Precursor Chronolith Shards', category: 'relic', baseWealth: 16, supplyTags: ['artifacts', 'exotic matter'], incarna: 'Wyrd' },
     { id: 'cargo_laser_munitions', name: PROP_CATALOG.laser_gun.name, category: 'arms', baseWealth: 9, supplyTags: ['quartz', 'iron'], incarna: PROP_CATALOG.laser_gun.incarna },

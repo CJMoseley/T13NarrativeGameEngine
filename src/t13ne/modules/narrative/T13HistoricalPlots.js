@@ -5,10 +5,11 @@
  * Conflict Side Boons (`Dominant > Pressed`), and Pact Descendant Embodiments.
  */
 
-import cardsData from '../../data/cards/cards.json' with { type: 'json' };
-import plotSwayData from '../../data/json/sway/sway_plots.json' with { type: 'json' };
+import { CARDS_DATA as cardsData, SWAY_CODEX } from '../codex/CodexData.js';
 import ProcGen from '../../procgen/ProcGen.js';
 import { createT13Pact, drawSocialAge } from '../mechanics/T13PactSocialAges.js';
+
+const plotSwayData = SWAY_CODEX.plots;
 
 export const NARRATIVE_ARCHETYPES = Object.freeze([
     'Ally', 'Antagonist', 'Comic Relief', 'Confidante', 'Critic', 'Cynic',

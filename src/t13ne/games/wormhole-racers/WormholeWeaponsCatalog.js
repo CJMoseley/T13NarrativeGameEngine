@@ -8,6 +8,14 @@
  */
 
 import { createShipComponentDescendant } from '../../procgen/ships/T13ShipBlueprint.js';
+import { getFacetAttack, getFacetRecord } from '../../modules/codex/CodexData.js';
+import {
+    calculateAnnexBoon,
+    calculateAnnexChiCost,
+    evaluateNimbedProgression,
+    calculateAnnexRTandGRT
+} from '../../modules/mechanics/T13AnnexRules.js';
+import { classifyDescendantHitchTier } from '../../modules/mechanics/HitchRules.js';
 
 export const WEAPON_CATEGORIES = Object.freeze([
     'directed_energy',
@@ -42,8 +50,16 @@ const RAW_CATALOG = [
         frequencyHz: 680,
         shieldDrain: 8,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'Focused coherent optical beam for clearing tunnel debris and chipping rival shields.',
-        internalBacking: { incarna: 'Fury', swayCostMultiplier: 1.0 }
+        shortDescription: 'A pulsed laser beam.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Talent', root: 'Phoenix', channel: 'Yonder', tangle: 'Phoenix', attackFacet: 'Phoenix', umbrals: ['Phoenix'], nimbeds: ['Yonder'] },
+            hitches: [
+                { name: 'Capacitor Heat', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Sustained beams overheat emitter coils' },
+                { name: 'Power Draw', facet: 'Burden', gnarl: 'Expense', bane: 10, trigger: 'Drains ship reserve power on firing' }
+            ],
+            swayCostMultiplier: 1.0
+        }
     },
     {
         id: 'tractor_beam',
@@ -57,8 +73,17 @@ const RAW_CATALOG = [
         pullStrength: 18,
         frequencyHz: 210,
         legalIn: ['rim', 'arm_spur', 'unofficial'],
-        shortDescription: 'Locks onto nearby hulls or dragged debris to pull targets into slipstream range.',
-        internalBacking: { incarna: 'Inertia', swayCostMultiplier: 1.1 }
+        shortDescription: 'A beam that pulls objects and ships closer.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Gossamer', channel: 'Yonder', tangle: 'Gossamer', attackFacet: 'Yonder', umbrals: ['Burden', 'Phoenix'], nimbeds: ['Yonder', 'Gossamer'] },
+            hitches: [
+                { name: 'Mass Drag', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Heavy targets pull back on the towing ship' },
+                { name: 'Emitter Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Sustained lock taxes reactor output' },
+                { name: 'Focus Drift', facet: 'Craft', gnarl: 'Difficulties', bane: 8, trigger: 'Sharp turns break beam lock' }
+            ],
+            swayCostMultiplier: 1.1
+        }
     },
     {
         id: 'repulsor_beam',
@@ -72,8 +97,17 @@ const RAW_CATALOG = [
         pushStrength: 22,
         frequencyHz: 390,
         legalIn: ['rim', 'arm_spur', 'unofficial'],
-        shortDescription: 'Projects an inverse kinetic impulse shoving rival ships toward unstable wall nodes.',
-        internalBacking: { incarna: 'Fury', swayCostMultiplier: 1.1 }
+        shortDescription: 'A beam that pushes objects and ships away.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Yonder', channel: 'Zeal', tangle: 'Yonder', attackFacet: 'Zeal', umbrals: ['Burden', 'Phoenix'], nimbeds: ['Yonder', 'Zeal'] },
+            hitches: [
+                { name: 'Recoil Kickback', facet: 'Burden', gnarl: 'Displacement', bane: 13, trigger: 'Pushing heavy hulls shoves the firing ship back' },
+                { name: 'Emitter Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'High discharge pulses heat the array' },
+                { name: 'Short Window', facet: 'Craft', gnarl: 'Difficulties', bane: 8, trigger: 'Beam diverges rapidly at long distance' }
+            ],
+            swayCostMultiplier: 1.1
+        }
     },
     {
         id: 'shearing_beam',
@@ -87,8 +121,17 @@ const RAW_CATALOG = [
         vortexRipple: 4.5,
         frequencyHz: 790,
         legalIn: ['rim', 'war_zone'],
-        shortDescription: 'High-shear particle stream slicing armor plating and exciting tunnel wall ripples.',
-        internalBacking: { incarna: 'Fury', swayCostMultiplier: 1.3 }
+        shortDescription: 'A beam that slices open shields.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Virtue', channel: 'Inertia', tangle: 'Fury', attackFacet: 'Inertia', umbrals: ['Phoenix', 'Craft'], nimbeds: ['Yonder', 'Key'] },
+            hitches: [
+                { name: 'Heavy Power Drain', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Continuous cutting drains capacitors' },
+                { name: 'Emitter Calibration', facet: 'Craft', gnarl: 'Difficulties', bane: 13, trigger: 'Requires retuning after heavy impacts' },
+                { name: 'Loud Signature', facet: 'Trial', gnarl: 'Testing', bane: 8, trigger: 'Harmonic whine warns nearby ships' }
+            ],
+            swayCostMultiplier: 1.3
+        }
     },
     {
         id: 'shield_destabiliser',
@@ -102,8 +145,17 @@ const RAW_CATALOG = [
         shieldDrain: 28,
         frequencyHz: 512,
         legalIn: ['rim', 'arm_spur', 'war_zone'],
-        shortDescription: 'Sweeps dissonant carrier frequencies across rival shields to collapse resonance lock.',
-        internalBacking: { incarna: 'Heresy', swayCostMultiplier: 1.2 }
+        shortDescription: 'A beam that destabilises shields.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Fury', channel: 'Rook', tangle: 'Fury', attackFacet: 'Rook', umbrals: ['Phoenix', 'Craft'], nimbeds: ['Yonder', 'Rook'] },
+            hitches: [
+                { name: 'Harmonic Feedback', facet: 'Fury', gnarl: 'Berserk', bane: 13, trigger: 'Mismatched tuning rattles the firing ship shield' },
+                { name: 'Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Sustained disruption strains power conduits' },
+                { name: 'Narrow Band', facet: 'Craft', gnarl: 'Difficulties', bane: 8, trigger: 'Needs frequency lock on the target shield' }
+            ],
+            swayCostMultiplier: 1.2
+        }
     },
 
     // --- Hyperkinetic Ballistics ---
@@ -119,8 +171,16 @@ const RAW_CATALOG = [
         projectileSpeed: 950,
         frequencyHz: 420,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'Rapid-fire tungsten bursts effective at close range inside tight vortex bends.',
-        internalBacking: { incarna: 'Trial', swayCostMultiplier: 0.9 }
+        shortDescription: 'A rapid-fire rotary cannon that fires metal rounds.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Skill', root: 'Trial', channel: 'Key', tangle: 'Trial', attackFacet: 'Key', umbrals: [], nimbeds: [] },
+            hitches: [
+                { name: 'Ammunition Feed', facet: 'Burden', gnarl: 'Expense', bane: 10, trigger: 'Limited magazine requires reloads between runs' },
+                { name: 'Barrel Wear', facet: 'Craft', gnarl: 'Difficulties', bane: 6, trigger: 'Long bursts jam or wear the rotary barrels' }
+            ],
+            swayCostMultiplier: 0.9
+        }
     },
     {
         id: 'rail_gun',
@@ -135,8 +195,18 @@ const RAW_CATALOG = [
         recoilImpulse: 6,
         frequencyHz: 880,
         legalIn: ['rim', 'war_zone'],
-        shortDescription: 'Accelerates hyper-dense darts along magnetic rails with pinpoint armor penetration.',
-        internalBacking: { incarna: 'Phoenix', swayCostMultiplier: 1.35 }
+        shortDescription: 'An electromagnetic gun that fires dense metal darts with pinpoint accuracy.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Power', root: 'Key', channel: 'Zeal', tangle: 'Fury', attackFacet: 'Key', umbrals: ['Phoenix', 'Burden'], nimbeds: ['Yonder', 'Yonder', 'Key'] },
+            hitches: [
+                { name: 'Rail Erosion', facet: 'Craft', gnarl: 'Difficulties', bane: 16, trigger: 'High-velocity launches scar the magnetic rails' },
+                { name: 'Capacitor Spike', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Each shot pulls a surge from the power plant' },
+                { name: 'Heavy Recoil', facet: 'Burden', gnarl: 'Displacement', bane: 13, trigger: 'Firing kicks the ship off its line' },
+                { name: 'Slug Magazine', facet: 'Burden', gnarl: 'Expense', bane: 10, trigger: 'Dense tungsten darts must be restocked' }
+            ],
+            swayCostMultiplier: 1.35
+        }
     },
     {
         id: 'kinetic_shells',
@@ -150,8 +220,16 @@ const RAW_CATALOG = [
         projectileSpeed: 1200,
         frequencyHz: 340,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'Heavy kinetic canisters that fracture asteroid breaches and rattle target conduits.',
-        internalBacking: { incarna: 'Inertia', swayCostMultiplier: 1.0 }
+        shortDescription: 'A launcher that fires heavy solid shells.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Talent', root: 'Burden', channel: 'Yonder', tangle: 'Burden', attackFacet: 'Burden', umbrals: ['Burden'], nimbeds: ['Yonder'] },
+            hitches: [
+                { name: 'Heavy Ammo', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Solid shells are heavy and limited per rack' },
+                { name: 'Launcher Recoil', facet: 'Trial', gnarl: 'Displacement', bane: 10, trigger: 'Firing jolts light racing frames' }
+            ],
+            swayCostMultiplier: 1.0
+        }
     },
 
     // --- Warhead Missiles ---
@@ -166,8 +244,16 @@ const RAW_CATALOG = [
         damage: 18,
         aoeRadius: 14,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'Detonates into a cloud of hypervelocity flechettes across a broad tunnel arc.',
-        internalBacking: { incarna: 'Fury', swayCostMultiplier: 1.0 }
+        shortDescription: 'A missile that bursts into metal fragments.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Talent', root: 'Trial', channel: 'Dominion', tangle: 'Trial', attackFacet: 'Dominion', umbrals: ['Burden'], nimbeds: ['Yonder'] },
+            hitches: [
+                { name: 'Expendable Rack', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Missiles are consumed on launch' },
+                { name: 'Shrapnel Scatter', facet: 'Trial', gnarl: 'Harm', bane: 10, trigger: 'Close-range bursts can pepper the firing ship' }
+            ],
+            swayCostMultiplier: 1.0
+        }
     },
     {
         id: 'missile_explosive',
@@ -181,8 +267,16 @@ const RAW_CATALOG = [
         aoeRadius: 10,
         vortexRipple: 5,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'High-yield conventional warhead that clears stubborn obstacles and shakes rival frames.',
-        internalBacking: { incarna: 'Fury', swayCostMultiplier: 1.05 }
+        shortDescription: 'A high-explosive torpedo.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Talent', root: 'Burden', channel: 'Dominion', tangle: 'Burden', attackFacet: 'Dominion', umbrals: ['Phoenix'], nimbeds: ['Yonder'] },
+            hitches: [
+                { name: 'Expendable Torpedoes', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Warheads must be repurchased after firing' },
+                { name: 'Volatile Magazine', facet: 'Phoenix', gnarl: 'Burning', bane: 10, trigger: 'Direct hull hits risk cooking off the rack' }
+            ],
+            swayCostMultiplier: 1.05
+        }
     },
     {
         id: 'missile_emp',
@@ -195,8 +289,17 @@ const RAW_CATALOG = [
         damage: 4,
         empDisruptionSec: 5,
         legalIn: ['rim', 'arm_spur', 'war_zone'],
-        shortDescription: 'Blasts rival telemetry, glitching sensors, comms windows, and automatic drive tuners.',
-        internalBacking: { incarna: 'Key', swayCostMultiplier: 1.2 }
+        shortDescription: 'A missile that delivers an electromagnetic pulse.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Virtue', channel: 'Liberty', tangle: 'Liberty', attackFacet: 'Liberty', umbrals: ['Craft', 'Phoenix'], nimbeds: ['Yonder', 'Dominion'] },
+            hitches: [
+                { name: 'Expendable Warheads', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Warheads are single-use and costly to replace' },
+                { name: 'Friendly Pulse Bleed', facet: 'Liberty', gnarl: 'Chance', bane: 13, trigger: 'Close detonations disrupt nearby allied electronics' },
+                { name: 'Sensitive Fuses', facet: 'Craft', gnarl: 'Difficulties', bane: 8, trigger: 'EMP coils require careful arming' }
+            ],
+            swayCostMultiplier: 1.2
+        }
     },
     {
         id: 'missile_nuclear',
@@ -210,8 +313,17 @@ const RAW_CATALOG = [
         aoeRadius: 28,
         vortexRipple: 12,
         legalIn: ['war_zone'],
-        shortDescription: 'Military-grade nuclear munition banned in sanctioned racing circuits.',
-        internalBacking: { incarna: 'Phoenix', swayCostMultiplier: 1.6 }
+        shortDescription: 'A tactical nuclear missile.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Power', root: 'Miasma', channel: 'Dominion', tangle: 'Miasma', attackFacet: 'Dominion', umbrals: ['Miasma', 'Wyrd'], nimbeds: ['Yonder', 'Dominion', 'Dominion'] },
+            hitches: [
+                { name: 'War-Zone Contraband', facet: 'Liberty', gnarl: 'Ruling', bane: 16, trigger: 'Strictly illegal outside war zones' },
+                { name: 'Radiation Fallout', facet: 'Miasma', gnarl: 'Noxious', bane: 16, trigger: 'Detonation leaves hazardous fallout along the track' },
+                { name: 'Single-Use Fission Core', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Expensive warhead expended on launch' }
+            ],
+            swayCostMultiplier: 1.6
+        }
     },
     {
         id: 'missile_fusion',
@@ -225,8 +337,17 @@ const RAW_CATALOG = [
         aoeRadius: 32,
         vortexRipple: 15,
         legalIn: ['war_zone'],
-        shortDescription: 'Sustained magnetic-pinch fusion detonation built for fleet combat.',
-        internalBacking: { incarna: 'Phoenix', swayCostMultiplier: 1.8 }
+        shortDescription: 'A thermonuclear fusion missile.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Power', root: 'Dominion', channel: 'Phoenix', tangle: 'Phoenix', attackFacet: 'Phoenix', umbrals: ['Phoenix', 'Miasma'], nimbeds: ['Yonder', 'Phoenix', 'Phoenix'] },
+            hitches: [
+                { name: 'War-Zone Contraband', facet: 'Liberty', gnarl: 'Ruling', bane: 16, trigger: 'Banned in all civilian and rim leagues' },
+                { name: 'Thermal Backwash', facet: 'Phoenix', gnarl: 'Burning', bane: 16, trigger: 'Close detonations sear the launching ship' },
+                { name: 'Single-Use Fusion Bottle', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Expensive warhead consumed per shot' }
+            ],
+            swayCostMultiplier: 1.8
+        }
     },
     {
         id: 'missile_plasma',
@@ -239,8 +360,17 @@ const RAW_CATALOG = [
         damage: 34,
         shieldDrain: 24,
         legalIn: ['rim', 'war_zone'],
-        shortDescription: 'Superheated plasma envelope clings to opposing shields and bleeds drive heat.',
-        internalBacking: { incarna: 'Phoenix', swayCostMultiplier: 1.4 }
+        shortDescription: 'A missile with a superheated plasma warhead.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Virtue', channel: 'Phoenix', tangle: 'Phoenix', attackFacet: 'Phoenix', umbrals: ['Phoenix', 'Craft'], nimbeds: ['Yonder', 'Phoenix'] },
+            hitches: [
+                { name: 'Magnetic Bottle Decay', facet: 'Fury', gnarl: 'Burning', bane: 13, trigger: 'Armed plasma missiles destabilise if held too long' },
+                { name: 'Expendable Seekers', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Consumed on launch' },
+                { name: 'Hot Exhaust', facet: 'Phoenix', gnarl: 'Burning', bane: 8, trigger: 'Launch flare exposes the ship thermal profile' }
+            ],
+            swayCostMultiplier: 1.4
+        }
     },
     {
         id: 'missile_gravity',
@@ -253,8 +383,17 @@ const RAW_CATALOG = [
         damage: 22,
         vortexPinch: 11,
         legalIn: ['war_zone', 'unofficial'],
-        shortDescription: 'Collapses local mass tensors briefly, pinching the wormhole passage behind targets.',
-        internalBacking: { incarna: 'Inertia', swayCostMultiplier: 1.7 }
+        shortDescription: 'A warhead that creates a brief gravity well.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Burden', channel: 'Wyrd', tangle: 'Burden', attackFacet: 'Wyrd', umbrals: ['Burden', 'Craft'], nimbeds: ['Yonder', 'Gossamer'] },
+            hitches: [
+                { name: 'Indiscriminate Pull', facet: 'Burden', gnarl: 'Displacement', bane: 13, trigger: 'Gravity well pulls any ship passing through it' },
+                { name: 'Single-Use Pod', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Singularity core collapses after detonation' },
+                { name: 'League Scrutiny', facet: 'Liberty', gnarl: 'Ruling', bane: 10, trigger: 'Flagged as illegal in sanctioned leagues' }
+            ],
+            swayCostMultiplier: 1.7
+        }
     },
     {
         id: 'missile_antimatter',
@@ -268,8 +407,17 @@ const RAW_CATALOG = [
         aoeRadius: 38,
         vortexRipple: 20,
         legalIn: ['war_zone'],
-        shortDescription: 'Extreme annihilative warhead triggering violent standing-wave backlash across the tube.',
-        internalBacking: { incarna: 'Sin', swayCostMultiplier: 2.2 }
+        shortDescription: 'A torpedo with an antimatter warhead.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Virtue', channel: 'Dominion', tangle: 'Phoenix', attackFacet: 'Dominion', umbrals: ['Phoenix', 'Wyrd'], nimbeds: ['Yonder', 'Dominion', 'Zeal'] },
+            hitches: [
+                { name: 'Magnetic Containment Failure', facet: 'Wyrd', gnarl: 'Harm', bane: 16, trigger: 'Power loss to the warhead rack risks catastrophic annihilation' },
+                { name: 'War-Zone Contraband', facet: 'Liberty', gnarl: 'Ruling', bane: 16, trigger: 'Capital offence in any league outside active war zones' },
+                { name: 'Exotic Fuel Cost', facet: 'Burden', gnarl: 'Expense', bane: 16, trigger: 'Antimatter charge is extraordinarily expensive to replace' }
+            ],
+            swayCostMultiplier: 2.2
+        }
     },
 
     // --- Shield Melee & Contact Systems ---
@@ -285,8 +433,17 @@ const RAW_CATALOG = [
         contactDamage: 18,
         frequencyHz: 460,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'galactic', 'war_zone'],
-        shortDescription: 'Crystalline phase projections studded into your defensive shell for aggressive close passes.',
-        internalBacking: { incarna: 'Rook', swayCostMultiplier: 1.15 }
+        shortDescription: 'Spikes projected from a ship shield.',
+        internalBacking: {
+            incarna: 'Rook',
+            annex: { type: 'Power', root: 'Rook', channel: 'Key', tangle: 'Rook', attackFacet: 'Key', umbrals: ['Phoenix', 'Rook'], nimbeds: ['Key', 'Trial'] },
+            hitches: [
+                { name: 'Contact Only', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Requires direct shield-to-shield contact' },
+                { name: 'Shield Power Drain', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Projected spikes thin out the base shield field' },
+                { name: 'Visible Projection', facet: 'Rook', gnarl: 'Exposed', bane: 8, trigger: 'Spikes telegraph aggressive ramming intent' }
+            ],
+            swayCostMultiplier: 1.15
+        }
     },
     {
         id: 'shield_spurs',
@@ -300,8 +457,17 @@ const RAW_CATALOG = [
         contactDamage: 16,
         frequencyHz: 480,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'galactic', 'war_zone'],
-        shortDescription: 'Swept lateral fins extending shield contact geometry to block overtaking dives.',
-        internalBacking: { incarna: 'Rook', swayCostMultiplier: 1.15 }
+        shortDescription: 'Rearward fins projected from a ship shield.',
+        internalBacking: {
+            incarna: 'Rook',
+            annex: { type: 'Power', root: 'Rook', channel: 'Gossamer', tangle: 'Gossamer', attackFacet: 'Gossamer', umbrals: ['Phoenix', 'Rook'], nimbeds: ['Gossamer', 'Trial'] },
+            hitches: [
+                { name: 'Rear Arc Only', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Only strikes pursuers in the aft arc' },
+                { name: 'Snag Risk', facet: 'Gossamer', gnarl: 'Tangling', bane: 13, trigger: 'Can catch on rival shields and drag both ships' },
+                { name: 'Shield Power Drain', facet: 'Phoenix', gnarl: 'Burning', bane: 8, trigger: 'Draws continuous shield power while active' }
+            ],
+            swayCostMultiplier: 1.15
+        }
     },
     {
         id: 'shield_blades',
@@ -315,8 +481,17 @@ const RAW_CATALOG = [
         contactDamage: 24,
         frequencyHz: 540,
         legalIn: ['system', 'arm_spur', 'rim', 'galactic', 'war_zone'],
-        shortDescription: 'Razor-thin tuned edge projectors capable of severing rival shield harmonics on brush-by.',
-        internalBacking: { incarna: 'Fury', swayCostMultiplier: 1.3 }
+        shortDescription: 'Sharp blades projected from a ship shield.',
+        internalBacking: {
+            incarna: 'Rook',
+            annex: { type: 'Power', root: 'Rook', channel: 'Inertia', tangle: 'Trial', attackFacet: 'Inertia', umbrals: ['Phoenix', 'Craft'], nimbeds: ['Key', 'Inertia'] },
+            hitches: [
+                { name: 'Contact Only', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Requires close side-swipe contact' },
+                { name: 'Edge Tuning', facet: 'Craft', gnarl: 'Difficulties', bane: 13, trigger: 'Blades lose coherence if shield harmonics drift' },
+                { name: 'High Shield Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 10, trigger: 'Maintaining monomolecular edges strains the shield generator' }
+            ],
+            swayCostMultiplier: 1.3
+        }
     },
     {
         id: 'shield_pulse',
@@ -331,8 +506,17 @@ const RAW_CATALOG = [
         shockwaveRadius: 18,
         frequencyHz: 600,
         legalIn: ['arm_spur', 'rim', 'galactic', 'war_zone'],
-        shortDescription: 'Explodes stored shield compression energy omnidirectionally outward from your perimeter.',
-        internalBacking: { incarna: 'Phoenix', swayCostMultiplier: 1.35 }
+        shortDescription: 'A shield discharge that releases an outward pulse.',
+        internalBacking: {
+            incarna: 'Rook',
+            annex: { type: 'Power', root: 'Rook', channel: 'Zeal', tangle: 'Fury', attackFacet: 'Zeal', umbrals: ['Phoenix', 'Rook'], nimbeds: ['Dominion', 'Zeal'] },
+            hitches: [
+                { name: 'Momentary Shield Drop', facet: 'Rook', gnarl: 'Blockage', bane: 13, trigger: 'Discharging the pulse briefly weakens shield cover' },
+                { name: 'Capacitor Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Requires power recovery between pulses' },
+                { name: 'Indiscriminate Shockwave', facet: 'Fury', gnarl: 'Displacement', bane: 10, trigger: 'Pushes nearby obstacles and allies alike' }
+            ],
+            swayCostMultiplier: 1.35
+        }
     },
     {
         id: 'pounding_shield',
@@ -347,8 +531,17 @@ const RAW_CATALOG = [
         vortexImpactStrength: 11,
         frequencyHz: 320,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'galactic', 'war_zone'],
-        shortDescription: 'High-elasticity hull shell built to slam-bounce off rival racers and deform the vortex wall beneath the collision.',
-        internalBacking: { incarna: 'Inertia', swayCostMultiplier: 1.4 }
+        shortDescription: 'A reinforced elastic shield built for ramming.',
+        internalBacking: {
+            incarna: 'Rook',
+            annex: { type: 'Power', root: 'Rook', channel: 'Burden', tangle: 'Burden', attackFacet: 'Burden', umbrals: ['Burden', 'Phoenix'], nimbeds: ['Rook', 'Burden'] },
+            hitches: [
+                { name: 'Heavy Reinforcement', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Adds noticeable mass to the hull' },
+                { name: 'Contact Only', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Must physically ram the target or wall' },
+                { name: 'High Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 10, trigger: 'Elastic resonance coils demand steady power' }
+            ],
+            swayCostMultiplier: 1.4
+        }
     },
 
     // --- Mutual Shield-to-Shield Tunings (Always Legal in Galactic League) ---
@@ -363,8 +556,17 @@ const RAW_CATALOG = [
         mass: 0.15,
         frequencyHz: 520,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Matches and destabilizes an adjacent ship shield phase without firing physical ordnance.',
-        internalBacking: { incarna: 'Key', swayCostMultiplier: 1.1 }
+        shortDescription: 'A shield tuner that interferes with neighbouring shields.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Fury', channel: 'Rook', tangle: 'Fury', attackFacet: 'Rook', umbrals: ['Craft', 'Phoenix'], nimbeds: ['Rook', 'Yonder'] },
+            hitches: [
+                { name: 'Tuning Match Required', facet: 'Craft', gnarl: 'Difficulties', bane: 13, trigger: 'Effectiveness drops if rival retunes frequency' },
+                { name: 'Mutual Static', facet: 'Fury', gnarl: 'Berserk', bane: 13, trigger: 'Creates minor feedback on the user shield' },
+                { name: 'Close Range', facet: 'Key', gnarl: 'Limit', bane: 8, trigger: 'Only affects neighbouring ships' }
+            ],
+            swayCostMultiplier: 1.1
+        }
     },
     {
         id: 'shield_attractive_tuner',
@@ -378,8 +580,17 @@ const RAW_CATALOG = [
         pullStrength: 14,
         frequencyHz: 410,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Locks opposing shield polarity into mutual attraction for slingshot drafting or close boarding proximity.',
-        internalBacking: { incarna: 'Dominion', swayCostMultiplier: 1.15 }
+        shortDescription: 'A shield tuner that draws neighbouring shields together.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Gossamer', channel: 'Yonder', tangle: 'Gossamer', attackFacet: 'Yonder', umbrals: ['Craft', 'Phoenix'], nimbeds: ['Yonder', 'Gossamer'] },
+            hitches: [
+                { name: 'Mutual Pull', facet: 'Gossamer', gnarl: 'Tangling', bane: 13, trigger: 'Draws both ships toward each other equally' },
+                { name: 'Close Range', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Requires proximity to lock shields' },
+                { name: 'Shield Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 8, trigger: 'Adds load to the shield array' }
+            ],
+            swayCostMultiplier: 1.15
+        }
     },
     {
         id: 'shield_repulsive_tuner',
@@ -393,8 +604,17 @@ const RAW_CATALOG = [
         pushStrength: 16,
         frequencyHz: 475,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Inverts mutual shield boundary polarity to bounce cleanly off neighboring ships at speed.',
-        internalBacking: { incarna: 'Liberty', swayCostMultiplier: 1.15 }
+        shortDescription: 'A shield tuner that pushes neighbouring shields apart.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Rook', channel: 'Zeal', tangle: 'Yonder', attackFacet: 'Zeal', umbrals: ['Craft', 'Phoenix'], nimbeds: ['Yonder', 'Zeal'] },
+            hitches: [
+                { name: 'Mutual Push', facet: 'Burden', gnarl: 'Displacement', bane: 13, trigger: 'Shoves the user away at the same time as the rival' },
+                { name: 'Close Range', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Only works against adjacent ships' },
+                { name: 'Shield Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 8, trigger: 'Adds load to the shield array' }
+            ],
+            swayCostMultiplier: 1.15
+        }
     },
 
     // --- Exotic & Multi-Step Vortex Manipulation ---
@@ -412,8 +632,17 @@ const RAW_CATALOG = [
         vortexPinch: 14,
         frequencyHz: 180,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'Projects non-baryonic mass packets requiring calibrated gravitational lead compensation before discharge.',
-        internalBacking: { incarna: 'Enigma', swayCostMultiplier: 1.9 }
+        shortDescription: 'A launcher that fires dark-matter packets.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Burden', channel: 'Wyrd', tangle: 'Burden', attackFacet: 'Wyrd', umbrals: ['Craft', 'Burden'], nimbeds: ['Yonder', 'Wyrd', 'Burden'] },
+            hitches: [
+                { name: 'Timing Lock Required', facet: 'Craft', gnarl: 'Difficulties', bane: 16, trigger: 'Fails to form a stable packet without harmonic alignment' },
+                { name: 'Exotic Containment', facet: 'Burden', gnarl: 'Expense', bane: 16, trigger: 'Dark-matter charges are heavy and costly to replenish' },
+                { name: 'Reactor Spike', facet: 'Phoenix', gnarl: 'Burning', bane: 16, trigger: 'Firing pulls heavy load from the power plant' }
+            ],
+            swayCostMultiplier: 1.9
+        }
     },
     {
         id: 'chroniton_cannon',
@@ -429,8 +658,17 @@ const RAW_CATALOG = [
         minHarmonicTimingAccuracy: 0.72,
         frequencyHz: 960,
         legalIn: ['war_zone', 'unofficial'],
-        shortDescription: 'Temporal phase weapon demanding beat-locked capacitor alignment to desynchronize target propulsion.',
-        internalBacking: { incarna: 'Wyrd', swayCostMultiplier: 2.1 }
+        shortDescription: 'A cannon that fires timed chroniton pulses.',
+        internalBacking: {
+            incarna: 'Inertia',
+            annex: { type: 'Power', root: 'Inertia', channel: 'Quiet', tangle: 'Inertia', attackFacet: 'Quiet', umbrals: ['Inertia', 'Craft'], nimbeds: ['Yonder', 'Inertia', 'Quiet'] },
+            hitches: [
+                { name: 'Strict Cadence Lock', facet: 'Craft', gnarl: 'Difficulties', bane: 16, trigger: 'Requires precise harmonic cadence before firing' },
+                { name: 'Temporal Drift', facet: 'Inertia', gnarl: 'Time', bane: 16, trigger: 'Misfires skew shipboard clocks and reaction timing' },
+                { name: 'War-Zone Contraband', facet: 'Liberty', gnarl: 'Ruling', bane: 16, trigger: 'Prohibited in all sanctioned racing leagues' }
+            ],
+            swayCostMultiplier: 2.1
+        }
     },
     {
         id: 'vortex_manipulator_hack',
@@ -444,8 +682,17 @@ const RAW_CATALOG = [
         minHarmonicTimingAccuracy: 0.55,
         frequencyHz: 620,
         legalIn: ['rim', 'arm_spur', 'war_zone', 'unofficial'],
-        shortDescription: 'Multi-stage Engineer+Pilot harmonic override that injects controlled pinches, ripples, or whips directly into tunnel walls.',
-        internalBacking: { incarna: 'Craft', swayCostMultiplier: 1.75 }
+        shortDescription: 'A conduit rig that lets the engine disturb the wormhole wall.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Yonder', channel: 'Wyrd', tangle: 'Craft', attackFacet: 'Wyrd', umbrals: ['Craft', 'Phoenix'], nimbeds: ['Yonder', 'Wyrd'] },
+            hitches: [
+                { name: 'Harmonic Backlash', facet: 'Fury', gnarl: 'Displacement', bane: 13, trigger: 'Misaligned hacks kick back and slow the user ship' },
+                { name: 'Engineer Attention', facet: 'Craft', gnarl: 'Difficulties', bane: 13, trigger: 'Requires deliberate multi-step conduit alignment' },
+                { name: 'Drive Strain', facet: 'Phoenix', gnarl: 'Burning', bane: 10, trigger: 'Taxes the vortex drive while active' }
+            ],
+            swayCostMultiplier: 1.75
+        }
     },
 
     // --- Diegetic Tech Upgrades (T13 Sway/Chi backed internally, zero exposed jargon) ---
@@ -459,8 +706,17 @@ const RAW_CATALOG = [
         mass: 0.12,
         pinchResistance: 0.65,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Suppresses wake turbulence and stabilizes wall contact when squeezing past compressed vortex bends.',
-        internalBacking: { incarna: 'Quiet', internalParadigm: 'yin_dampener', internalSway: 'Serenity' }
+        shortDescription: 'A dampener that steadies a ship against wake turbulence.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Talent', root: 'Quiet', channel: 'Rook', tangle: 'Quiet', attackFacet: null, umbrals: ['Craft'], nimbeds: ['Rook'] },
+            hitches: [
+                { name: 'Harmonic Tuning', facet: 'Craft', gnarl: 'Difficulties', bane: 13, trigger: 'Must be matched to the ship shield frequency' },
+                { name: 'Passive Only', facet: 'Rook', gnarl: 'Blockage', bane: 10, trigger: 'Dampens wake turbulence but offers no active thrust' }
+            ],
+            internalParadigm: 'yin_dampener',
+            internalSway: 'Serenity'
+        }
     },
     {
         id: 'thermal_surge_capacitor',
@@ -472,8 +728,17 @@ const RAW_CATALOG = [
         mass: 0.22,
         surgeBoostMultiplier: 1.35,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Dumps stored plasma reserve into propulsion or shield pulses at the cost of elevated thermal stress.',
-        internalBacking: { incarna: 'Phoenix', internalParadigm: 'yang_overdrive', internalSway: 'Fevers' }
+        shortDescription: 'A capacitor that dumps reserve power into the drives.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Talent', root: 'Virtue', channel: 'Zeal', tangle: 'Phoenix', attackFacet: null, umbrals: ['Phoenix'], nimbeds: ['Zeal'] },
+            hitches: [
+                { name: 'Thermal Spike', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Dumping reserve charge heats drive conduits' },
+                { name: 'Recharge Window', facet: 'Burden', gnarl: 'Expense', bane: 10, trigger: 'Capacitor bank must refill before another surge' }
+            ],
+            internalParadigm: 'yang_overdrive',
+            internalSway: 'Fevers'
+        }
     },
     {
         id: 'conduit_fouling_spores',
@@ -485,8 +750,17 @@ const RAW_CATALOG = [
         mass: 0.2,
         detunePenalty: 0.18,
         legalIn: ['rim', 'war_zone', 'unofficial'],
-        shortDescription: 'Releases conductive particulates that adhere to chasing intakes and detune their wiring harmonics.',
-        internalBacking: { incarna: 'Miasma', internalSway: 'Taint' }
+        shortDescription: 'A dispenser that drops conductive chaff behind the ship.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Miasma', channel: 'Craft', tangle: 'Miasma', attackFacet: 'Craft', umbrals: ['Miasma', 'Burden'], nimbeds: ['Yonder', 'Wyrd'] },
+            hitches: [
+                { name: 'Expendable Canisters', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Chaff canisters must be restocked between races' },
+                { name: 'Aft Release Only', facet: 'Key', gnarl: 'Limit', bane: 13, trigger: 'Only threatens trailing ships' },
+                { name: 'Fouling Residue', facet: 'Miasma', gnarl: 'Noxious', bane: 10, trigger: 'Leaves conductive dust around aft vents' }
+            ],
+            internalSway: 'Taint'
+        }
     },
     {
         id: 'transponder_spoofer',
@@ -498,8 +772,17 @@ const RAW_CATALOG = [
         mass: 0.1,
         inspectionMaskStrength: 0.72,
         legalIn: ['rim', 'unofficial', 'arm_spur'],
-        shortDescription: 'Falsifies telemetry signatures and power-draw logs during League dockside inspections.',
-        internalBacking: { incarna: 'Enigma', internalSway: 'Covers' }
+        shortDescription: 'A device that fakes transponder and power readings.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Heresy', channel: 'Enigma', tangle: 'Heresy', attackFacet: null, umbrals: ['Wyrd', 'Craft'], nimbeds: ['Enigma', 'Heresy'] },
+            hitches: [
+                { name: 'Scrutineer Risk', facet: 'Liberty', gnarl: 'Ruling', bane: 13, trigger: 'Discovery brings immediate disqualification or fines' },
+                { name: 'Fragile Mask', facet: 'Heresy', gnarl: 'Distorted', bane: 13, trigger: 'Deep physical inspection exposes the spoofed readings' },
+                { name: 'Calibration Drift', facet: 'Craft', gnarl: 'Difficulties', bane: 10, trigger: 'Must be updated after installing new parts' }
+            ],
+            internalSway: 'Covers'
+        }
     },
     {
         id: 'inertial_anchor_lock',
@@ -511,8 +794,16 @@ const RAW_CATALOG = [
         mass: 0.3,
         knockbackResistance: 0.7,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Counteracts Tractor/Repulsor tugs, Pounding Shield impacts, and vortex whip shear.',
-        internalBacking: { incarna: 'Inertia', internalSway: 'Endurance' }
+        shortDescription: 'A gyrostabilised mount that resists external pushes and pulls.',
+        internalBacking: {
+            incarna: 'Trial',
+            annex: { type: 'Talent', root: 'Burden', channel: 'Rook', tangle: 'Burden', attackFacet: null, umbrals: ['Burden'], nimbeds: ['Rook'] },
+            hitches: [
+                { name: 'Dead Weight', facet: 'Burden', gnarl: 'Expense', bane: 13, trigger: 'Heavy gyroscopic mount lowers acceleration slightly' },
+                { name: 'Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 10, trigger: 'Spooling the gyros draws steady ship power' }
+            ],
+            internalSway: 'Endurance'
+        }
     },
     {
         id: 'harmonic_lookahead_array',
@@ -524,8 +815,16 @@ const RAW_CATALOG = [
         mass: 0.12,
         lookaheadBonusU: 0.12,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic', 'war_zone'],
-        shortDescription: 'Forecasts upcoming key transitions, vortex pinches, and clear squeeze corridors around freighters.',
-        internalBacking: { incarna: 'Key', internalSway: 'Insight' }
+        shortDescription: 'A long-range sensor array for reading conditions ahead.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Talent', root: 'Key', channel: 'Yonder', tangle: 'Key', attackFacet: null, umbrals: ['Craft'], nimbeds: ['Yonder'] },
+            hitches: [
+                { name: 'Signal Noise', facet: 'Yonder', gnarl: 'Distorted', bane: 13, trigger: 'Severe turbulence degrades long-range readings' },
+                { name: 'Sensor Alignment', facet: 'Craft', gnarl: 'Difficulties', bane: 10, trigger: 'Array needs calibration after hard impacts' }
+            ],
+            internalSway: 'Insight'
+        }
     },
     {
         id: 'sponsor_overdrive_rig',
@@ -537,8 +836,16 @@ const RAW_CATALOG = [
         mass: 0.14,
         prizeBonusRatio: 0.2,
         legalIn: ['orbital', 'system', 'arm_spur', 'rim', 'core', 'galactic'],
-        shortDescription: 'Live race-feed transponder awarding bonus purse payouts for clean stunt boosts and narrow overtakes.',
-        internalBacking: { incarna: 'Awe', internalSway: 'Splendour' }
+        shortDescription: 'A broadcast rig that sends live race telemetry to sponsors.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Skill', root: 'Awe', channel: 'Yonder', tangle: 'Dominion', attackFacet: null, umbrals: [], nimbeds: [] },
+            hitches: [
+                { name: 'Open Broadcast', facet: 'Key', gnarl: 'Exposed', bane: 10, trigger: 'Broadcasts ship telemetry publicly during the race' },
+                { name: 'Sponsor Demands', facet: 'Dominion', gnarl: 'Limit', bane: 6, trigger: 'Requires clean league-legal finishes to pay out' }
+            ],
+            internalSway: 'Splendour'
+        }
     },
     {
         id: 'chrono_slip_anchor',
@@ -551,8 +858,18 @@ const RAW_CATALOG = [
         chiActivationCost: 1,
         rewindSeconds: 2.5,
         legalIn: ['arm_spur', 'rim', 'unofficial'],
-        shortDescription: 'Captures a short-horizon quantum buffer allowing an emergency 2.5-second micro-teleport rewind out of wall breaches (consumes 1 Chrono-Charge).',
-        internalBacking: { internalParadigm: 'chi_rewind', internalCost: 'Chi' }
+        shortDescription: 'A temporal buffer that pulls a ship back a few seconds.',
+        internalBacking: {
+            incarna: 'Inertia',
+            annex: { type: 'Power', root: 'Inertia', channel: 'Liberty', tangle: 'Inertia', attackFacet: null, umbrals: ['Inertia', 'Phoenix'], nimbeds: ['Inertia', 'Liberty'] },
+            hitches: [
+                { name: 'Temporal Strain', facet: 'Inertia', gnarl: 'Time', bane: 16, trigger: 'Rewinding stresses hull seals and crew orientation' },
+                { name: 'Heavy Power Surge', facet: 'Phoenix', gnarl: 'Burning', bane: 16, trigger: 'Consumes a major reserve surge on activation' },
+                { name: 'Single Buffer Window', facet: 'Craft', gnarl: 'Limit', bane: 13, trigger: 'Cannot chain rewinds back to back' }
+            ],
+            internalParadigm: 'chi_rewind',
+            internalCost: 'Chi'
+        }
     },
     {
         id: 'rift_echo_projector',
@@ -565,8 +882,17 @@ const RAW_CATALOG = [
         requiresTimingLock: true,
         minHarmonicTimingAccuracy: 0.65,
         legalIn: ['unofficial', 'rim'],
-        shortDescription: 'Experimental precursor resonator unlocked inside deep anomaly circuits; briefly flips local corridor polarity.',
-        internalBacking: { incarna: 'Wyrd', internalParadigm: 'twist_echo' }
+        shortDescription: 'An experimental resonator that briefly reverses local polarity.',
+        internalBacking: {
+            incarna: 'Craft',
+            annex: { type: 'Power', root: 'Enigma', channel: 'Wyrd', tangle: 'Liberty', attackFacet: 'Wyrd', umbrals: ['Enigma', 'Phoenix'], nimbeds: ['Yonder', 'Wyrd'] },
+            hitches: [
+                { name: 'Unpredictable Polarity', facet: 'Liberty', gnarl: 'Chance', bane: 16, trigger: 'Local polarity inversions can rattle the user ship' },
+                { name: 'Experimental Prototype', facet: 'Craft', gnarl: 'Difficulties', bane: 16, trigger: 'Requires skilled tuning between races' },
+                { name: 'Unsanctioned Tech', facet: 'Liberty', gnarl: 'Ruling', bane: 13, trigger: 'Only tolerated in rim and unofficial circuits' }
+            ],
+            internalParadigm: 'twist_echo'
+        }
     }
 ];
 
@@ -586,25 +912,103 @@ export function getWeaponsForLeague(leagueType = 'rim', category = null) {
     });
 }
 
+function buildMasterAnnex(spec) {
+    const annexSpec = spec?.internalBacking?.annex;
+    if (!annexSpec) return null;
+    const umbrals = Array.isArray(annexSpec.umbrals) ? [...annexSpec.umbrals] : [];
+    const nimbeds = Array.isArray(annexSpec.nimbeds) ? [...annexSpec.nimbeds] : [];
+    const tangle = annexSpec.tangle || annexSpec.root;
+    const proficiencies = [
+        { role: 'root', facet: annexSpec.root },
+        { role: 'channel', facet: annexSpec.channel },
+        ...umbrals.map(facet => ({ role: 'umbral', facet })),
+        ...nimbeds.map(facet => ({ role: 'nimbed', facet }))
+    ];
+    return {
+        name: spec.displayName,
+        type: annexSpec.type || 'Skill',
+        rootFacet: annexSpec.root,
+        channelFacet: annexSpec.channel,
+        tangleFacet: tangle,
+        umbralFacets: umbrals,
+        nimbedFacets: nimbeds,
+        proficiencies
+    };
+}
+
 export function createWeaponDescendant(weaponId, overrides = {}) {
     const spec = getWeaponById(weaponId);
     if (!spec) return null;
+
+    const masterAnnex = buildMasterAnnex(spec);
+    const rawHitches = Array.isArray(overrides.hitches)
+        ? overrides.hitches
+        : (spec.internalBacking?.hitches || []);
+    const hitches = rawHitches.map(h => {
+        const bane = Number(h.bane ?? h.boon ?? 0);
+        return {
+            ...h,
+            hitchType: h.hitchType || getFacetRecord(h.facet)?.Hitch || h.facet,
+            gnarlName: h.gnarlName || h.gnarl,
+            tier: h.tier || (bane > 0 ? classifyDescendantHitchTier(bane, 13) : 'Quirk')
+        };
+    });
+    const descPatternType = spec.usage === 'weapon'
+        ? 'Weapon'
+        : (spec.usage === 'shield' ? 'Armour' : 'Tool');
+
     const comp = createShipComponentDescendant({
         id: spec.id,
         name: spec.displayName,
         usage: spec.usage,
-        incarna: spec.internalBacking?.incarna || 'Fury',
+        descendantPatternType: descPatternType,
+        incarna: spec.internalBacking?.incarna || 'Craft',
         techLevel: spec.techLevel,
         power: spec.power,
         mass: spec.mass,
         frequencyHz: spec.frequencyHz || 440,
         harmonicOrder: 3,
+        masterAnnex,
+        hitches,
         ...overrides
     });
     comp.weaponCatalogId = spec.id;
     comp.weaponCategory = spec.category;
     comp.shortDescription = spec.shortDescription;
     comp.legalIn = [...spec.legalIn];
+    const annexSpec = spec.internalBacking?.annex;
+    if (annexSpec && masterAnnex) {
+        const boonInfo = calculateAnnexBoon(masterAnnex);
+        const chiInfo = calculateAnnexChiCost(masterAnnex, { boon: boonInfo.boon });
+        const timing = calculateAnnexRTandGRT(masterAnnex, { boon: boonInfo.boon, size: comp.size || 1 });
+        const umbrals = masterAnnex.umbralFacets;
+        const nimbeds = masterAnnex.nimbedFacets;
+        // Rook Incarna on armour/shields/defences grants the Passive Rook Nimbed automatically (no Chi cost or cap slot).
+        const automaticNimbeds = comp.incarna === 'Rook' ? ['Rook'] : [];
+        const purchasedProg = evaluateNimbedProgression(nimbeds, umbrals.length, 'Intrepid');
+        const effectiveProg = evaluateNimbedProgression([...nimbeds, ...automaticNimbeds], umbrals.length, 'Intrepid');
+        comp.annex = {
+            type: masterAnnex.type,
+            root: annexSpec.root,
+            channel: annexSpec.channel,
+            tangle: masterAnnex.tangleFacet,
+            attack: annexSpec.attackFacet ? (getFacetAttack(annexSpec.attackFacet)?.attack ?? null) : null,
+            umbrals: [...umbrals],
+            nimbeds: [...nimbeds],
+            automaticNimbeds,
+            hasPassiveRookNimbed: comp.incarna === 'Rook',
+            boon: boonInfo.boon,
+            score: boonInfo.score,
+            draw: boonInfo.draw,
+            chiCost: chiInfo.totalChiCost,
+            rt: timing.rt,
+            grt: timing.grt,
+            reach: timing.reach,
+            nimbedProgression: { ...purchasedProg, grants: effectiveProg.grants }
+        };
+    } else {
+        comp.annex = null;
+    }
     comp.combatStats = {
         damage: spec.damage || 0,
         shieldDrain: spec.shieldDrain || 0,

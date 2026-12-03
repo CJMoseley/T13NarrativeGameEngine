@@ -11,11 +11,15 @@
  *   7. Element Data (domain / motif / asset descriptor tokens)
  */
 
-import genresData from '../../data/tagging/genres.json' with { type: 'json' };
-import erasData from '../../data/tagging/eras.json' with { type: 'json' };
-import scopesData from '../../data/tagging/scopes.json' with { type: 'json' };
-import typesData from '../../data/tagging/types.json' with { type: 'json' };
+import { TAGGING_CODEX } from './CodexData.js';
 import { calculateValue } from '../world/t13ne-gematria.js';
+
+const {
+    genres: genresData,
+    eras: erasData,
+    scopes: scopesData,
+    types: typesData
+} = TAGGING_CODEX;
 
 export const CANONICAL_FACETS = Object.freeze([
     'Awe', 'Burden', 'Craft', 'Dominion',

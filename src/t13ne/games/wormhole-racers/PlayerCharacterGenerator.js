@@ -12,6 +12,11 @@ import {
     adaptWormholeSpeciesToT13Descendant,
     resolveSpeciesFovProfile
 } from './WormholeSpeciesAdapter.js';
+import {
+    resolveFormationFacetBoonReduced,
+    resolvePrimaryGeometryNodeCount,
+    resolveHarmonicToneColors
+} from '../../procgen/avatar/AvatarFacetBody.js';
 
 export const HUMANOID_SKIN_TONES = Object.freeze([
     Object.freeze({ id: 'terran_fair', label: 'Terran Fair', colorHex: 0xf1c29b, cssHex: '#f1c29b' }),
@@ -41,7 +46,7 @@ export const PLAYABLE_SPECIES_SHORTLIST = Object.freeze([
     Object.freeze({
         id: 'SPECIES_DRACO',
         label: 'Draco',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'draco',
         supportsHumanoidTones: false,
         summary: 'High-G resilient draconic racers with wide-aperture optics (125 deg H-FOV).'
     }),
@@ -66,7 +71,7 @@ export const PLAYABLE_SPECIES_SHORTLIST = Object.freeze([
     Object.freeze({
         id: 'SPECIES_CRUSTACEAN',
         label: 'Crustacean / Decapod (Arthropod)',
-        bodyPlan: 'insectoid',
+        bodyPlan: 'decapod',
         taxonomicClade: 'arthropod',
         arthropodSubgroup: 'crustacean',
         supportsHumanoidTones: false,
@@ -84,14 +89,14 @@ export const PLAYABLE_SPECIES_SHORTLIST = Object.freeze([
     Object.freeze({
         id: 'SPECIES_DRONES',
         label: 'Synthetic Drone',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'networked',
         supportsHumanoidTones: false,
         summary: 'Multi-lens sensor frame (165 deg H-FOV) built for precision conduit & harmonic calibration.'
     }),
     Object.freeze({
         id: 'SPECIES_THFTHF',
         label: 'Thf-Thf',
-        bodyPlan: 'humanoid',
+        bodyPlan: 'amorphous',
         supportsHumanoidTones: false,
         summary: 'Nano-neural collective in deformable containment suits with radial electromagnetic/optical sensing (210 deg H-FOV).'
     })
@@ -155,7 +160,8 @@ export class PlayerCharacterGenerator {
         homePlanetId = null,
         startingRoleId = 'pilot',
         galaxySeed = this.galaxySeed,
-        preferReducedDual = false
+        preferReducedDual = false,
+        facetBoons = null
     } = {}) {
         const opts = this.getOptions(galaxySeed);
         const speciesEntry = opts.speciesList.find(s => s.id === speciesId) || opts.speciesList[0];
@@ -176,6 +182,22 @@ export class PlayerCharacterGenerator {
             pilotName: cleanCallsign,
             preferReducedDual: Boolean(preferReducedDual)
         });
+        const crystalCount = resolveFormationFacetBoonReduced({
+            facetBoons,
+            species: speciesDescendant,
+            defaultFormation: 'Burden'
+        }).reducedCount;
+        const nodeCount = resolvePrimaryGeometryNodeCount({
+            geometry: pilotIdentity.geometry,
+            pilotIdentity,
+            name: cleanCallsign,
+            fallbackCount: 4
+        });
+        const harmonicTonePalette = resolveHarmonicToneColors({
+            geometry: pilotIdentity.geometry,
+            pilotIdentity,
+            name: cleanCallsign
+        });
 
         return {
             callsign: cleanCallsign,
@@ -191,6 +213,10 @@ export class PlayerCharacterGenerator {
             fovProfile,
             speciesDescendant,
             pilotIdentity,
+            facetBoons,
+            crystalCount,
+            nodeCount,
+            harmonicTonePalette,
             diegeticSummary: `${cleanCallsign} | ${speciesEntry.label} (${skinTone.label}) | Home: ${homePlanet.name} (${homePlanet.primaryMode}) | Optics: ${fovProfile.defaultFov} deg ${fovProfile.opticalType}`
         };
     }

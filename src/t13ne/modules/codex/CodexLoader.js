@@ -2,6 +2,7 @@ import { CodexLibrary } from './CodexLibrary.js';
 import { CodexLibrarian } from './CodexLibrarian.js';
 import { CodexScribe } from './CodexScribe.js';
 import { MediaLibrarian } from './MediaLibrarian.js';
+import CodexData from './CodexData.js';
 
 /**
  * CodexLoader is responsible for loading and caching game data from JSON files.
@@ -9,6 +10,7 @@ import { MediaLibrarian } from './MediaLibrarian.js';
  */
 class CodexLoader {
     constructor() {
+        this.data = CodexData;
         this.library = new CodexLibrary();
         this.librarian = new CodexLibrarian(this.library);
         this.scribe = new CodexScribe(this.library, this.librarian);
@@ -76,6 +78,7 @@ class CodexLoader {
     _buildKnotManifest() { return this.librarian._buildKnotManifest(); }
     _updateManifest(id, prof, path) { return this.scribe._updateManifest(id, prof, path); } // Note: Scribe doesn't have this public, but logic is inside createProficiency
 }
+export { CodexData };
 export default new CodexLoader();
 
 

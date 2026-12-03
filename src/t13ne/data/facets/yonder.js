@@ -37,7 +37,7 @@ export default {
     ],
     "Action": "Speak",
     "Action_Text": "The Action of Yonder is speaking, as this is how we most easily convey our desires over a distance to another, especially via communications technologies such as writing and smartphones.",
-    "Attack": "Throw",
+    "Attack": "Yank",
     "Attack_Modes": "(⚡👤⚒⭐🎭)",
     "Attack_Text": "Yonder attacks can be energy, psychological, physical or magic. They usually affect the Target’s position in the Stage. Motion is determined by Pips of the attack being spent on motion. In a Bold game this will be as flight and all Pips are used, in an Intrepid game this would be as marching and only the Pips of the Highest card are used, in a Banal  game only Crawling and the Pips of the Highest card are used.",
     "Critical": "Remote <span class=\"t13ne-blackcard\">J&spades;</span>",

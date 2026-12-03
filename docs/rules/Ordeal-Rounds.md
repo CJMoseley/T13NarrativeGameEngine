@@ -255,7 +255,7 @@ Gouge attacks represent removing a scoop of the target, the standard gouge attac
 A Lecture attack represents a stern talking to or a magical attack to bind another’s actions or knowledge. Lectures are Psych or Magic attacks and Waning.
 
 #### Phoenix (Attack)
-Burn attacks are the attack type used when things are hit by fire (like a fireball spell), or massive electrical bursts (like lightning), plasma weapons are another good source of Burn attacks, but burns can also be friction or chemical based, or describe the sensation of immune responses like allergies that blister the skin. Burns can also be psychological in nature, such as an insult, or agreeing with another’s insult by asking if they’d like some ointment for that burn. Burn attacks usually leave behind “Burns” rather than other “Scars”, and can alter a target’s Incarna to Phoenix as they create “Burning” rather than “Dying” Hitches. Burn attacks are particularly Destructive to flammable things.
+Fry attacks are the attack type used when things are hit by fire (like a fireball spell), or massive electrical bursts (like lightning), plasma weapons are another good source of Fry attacks, but burns can also be friction or chemical based, or describe the sensation of immune responses like allergies that blister the skin. Burns can also be psychological in nature, such as an insult, or agreeing with another’s insult by asking if they’d like some ointment for that burn. Fry attacks usually leave behind “Burns” rather than other “Scars”, and can alter a target’s Incarna to Phoenix as they create “Burning” rather than “Dying” Hitches. Fry attacks are particularly Destructive to flammable things.
 
 #### Quiet (Attack)
 Erode attacks can take millions of years to affect a mountain or rock, but a sandstorm can have the same effect on a person or vehicle in a few minutes. Accelerated time, like a Never-Time, Paradox or Chronoclysm Bomb can also have Erode effects. As a Psych attack an Erode wears down the Target with a cycle of abuse or corrosive language. Erode attacks Penetrate.
@@ -279,7 +279,7 @@ Wyrd attacks can be of any Type or Mode, and modify the Stage creating a Trap Ob
 Yonder attacks can be energy, psychological, physical or magic. They usually affect the Target’s position in the Stage. Motion is determined by Pips of the attack being spent on motion. In a Bold game this will be as flight and all Pips are used, in an Intrepid game this would be as marching and only the Pips of the Highest card are used, in a Banal  game only Crawling and the Pips of the Highest card are used.
 
 #### Zeal (Attack)
-Leap attacks can be any Type but Resource. Regardless of type they have the same effect. Leap attacks move the attacker at the same time as they make an attack. The Pips of the attack are also used to move the attacker. In a Banal game they move as though Walking. In an Intrepid game they move as though Marching and in a Bold Game they move as though flying.
+Kick attacks can be any Type but Resource. Regardless of type they have the same effect. Kick attacks move the attacker at the same time as they make an attack. The Pips of the attack are also used to move the attacker. In a Banal game they move as though Walking. In an Intrepid game they move as though Marching and in a Bold Game they move as though flying.
 
  
 * The Spades Trump can make every sort of Attack and all Spades have a +2 Pip modifier when attacking. 

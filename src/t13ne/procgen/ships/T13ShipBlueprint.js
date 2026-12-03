@@ -11,6 +11,8 @@ import { getComponentIncarnaCandidates } from './components/ComponentFacetHints.
 import T13SwayPurse from '../../modules/mechanics/T13SwayPurse.js';
 import { costDescendant, techChi, techChiForShipTechLevel } from '../sway/SwayCosting.js';
 import { createT13Pact } from '../../modules/mechanics/T13PactSocialAges.js';
+import { calculateAnnexChiCost, calculateDescendantCost } from '../../modules/mechanics/T13AnnexRules.js';
+import { classifyDescendantHitchTier } from '../../modules/mechanics/HitchRules.js';
 
 export const T13_CREW_ROLES = Object.freeze({
     pilot: {
@@ -54,13 +56,13 @@ const USAGE_INCARNA_DEFAULTS = Object.freeze({
     engine: 'Zeal',
     'vortex-drive': 'Zeal',
     shield: 'Rook',
-    fuselage: 'Burden',
-    cockpit: 'Key',
-    'power-plant': 'Phoenix',
-    thrusters: 'Inertia',
+    fuselage: 'Trial',
+    cockpit: 'Craft',
+    'power-plant': 'Virtue',
+    thrusters: 'Craft',
     wiring: 'Craft',
-    sensors: 'Key',
-    weapon: 'Fury',
+    sensors: 'Craft',
+    weapon: 'Trial',
     life_support: 'Nature'
 });
 
@@ -107,9 +109,21 @@ export function priceComponentInWealthSway(spec = {}) {
     if ((tasks & ComponentDefs.TASKS.WORMHOLE) > 0n) requiredTechChi = Math.max(requiredTechChi, techChi('Wormhole Technology'));
     if ((materials & ComponentDefs.MATERIALS.DARK_MATTER) > 0n) requiredTechChi = Math.max(requiredTechChi, techChi('Baryonite technology'));
 
+    const usage = String(spec.usage || 'item').toLowerCase();
+    const descType = spec.descendantPatternType
+        || (usage === 'weapon' ? 'Weapon' : usage === 'shield' ? 'Armour' : 'Item');
+    const annexChi = spec.masterAnnex
+        ? calculateAnnexChiCost(spec.masterAnnex).totalChiCost
+        : (taskCount + matCount);
+    const hitchBoons = Array.isArray(spec.hitches)
+        ? spec.hitches.reduce((sum, h) => sum + (Number(h?.bane ?? h?.boon ?? 0) || 0), 0)
+        : 0;
+
     const swayCost = costDescendant({
-        type: 'Item',
-        annexChi: taskCount + matCount,
+        type: spec.masterAnnex ? descType : 'Item',
+        incarna: spec.incarna,
+        annexChi,
+        hitchBoons,
         techChi: requiredTechChi,
         commonality: spec.commonality,
         state: spec.state,
@@ -136,10 +150,27 @@ export function createShipComponentDescendant(spec = {}) {
         try { return getComponentIncarnaCandidates(usage); } catch { return []; }
     })();
     const incarna = spec.incarna || candidates[0] || USAGE_INCARNA_DEFAULTS[usage] || 'Craft';
-    const pricing = priceComponentInWealthSway(spec);
+    const pricing = priceComponentInWealthSway({ ...spec, incarna });
     const freqHz = Math.max(20, Number(spec.frequencyHz) || 440);
     const wiringLengthMeters = Number.isFinite(spec.wiringLengthMeters) ? spec.wiringLengthMeters : 6;
     const wiringBends = Number.isFinite(spec.wiringBends) ? spec.wiringBends : 1;
+    const descType = spec.descendantPatternType
+        || (usage === 'weapon' ? 'Weapon' : usage === 'shield' ? 'Armour' : 'Item');
+    const normalizedHitches = Array.isArray(spec.hitches)
+        ? spec.hitches.map(h => {
+            if (!h || typeof h !== 'object') return h;
+            const bane = Number(h.bane ?? h.boon ?? 0);
+            const tier = h.tier || (bane > 0 ? classifyDescendantHitchTier(bane, 13) : 'Quirk');
+            return { ...h, tier };
+        })
+        : [];
+    const descendantCost = spec.masterAnnex
+        ? calculateDescendantCost({
+            descendantType: descType,
+            masterAnnex: spec.masterAnnex,
+            hitches: normalizedHitches
+        })
+        : null;
 
     return {
         instanceID: spec.instanceID || `${usage}_${spec.id || 'std'}`,
@@ -148,6 +179,7 @@ export function createShipComponentDescendant(spec = {}) {
         descendantType: 'ShipComponent',
         parentDescendantCategory: 'Vehicle',
         incarna,
+        passiveDefence: incarna === 'Rook',
         usage,
         techLevel: Number(spec.techLevel) || 3,
         mass: Math.max(0.05, Number(spec.mass) || 0.25),
@@ -160,6 +192,8 @@ export function createShipComponentDescendant(spec = {}) {
         wealthTier: pricing.wealthTier,
         swayPurse: pricing.swayPurse,
         descendantChi: pricing.descendantChi,
+        masterAnnex: spec.masterAnnex ? { ...spec.masterAnnex } : null,
+        descendantCost,
         frequency_characteristics: {
             base_frequency_hz: freqHz,
             amplitude: Number.isFinite(spec.amplitude) ? spec.amplitude : 0.45,
@@ -177,7 +211,7 @@ export function createShipComponentDescendant(spec = {}) {
             bends: wiringBends,
             subharmonicRatio: computeWiringSubharmonicRatio(wiringLengthMeters, wiringBends)
         },
-        hitches: Array.isArray(spec.hitches) ? [...spec.hitches] : [],
+        hitches: normalizedHitches,
         position: spec.position || { x: 0, y: 0, z: 0 },
         rotation: spec.rotation || { x: 0, y: 0, z: 0, w: 1 }
     };

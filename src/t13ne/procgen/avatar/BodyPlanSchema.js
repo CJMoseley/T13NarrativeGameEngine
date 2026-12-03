@@ -395,6 +395,70 @@ export function resolveBodyPlan(input) {
     return BODY_PLANS.HUMANOID;
 }
 
+/**
+ * Builds a dynamically scaled Crystalline (crystalCount from Formation Facet Boon Reduced)
+ * or Networked (nodeCount from Primary Geometry Number) body plan, optionally tagging
+ * each crystal shard or node with sequential `harmonic_${i}` atlas tones.
+ * Leaves other body plans untouched.
+ * @param {object} bodyPlan
+ * @param {object} [options]
+ * @returns {object}
+ */
+export function buildDynamicBodyPlan(bodyPlan, { crystalCount = null, nodeCount = null, useHarmonicTones = false } = {}) {
+    if (!bodyPlan || !Array.isArray(bodyPlan.components)) return bodyPlan;
+
+    if (bodyPlan.name === 'Crystalline' && (Number.isFinite(crystalCount) || useHarmonicTones)) {
+        const count = Number.isFinite(crystalCount)
+            ? Math.max(1, Math.min(13, Math.trunc(crystalCount)))
+            : 4;
+        const baseParts = bodyPlan.components.filter(c => !String(c.id || '').startsWith('shard_'));
+        const shards = Array.from({ length: count }, (_, i) => {
+            const angle = (i / count) * Math.PI * 2;
+            const yPos = 0.06 + (count > 6 ? (i % 2 === 0 ? 0.07 : -0.05) : 0);
+            const yOff = count > 6 && i % 2 === 1 ? 0.06 : 0.12;
+            return {
+                id: `shard_${i}`,
+                type: COMPONENT_TYPES.LIMB_CHAIN,
+                parent: 'core',
+                mixin: MIXINS.TENTACLE,
+                ...(useHarmonicTones ? { tone: `harmonic_${i}` } : {}),
+                pos: [Math.cos(angle) * 0.14, yPos, Math.sin(angle) * 0.14],
+                rot: [0, -angle, 0],
+                thickness: count > 8 ? 0.055 : 0.07,
+                segments: [[0.18, yOff, 0], [0.14, yOff + 0.02, 0]]
+            };
+        });
+        return { ...bodyPlan, components: [...baseParts, ...shards] };
+    }
+
+    if (bodyPlan.name === 'Networked' && (Number.isFinite(nodeCount) || useHarmonicTones)) {
+        const count = Number.isFinite(nodeCount)
+            ? Math.max(1, Math.min(13, Math.trunc(nodeCount)))
+            : 4;
+        const baseParts = bodyPlan.components.filter(c => !String(c.id || '').startsWith('node_'));
+        const nodes = Array.from({ length: count }, (_, i) => {
+            const angle = (i / count) * Math.PI * 2 + Math.PI / 4;
+            const yPos = 0.04 + (count > 6 ? (i % 2 === 0 ? 0.08 : -0.06) : 0);
+            const toneProp = useHarmonicTones ? { tone: `harmonic_${i}` } : {};
+            return {
+                id: `node_${i}`,
+                type: COMPONENT_TYPES.LIMB_CHAIN,
+                parent: 'core',
+                mixin: MIXINS.ARM,
+                ...toneProp,
+                pos: [Math.cos(angle) * 0.18, yPos, Math.sin(angle) * 0.18],
+                rot: [0, -angle, 0],
+                thickness: count > 8 ? 0.028 : 0.035,
+                segments: [[0.18, 0.06, 0], [0.14, -0.04, 0]],
+                extremity: { size: [0.10, 0.10, 0.10], center: [0, 0, 0], ...toneProp }
+            };
+        });
+        return { ...bodyPlan, components: [...baseParts, ...nodes] };
+    }
+
+    return bodyPlan;
+}
+
 export function normalizeBodyPlan(plan) {
     // Ensure all components have IDs and types
     // Resolve parent references

@@ -188,6 +188,11 @@ function painterFor(key, palette) {
     }
     if (tone === 'dark') return () => toRgb(formationMat && !palette.preserveDark ? formationMat.dark : palette.dark);
     if (tone === 'hair') return () => toRgb(formationMat && !palette.preserveHair ? formationMat.hair : palette.hair);
+    if (tone && tone.startsWith('harmonic_') && Array.isArray(palette.harmonicColors) && palette.harmonicColors.length > 0) {
+        const idx = Math.max(0, Number.parseInt(tone.slice('harmonic_'.length), 10) || 0);
+        const harmonicHex = palette.harmonicColors[idx % palette.harmonicColors.length];
+        return mottled(noisy(surfacePattern(toRgb(harmonicHex), formationMat?.pattern || 'plain'), key, formationMat?.noise ?? 0.08), key, palette.mottle);
+    }
     if (formationMat && !palette.preserveSkin) {
         const matBase = palette.skinTintFn ? palette.skinTintFn(formationMat.base) : formationMat.base;
         return mottled(noisy(surfacePattern(toRgb(matBase), formationMat.pattern), key, formationMat.noise), key, palette.mottle);

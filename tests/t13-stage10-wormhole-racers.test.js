@@ -38,6 +38,7 @@ import { createBasicWormholeRacer } from '../src/t13ne/procgen/ships/T13ShipBlue
 import { StationEconomyController } from '../src/t13ne/games/wormhole-racers/StationEconomyController.js';
 import { SaveGameManager } from '../src/t13ne/core/SaveGameManager.js';
 import { CampaignLoopController } from '../src/t13ne/games/wormhole-racers/CampaignLoopController.js';
+import { CodexData } from '../src/t13ne/modules/codex/CodexData.js';
 import { WormholeRacersTitleApp } from '../games/wormhole-racers/main.js';
 
 const FORBIDDEN_PLAYER_T13_TERMS = /\b(Yin|Yang|Facet|Facets|Sway|Sways|Boon|Incarna|Gossamer|Miasma|Wyrd|Burden|Yarn-Teller|Yarn-Tellers|Chi)\b/i;
@@ -48,9 +49,32 @@ test('Player-facing Wormhole Racers manifests, Story Modules, Weapons, and Title
     assert.equal(manifest.id, 'wormhole-racers');
     assert.equal(FORBIDDEN_PLAYER_T13_TERMS.test(manifest.title + ' ' + manifest.description), false);
 
+    assert.equal(CodexData.FACETS.length, 24);
+    assert.equal(CodexData.getFacetAttack('Key').attack, 'Jab');
+
+    const allowedHardwareIncarna = new Set(['Craft', 'Trial', 'Rook', 'Inertia']);
+    const allowedAnnexTypes = new Set(['Skill', 'Talent', 'Power']);
     for (const w of WORMHOLE_WEAPONS_CATALOG) {
         assert.equal(FORBIDDEN_PLAYER_T13_TERMS.test(w.displayName), false, `Weapon "${w.id}" leaks T13 term in displayName`);
         assert.equal(FORBIDDEN_PLAYER_T13_TERMS.test(w.shortDescription), false, `Weapon "${w.id}" leaks T13 term in shortDescription`);
+        assert.equal(/\b(wall node|vortex bend|tunnel slag)\b/i.test(w.shortDescription), false, `Weapon "${w.id}" uses invented jargon`);
+        assert.ok(allowedHardwareIncarna.has(w.internalBacking?.incarna), `Weapon "${w.id}" Incarna reflects physical material`);
+        const annex = w.internalBacking?.annex;
+        assert.ok(annex?.root && annex?.channel && annex?.tangle, `Weapon "${w.id}" carries Annex Root, Channel, and Tangle`);
+        assert.ok(allowedAnnexTypes.has(annex.type), `Weapon "${w.id}" Annex type is Skill, Talent, or Power`);
+        assert.ok(Array.isArray(w.internalBacking?.hitches) && w.internalBacking.hitches.length >= 2, `Weapon "${w.id}" carries Descendant Hitches`);
+        if (annex.type === 'Skill') {
+            assert.equal(annex.umbrals.length, 0, `Skill "${w.id}" has 0 Umbrals`);
+            assert.equal(annex.nimbeds.length, 0, `Skill "${w.id}" has 0 Nimbeds`);
+        } else if (annex.type === 'Talent') {
+            assert.ok(annex.umbrals.length >= 1, `Talent "${w.id}" has >= 1 Umbral`);
+        } else {
+            assert.ok(annex.umbrals.length >= 2, `Power "${w.id}" has >= 2 Umbrals`);
+        }
+        if (w.id !== 'chroniton_cannon' && w.id !== 'chrono_slip_anchor') {
+            assert.notEqual(annex.tangle, 'Inertia', `Non-chroniton "${w.id}" avoids Delay (Inertia) Tangle`);
+            assert.equal(annex.umbrals.includes('Inertia'), false, `Non-chroniton "${w.id}" avoids Delay (Inertia) Umbral`);
+        }
     }
 
     for (const m of YARN_TELLER_MODULES) {
@@ -119,9 +143,49 @@ test('Full Weapons, Shield Melee, Mutual Shield Tunings, and Vortex Manipulator 
         assert.ok(getWeaponById(id), `Weapon ${id} exists in catalog`);
     }
 
+    for (const w of WORMHOLE_WEAPONS_CATALOG) {
+        const comp = createWeaponDescendant(w.id);
+        assert.ok(comp.annex.nimbedProgression.withinLimit, `Weapon "${w.id}" stays within Intrepid Nimbed cap`);
+        assert.ok(comp.wealthSway >= 6 && comp.wealthSway <= 80, `Weapon "${w.id}" Wealth Sway (${comp.wealthSway}) stays affordable`);
+        if (comp.incarna === 'Rook') {
+            assert.equal(comp.passiveDefence, true, `Rook shield "${w.id}" enables passiveDefence`);
+            assert.equal(comp.annex.hasPassiveRookNimbed, true, `Rook shield "${w.id}" grants automatic Passive Rook Nimbed`);
+            assert.deepEqual(comp.annex.automaticNimbeds, ['Rook']);
+        }
+    }
+
     const railComp = createWeaponDescendant('rail_gun');
     assert.equal(railComp.weaponCatalogId, 'rail_gun');
     assert.equal(railComp.descendantType, 'ShipComponent');
+    assert.equal(railComp.incarna, 'Trial');
+    assert.equal(railComp.annex.type, 'Power');
+    assert.equal(railComp.annex.root, 'Key');
+    assert.equal(railComp.annex.channel, 'Zeal');
+    assert.equal(railComp.annex.tangle, 'Fury');
+    assert.equal(railComp.annex.attack, 'Jab');
+    const railYonderGrant = railComp.annex.nimbedProgression.grants.find(g => g.facet === 'Yonder');
+    assert.equal(railYonderGrant?.hasEdge, true, 'Rail gun unlocks Ranged Edge via 2x Yonder Nimbeds');
+    assert.ok(createWeaponDescendant('rail_gun', { hitches: [] }).wealthSway > railComp.wealthSway, 'Hitches reduce Descendant cost');
+
+    assert.equal(createWeaponDescendant('autocannon_bullets').annex.type, 'Skill');
+    assert.equal(createWeaponDescendant('autocannon_bullets').annex.attack, 'Jab');
+    assert.equal(createWeaponDescendant('laser_beam').annex.type, 'Talent');
+    assert.equal(createWeaponDescendant('laser_beam').annex.root, 'Phoenix');
+    assert.equal(createWeaponDescendant('laser_beam').annex.channel, 'Yonder');
+    assert.equal(createWeaponDescendant('laser_beam').annex.attack, 'Fry');
+    assert.equal(createWeaponDescendant('tractor_beam').annex.attack, 'Yank');
+    assert.equal(createWeaponDescendant('repulsor_beam').annex.channel, 'Zeal');
+    assert.equal(createWeaponDescendant('repulsor_beam').annex.attack, 'Kick');
+    assert.equal(createWeaponDescendant('shearing_beam').annex.attack, 'Slash');
+    assert.equal(createWeaponDescendant('shield_destabiliser').annex.attack, 'Quash');
+    const poundingComp = createWeaponDescendant('pounding_shield');
+    const poundingRookGrant = poundingComp.annex.nimbedProgression.grants.find(g => g.facet === 'Rook');
+    assert.equal(poundingRookGrant?.hasEdge, true, 'Automatic Passive Rook Nimbed stacks with 1 Rook Nimbed to Defence Edge');
+    const chronoComp = createWeaponDescendant('chroniton_cannon');
+    assert.equal(chronoComp.incarna, 'Inertia');
+    assert.equal(chronoComp.annex.root, 'Inertia');
+    assert.equal(chronoComp.annex.channel, 'Quiet');
+    assert.equal(chronoComp.annex.attack, 'Erode');
 
     const env = new WormholeEnvironment(
         { id: 'w-a', x: 0, y: 0, z: 0 },

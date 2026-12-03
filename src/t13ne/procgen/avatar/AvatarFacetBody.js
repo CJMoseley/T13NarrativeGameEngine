@@ -7,26 +7,12 @@
  * Pure data with no three.js, so it runs in Node and in workers.
  */
 
-import burdenData from '../../data/facets/burden.js';
-import gossamerData from '../../data/facets/gossamer.js';
-import natureData from '../../data/facets/nature.js';
-import zealData from '../../data/facets/zeal.js';
-import inertiaData from '../../data/facets/inertia.js';
-import aweData from '../../data/facets/awe.js';
-import miasmaData from '../../data/facets/miasma.js';
 import T13Boons from '../../modules/mechanics/t13ne-boon.js';
+import { FACETS_BY_INDEX } from '../../modules/codex/CodexData.js';
+import { getFacetMeta } from '../../modules/mechanics/T13TestRules.js';
+import { computeCanonicalGeometry, getCanonicalKey } from '../../modules/mechanics/T13GeometryRuntime.js';
 
 export const FACET_INDEX = Object.freeze({ AWE: 0, BURDEN: 1, INERTIA: 8, GOSSAMER: 6, NATURE: 13, ZEAL: 23, MIASMA: 12 });
-
-const FACET_DATA = Object.freeze({
-    [FACET_INDEX.AWE]: aweData,
-    [FACET_INDEX.BURDEN]: burdenData,
-    [FACET_INDEX.GOSSAMER]: gossamerData,
-    [FACET_INDEX.NATURE]: natureData,
-    [FACET_INDEX.ZEAL]: zealData,
-    [FACET_INDEX.INERTIA]: inertiaData,
-    [FACET_INDEX.MIASMA]: miasmaData
-});
 
 const DESCRIPTOR_FACETS = Object.freeze([
     ['awe', FACET_INDEX.AWE],
@@ -300,7 +286,7 @@ export function facetBoonsFromStats(stats = []) {
  * @returns {{Boon: number, Adjective: string, Desc_Adjective: string, Location_Adjective: string}|null}
  */
 export function adjectiveForBoon(facetIndex, boon) {
-    const ladder = FACET_DATA[facetIndex]?.FacetAdjectives;
+    const ladder = FACETS_BY_INDEX[facetIndex]?.FacetAdjectives;
     if (!ladder || ladder.length === 0) return null;
     const value = Number.isFinite(boon) ? boon : NEUTRAL_BOON;
     let match = ladder[0];
@@ -361,4 +347,129 @@ export function tintSkin(hex, skinTint) {
     if (skinTint > 0) return mixHex(hex, SICKLY_TINT, 0.25 * skinTint);
     if (skinTint < 0) return mixHex(hex, 0xffffff, -0.1 * skinTint);
     return hex;
+}
+
+/**
+ * Resolves the Formation Facet Boon Reduced count (1..13) for Crystalline crystal shards.
+ * Defaults to the Burden Formation Facet when no explicit Formation is set on character/species.
+ * @param {object} [options]
+ * @returns {{formation: string, facetIndex: number, boon: number, reducedCount: number}}
+ */
+export function resolveFormationFacetBoonReduced({
+    facetBoons = null,
+    character = null,
+    species = null,
+    incarna = null,
+    defaultFormation = 'Burden'
+} = {}) {
+    const tagFacet = character?.tags?.facets?.find(f => Object.hasOwn(FORMATION_MATERIALS, f));
+    const hasExplicitFormation = Boolean(
+        character?.incarna || character?.formation || tagFacet
+        || incarna || species?.incarna || species?.formation
+    );
+    const formation = hasExplicitFormation
+        ? resolveFormation(character ?? (incarna != null ? { incarna } : null), species).formation
+        : (Object.hasOwn(FORMATION_MATERIALS, defaultFormation) ? defaultFormation : 'Burden');
+    const facetIndex = getFacetMeta(formation)?.FacetIndex ?? FACET_INDEX.BURDEN;
+
+    const statsBoons = Array.isArray(character?.facetweb?.Stats)
+        ? facetBoonsFromStats(character.facetweb.Stats)
+        : null;
+    const rawBoon = facetBoons?.[facetIndex]
+        ?? character?.boons?.[facetIndex]
+        ?? character?.boons?.[String(facetIndex)]
+        ?? statsBoons?.[facetIndex]
+        ?? NEUTRAL_BOON;
+    const boon = Number.isFinite(Number(rawBoon)) ? Number(rawBoon) : NEUTRAL_BOON;
+    const rawReduced = T13Boons.getBoonReduced(Math.max(1, boon));
+    const reducedCount = Math.max(1, Math.min(13, Math.floor(Number(rawReduced) || 1)));
+
+    return { formation, facetIndex, boon, reducedCount };
+}
+
+/**
+ * Resolves Networked node count from the character's Primary Geometry Number (1..13),
+ * explicitly ignoring Soul Number. Falls back to `fallbackCount` (default 4) for Void (0) or unnamed entities.
+ * @param {object} [options]
+ * @returns {number}
+ */
+export function resolvePrimaryGeometryNodeCount({
+    geometry = null,
+    character = null,
+    pilotIdentity = null,
+    name = null,
+    primaryGeometryNumber = null,
+    fallbackCount = 4
+} = {}) {
+    let resolvedPrimary = primaryGeometryNumber
+        ?? geometry?.GeometryNumber
+        ?? geometry?.Aspects?.Primary?.geometryNumber
+        ?? geometry?.aspects?.Primary?.geometryNumber
+        ?? character?.geometry?.GeometryNumber
+        ?? pilotIdentity?.geometry?.GeometryNumber;
+
+    if (resolvedPrimary == null) {
+        const resolvedName = name || character?.name || pilotIdentity?.pilotName;
+        if (typeof resolvedName === 'string' && resolvedName.trim()) {
+            resolvedPrimary = computeCanonicalGeometry(resolvedName.trim()).GeometryNumber;
+        }
+    }
+
+    const num = Math.trunc(Number(resolvedPrimary));
+    if (Number.isFinite(num) && num >= 1 && num <= 13) {
+        return num;
+    }
+    return Math.max(1, Math.min(13, Math.trunc(Number(fallbackCount) || 4)));
+}
+
+/**
+ * Maps a character's Harmonic Tones (and Key) onto canonical Colour hexes and Frequencies from keys.json.
+ * @param {object} [options]
+ * @returns {{tones: number[], hexColors: number[], keyColour: number|null, keyFrequency: number|null}}
+ */
+export function resolveHarmonicToneColors({
+    geometry = null,
+    character = null,
+    pilotIdentity = null,
+    name = null
+} = {}) {
+    let geo = geometry || character?.geometry || pilotIdentity?.geometry || null;
+    if (!geo) {
+        const resolvedName = name || character?.name || pilotIdentity?.pilotName;
+        if (typeof resolvedName === 'string' && resolvedName.trim()) {
+            geo = computeCanonicalGeometry(resolvedName.trim());
+        }
+    }
+    if (!geo) {
+        return { tones: [], hexColors: [], keyColour: null, keyFrequency: null };
+    }
+
+    const rawTones = Array.isArray(geo?.GeoHarmonics?.Harmonic) && geo.GeoHarmonics.Harmonic.length > 0
+        ? geo.GeoHarmonics.Harmonic
+        : (Number.isFinite(Number(geo?.GeoHarmonics?.key)) ? [Number(geo.GeoHarmonics.key)] : []);
+    const tones = rawTones.map(t => Math.trunc(Number(t))).filter(t => Number.isFinite(t));
+
+    const hexColors = [];
+    for (const tone of tones) {
+        const keyRecord = getCanonicalKey(tone)?.Key;
+        const cssHex = Array.isArray(keyRecord?.Colour) ? keyRecord.Colour[1] : null;
+        if (typeof cssHex === 'string') {
+            const parsed = Number.parseInt(cssHex.replace(/^#/, ''), 16);
+            if (Number.isFinite(parsed)) hexColors.push(parsed);
+        }
+    }
+
+    const rootKeyInfo = Number.isFinite(Number(geo?.GeoHarmonics?.key))
+        ? getCanonicalKey(Number(geo.GeoHarmonics.key))?.Key
+        : null;
+    const keyCss = Array.isArray(rootKeyInfo?.Colour) ? rootKeyInfo.Colour[1] : null;
+    const keyColour = typeof keyCss === 'string' ? Number.parseInt(keyCss.replace(/^#/, ''), 16) : null;
+    const keyFrequency = typeof rootKeyInfo?.Frequency === 'number' ? rootKeyInfo.Frequency : null;
+
+    return {
+        tones,
+        hexColors,
+        keyColour: Number.isFinite(keyColour) ? keyColour : null,
+        keyFrequency
+    };
 }
