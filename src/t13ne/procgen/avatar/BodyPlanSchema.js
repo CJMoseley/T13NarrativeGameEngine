@@ -346,9 +346,9 @@ export function resolveBodyPlan(input) {
     if (bp.includes('winged') || bp.includes('glider')) return BODY_PLANS.WINGED;
     if (bp.includes('serpent') || bp.includes('draconic') || bp.includes('reptil') || bp.includes('snake')) return BODY_PLANS.SERPENTINE;
     if (bp.includes('octopod')) return BODY_PLANS.OCTOPOD;
-    if (bp.includes('spider') || bp.includes('arachnid') || bp.includes('climber')) return BODY_PLANS.SPIDER;
-    if (bp.includes('centipede') || bp.includes('myriapod')) return BODY_PLANS.CENTIPEDE;
-    if (bp.includes('insect') || bp.includes('hexapod') || bp.includes('digger')) return BODY_PLANS.INSECTOID;
+    if (bp.includes('spider') || bp.includes('arachn') || bp.includes('climber')) return BODY_PLANS.SPIDER;
+    if (bp.includes('centipede') || bp.includes('myriapod') || bp.includes('millipede')) return BODY_PLANS.CENTIPEDE;
+    if (bp.includes('insect') || bp.includes('hexapod') || bp.includes('digger') || bp.includes('arthropod') || bp.includes('crustacean') || bp.includes('decapod')) return BODY_PLANS.INSECTOID;
     if (bp.includes('aquatic') || bp.includes('fish') || bp.includes('mer-person')) return BODY_PLANS.AQUATIC;
     if (bp.includes('crystal') || bp.includes('lattice')) return BODY_PLANS.CRYSTALLINE;
     if (bp.includes('network') || bp.includes('synthetic')) return BODY_PLANS.NETWORKED;

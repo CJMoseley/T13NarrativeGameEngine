@@ -11,6 +11,8 @@ import {
     createSpeciesDescendant
 } from '../../modules/characters/T13SpeciesDescendant.js';
 
+export const ARTHROPOD_SUBGROUPS = Object.freeze(['insectoid', 'arachnoid', 'crustacean', 'decapod', 'myriapod']);
+
 const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
     SPECIES_HUMANS: {
         category: 'human',
@@ -34,6 +36,7 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
         category: 'alien',
         incarna: 'Enigma',
         bodyPlan: 'spider',
+        extinct: true,
         sizeMatrix: {
             mode: 'fixedCm',
             baseHeightCm: 500,
@@ -88,13 +91,33 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
         category: 'alien',
         incarna: 'Nature',
         bodyPlan: 'spider',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'arachnoid',
         voiceProfile: { preset: 'chitin-click', pitchSemitones: -1, formantShift: -0.15, dryWet: 0.5 }
     },
     SPECIES_INSECTOID: {
         category: 'alien',
         incarna: 'Burden',
         bodyPlan: 'insectoid',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'insectoid',
         voiceProfile: { preset: 'chitin-click', pitchSemitones: 2, formantShift: 0.25, dryWet: 0.55 }
+    },
+    SPECIES_CRUSTACEAN: {
+        category: 'alien',
+        incarna: 'Burden',
+        bodyPlan: 'insectoid',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'crustacean',
+        voiceProfile: { preset: 'chitin-click', pitchSemitones: -2, formantShift: -0.2, dryWet: 0.55 }
+    },
+    SPECIES_MYRIAPOD: {
+        category: 'alien',
+        incarna: 'Nature',
+        bodyPlan: 'centipede',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'myriapod',
+        voiceProfile: { preset: 'chitin-click', pitchSemitones: 1, formantShift: 0.15, dryWet: 0.5 }
     }
 });
 
@@ -116,15 +139,17 @@ export function verticalToHorizontalFov(verticalFovDeg = 63, aspect = 16 / 9) {
 
 export const SPECIES_FOV_PROFILES = Object.freeze({
     SPECIES_HUMANS: Object.freeze({ defaultHorizontalFov: 95, minHorizontalFov: 70, maxHorizontalFov: 120, defaultFov: 95, minFov: 70, maxFov: 120, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.65, opticalType: 'Binocular (70-120 deg H-FOV)' }),
-    SPECIES_ARACHNOID: Object.freeze({ defaultHorizontalFov: 360, minHorizontalFov: 220, maxHorizontalFov: 360, defaultFov: 360, minFov: 220, maxFov: 360, eyeCount: 8, requiresPanoramic: true, eyeHeight: 1.9, opticalType: '360 deg Spider Multi-Eye Array' }),
-    SPECIES_INSECTOID: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
-    SPECIES_KATHORRI: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
+    SPECIES_ARACHNOID: Object.freeze({ defaultHorizontalFov: 360, minHorizontalFov: 220, maxHorizontalFov: 360, defaultFov: 360, minFov: 220, maxFov: 360, eyeCount: 8, requiresPanoramic: true, eyeHeight: 1.9, taxonomicClade: 'arthropod', arthropodSubgroup: 'arachnoid', opticalType: '360 deg Spider Multi-Eye Array' }),
+    SPECIES_INSECTOID: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, taxonomicClade: 'arthropod', arthropodSubgroup: 'insectoid', opticalType: 'Compound Wide-Arc' }),
+    SPECIES_CRUSTACEAN: Object.freeze({ defaultHorizontalFov: 300, minHorizontalFov: 180, maxHorizontalFov: 360, defaultFov: 300, minFov: 180, maxFov: 360, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.55, taxonomicClade: 'arthropod', arthropodSubgroup: 'crustacean', opticalType: 'Stalked Compound (300 deg)' }),
+    SPECIES_MYRIAPOD: Object.freeze({ defaultHorizontalFov: 240, minHorizontalFov: 140, maxHorizontalFov: 300, defaultFov: 240, minFov: 140, maxFov: 300, eyeCount: 6, requiresPanoramic: true, eyeHeight: 1.35, taxonomicClade: 'arthropod', arthropodSubgroup: 'myriapod', opticalType: 'Multi-Ocelli Wide-Arc' }),
+    SPECIES_KATHORRI: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Electromagnetic Crystalline Field' }),
     SPECIES_THERIOS: Object.freeze({ defaultHorizontalFov: 110, minHorizontalFov: 75, maxHorizontalFov: 135, defaultFov: 110, minFov: 75, maxFov: 135, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.72, opticalType: 'Predatory Binocular' }),
     SPECIES_DRACO: Object.freeze({ defaultHorizontalFov: 125, minHorizontalFov: 80, maxHorizontalFov: 145, defaultFov: 125, minFov: 80, maxFov: 145, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.85, opticalType: 'Wide-Aperture Reptilian' }),
     SPECIES_DRONES: Object.freeze({ defaultHorizontalFov: 165, minHorizontalFov: 100, maxHorizontalFov: 220, defaultFov: 165, minFov: 100, maxFov: 220, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
     SPECIES_VEMLEK: Object.freeze({ defaultHorizontalFov: 165, minHorizontalFov: 100, maxHorizontalFov: 220, defaultFov: 165, minFov: 100, maxFov: 220, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
     SPECIES_CONVERGENT: Object.freeze({ defaultHorizontalFov: 165, minHorizontalFov: 100, maxHorizontalFov: 220, defaultFov: 165, minFov: 100, maxFov: 220, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
-    SPECIES_THFTHF: Object.freeze({ defaultHorizontalFov: 210, minHorizontalFov: 120, maxHorizontalFov: 270, defaultFov: 210, minFov: 120, maxFov: 270, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.62, opticalType: 'Radial Light-Sensing' }),
+    SPECIES_THFTHF: Object.freeze({ defaultHorizontalFov: 210, minHorizontalFov: 120, maxHorizontalFov: 270, defaultFov: 210, minFov: 120, maxFov: 270, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.62, opticalType: 'Radial Electromagnetic / Optical Collective' }),
     SPECIES_GRENK: Object.freeze({ defaultHorizontalFov: 100, minHorizontalFov: 70, maxHorizontalFov: 125, defaultFov: 100, minFov: 70, maxFov: 125, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.55, opticalType: 'Binocular' })
 });
 
@@ -142,10 +167,16 @@ export function resolveSpeciesFovProfile(speciesIdOrObj = 'SPECIES_HUMANS') {
     const bodyPlan = typeof speciesIdOrObj === 'object'
         ? String(speciesIdOrObj?.bodyPlan || speciesIdOrObj?.sourceMetadata?.wormholeBodyPlan || '').toLowerCase()
         : rawId.toLowerCase();
-    if (bodyPlan.includes('spider') || bodyPlan.includes('arachnid') || bodyPlan.includes('octopod')) {
+    if (bodyPlan.includes('spider') || bodyPlan.includes('arachn') || bodyPlan.includes('octopod')) {
         return { speciesId: rawId || 'SPECIES_ARACHNOID', ...SPECIES_FOV_PROFILES.SPECIES_ARACHNOID };
     }
-    if (bodyPlan.includes('insect') || bodyPlan.includes('hexapod')) {
+    if (bodyPlan.includes('crustacean') || bodyPlan.includes('decapod') || bodyPlan.includes('crab') || bodyPlan.includes('lobster')) {
+        return { speciesId: rawId || 'SPECIES_CRUSTACEAN', ...SPECIES_FOV_PROFILES.SPECIES_CRUSTACEAN };
+    }
+    if (bodyPlan.includes('myriapod') || bodyPlan.includes('centipede') || bodyPlan.includes('millipede')) {
+        return { speciesId: rawId || 'SPECIES_MYRIAPOD', ...SPECIES_FOV_PROFILES.SPECIES_MYRIAPOD };
+    }
+    if (bodyPlan.includes('insect') || bodyPlan.includes('hexapod') || bodyPlan.includes('arthropod')) {
         return { speciesId: rawId || 'SPECIES_INSECTOID', ...SPECIES_FOV_PROFILES.SPECIES_INSECTOID };
     }
     return { speciesId: rawId || 'SPECIES_HUMANS', ...SPECIES_FOV_PROFILES.SPECIES_HUMANS };
@@ -165,8 +196,9 @@ const ARCHETYPE_TO_INCARNA = Object.freeze({
 
 function inferBodyPlan(wrSpecies) {
     const raw = String(wrSpecies?.bodyPlan ?? wrSpecies?.baseTraits?.bodyPlan ?? '').toLowerCase();
-    if (raw.includes('octopod') || raw.includes('spider') || raw.includes('arachnid')) return 'spider';
-    if (raw.includes('insect') || raw.includes('hexapod')) return 'insectoid';
+    if (raw.includes('octopod') || raw.includes('spider') || raw.includes('arachn')) return 'spider';
+    if (raw.includes('centipede') || raw.includes('myriapod') || raw.includes('millipede')) return 'centipede';
+    if (raw.includes('insect') || raw.includes('hexapod') || raw.includes('crustacean') || raw.includes('decapod') || raw.includes('arthropod')) return 'insectoid';
     if (raw.includes('quadruped') || wrSpecies?.baseTraits?.locomotiveLimbs === 4) return 'quadruped';
     return 'humanoid';
 }
@@ -243,6 +275,9 @@ export function adaptWormholeSpeciesToT13Descendant(wrSpecies = {}) {
             sourceId: rawId || name,
             archetype: wrSpecies.archetype ?? wrSpecies.derivesFrom ?? null,
             wormholeBodyPlan: wrSpecies.bodyPlan ?? null,
+            taxonomicClade: profile?.taxonomicClade ?? wrSpecies.taxonomicClade ?? null,
+            arthropodSubgroup: profile?.arthropodSubgroup ?? wrSpecies.arthropodSubgroup ?? null,
+            extinct: Boolean(profile?.extinct ?? wrSpecies.extinct),
             traits: Array.isArray(wrSpecies.traits) ? [...wrSpecies.traits] : [],
             color: wrSpecies.color ?? null,
             derivedTraits: wrSpecies.derivedTraits ?? null

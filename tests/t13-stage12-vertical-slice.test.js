@@ -22,7 +22,9 @@ import { ALL_MODE_TONICS, ALL_MODE_NAMES } from '../src/t13ne/modules/minigames/
 import { modeNotes } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeMode.js';
 import { buildWormholeCourse } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeCourse.js';
 import {
+    ARTHROPOD_SUBGROUPS,
     SPECIES_FOV_PROFILES,
+    adaptWormholeSpeciesToT13Descendant,
     resolveSpeciesFovProfile,
     horizontalToVerticalFov
 } from '../src/t13ne/games/wormhole-racers/WormholeSpeciesAdapter.js';
@@ -197,6 +199,29 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         assert.equal(SPECIES_FOV_PROFILES.SPECIES_FIRST_RELIC, undefined);
         assert.equal(resolveSpeciesFovProfile('SPECIES_FIRST_RELIC'), null);
         assert.equal(PLAYABLE_SPECIES_SHORTLIST.some(s => s.id === 'SPECIES_FIRST_RELIC'), false);
+        assert.equal(adaptWormholeSpeciesToT13Descendant({ id: 'SPECIES_FIRST_RELIC', name: 'The First' }).sourceMetadata.extinct, true);
+
+        // Arthropod clade covers Insectoid, Arachnoid, Crustacean/Decapod, and Myriapod subgroups
+        assert.deepEqual(ARTHROPOD_SUBGROUPS, ['insectoid', 'arachnoid', 'crustacean', 'decapod', 'myriapod']);
+        for (const [id, subgroup] of [
+            ['SPECIES_INSECTOID', 'insectoid'],
+            ['SPECIES_ARACHNOID', 'arachnoid'],
+            ['SPECIES_CRUSTACEAN', 'crustacean'],
+            ['SPECIES_MYRIAPOD', 'myriapod']
+        ]) {
+            const optics = resolveSpeciesFovProfile(id);
+            const adapted = adaptWormholeSpeciesToT13Descendant({ id, name: id });
+            assert.equal(optics.taxonomicClade, 'arthropod');
+            assert.equal(optics.arthropodSubgroup, subgroup);
+            assert.equal(adapted.sourceMetadata.taxonomicClade, 'arthropod');
+            assert.equal(adapted.sourceMetadata.arthropodSubgroup, subgroup);
+        }
+        const decapodOptics = resolveSpeciesFovProfile('decapod');
+        assert.equal(decapodOptics.arthropodSubgroup, 'crustacean');
+        assert.equal(decapodOptics.defaultHorizontalFov, 300);
+        const myriapodOptics = resolveSpeciesFovProfile('centipede');
+        assert.equal(myriapodOptics.arthropodSubgroup, 'myriapod');
+        assert.equal(myriapodOptics.defaultHorizontalFov, 240);
 
         // Accurate horizontal -> vertical FOV conversion on 16:9
         const v95 = horizontalToVerticalFov(95, 16 / 9);

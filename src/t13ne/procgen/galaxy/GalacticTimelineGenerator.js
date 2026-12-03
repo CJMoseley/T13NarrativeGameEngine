@@ -12,10 +12,10 @@ const MODE_NAMES = Object.keys(MODE_TONICS);
 const FALLBACK_SPECIES = Object.freeze([
     { id: 'SPECIES_HUMANS', name: 'Humans', type: 'template', commonName: 'Humans', desc: 'Adaptable bipedal voyagers.', uplifts: ['Drones'] },
     { id: 'SPECIES_THERIOCEPHALICS', name: 'Theriocephalics', type: 'template', commonName: 'Theriocephalics', desc: 'Beast-headed artisans and duelists.' },
-    { id: 'SPECIES_KATHORRI', name: 'Kathorri', type: 'template', commonName: 'Kathorri', desc: 'Armoured resonant crustacean navigators.' },
+    { id: 'SPECIES_KATHORRI', name: 'Kathorri', type: 'template', commonName: 'Kathorri', desc: 'Cryogenic crystalline ice-and-superconductor hive navigators.' },
     { id: 'SPECIES_DRACO', name: 'Draco', type: 'template', commonName: 'Draco', desc: 'Winged thermal-harmonic draconids.' },
     { id: 'SPECIES_VEMLEK', name: 'Vemlek', type: 'template', commonName: 'Vemlek', desc: 'Symbiotic void-adapted traders.' },
-    { id: 'SPECIES_THF_THF', name: 'Thf-Thf', type: 'template', commonName: 'Thf-Thf', desc: 'Insectoid acoustic engineers.' }
+    { id: 'SPECIES_THF_THF', name: 'Thf-Thf', type: 'template', commonName: 'Thf-Thf', desc: 'Symbiotic nano-neural collective in deformable containment suits.' }
 ]);
 
 const FALLBACK_CORPORATIONS = Object.freeze({

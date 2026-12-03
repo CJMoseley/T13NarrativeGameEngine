@@ -47,17 +47,39 @@ export const PLAYABLE_SPECIES_SHORTLIST = Object.freeze([
     }),
     Object.freeze({
         id: 'SPECIES_INSECTOID',
-        label: 'Insectoid',
+        label: 'Insectoid (Arthropod)',
         bodyPlan: 'insectoid',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'insectoid',
         supportsHumanoidTones: false,
         summary: 'Compound wide-arc vision (270 deg H-FOV) ideal for spotting tunnel forks & console faults.'
     }),
     Object.freeze({
         id: 'SPECIES_ARACHNOID',
-        label: 'Arachnoid',
+        label: 'Arachnoid (Arthropod)',
         bodyPlan: 'spider',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'arachnoid',
         supportsHumanoidTones: false,
         summary: 'Full 360 deg Spider Multi-Eye Perceptual Matrix (high-res forward eyes + lower-res flanks/rear).'
+    }),
+    Object.freeze({
+        id: 'SPECIES_CRUSTACEAN',
+        label: 'Crustacean / Decapod (Arthropod)',
+        bodyPlan: 'insectoid',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'crustacean',
+        supportsHumanoidTones: false,
+        summary: 'Stalked compound optics (300 deg H-FOV) with armored carapace & high-G resilience.'
+    }),
+    Object.freeze({
+        id: 'SPECIES_MYRIAPOD',
+        label: 'Myriapod (Arthropod)',
+        bodyPlan: 'centipede',
+        taxonomicClade: 'arthropod',
+        arthropodSubgroup: 'myriapod',
+        supportsHumanoidTones: false,
+        summary: 'Multi-ocelli wide-arc vision (240 deg H-FOV) built for multi-deck conduit agility.'
     }),
     Object.freeze({
         id: 'SPECIES_DRONES',
@@ -71,7 +93,7 @@ export const PLAYABLE_SPECIES_SHORTLIST = Object.freeze([
         label: 'Thf-Thf',
         bodyPlan: 'humanoid',
         supportsHumanoidTones: false,
-        summary: 'Gas-envelope acoustic specialists with radial light-sensing vision (210 deg H-FOV).'
+        summary: 'Nano-neural collective in deformable containment suits with radial electromagnetic/optical sensing (210 deg H-FOV).'
     })
 ]);
 
