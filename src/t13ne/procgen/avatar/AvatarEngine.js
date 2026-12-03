@@ -529,24 +529,25 @@ export class AvatarEngine {
             const boneIndex = bones.indexOf(bone);
             const tone = comp.tone || (this.clothingSlot ? 'cloth' : 'skin');
             const isHumanoid = bodyPlan.name === 'Humanoid' || bodyPlan.name === 'Winged';
+            const isBipedalSuit = isHumanoid || bodyPlan.name === 'Draco';
             if (this.chains.has(comp.id)) {
-                geometries.push(...this._chainGeometry(comp, bones, isHumanoid));
+                geometries.push(...this._chainGeometry(comp, bones, isBipedalSuit));
                 return;
             }
 
             const spec = comp.box || LEGACY_SPECS[comp.type] || DEFAULT_SPEC;
             const facetedHead = isHumanoid && comp.type === COMPONENT_TYPES.HEAD;
-            const shapedTorso = isHumanoid && (comp.id === 'spine' || comp.id === 'hips');
-            const isOvoid = ['cephalothorax', 'abdomen', 'head_segment', 'center', 'hub', 'lobe_l', 'lobe_r', 'thorax'].includes(comp.id)
+            const shapedTorso = isBipedalSuit && (comp.id === 'spine' || comp.id === 'hips');
+            const isOvoid = ['cephalothorax', 'abdomen', 'head_segment', 'center', 'hub', 'lobe_l', 'lobe_r', 'thorax', 'carapace'].includes(comp.id)
                 || (comp.id === 'core' && bodyPlan.name !== 'Crystalline')
                 || comp.id.startsWith('segment_') || comp.id.startsWith('body_');
             const isCrystalline = bodyPlan.name === 'Crystalline';
             const geo = shapedTorso ? this._torsoSpec(spec, comp.id)
-                : isHumanoid && comp.id === 'neck' ? this._roundedSpec(spec.size, spec.center, 0)
+                : isBipedalSuit && comp.id === 'neck' ? this._roundedSpec(spec.size, spec.center, 0)
                     : isCrystalline ? createCrystal(spec.size, spec.center, sc)
                         : !isHumanoid && comp.id === 'body' ? createQuadrupedTorso(spec, sc)
                             : !isHumanoid && comp.id === 'stalk' ? createTaperedCylinder(spec.size, spec.center, sc, 0.75, 1.15)
-                                : !isHumanoid && comp.id === 'neck' ? createTaperedCylinder(spec.size, spec.center, sc)
+                                : !isBipedalSuit && comp.id === 'neck' ? createTaperedCylinder(spec.size, spec.center, sc)
                                     : !isHumanoid && comp.type === COMPONENT_TYPES.HEAD && !isOvoid ? createAnimalHead(spec, sc)
                                         : isOvoid ? createOvoid(spec.size, spec.center, sc)
                                             : this._boxSpec(spec.size, spec.center, facetedHead);

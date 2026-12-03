@@ -190,6 +190,36 @@ Object.assign(BODY_PLANS, {
             })))
         ]
     },
+    DECAPOD: {
+        name: 'Decapod',
+        components: [
+            { id: 'carapace', type: COMPONENT_TYPES.TORSO, root: true, pos: [0, 0.34, 0.04], box: { size: [0.34, 0.18, 0.36], center: [0, 0, 0] } },
+            { id: 'head', type: COMPONENT_TYPES.HEAD, parent: 'carapace', pos: [0, 0.06, 0.20], box: { size: [0.22, 0.14, 0.16], center: [0, 0.02, 0.04] }, features: ['eyes'] },
+            { id: 'mandible_l', type: COMPONENT_TYPES.LIMB_CHAIN, parent: 'head', mixin: MIXINS.MANDIBLE, side: 'left', tone: 'dark', pos: [-0.05, -0.02, 0.10], thickness: 0.024, segments: [[-0.02, -0.02, 0.055]] },
+            { id: 'mandible_r', type: COMPONENT_TYPES.LIMB_CHAIN, parent: 'head', mixin: MIXINS.MANDIBLE, side: 'right', tone: 'dark', pos: [0.05, -0.02, 0.10], thickness: 0.024, segments: [[0.02, -0.02, 0.055]] },
+            { id: 'abdomen', type: COMPONENT_TYPES.TORSO, parent: 'carapace', pos: [0, -0.02, -0.26], box: { size: [0.24, 0.14, 0.28], center: [0, 0, -0.04] } },
+            { id: 'claw_l', type: COMPONENT_TYPES.LIMB_CHAIN, parent: 'carapace', mixin: MIXINS.ARM, side: 'left', pos: [-0.15, 0.01, 0.16], thickness: 0.065, segments: [[-0.12, -0.04, 0.16], [-0.04, -0.02, 0.16]], extremity: { size: [0.11, 0.09, 0.16], center: [0, 0, 0.07], tone: 'dark' } },
+            { id: 'claw_r', type: COMPONENT_TYPES.LIMB_CHAIN, parent: 'carapace', mixin: MIXINS.ARM, side: 'right', pos: [0.15, 0.01, 0.16], thickness: 0.065, segments: [[0.12, -0.04, 0.16], [0.04, -0.02, 0.16]], extremity: { size: [0.11, 0.09, 0.16], center: [0, 0, 0.07], tone: 'dark' } },
+            ...[0.08, 0.01, -0.06, -0.13].flatMap((z, i) => [-1, 1].map(side => ({
+                id: `leg_${i + 1}${side < 0 ? 'l' : 'r'}`,
+                type: COMPONENT_TYPES.LIMB_CHAIN, parent: 'carapace', mixin: MIXINS.SPIDER_LEG,
+                pos: [side * 0.15, -0.02, z], thickness: 0.042,
+                segments: [[side * 0.16, 0.10, z * 0.35], [side * 0.16, -0.14, z * 0.35], [side * 0.08, -0.26, z * 0.2]]
+            })))
+        ]
+    },
+    DRACO: {
+        name: 'Draco',
+        components: [
+            ...HUMANOID_PARTS.filter(part => part.id !== 'head'),
+            { id: 'head', type: COMPONENT_TYPES.HEAD, parent: 'neck', pos: [0, 0.09, 0.02], box: { size: [0.19, 0.19, 0.26], center: [0, 0.095, 0.05] }, features: ['eyes', 'snout'] },
+            { id: 'tail', type: COMPONENT_TYPES.TAIL, parent: 'hips', pos: [0, -0.02, -0.11], thickness: 0.10, segments: [[0, -0.03, -0.20], [0, -0.02, -0.20], [0, 0, -0.18], [0, 0.02, -0.15]] }
+        ],
+        clothingCoverage: {
+            spine: 'top', arm_l: 'top', arm_r: 'top',
+            hips: 'bottom', leg_l: 'bottom', leg_r: 'bottom'
+        }
+    },
     AQUATIC: {
         name: 'Aquatic',
         components: [
@@ -344,11 +374,13 @@ export function resolveBodyPlan(input) {
     if (bp.includes('quadruped')) return BODY_PLANS.QUADRUPED;
     if (bp.includes('avian') || bp.includes('bird') || bp.includes('therios')) return BODY_PLANS.AVIAN;
     if (bp.includes('winged') || bp.includes('glider')) return BODY_PLANS.WINGED;
+    if (bp.includes('draco') || bp.includes('dino') || bp.includes('saurian')) return BODY_PLANS.DRACO;
     if (bp.includes('serpent') || bp.includes('draconic') || bp.includes('reptil') || bp.includes('snake')) return BODY_PLANS.SERPENTINE;
     if (bp.includes('octopod')) return BODY_PLANS.OCTOPOD;
     if (bp.includes('spider') || bp.includes('arachn') || bp.includes('climber')) return BODY_PLANS.SPIDER;
     if (bp.includes('centipede') || bp.includes('myriapod') || bp.includes('millipede')) return BODY_PLANS.CENTIPEDE;
-    if (bp.includes('insect') || bp.includes('hexapod') || bp.includes('digger') || bp.includes('arthropod') || bp.includes('crustacean') || bp.includes('decapod')) return BODY_PLANS.INSECTOID;
+    if (bp.includes('crustacean') || bp.includes('decapod') || bp.includes('crab') || bp.includes('lobster')) return BODY_PLANS.DECAPOD;
+    if (bp.includes('insect') || bp.includes('hexapod') || bp.includes('digger') || bp.includes('arthropod')) return BODY_PLANS.INSECTOID;
     if (bp.includes('aquatic') || bp.includes('fish') || bp.includes('mer-person')) return BODY_PLANS.AQUATIC;
     if (bp.includes('crystal') || bp.includes('lattice')) return BODY_PLANS.CRYSTALLINE;
     if (bp.includes('network') || bp.includes('synthetic')) return BODY_PLANS.NETWORKED;
