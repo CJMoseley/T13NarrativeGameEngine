@@ -101,16 +101,17 @@ export class RacingOrdealBridge {
         const hasCharTarget = Boolean(targetId && state?.characters?.[targetId]);
         const hasDescTarget = Boolean(targetId && state?.descendants?.[targetId]);
 
-        if (type === 'out-of-mode-spike' || type === 'wall-breach-ejection' || type === 'obstacle-collision') {
+        if (type === 'out-of-mode-spike' || type === 'wall-breach-ejection' || type === 'obstacle-collision' || type === 'weapon-hit') {
             if (this._canDispatchAuthority() && (hasCharTarget || hasDescTarget)) {
-                if (type === 'wall-breach-ejection' || type === 'obstacle-collision') {
+                if (type === 'wall-breach-ejection' || type === 'obstacle-collision' || type === 'weapon-hit') {
                     sessionResult = this._dispatch(eventKey, 'Wound:Apply', {
                         targetType: hasDescTarget ? 'descendant' : 'character',
                         targetId,
                         ...(hasCharTarget ? { characterId: targetId } : {}),
                         stakes: this.stakes,
-                        totalPips: type === 'wall-breach-ejection' ? 14 : 8,
-                        damageType: 'HarmonicShear'
+                        totalPips: Number(obs.totalPips) || (type === 'wall-breach-ejection' ? 14 : 8),
+                        damageType: obs.damageType || 'HarmonicShear',
+                        ...(obs.componentId ? { targetSlot: obs.componentId } : {})
                     });
                 } else {
                     sessionResult = this._dispatch(eventKey, 'Hitch:Evaluate', {

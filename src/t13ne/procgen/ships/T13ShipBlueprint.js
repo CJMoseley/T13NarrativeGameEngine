@@ -212,6 +212,7 @@ export function createShipComponentDescendant(spec = {}) {
             subharmonicRatio: computeWiringSubharmonicRatio(wiringLengthMeters, wiringBends)
         },
         hitches: normalizedHitches,
+        wounds: Array.isArray(spec.wounds) ? [...spec.wounds] : [],
         position: spec.position || { x: 0, y: 0, z: 0 },
         rotation: spec.rotation || { x: 0, y: 0, z: 0, w: 1 }
     };
@@ -279,6 +280,25 @@ export function createBasicWormholeRacer(options = {}) {
             tasksBits: ComponentDefs.TASKS.WORMHOLE | ComponentDefs.TASKS.DARK_ENERGY | ComponentDefs.TASKS.FREQUENCY_CHANGING,
             wiringLengthMeters: wiringLen,
             wiringBends: wiringBends,
+            masterAnnex: {
+                name: 'Vortex Propulsion',
+                type: 'Talent',
+                rootFacet: 'Zeal',
+                channelFacet: 'Yonder',
+                tangleFacet: 'Zeal',
+                umbralFacets: ['Phoenix'],
+                nimbedFacets: ['Zeal'],
+                proficiencies: [
+                    { role: 'root', facet: 'Zeal' },
+                    { role: 'channel', facet: 'Yonder' },
+                    { role: 'umbral', facet: 'Phoenix' },
+                    { role: 'nimbed', facet: 'Zeal' }
+                ]
+            },
+            hitches: [
+                { name: 'Reaction Mass Consumption', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Sustained drive runs burn reaction mass and heat waveguides' },
+                { name: 'Harmonic Resonance Lock', facet: 'Craft', gnarl: 'Difficulties', bane: 10, trigger: 'Requires retuning across key modulations' }
+            ],
             position: { x: 0, y: 0, z: -1.6 }
         }),
         createShipComponentDescendant({
@@ -296,6 +316,25 @@ export function createBasicWormholeRacer(options = {}) {
             shieldFriction: 0.22,
             materialsBits: ComponentDefs.MATERIALS.SEMI_CONDUCTOR | ComponentDefs.MATERIALS.PLASMA_WAVEGUIDE,
             tasksBits: ComponentDefs.TASKS.SHIELD | ComponentDefs.TASKS.SHIELD_SLIDE | ComponentDefs.TASKS.SHIELD_RELEASE | ComponentDefs.TASKS.TRACTION_CONTROL,
+            masterAnnex: {
+                name: 'Harmonic Shielding',
+                type: 'Talent',
+                rootFacet: 'Rook',
+                channelFacet: 'Rook',
+                tangleFacet: 'Rook',
+                umbralFacets: ['Phoenix'],
+                nimbedFacets: ['Rook'],
+                proficiencies: [
+                    { role: 'root', facet: 'Rook' },
+                    { role: 'channel', facet: 'Rook' },
+                    { role: 'umbral', facet: 'Phoenix' },
+                    { role: 'nimbed', facet: 'Rook' }
+                ]
+            },
+            hitches: [
+                { name: 'Field Power Draw', facet: 'Phoenix', gnarl: 'Burning', bane: 13, trigger: 'Sustained wall compression draws continuous power' },
+                { name: 'Harmonic Lock', facet: 'Craft', gnarl: 'Difficulties', bane: 10, trigger: 'Collapse risk in discordant tunnel segments' }
+            ],
             position: { x: 0, y: 0, z: 0 }
         }),
         createShipComponentDescendant({
@@ -500,11 +539,12 @@ export function buildBasicRacerMesh(ship) {
     const group = new THREE.Group();
     group.name = ship?.name || 'WormholeRacer';
 
-    const hullMat = new THREE.MeshLambertMaterial({ color: 0xd8b236 });
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0x26296b });
-    const canopyMat = new THREE.MeshLambertMaterial({ color: 0x38e8ff });
+    const livery = ship?.livery || {};
+    const hullMat = new THREE.MeshLambertMaterial({ color: livery.hullColor ?? 0xd8b236 });
+    const trimMat = new THREE.MeshLambertMaterial({ color: livery.trimColor ?? 0x26296b });
+    const canopyMat = new THREE.MeshLambertMaterial({ color: livery.canopyColor ?? 0x38e8ff });
     const shieldMat = new THREE.MeshBasicMaterial({
-        color: 0x38e8ff,
+        color: livery.shieldColor ?? 0x38e8ff,
         wireframe: true,
         transparent: true,
         opacity: 0.28
@@ -524,6 +564,7 @@ export function buildBasicRacerMesh(ship) {
     group.add(fuselage, wings, canopy, tailFin, shieldSphere);
     group.userData.ship = ship;
     group.userData.shieldMesh = shieldSphere;
+    group.userData.shieldMaterial = shieldMat;
     if (ship) ship.mesh = group;
     return group;
 }

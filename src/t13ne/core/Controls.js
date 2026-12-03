@@ -156,7 +156,7 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         diegeticLabel: 'Shield Slam / Pulse',
         primary: 'KeyG',
         secondary: null,
-        gamepad: null,
+        gamepad: 'gamepad_button_11',
         legacySchemes: Object.freeze([['combat', 'POUND_SHIELD']])
     }),
     FIRE_WEAPON: Object.freeze({
@@ -176,7 +176,7 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         diegeticLabel: 'Vortex Disruptor Injection',
         primary: 'KeyH',
         secondary: null,
-        gamepad: null,
+        gamepad: 'gamepad_button_12',
         legacySchemes: Object.freeze([['combat', 'VORTEX_HACK']])
     }),
     MICRO_CHRONO_ANCHOR: Object.freeze({
@@ -186,7 +186,7 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         diegeticLabel: 'Slip-Phase Anchor Return',
         primary: 'KeyZ',
         secondary: null,
-        gamepad: null,
+        gamepad: 'gamepad_button_14',
         legacySchemes: Object.freeze([['combat', 'MICRO_CHRONO_ANCHOR']])
     }),
     CREW_STATION_NEXT: Object.freeze({
@@ -206,7 +206,7 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         diegeticLabel: 'Toggle Molecular / Dark Matter Scoop',
         primary: 'KeyQ',
         secondary: null,
-        gamepad: 'gamepad_button_9',
+        gamepad: 'gamepad_button_10',
         legacySchemes: Object.freeze([['flight_air', 'SCOOP']])
     }),
     TOGGLE_MAG_BOOTS: Object.freeze({
@@ -216,7 +216,7 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         diegeticLabel: 'Toggle Mag Boots & Gloves',
         primary: 'KeyM',
         secondary: null,
-        gamepad: null,
+        gamepad: 'gamepad_button_13',
         legacySchemes: Object.freeze([['interior', 'MAG_BOOTS']])
     }),
 
@@ -238,7 +238,7 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         diegeticLabel: 'Toggle Comms Window',
         primary: 'KeyC',
         secondary: null,
-        gamepad: null,
+        gamepad: 'gamepad_button_15',
         legacySchemes: Object.freeze([['comms', 'TOGGLE_COMMS']])
     }),
     VOIP_PTT: Object.freeze({
@@ -361,6 +361,15 @@ export function bindingToLegacyKey(bindingCode) {
     return norm.toLowerCase();
 }
 
+const GAMEPAD_BUTTON_LABELS = Object.freeze({
+    10: 'GP L3',
+    11: 'GP R3',
+    12: 'GP D-Up',
+    13: 'GP D-Down',
+    14: 'GP D-Left',
+    15: 'GP D-Right'
+});
+
 export function formatBindingDisplay(bindingCode) {
     if (!bindingCode) return 'Unbound';
     if (bindingCode === 'Space') return '<SPACE>';
@@ -370,8 +379,13 @@ export function formatBindingDisplay(bindingCode) {
         const idx = bindingCode.slice(5);
         return idx === '0' ? 'Mouse Left' : idx === '1' ? 'Mouse Middle' : idx === '2' ? 'Mouse Right' : `Mouse ${idx}`;
     }
+    if (bindingCode.startsWith('gamepad_button_')) {
+        const btnIdx = parseInt(bindingCode.slice('gamepad_button_'.length), 10);
+        if (GAMEPAD_BUTTON_LABELS[btnIdx]) return GAMEPAD_BUTTON_LABELS[btnIdx];
+        return `Pad Btn ${btnIdx}`;
+    }
     if (bindingCode.startsWith('gamepad_')) {
-        return bindingCode.replace('gamepad_button_', 'Pad Btn ').replace('gamepad_axis_', 'Pad Axis ');
+        return bindingCode.replace('gamepad_axis_', 'Pad Axis ');
     }
     return bindingCode;
 }
@@ -397,7 +411,10 @@ export class ControlsManager {
         };
         this.gamepadState = {
             axes: [0, 0, 0, 0], // Left Stick X/Y, Right Stick X/Y
-            buttons: {} // Map of button index to boolean
+            buttons: {}, // Map of button index to boolean
+            connected: false,
+            id: null,
+            index: null
         };
         this.config = {
             gamepadDeadzone: 0.15,
@@ -542,9 +559,14 @@ export class ControlsManager {
      */
     update() {
         const gamepads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+        let found = false;
         for (let i = 0; i < gamepads.length; i++) {
             const gp = gamepads[i];
             if (gp) {
+                found = true;
+                this.gamepadState.connected = true;
+                this.gamepadState.id = gp.id || `Gamepad ${i}`;
+                this.gamepadState.index = i;
                 this.gamepadState.axes = gp.axes;
                 for (let b = 0; b < gp.buttons.length; b++) {
                     const pressed = Boolean(gp.buttons[b].pressed);
@@ -556,6 +578,22 @@ export class ControlsManager {
                 break;
             }
         }
+        if (!found) {
+            this.gamepadState.connected = false;
+            this.gamepadState.id = null;
+            this.gamepadState.index = null;
+        }
+    }
+
+    /**
+     * Returns metadata about the active connected gamepad, if any.
+     */
+    getConnectedGamepadInfo() {
+        return {
+            connected: Boolean(this.gamepadState.connected),
+            id: this.gamepadState.id || null,
+            index: this.gamepadState.index ?? null
+        };
     }
 
     /**
@@ -836,6 +874,13 @@ export class ControlsManager {
     }
 
     /**
+     * Alias for `isActionPressed` for scene input samplers.
+     */
+    isActionActive(actionId, externalKeys = null) {
+        return this.isActionPressed(actionId, externalKeys);
+    }
+
+    /**
      * Checks whether a single KeyboardEvent matches the bound primary or secondary key for an action.
      */
     matchesEvent(actionId, event) {
@@ -893,9 +938,10 @@ export class ControlsManager {
 
         const pitchDigital = (this.isActionPressed('PITCH_UP', externalKeys) ? 1 : 0)
             - (this.isActionPressed('PITCH_DOWN', externalKeys) ? 1 : 0);
+        const lookXSign = this.config.invertX ? -1 : 1;
         const lookYSign = this.config.invertY ? -1 : 1;
-        const pitch = Math.max(-2, Math.min(2, pitchDigital + (-gpRightY * lookYSign) - (mouse.y * 0.015)));
-        const yaw = Math.max(-2, Math.min(2, gpRightX + (mouse.x * 0.015)));
+        const pitch = Math.max(-2, Math.min(2, (pitchDigital * lookYSign) + (-gpRightY * lookYSign) - (mouse.y * 0.015)));
+        const yaw = Math.max(-2, Math.min(2, (gpRightX * lookXSign) + (mouse.x * 0.015)));
 
         const retuneDelta = (this.isActionPressed('RETUNE_UP', externalKeys) ? 1 : 0)
             - (this.isActionPressed('RETUNE_DOWN', externalKeys) ? 1 : 0);
@@ -914,12 +960,19 @@ export class ControlsManager {
             pitch,
             primaryAction: context === 'interior' ? interact : slideHeld,
             secondaryAction: context === 'interior' ? sprintBoost : false,
+            interact,
+            sprint: sprintBoost,
             togglePerspective: this.isActionPressed('TOGGLE_PERSPECTIVE', externalKeys),
             toggleComms: this.isActionPressed('TOGGLE_COMMS', externalKeys),
+            toggleScoop: this.isActionPressed('SCOOP_TOGGLE', externalKeys),
+            toggleMagBoots: this.isActionPressed('TOGGLE_MAG_BOOTS', externalKeys),
             fireWeapon: this.isActionPressed('FIRE_WEAPON', externalKeys),
             poundShield: this.isActionPressed('POUND_SHIELD', externalKeys),
+            shieldTuneCycle: this.isActionPressed('SHIELD_TUNE_CYCLE', externalKeys),
             vortexHack: this.isActionPressed('VORTEX_HACK', externalKeys),
             microChronoAnchor: this.isActionPressed('MICRO_CHRONO_ANCHOR', externalKeys),
+            crewStationNext: this.isActionPressed('CREW_STATION_NEXT', externalKeys),
+            pauseMenu: this.isActionPressed('PAUSE_MENU', externalKeys),
             retuneDelta
         };
     }

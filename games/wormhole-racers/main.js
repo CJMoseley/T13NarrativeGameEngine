@@ -13,9 +13,18 @@ import { Controls } from '../../src/t13ne/core/Controls.js';
 import { GameSettingsStore } from '../../src/t13ne/core/GameSettingsStore.js';
 import { SaveGameManager } from '../../src/t13ne/core/SaveGameManager.js';
 import { SettingsMenu } from '../../src/t13ne/core/ui/components/settingsMenu.js';
+import { EventBus } from '../../src/t13ne/core/EventBus.js';
 
 const BASE_TITLE_ITEMS = Object.freeze(['rookie', 'quickplay', 'simulator', 'multiplayer', 'settings']);
 const CAREER_TITLE_ITEMS = Object.freeze(['leagues', 'stories', 'save_load']);
+
+function formatOrdinal(n) {
+    const num = Math.max(1, Math.trunc(Number(n) || 1));
+    const mod100 = num % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+    const mod10 = num % 10;
+    return mod10 === 1 ? `${num}st` : mod10 === 2 ? `${num}nd` : mod10 === 3 ? `${num}rd` : `${num}th`;
+}
 
 export class WormholeRacersTitleApp {
     constructor(options = {}) {
@@ -39,6 +48,10 @@ export class WormholeRacersTitleApp {
         this.pilotName = s.profile?.pilotName || 'Rookie Pilot';
         this.galaxySeed = s.galaxy?.seed || 'wormhole-galaxy';
         this.localRoleId = options.localRoleId || 'pilot';
+        this.raceMode = options.raceMode || 'wormhole';
+        this.difficulty = options.difficulty || 'pro';
+        this.allowWeapons = options.allowWeapons !== undefined ? Boolean(options.allowWeapons) : true;
+        this.lastQuickPlayOptions = null;
         this.shaderMode = s.graphics?.shaderMode || 'cel_cartoon';
         this.renderScale = s.graphics?.renderScale || 1.0;
 
@@ -72,8 +85,168 @@ export class WormholeRacersTitleApp {
                 applyGraphicsSettings: (gfx) => this.viewManager?.applyGraphicsSettings?.(gfx),
                 resizeRenderer: (w, h) => this.viewManager?.resizeRenderer?.(w, h)
             },
-            showMainMenu: () => {}
+            showMainMenu: () => {
+                if (!this.getActiveRaceScene()) this._setShellVisible(true);
+            },
+            showPauseMenu: () => {
+                this._setPauseOverlayVisible(true);
+            }
         }, { diegetic: true, showEngineRules: false });
+
+        EventBus.on('settings:updated', (nextSettings) => {
+            const activeScene = this.getActiveRaceScene();
+            if (activeScene && nextSettings) {
+                activeScene.raceAudio?.applyAudioSettings?.(nextSettings.audio);
+                this.settingsStore.applyToSystems({
+                    cameraController: activeScene.cameraController,
+                    performanceGovernor: activeScene.performanceGovernor,
+                    controlsManager: this.controlsManager,
+                    yarnTellerRegistry: this.yarnTellerRegistry,
+                    viewManager: this.viewManager
+                });
+            }
+        });
+    }
+
+    getActiveRaceScene() {
+        const vmScene = this.viewManager?.currentScene;
+        if (vmScene && vmScene.playerFlight) return vmScene;
+        return this.quickPlay?.activeRaceScene || null;
+    }
+
+    _setShellVisible(visible) {
+        if (typeof document === 'undefined') return;
+        const shell = document.querySelector('.wr-shell');
+        if (shell) shell.style.display = visible ? 'block' : 'none';
+    }
+
+    _setRaceHudVisible(visible) {
+        if (typeof document === 'undefined') return;
+        const hud = document.getElementById('race-hud-overlay');
+        if (hud) hud.style.display = visible ? 'block' : 'none';
+    }
+
+    _setPauseOverlayVisible(visible) {
+        if (typeof document === 'undefined') return;
+        const modal = document.getElementById('race-pause-overlay');
+        if (modal) modal.style.display = visible ? 'flex' : 'none';
+    }
+
+    _setFinishOverlayVisible(visible) {
+        if (typeof document === 'undefined') return;
+        const modal = document.getElementById('race-finish-overlay');
+        if (modal) modal.style.display = visible ? 'flex' : 'none';
+    }
+
+    toggleRacePause(force = null) {
+        const scene = this.getActiveRaceScene();
+        if (!scene) return false;
+        const paused = scene.togglePause ? scene.togglePause(force) : Boolean(force);
+        this._setPauseOverlayVisible(paused);
+        return paused;
+    }
+
+    _showFinishOverlay(snapshot) {
+        if (!snapshot) return;
+        this._setPauseOverlayVisible(false);
+        if (typeof document === 'undefined') return;
+        const standings = Array.isArray(snapshot.standings) ? snapshot.standings : [];
+        const place = Math.max(1, standings.findIndex(s => s.isPlayer) + 1);
+        const headline = document.getElementById('finish-headline');
+        const timeEl = document.getElementById('finish-time');
+        const listEl = document.getElementById('finish-standings');
+        if (headline) headline.textContent = `Finish: ${formatOrdinal(place)} Place`;
+        if (timeEl) timeEl.textContent = `Elapsed Time: ${Number(snapshot.elapsedRaceTime || 0).toFixed(2)}s | Mode: ${snapshot.raceMode}`;
+        if (listEl) {
+            listEl.textContent = standings
+                .map((s, idx) => `${formatOrdinal(idx + 1)}  ${s.pilotName || s.name}  (${s.finished ? `${Number(s.finishTime || 0).toFixed(2)}s` : `${Math.round((s.u || 0) * 100)}%`})`)
+                .join('\n');
+        }
+        this._setFinishOverlayVisible(true);
+    }
+
+    _renderHudSnapshot(snapshot) {
+        if (typeof document === 'undefined' || !snapshot) return;
+        const tel = snapshot.playerTelemetry || {};
+        const standings = Array.isArray(snapshot.standings) ? snapshot.standings : [];
+        const place = Math.max(1, standings.findIndex(s => s.isPlayer) + 1);
+        const pct = Math.min(100, Math.max(0, Math.round((tel.u || 0) * 100)));
+        const speed = Math.round(tel.forwardSpeed || 0);
+        const tuning = Array.isArray(tel.engineTuning) ? tel.engineTuning.join('/') : '1/1';
+        const slidePct = Math.round((tel.slideCharge || 0) * 100);
+        const fuelPct = Math.round(tel.fuelLevel ?? 100);
+        const inputTag = snapshot.gamepadConnected ? 'Gamepad' : 'KB+M';
+        const countdownNote = snapshot.phase === 'countdown'
+            ? `LAUNCH IN ${Math.ceil(snapshot.countdownRemaining || 0)} | `
+            : '';
+
+        const telemetryEl = document.getElementById('race-hud-telemetry');
+        if (telemetryEl) {
+            telemetryEl.textContent =
+                `${countdownNote}${formatOrdinal(place)}/${Math.max(1, standings.length)} | ${pct}% | ${speed} m/s | ` +
+                `Mode: ${tel.engineMode || 'Ionian'} (${tuning}) | Slide: ${slidePct}% | ` +
+                `Fuel: ${fuelPct}%${tel.scoopActive ? ' [SCOOP]' : ''} | Station: ${snapshot.localRoleId} | ${inputTag}`;
+        }
+
+        const subEl = document.getElementById('race-hud-subsystems');
+        if (subEl && Array.isArray(snapshot.playerSubsystems)) {
+            subEl.innerHTML = snapshot.playerSubsystems
+                .filter(s => s.present)
+                .map(s => `<span class="wr-pill ${String(s.status).toLowerCase()}">${s.label}: ${s.status}</span>`)
+                .join('');
+        }
+
+        const sysBtn = document.getElementById('btn-hud-target-sys');
+        if (sysBtn && snapshot.targetLock) {
+            sysBtn.textContent = `Aim: ${snapshot.targetLock.targetSystem || 'auto'}`;
+        }
+        const camBtn = document.getElementById('btn-hud-perspective');
+        if (camBtn) {
+            camBtn.textContent = snapshot.perspective === 'first_person' ? 'Cam: 1st (V)' : 'Cam: 3rd (V)';
+        }
+
+        const lockEl = document.getElementById('race-hud-target-lock');
+        if (lockEl) {
+            const lk = snapshot.targetLock;
+            lockEl.textContent = lk
+                ? `Lock: ${lk.pilotName} (${lk.rangeMeters}m ${lk.ahead ? 'Ahead' : 'Aft'}) | Aim: ${lk.targetSystem} | Shield: ${lk.shieldStatus}`
+                : (snapshot.allowWeapons ? 'Scanning Targets...' : 'Non-Combat Circuit (Disruptor Active)');
+        }
+
+        const combatEl = document.getElementById('race-hud-combat');
+        if (combatEl) {
+            combatEl.textContent = snapshot.lastCombatCue?.message || (snapshot.allowWeapons ? 'Weapons Armed' : 'Disruptor Standby');
+        }
+
+        const commsEl = document.getElementById('race-hud-comms');
+        if (commsEl) {
+            const cw = snapshot.commsWindow;
+            const latest = Array.isArray(snapshot.recentComms) && snapshot.recentComms.length
+                ? snapshot.recentComms[snapshot.recentComms.length - 1]
+                : null;
+            const msg = cw?.channel?.text || latest?.text;
+            const speaker = cw?.channel?.speakerName || latest?.speakerName;
+            commsEl.textContent = msg ? `${speaker ? `${speaker}: ` : ''}${msg}` : 'Channel Clear';
+        }
+    }
+
+    rematchActiveRace() {
+        this._setPauseOverlayVisible(false);
+        this._setFinishOverlayVisible(false);
+        return this.launchQuickPlay(this.lastQuickPlayOptions || {});
+    }
+
+    returnToDock() {
+        const scene = this.getActiveRaceScene();
+        if (scene?.isPaused) {
+            scene.togglePause?.(false);
+        }
+        this.viewManager?.showMainMenu?.();
+        this._setPauseOverlayVisible(false);
+        this._setFinishOverlayVisible(false);
+        this._setRaceHudVisible(false);
+        this._setShellVisible(true);
+        return true;
     }
 
     /**
@@ -270,6 +443,16 @@ export class WormholeRacersTitleApp {
         const ch1 = this.rookieSession.completeShipBuild();
         const brief = this.rookieSession.getPilotInstincts();
         this.unlockCareerModules();
+        if (typeof window !== 'undefined' && this.viewManager?.showWormholeRace) {
+            this.launchQuickPlay({
+                mode: 'ground',
+                raceMode: 'ground',
+                difficulty: 'rookie',
+                allowWeapons: false,
+                engineMode: ch1.engineMode || 'Ionian',
+                countdownSeconds: 3.0
+            });
+        }
         return {
             title: `Story Mode: The Rookie (${brief.callsign})`,
             text: `Started Chapter 1 -> ${ch1.chapter.title} [Galaxy: ${this.galaxySeed}]\nWiring Subharmonic: ${ch1.subharmonicRatio} | Drive Mode: ${ch1.engineMode} | Chrono-Charges: ${brief.chronoCharges}\nInstinct: ${brief.instinctCue}\nHails: ${this.rookieSession.comms.getWindowState().channel?.rawText}`
@@ -280,8 +463,80 @@ export class WormholeRacersTitleApp {
         const s = this.settingsStore.getSettings();
         const leagueSpec = options.leagueSpec || this.leagueDirectory.listByLevel(1)[0] || null;
         const localRoleId = options.localRoleId || this.localRoleId || 'pilot';
+        const mode = options.mode || options.raceMode || this.raceMode || 'wormhole';
+        const difficulty = options.difficulty || this.difficulty || 'pro';
+        const allowWeapons = options.allowWeapons !== undefined ? Boolean(options.allowWeapons) : this.allowWeapons;
+        const topology = options.topology || (mode === 'orbital' ? 'orbital' : (mode === 'wormhole' ? 'helix' : 'straight'));
+
+        this.lastQuickPlayOptions = {
+            ...options,
+            mode,
+            raceMode: mode === 'orbital' ? 'wormhole' : mode,
+            topology,
+            difficulty,
+            allowWeapons,
+            localRoleId,
+            leagueSpec
+        };
+
+        const hudCallbacks = {
+            onHudUpdate: (snap) => this._renderHudSnapshot(snap),
+            onPauseToggle: (paused) => this._setPauseOverlayVisible(paused),
+            onRaceFinished: (snap) => {
+                this.quickPlay.recordResult?.(snap);
+                this._showFinishOverlay(snap);
+            }
+        };
+
+        // When running in browser with ViewManager, mount ONE canonical 3D WormholeRaceScene on T13 canvas
+        if (typeof window !== 'undefined' && this.viewManager?.showWormholeRace) {
+            const raceMode = mode === 'orbital' ? 'wormhole' : mode;
+            const speedMap = { rookie: 185, pro: 235, ace: 295 };
+            this._setPauseOverlayVisible(false);
+            this._setFinishOverlayVisible(false);
+            this._setShellVisible(false);
+            this._setRaceHudVisible(true);
+
+            this.viewManager.showWormholeRace({
+                raceMode,
+                topology,
+                engineMode: options.engineMode || 'Ionian',
+                difficulty,
+                startSpeed: options.startSpeed ?? speedMap[difficulty] ?? 235,
+                opponentCount: options.opponentCount ?? 3,
+                leagueSpec,
+                leagueTier: leagueSpec?.leagueType || 'orbital',
+                pilotName: this.pilotName,
+                playerCrewRoster: PLAYER_DEFAULT_CREW_ROSTER,
+                psychosocialAdapter: this.psychosocial,
+                localRoleId,
+                playerProfile: options.playerProfile || this.playerProfile,
+                playerSpeciesId: options.playerSpeciesId || this.playerProfile?.speciesId || 'SPECIES_HUMANS',
+                fovPercent: options.fovPercent ?? s.camera?.fovPercent ?? 100,
+                allowWeapons,
+                countdownSeconds: options.countdownSeconds ?? 3.0,
+                ...hudCallbacks
+            }).then(() => {
+                const liveScene = this.viewManager?.currentScene;
+                if (liveScene) {
+                    this.quickPlay.activeRaceScene = liveScene;
+                    liveScene.raceAudio?.applyAudioSettings?.(this.settingsStore.getSettings().audio);
+                    this._renderHudSnapshot(liveScene.getRaceHudSnapshot?.());
+                }
+            }).catch?.(() => {});
+
+            return {
+                title: 'Quick Play Grid Ready',
+                text: `Pilot: ${this.pilotName} (${localRoleId}) | Galaxy: ${this.galaxySeed}\nMode: ${mode} | Topology: ${topology} | Difficulty: ${difficulty} | Weapons: ${allowWeapons ? 'Live' : 'Off'}`
+            };
+        }
+
         const res = this.quickPlay.startRace({
-            countdownSeconds: 0,
+            countdownSeconds: options.countdownSeconds ?? 0,
+            mode,
+            topology,
+            difficulty,
+            allowWeapons,
             leagueSpec,
             pilotName: this.pilotName,
             playerCrewRoster: PLAYER_DEFAULT_CREW_ROSTER,
@@ -290,22 +545,9 @@ export class WormholeRacersTitleApp {
             playerProfile: options.playerProfile || this.playerProfile,
             playerSpeciesId: options.playerSpeciesId || this.playerProfile?.speciesId || 'SPECIES_HUMANS',
             fovPercent: options.fovPercent ?? s.camera?.fovPercent ?? 100,
+            ...hudCallbacks,
             ...options
         });
-
-        // When running in browser with ViewManager, present the live 3D WormholeRaceScene on T13 canvas
-        if (typeof window !== 'undefined' && this.viewManager?.transitionToScene) {
-            this.viewManager.showWormholeRace?.({
-                raceMode: res.mode === 'orbital' ? 'wormhole' : res.mode,
-                topology: res.topology,
-                leagueSpec,
-                pilotName: this.pilotName,
-                localRoleId,
-                playerProfile: options.playerProfile || this.playerProfile,
-                playerSpeciesId: options.playerSpeciesId || this.playerProfile?.speciesId || 'SPECIES_HUMANS',
-                fovPercent: s.camera?.fovPercent ?? 100
-            }).catch?.(() => {});
-        }
 
         const crewCohesion = res.snapshot?.crewSynergy?.cohesionLabel || 'Ready';
         return {
@@ -372,6 +614,28 @@ export class WormholeRacersTitleApp {
         const modeSelect = document.getElementById('galaxy-mode-select');
         const seedInput = document.getElementById('galaxy-seed-input');
         const randBtn = document.getElementById('btn-randomize-galaxy');
+        const qpModeSelect = document.getElementById('quickplay-mode-select');
+        const qpDiffSelect = document.getElementById('quickplay-difficulty-select');
+        const qpWeaponsSelect = document.getElementById('quickplay-weapons-select');
+
+        if (qpModeSelect) {
+            qpModeSelect.value = this.raceMode;
+            qpModeSelect.addEventListener('change', (e) => {
+                this.raceMode = e.target.value || 'wormhole';
+            });
+        }
+        if (qpDiffSelect) {
+            qpDiffSelect.value = this.difficulty;
+            qpDiffSelect.addEventListener('change', (e) => {
+                this.difficulty = e.target.value || 'pro';
+            });
+        }
+        if (qpWeaponsSelect) {
+            qpWeaponsSelect.value = this.allowWeapons ? 'armed' : 'pacifist';
+            qpWeaponsSelect.addEventListener('change', (e) => {
+                this.allowWeapons = e.target.value === 'armed';
+            });
+        }
 
         if (pilotInput) {
             pilotInput.value = this.settingsStore.getSettings().profile?.pilotName || '';
@@ -484,24 +748,70 @@ export class WormholeRacersTitleApp {
         });
         document.getElementById('btn-settings')?.addEventListener('click', () => show(this.openSettingsModal()));
 
-        // Live In-Race HUD Console & Interior Action Buttons
+        // Live In-Race HUD Console, Combat Targeting, Pause & Finish Overlays
         document.getElementById('btn-hud-retune-down')?.addEventListener('click', () => {
-            this.quickPlay.activeRaceScene?.playerFlight?.retuneByStep?.(-1);
+            const sc = this.getActiveRaceScene();
+            sc?.playerFlight?.retuneByStep?.(-1);
+            sc?.raceAudio?.playRetuneStep?.(sc.playerFlight?.engineTuning, sc.playerFlight?.inHarmony);
         });
         document.getElementById('btn-hud-retune-up')?.addEventListener('click', () => {
-            this.quickPlay.activeRaceScene?.playerFlight?.retuneByStep?.(1);
+            const sc = this.getActiveRaceScene();
+            sc?.playerFlight?.retuneByStep?.(1);
+            sc?.raceAudio?.playRetuneStep?.(sc.playerFlight?.engineTuning, sc.playerFlight?.inHarmony);
+        });
+        document.getElementById('btn-hud-target-ship')?.addEventListener('click', () => {
+            this.getActiveRaceScene()?.cycleTargetOpponent?.();
+        });
+        document.getElementById('btn-hud-target-sys')?.addEventListener('click', () => {
+            this.getActiveRaceScene()?.cycleTargetSystem?.();
+        });
+        document.getElementById('btn-hud-fire')?.addEventListener('click', () => {
+            this.getActiveRaceScene()?.firePlayerWeapon?.();
+        });
+        document.getElementById('btn-hud-perspective')?.addEventListener('click', () => {
+            this.getActiveRaceScene()?.togglePerspective?.();
+        });
+        document.getElementById('btn-hud-cycle-role')?.addEventListener('click', () => {
+            this.getActiveRaceScene()?.cycleLocalRole?.(1);
         });
         document.getElementById('btn-hud-magboots')?.addEventListener('click', () => {
-            this.quickPlay.activeRaceScene?.handleInteriorInput?.({ toggleMagBoots: true });
+            this.getActiveRaceScene()?.handleInteriorInput?.({ toggleMagBoots: true });
         });
         document.getElementById('btn-hud-leaveseat')?.addEventListener('click', () => {
-            this.quickPlay.activeRaceScene?.handleInteriorInput?.({ leaveSeat: true });
+            this.getActiveRaceScene()?.handleInteriorInput?.({ leaveSeat: true });
         });
         document.getElementById('btn-hud-repair')?.addEventListener('click', () => {
-            this.quickPlay.activeRaceScene?.handleInteriorInput?.({ interact: true });
+            this.getActiveRaceScene()?.handleInteriorInput?.({ interact: true });
+        });
+        document.getElementById('btn-hud-pause')?.addEventListener('click', () => {
+            this.toggleRacePause();
         });
         document.getElementById('btn-hud-return-dock')?.addEventListener('click', () => {
-            this.viewManager?.showMainMenu?.();
+            this.returnToDock();
+        });
+
+        document.getElementById('btn-pause-resume')?.addEventListener('click', () => {
+            this.toggleRacePause(false);
+        });
+        document.getElementById('btn-pause-perspective')?.addEventListener('click', () => {
+            this.getActiveRaceScene()?.togglePerspective?.();
+        });
+        document.getElementById('btn-pause-settings')?.addEventListener('click', () => {
+            this._setPauseOverlayVisible(false);
+            this.settingsMenu?.show?.({ returnTo: 'pause' });
+        });
+        document.getElementById('btn-pause-rematch')?.addEventListener('click', () => {
+            this.rematchActiveRace();
+        });
+        document.getElementById('btn-pause-dock')?.addEventListener('click', () => {
+            this.returnToDock();
+        });
+
+        document.getElementById('btn-finish-rematch')?.addEventListener('click', () => {
+            this.rematchActiveRace();
+        });
+        document.getElementById('btn-finish-dock')?.addEventListener('click', () => {
+            this.returnToDock();
         });
     }
 }

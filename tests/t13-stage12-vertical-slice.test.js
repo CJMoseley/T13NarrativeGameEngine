@@ -10,11 +10,12 @@ import { RenderStyleManager, RENDER_SHADER_MODE_IDS } from '../src/t13ne/renderi
 import { createWormholeShaderMaterial } from '../src/t13ne/rendering/WormholeShader.js';
 import { GameSettingsStore } from '../src/t13ne/core/GameSettingsStore.js';
 import { UnifiedCameraController } from '../src/t13ne/core/UnifiedCameraController.js';
-import { DEFAULT_CONTROL_ACTIONS } from '../src/t13ne/core/Controls.js';
+import { ControlsManager, DEFAULT_CONTROL_ACTIONS } from '../src/t13ne/core/Controls.js';
 import { Scene } from '../src/t13ne/core/Scene.js';
 import { ShipInteriorController } from '../src/t13ne/games/wormhole-racers/ShipInteriorController.js';
 import { MultiplayerCrewRaceSync, SYNC_PACKET_TYPES } from '../src/t13ne/games/wormhole-racers/MultiplayerCrewRaceSync.js';
 import { WormholeRaceScene } from '../src/t13ne/scenes/WormholeRaceScene.js';
+import { WormholeRaceAudioEngine } from '../src/t13ne/games/wormhole-racers/WormholeRaceAudioEngine.js';
 import { WormholeEnvironment } from '../src/t13ne/procgen/galaxy/WormholeEnvironment.js';
 import { WormholeFlightController } from '../src/t13ne/games/wormhole-racers/WormholeFlightController.js';
 import { createBasicWormholeRacer } from '../src/t13ne/procgen/ships/T13ShipBlueprint.js';
@@ -497,5 +498,99 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
             assert.equal(rx.test(htmlText), false, `games/wormhole-racers/index.html must stay strictly diegetic (found ${banned})`);
             assert.equal(rx.test(mainPlayerStrings), false, `games/wormhole-racers/main.js UI text must stay strictly diegetic (found ${banned})`);
         }
+    });
+
+    it('12.7 Gamepad bindings are collision-free, Invert Look Y flips mouse + right-stick pitch, and Controls.isActionActive works', () => {
+        const seenGamepad = new Map();
+        for (const [id, def] of Object.entries(DEFAULT_CONTROL_ACTIONS)) {
+            if (def.gamepad) {
+                assert.equal(seenGamepad.has(def.gamepad), false, `Duplicate gamepad binding ${def.gamepad} on ${id} and ${seenGamepad.get(def.gamepad)}`);
+                seenGamepad.set(def.gamepad, id);
+            }
+        }
+        for (const actionId of ['SCOOP_TOGGLE', 'POUND_SHIELD', 'VORTEX_HACK', 'TOGGLE_MAG_BOOTS', 'MICRO_CHRONO_ANCHOR', 'TOGGLE_COMMS', 'PAUSE_MENU']) {
+            assert.ok(DEFAULT_CONTROL_ACTIONS[actionId].gamepad, `${actionId} must have a default gamepad binding`);
+        }
+
+        const ctrls = new ControlsManager();
+        assert.equal(ctrls.isActionActive('MOVE_FORWARD', { KeyW: { isDown: true } }), true);
+        assert.deepEqual(ctrls.getConnectedGamepadInfo(), { connected: false, id: null, index: null });
+
+        // Normal Y: pushing right stick up (axes[3] = -0.8) & moving mouse up (movementY = -20) pitches up (+Y)
+        ctrls.setOptions({ invertY: false, mouseSensitivity: 1.0, gamepadDeadzone: 0.1 });
+        ctrls.gamepadState.axes = [0, 0, 0, -0.8];
+        ctrls.mouseState.movementY = -20;
+        const normalStick = ctrls.sampleUnifiedInput('flight');
+        assert.ok(normalStick.pitch > 0, `Uninverted look-up should yield positive pitch (got ${normalStick.pitch})`);
+
+        // Inverted Y: identical stick/mouse up inputs invert pitch to negative
+        ctrls.setOptions({ invertY: true });
+        ctrls.gamepadState.axes = [0, 0, 0, -0.8];
+        ctrls.mouseState.movementY = -20;
+        const invertedStick = ctrls.sampleUnifiedInput('flight');
+        assert.ok(invertedStick.pitch < 0, `Invert Look Y should yield negative pitch (got ${invertedStick.pitch})`);
+        assert.equal(typeof invertedStick.pauseMenu, 'boolean');
+        assert.equal(typeof invertedStick.toggleScoop, 'boolean');
+    });
+
+    it('12.8 Live vertical slice supports targeting, Hybrid weapon VFX, 3D track rings, Pause, diegetic subsystems, and Audio Engine', () => {
+        const audio = new WormholeRaceAudioEngine();
+        const scene = new WormholeRaceScene({
+            raceMode: 'wormhole',
+            allowWeapons: true,
+            countdownSeconds: 0,
+            opponentCount: 2,
+            raceAudio: audio
+        });
+
+        // 3D track checkpoint & finish portal rings exist in scene
+        const markerNames = scene._trackMarkers.map(m => m.name);
+        assert.ok(markerNames.includes('checkpoint-ring-25'));
+        assert.ok(markerNames.includes('finish-portal-ring'));
+
+        // Cycle opponent lock & called-shot subsystem target, then fire live weapon
+        const firstLock = scene.cycleTargetOpponent();
+        assert.ok(firstLock?.ship?.id);
+        assert.equal(scene.cycleTargetSystem('engine'), 'engine');
+
+        const shot = scene.firePlayerWeapon();
+        assert.equal(shot.fired, true);
+        assert.equal(scene._activeBeams.length, 1);
+        assert.equal(audio.lastEvent.type, 'impact');
+
+        // Diegetic snapshot omits raw card/wound internals
+        const snap = scene.getRaceHudSnapshot();
+        assert.equal(snap.allowWeapons, true);
+        assert.equal(snap.targetLock.targetSystem, 'engine');
+        assert.ok(Array.isArray(snap.playerSubsystems) && snap.playerSubsystems.length >= 4);
+        assert.ok(snap.lastCombatCue?.message);
+
+        // Pause freezes elapsedRaceTime and lowers audio gain cleanly
+        const tBeforePause = scene.elapsedRaceTime;
+        assert.equal(scene.togglePause(true), true);
+        scene.step(0.05, { thrust: 1 });
+        assert.equal(scene.elapsedRaceTime, tBeforePause);
+        assert.equal(audio.paused, true);
+        assert.equal(scene.togglePause(false), false);
+
+        // Audio SFX hooks update cleanly in headless mode
+        const retuneEvt = audio.playRetuneStep([3, 2], true);
+        assert.equal(retuneEvt.type, 'retune');
+        assert.equal(audio.playShieldJump(true).type, 'jump-cancel-boost');
+        assert.equal(audio.playCountdownTick(true).type, 'countdown-go');
+        assert.equal(audio.playFinishFanfare(1).placement, 1);
+        audio.dispose();
+
+        // Title App supports armed Quick Play, active scene lookup, pause toggle & rematch cleanly
+        const app = new WormholeRacersTitleApp({ allowWeapons: true });
+        app.launchQuickPlay({ raceMode: 'wormhole', allowWeapons: true });
+        const active = app.getActiveRaceScene();
+        assert.ok(active);
+        assert.equal(active.allowWeapons, true);
+        assert.equal(app.toggleRacePause(true), true);
+        assert.equal(active.isPaused, true);
+        const rematchRes = app.rematchActiveRace();
+        assert.ok(rematchRes.title.includes('Quick Play'));
+        assert.equal(app.returnToDock(), true);
     });
 });

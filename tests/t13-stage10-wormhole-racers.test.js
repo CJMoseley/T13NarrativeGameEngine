@@ -35,6 +35,9 @@ import { WormholeEnvironment } from '../src/t13ne/procgen/galaxy/WormholeEnviron
 import { WormholeFlightController } from '../src/t13ne/games/wormhole-racers/WormholeFlightController.js';
 import { CrewStationsController } from '../src/t13ne/games/wormhole-racers/CrewStationsController.js';
 import { createBasicWormholeRacer } from '../src/t13ne/procgen/ships/T13ShipBlueprint.js';
+import { ShipInteriorController } from '../src/t13ne/games/wormhole-racers/ShipInteriorController.js';
+import { SilentOrdealPool, selectTargetComponent, resolveShipWeaponAttack } from '../src/t13ne/games/wormhole-racers/WormholeCombatAndMotionEngine.js';
+import { evaluateAnnexUnderWounds } from '../src/t13ne/modules/mechanics/T13AnnexRules.js';
 import { StationEconomyController } from '../src/t13ne/games/wormhole-racers/StationEconomyController.js';
 import { SaveGameManager } from '../src/t13ne/core/SaveGameManager.js';
 import { CampaignLoopController } from '../src/t13ne/games/wormhole-racers/CampaignLoopController.js';
@@ -336,4 +339,150 @@ test('All 13 installable Yarn-Teller modules, The Rookie tutorial, Quick Play, a
             assert.equal(match.remoteRivalsCount, 1);
         }
     }
+});
+
+test('Silent Ordeal movement draws modulate wormhole speed with zero exposed cards and honor engine wounds', () => {
+    const env = new WormholeEnvironment(
+        { id: 'mov-a', x: 0, y: 0, z: 0 },
+        { id: 'mov-b', x: 0, y: 0, z: 1600 },
+        'Straight Line',
+        { topology: 'helix', length: 1600 }
+    );
+    const ship = createBasicWormholeRacer({ id: 'silent-motion-ship', name: 'Motion Runner' });
+    const flight = new WormholeFlightController(ship, env, { cardSeed: 42, cardCadenceSec: 0.1 });
+
+    const seenCadence = [];
+    for (let i = 0; i < 25; i++) {
+        const tel = flight.step(0.05, { thrust: 0.9 });
+        seenCadence.push(tel.driveCadenceFactor);
+        assert.equal(/\b(card|cards|spades|diamonds|clubs|hearts|wildcard|pips|ordeal)\b/i.test(JSON.stringify(tel)), false, 'Telemetry exposes zero card jargon');
+    }
+
+    const minC = Math.min(...seenCadence);
+    const maxC = Math.max(...seenCadence);
+    assert.ok(minC >= 0.85 && maxC <= 1.25, `Cadence stays bounded (${minC}..${maxC})`);
+    assert.ok(maxC > minC, `Silent movement cards vary cadence over time (${minC} < ${maxC})`);
+
+    const internal = flight.getInternalOrdealState();
+    assert.ok(internal.totalDraws >= 4, 'Draws occur silently under the hood');
+    assert.ok(internal.totalPlays >= 3, 'Best movement cards are auto-played');
+
+    // Canonical T13 Wounds degrade/disable the Drive Annex directly (Maim removes Proficiency slots; Crippling disables the Annex)
+    const drive = ship.components.find(c => c.usage === 'vortex-drive');
+    const healthyState = evaluateAnnexUnderWounds(drive.masterAnnex, []);
+    const maimedState = evaluateAnnexUnderWounds(drive.masterAnnex, [{ level: 3, name: 'Maiming', freshness: 'Fresh', pips: 8 }]);
+    assert.equal(maimedState.effectiveAnnex.nimbedFacets.length, 0, 'First Maiming Wound removes Nimbed slot');
+    const doubleMaimedState = evaluateAnnexUnderWounds(drive.masterAnnex, [
+        { level: 3, name: 'Maiming', freshness: 'Fresh', pips: 8 },
+        { level: 3, name: 'Maiming', freshness: 'Fresh', pips: 9 }
+    ]);
+    assert.ok(doubleMaimedState.boon < healthyState.boon, 'Second Maiming Wound removes Umbral slot and lowers Drive Boon');
+
+    drive.wounds.push({ level: 4, name: 'Crippling', freshness: 'Fresh', pips: 12 });
+    const crippledState = evaluateAnnexUnderWounds(drive.masterAnnex, drive.wounds);
+    assert.equal(crippledState.disabled, true, 'Crippling Wound disables the Drive Annex');
+    assert.equal(crippledState.draw, 0);
+
+    let damagedTel = null;
+    for (let i = 0; i < 12; i++) {
+        damagedTel = flight.step(0.05, { thrust: 0.9 });
+    }
+    const postInternal = flight.getInternalOrdealState();
+    assert.equal(postInternal.lastMovementOrdeal.annexDisabled, true);
+    assert.ok(damagedTel.driveCadenceFactor < 0.95, `Crippled Drive Annex naturally plays fewer Pips (${damagedTel.driveCadenceFactor})`);
+
+    // Repairing / Stabilizing the Wound restores full Drive Annex Draw/Play automatically
+    drive.wounds[0].freshness = 'Stabilized';
+    const recoveredState = evaluateAnnexUnderWounds(drive.masterAnnex, drive.wounds);
+    assert.equal(recoveredState.disabled, false);
+    assert.equal(recoveredState.draw, healthyState.draw);
+});
+
+test('Hybrid Gunner Combat runs Shield Passive Soak then routes penetrating Wounds to targeted engines and interior panels without UI cards', () => {
+    const env = new WormholeEnvironment(
+        { id: 'cbt-a', x: 0, y: 0, z: 0 },
+        { id: 'cbt-b', x: 0, y: 0, z: 1600 },
+        'Straight Line',
+        { topology: 'helix', length: 1600 }
+    );
+    const attacker = createBasicWormholeRacer({ id: 'atk-ship', name: 'Attacker' });
+    attacker.components.push(createWeaponDescendant('rail_gun'));
+    attacker.components.push(createWeaponDescendant('repulsor_beam'));
+    const atkFlight = new WormholeFlightController(attacker, env, { startU: 0.25, cardSeed: 101 });
+    const atkCrew = new CrewStationsController(atkFlight, { allowWeapons: true });
+
+    const defender = createBasicWormholeRacer({ id: 'def-ship', name: 'Defender' });
+    const defFlight = new WormholeFlightController(defender, env, { startU: 0.28, cardSeed: 202 });
+    const defInterior = new ShipInteriorController(defender, { layoutVariant: 'large' });
+
+    const defShield = defender.components.find(c => c.usage === 'shield');
+    const defDrive = defender.components.find(c => c.usage === 'vortex-drive');
+    const initialShieldHp = defShield.hp;
+    const initialDriveHp = defDrive.hp;
+
+    // Gunner targets opponent engines with Rail Gun
+    const fireRes = atkCrew.fireWeaponAtShip({
+        weaponId: 'rail_gun',
+        targetShip: defender,
+        targetFlight: defFlight,
+        targetInterior: defInterior,
+        targetSystem: 'engine',
+        rangeMeters: 90,
+        stakes: 'High'
+    });
+    assert.equal(fireRes.fired, true);
+    const atk = fireRes.shipAttack;
+    assert.equal(atk.hit, true);
+    assert.equal(atk.targetComponentUsage, 'vortex-drive');
+    assert.ok(atk.shieldAbsorbedRatio > 0, 'Shields soak bulk of the incoming attack first');
+    assert.ok(defShield.hp < initialShieldHp, 'Shield component takes Soak Wound HP loss');
+    assert.ok((defShield.wounds?.length || 0) >= 1, 'Shield records canonical T13 Wound');
+    assert.equal(atk.penetrated, true, 'Penetrating damage leaks past shields to targeted engines');
+    assert.ok(defDrive.hp < initialDriveHp, 'Vortex drive takes leak-through Wound HP loss');
+    assert.ok((defDrive.wounds?.length || 0) >= 1, 'Vortex drive records canonical T13 Wound');
+
+    const drivePanel = defInterior.repairNodes.get(defDrive.instanceID || defDrive.id);
+    assert.equal(Boolean(drivePanel?.damaged || drivePanel?.integrity < 1), true, 'Engineer interior panel reflects engine damage');
+
+    // Public diegetic fields must never leak T13 or card-game terminology
+    const publicCopy = { ...atk };
+    delete publicCopy._internalOrdealTrace;
+    assert.equal(/\b(card|cards|spades|diamonds|clubs|hearts|wildcard|pips|ordeal|facet|boon|incarna|sway|chi)\b/i.test(JSON.stringify(publicCopy)), false);
+
+    // Hybrid routing also handles 3D hit regions ('fore' -> cockpit/sensors) and Push ('Kick') impulse
+    const foreComp = selectTargetComponent(defender, { hitRegion: 'fore' });
+    assert.ok(['cockpit', 'sensors'].includes(foreComp.usage));
+
+    const speedBeforePush = defFlight.forwardSpeed;
+    const pushRes = atkCrew.fireTurret({
+        weaponId: 'repulsor_beam',
+        targetShip: defender,
+        targetFlight: defFlight,
+        hitRegion: 'aft',
+        rangeMeters: 50
+    });
+    assert.equal(pushRes.fired, true);
+    assert.equal(pushRes.shipAttack.attackType, 'Kick');
+    assert.ok(pushRes.shipAttack.displacementImpulse > 0);
+    assert.ok(defFlight.forwardSpeed < speedBeforePush);
+
+    // Unshielded follow-up guarantees SilentOrdealPool auto-maximizes high cards cleanly
+    const bareTarget = createBasicWormholeRacer({ id: 'bare-ship', name: 'Bare' });
+    bareTarget.components = bareTarget.components.filter(c => c.usage !== 'shield');
+    const pool = new SilentOrdealPool({ seed: 77 });
+    pool.hand = [
+        { id: 'c2', name: '2 of Clubs', suit: 'Clubs', pips: 2 },
+        { id: 'ca', name: 'Ace of Spades', suit: 'Spades', pips: 14 }
+    ];
+    const directRes = resolveShipWeaponAttack({
+        attackerShip: attacker,
+        attackerPool: pool,
+        weaponComponent: attacker.components.find(c => c.weaponCatalogId === 'rail_gun'),
+        targetShip: bareTarget,
+        targetSystem: 'engine',
+        rangeMeters: 30
+    });
+    assert.equal(directRes.hit, true);
+    assert.equal(directRes.shieldAbsorbedRatio, 0);
+    assert.ok(directRes._internalOrdealTrace.attackCards[0].pips >= 10, 'Auto-maximizer picks highest-pip Spades card first');
 });

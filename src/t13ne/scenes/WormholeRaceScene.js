@@ -17,6 +17,7 @@ import { WormholeFlightController } from '../games/wormhole-racers/WormholeFligh
 import { CrewStationsController } from '../games/wormhole-racers/CrewStationsController.js';
 import { RacingOrdealBridge } from '../games/wormhole-racers/RacingOrdealBridge.js';
 import { ShipInteriorController } from '../games/wormhole-racers/ShipInteriorController.js';
+import { WormholeRaceAudioEngine } from '../games/wormhole-racers/WormholeRaceAudioEngine.js';
 import { EnginePerformanceGovernor } from '../core/PerformanceMonitor.js';
 import { UnifiedCameraController } from '../core/UnifiedCameraController.js';
 import { UnifiedLODManager } from '../procgen/lod/UnifiedLODManager.js';
@@ -34,7 +35,53 @@ const DEFAULT_PLANET_CARDS = {
     'run-in': [{ pips: '5' }]
 };
 
+const RIVAL_LIVERY_PALETTES = Object.freeze([
+    { hullColor: 0xe63946, trimColor: 0x3c1642, canopyColor: 0xffd166, shieldColor: 0xff6b6b },
+    { hullColor: 0x2ec4b6, trimColor: 0x102a43, canopyColor: 0xcbf3f0, shieldColor: 0x4cc9f0 },
+    { hullColor: 0x9b5de5, trimColor: 0x1f1646, canopyColor: 0xf15bb5, shieldColor: 0xc77dff },
+    { hullColor: 0xf77f00, trimColor: 0x2b2d42, canopyColor: 0xfcbf49, shieldColor: 0xff9f1c },
+    { hullColor: 0x57cc99, trimColor: 0x22577a, canopyColor: 0xc7f9cc, shieldColor: 0x80ed99 }
+]);
+
+const TARGET_SYSTEM_CYCLE = Object.freeze(['auto', 'engine', 'shield', 'weapon', 'helm', 'hull']);
+const CREW_ROLE_CYCLE = Object.freeze(['pilot', 'navigator', 'engineer', 'gunner', 'marine_security']);
+
+const _markerMat = new THREE.Matrix4();
+const _markerQuat = new THREE.Quaternion();
+
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+function resolveDiegeticComponentStatus(comp) {
+    if (!comp) return 'Nominal';
+    const wounds = Array.isArray(comp.wounds) ? comp.wounds : [];
+    const activeWounds = wounds.filter(w => w && w.state !== 'Stabilized');
+    const maxLevel = activeWounds.reduce((m, w) => Math.max(m, Number(w.level) || 0), 0);
+    const maxHp = Number(comp.maxHp) || 100;
+    const hp = Number.isFinite(Number(comp.hp)) ? Number(comp.hp) : maxHp;
+    if (hp <= 0 || maxLevel >= 4) return 'Offline';
+    if (maxLevel >= 2 || hp < maxHp * 0.5) return 'Damaged';
+    if (activeWounds.length > 0 || hp < maxHp) return 'Strained';
+    return 'Nominal';
+}
+
+function summarizeShipSubsystems(ship) {
+    const comps = Array.isArray(ship?.components) ? ship.components : [];
+    const slots = [
+        { slot: 'engine', label: 'Drive', match: c => c.usage === 'vortex-drive' || c.usage === 'engine' || c.usage === 'thrusters' },
+        { slot: 'shield', label: 'Shield', match: c => c.usage === 'shield' },
+        { slot: 'weapon', label: 'Turret', match: c => c.usage === 'weapon' || (c.combatStats?.damage > 0) },
+        { slot: 'helm', label: 'Helm', match: c => c.usage === 'cockpit' || c.usage === 'sensors' }
+    ];
+    return slots.map(s => {
+        const comp = comps.find(s.match) || null;
+        return {
+            slot: s.slot,
+            label: s.label,
+            present: Boolean(comp),
+            status: comp ? resolveDiegeticComponentStatus(comp) : 'Absent'
+        };
+    });
+}
 
 export class WormholeRaceScene extends Scene {
     /**
@@ -102,6 +149,23 @@ export class WormholeRaceScene extends Scene {
         });
         this.lodManager = options.lodManager || new UnifiedLODManager();
         this.commsWindow = options.commsWindow || new CommsWindowController();
+        this.raceAudio = options.raceAudio || new WormholeRaceAudioEngine({
+            settingsStore: this.viewManager?.settingsStore || null
+        });
+        this.isPaused = false;
+        this.onPauseToggle = typeof options.onPauseToggle === 'function' ? options.onPauseToggle : null;
+        this.onRaceFinished = typeof options.onRaceFinished === 'function' ? options.onRaceFinished : null;
+        this.selectedTargetShipId = null;
+        this.selectedTargetSystem = 'auto';
+        this._weaponFireCooldown = 0;
+        this._activeBeams = [];
+        this._obstacleMeshes = new Map();
+        this._trackMarkers = [];
+        this.lastCombatCue = null;
+        this._prevBrowserActions = {};
+        this._lastCountdownBucket = Math.ceil(this.countdownRemaining);
+        this._lastJumpCount = 0;
+        this._lastJumpCancelCount = 0;
 
         // Build Visual Tunnel / Ground / Hyperspace Dual-Floor Geometry
         this.trackMesh = null;
@@ -212,6 +276,7 @@ export class WormholeRaceScene extends Scene {
                 name: `${pilotName} — Rival Mk-${i + 1}`,
                 crew: oppCrewSlots
             });
+            aiShip.livery = RIVAL_LIVERY_PALETTES[i % RIVAL_LIVERY_PALETTES.length];
             const aiFlight = new WormholeFlightController(aiShip, this.wormholeEnv, {
                 startU: 0.02,
                 startTheta,
@@ -283,6 +348,16 @@ export class WormholeRaceScene extends Scene {
                 this.viewManager.renderStyleManager.applyToScene(this.shipInterior.interiorScene);
             }
         }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            this._unlockAudioHandler = () => {
+                this.raceAudio?.unlock?.();
+            };
+            window.addEventListener('pointerdown', this._unlockAudioHandler);
+            window.addEventListener('keydown', this._unlockAudioHandler);
+        }
+        Controls.setLockingEnabled?.(
+            this.cameraController.perspective === 'first_person' || this.cameraController.context === 'interior'
+        );
         if (typeof requestAnimationFrame === 'function' && this.renderer) {
             this.animate();
         }
@@ -291,6 +366,19 @@ export class WormholeRaceScene extends Scene {
 
     onUnload() {
         this.viewManager?.viewportManager?.removeRegion?.('wall-monitor');
+        Controls.setLockingEnabled?.(false);
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function' && this._unlockAudioHandler) {
+            window.removeEventListener('pointerdown', this._unlockAudioHandler);
+            window.removeEventListener('keydown', this._unlockAudioHandler);
+            this._unlockAudioHandler = null;
+        }
+        for (const beam of this._activeBeams) {
+            beam.mesh?.parent?.remove?.(beam.mesh);
+            beam.mesh?.geometry?.dispose?.();
+            beam.mesh?.material?.dispose?.();
+        }
+        this._activeBeams = [];
+        this.raceAudio?.dispose?.();
         super.onUnload();
     }
 
@@ -307,6 +395,180 @@ export class WormholeRaceScene extends Scene {
         const crew = this.shipInterior.spawnCrewInRole(this.localCrewId, nextRole);
         this.setCameraContext(this.shipInterior.shouldRenderExteriorTunnel(this.localCrewId) ? 'flight' : 'interior');
         return crew;
+    }
+
+    cycleLocalRole(delta = 1) {
+        const idx = CREW_ROLE_CYCLE.indexOf(this.localRoleId);
+        const nextIdx = ((idx < 0 ? 0 : idx) + delta + CREW_ROLE_CYCLE.length) % CREW_ROLE_CYCLE.length;
+        return this.switchLocalRole(CREW_ROLE_CYCLE[nextIdx]);
+    }
+
+    togglePause(force = null) {
+        const next = force === null ? !this.isPaused : Boolean(force);
+        this.isPaused = next;
+        this.raceAudio?.setPaused?.(this.isPaused);
+        if (this.viewManager) {
+            this.viewManager.isPaused = this.isPaused;
+        }
+        if (this.isPaused) {
+            Controls.setLockingEnabled?.(false);
+        } else {
+            Controls.setLockingEnabled?.(
+                this.cameraController.perspective === 'first_person' || this.cameraController.context === 'interior'
+            );
+        }
+        this.onPauseToggle?.(this.isPaused, this.getRaceHudSnapshot());
+        return this.isPaused;
+    }
+
+    cycleTargetOpponent() {
+        const activeOpps = this.opponents.filter(o => !o.finished);
+        if (!activeOpps.length) {
+            this.selectedTargetShipId = null;
+            return null;
+        }
+        const curIdx = activeOpps.findIndex(o => o.ship.id === this.selectedTargetShipId);
+        const nextOpp = activeOpps[(curIdx + 1) % activeOpps.length];
+        this.selectedTargetShipId = nextOpp.ship.id;
+        return this.getLockedTarget();
+    }
+
+    cycleTargetSystem(nextSystem = null) {
+        if (nextSystem && TARGET_SYSTEM_CYCLE.includes(nextSystem)) {
+            this.selectedTargetSystem = nextSystem;
+        } else {
+            const idx = TARGET_SYSTEM_CYCLE.indexOf(this.selectedTargetSystem);
+            this.selectedTargetSystem = TARGET_SYSTEM_CYCLE[(idx + 1) % TARGET_SYSTEM_CYCLE.length];
+        }
+        return this.selectedTargetSystem;
+    }
+
+    getLockedTarget() {
+        const activeOpps = this.opponents.filter(o => !o.finished);
+        if (!activeOpps.length) return null;
+        let opp = activeOpps.find(o => o.ship.id === this.selectedTargetShipId);
+        if (!opp) {
+            opp = [...activeOpps].sort(
+                (a, b) => Math.abs(a.flight.u - this.playerFlight.u) - Math.abs(b.flight.u - this.playerFlight.u)
+            )[0];
+            this.selectedTargetShipId = opp?.ship?.id || null;
+        }
+        if (!opp) return null;
+        const deltaU = opp.flight.u - this.playerFlight.u;
+        const rangeMeters = Math.max(8, Math.round(Math.abs(deltaU) * (this.wormholeEnv.length || 1800)));
+        return {
+            opp,
+            ship: opp.ship,
+            flight: opp.flight,
+            crew: opp.crew,
+            pilotName: opp.pilotName || opp.ship.name,
+            rangeMeters,
+            ahead: deltaU >= 0
+        };
+    }
+
+    _spawnBeamVfx(fromPos, toPos, colorHex = 0x52e5ff) {
+        if (!fromPos || !toPos || !this.scene) return null;
+        const start = new THREE.Vector3(fromPos.x || 0, fromPos.y || 0, fromPos.z || 0);
+        const end = new THREE.Vector3(toPos.x || 0, toPos.y || 0, toPos.z || 0);
+        const geom = new THREE.BufferGeometry().setFromPoints([start, end]);
+        const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+        const line = new THREE.Line(geom, mat);
+        this.scene.add(line);
+        const entry = { mesh: line, ttl: 0.22 };
+        this._activeBeams.push(entry);
+        return entry;
+    }
+
+    _updateBeams(dt) {
+        if (!this._activeBeams.length) return;
+        const remaining = [];
+        for (const beam of this._activeBeams) {
+            beam.ttl -= dt;
+            if (beam.ttl <= 0) {
+                beam.mesh?.parent?.remove?.(beam.mesh);
+                beam.mesh?.geometry?.dispose?.();
+                beam.mesh?.material?.dispose?.();
+            } else {
+                if (beam.mesh?.material) {
+                    beam.mesh.material.opacity = Math.max(0.1, beam.ttl / 0.22);
+                }
+                remaining.push(beam);
+            }
+        }
+        this._activeBeams = remaining;
+    }
+
+    firePlayerWeapon({ targetSystem = null, weaponId = null } = {}) {
+        if (this._weaponFireCooldown > 0) {
+            return { fired: false, reason: 'WEAPON_COOLDOWN' };
+        }
+        const resolvedSystem = targetSystem || this.selectedTargetSystem;
+        const locked = this.getLockedTarget();
+        this._weaponFireCooldown = 0.35;
+
+        if (this.allowWeapons && locked && locked.rangeMeters <= 450) {
+            const res = this.playerCrew.fireWeaponAtShip({
+                weaponId,
+                targetShip: locked.ship,
+                targetFlight: locked.flight,
+                targetSystem: resolvedSystem === 'auto' ? null : resolvedSystem,
+                rangeMeters: locked.rangeMeters,
+                stakes: 'High',
+                ordealBridge: this.ordealBridge
+            });
+            if (res.fired) {
+                this._spawnBeamVfx(this.playerFlight.mesh.position, locked.flight.mesh.position, 0xff9f1c);
+                const atk = res.shipAttack;
+                const shieldMat = locked.flight.mesh?.userData?.shieldMaterial;
+                if (shieldMat) {
+                    shieldMat.opacity = atk?.outcome === 'shield-soaked' ? 0.78 : 0.45;
+                }
+                this.raceAudio?.playWeaponFire?.(atk?.weapon?.name || 'turret');
+                this.raceAudio?.playImpact?.({
+                    shieldSoaked: atk?.outcome === 'shield-soaked',
+                    hullHit: atk?.outcome === 'subsystem-damaged',
+                    systemDamaged: atk?.targetSlot || null
+                });
+                const targetSysLabel = atk?.targetSlot ? atk.targetSlot.toUpperCase() : 'HULL';
+                const outcomeText = atk?.outcome === 'shield-soaked'
+                    ? `${locked.pilotName}'s shields absorbed ${atk?.weapon?.name || 'salvo'}`
+                    : atk?.outcome === 'subsystem-damaged'
+                        ? `Direct ${targetSysLabel} hit on ${locked.pilotName}!`
+                        : atk?.outcome === 'missed'
+                            ? `Shot missed ${locked.pilotName}`
+                            : `${locked.pilotName} weathered minimal impact`;
+                this.lastCombatCue = {
+                    time: Number(this.elapsedRaceTime.toFixed(2)),
+                    targetId: locked.ship.id,
+                    targetName: locked.pilotName,
+                    targetSystem: atk?.targetSlot || resolvedSystem,
+                    outcome: atk?.outcome || 'fired',
+                    message: outcomeText
+                };
+            }
+            return res;
+        }
+
+        // Non-combat / obstacle-clearing disruptor pulse
+        const turretRes = this.playerCrew.fireTurret({ weaponId });
+        if (turretRes.fired) {
+            this.raceAudio?.playWeaponFire?.('disruptor');
+            const forwardOffset = new THREE.Vector3(0, 0, 28).applyQuaternion(this.playerFlight.mesh.quaternion);
+            const aimEnd = this.playerFlight.mesh.position.clone().add(forwardOffset);
+            this._spawnBeamVfx(this.playerFlight.mesh.position, aimEnd, 0x52e5ff);
+            this.lastCombatCue = {
+                time: Number(this.elapsedRaceTime.toFixed(2)),
+                targetId: turretRes.hitObstacle?.id || null,
+                targetName: turretRes.hitObstacle ? 'Tunnel Debris' : 'Vortex Ripple',
+                targetSystem: 'obstacle',
+                outcome: turretRes.hitObstacle ? 'obstacle-hit' : 'ripple',
+                message: turretRes.hitObstacle
+                    ? (turretRes.hitObstacle.cleared ? 'Tunnel obstacle cleared!' : 'Disruptor chipped obstacle')
+                    : (this.allowWeapons ? 'Target out of range (>450m)' : 'Disruptor pulse injected into vortex')
+            };
+        }
+        return turretRes;
     }
 
     handleInteriorInput(input = {}, dt = 1 / 60) {
@@ -337,18 +599,119 @@ export class WormholeRaceScene extends Scene {
         return res;
     }
 
-    _sampleBrowserControls() {
-        if (typeof window === 'undefined' || !Controls?.isActionActive) return {};
-        const forward = (Controls.isActionActive('MOVE_FORWARD') ? 1 : 0) - (Controls.isActionActive('BRAKE_BACKWARD') ? 1 : 0);
-        const steer = (Controls.isActionActive('STEER_RIGHT') ? 1 : 0) - (Controls.isActionActive('STEER_LEFT') ? 1 : 0);
-        const compressShield = Controls.isActionActive('SLIDE_JUMP');
-        const scoopActive = Controls.isActionActive('SCOOP_TOGGLE');
-        return { forward, steer, compressShield, ...(scoopActive ? { toggleScoop: true } : {}) };
+    _sampleBrowserControls(dt = 1 / 60) {
+        if (typeof window === 'undefined' || !Controls?.sampleUnifiedInput) return {};
+        const crew = this.shipInterior?.crewMembers?.get?.(this.localCrewId);
+        const inInteriorWalk = this.cameraController.context === 'interior' || Boolean(crew && !crew.seatedConsoleId);
+        const unified = Controls.sampleUnifiedInput(inInteriorWalk ? 'interior' : 'flight');
+
+        const prev = this._prevBrowserActions || {};
+        const edge = (name, val) => Boolean(val) && !Boolean(prev[name]);
+
+        const retuneSign = Math.sign(unified.retuneDelta || 0);
+        const retuneEdge = retuneSign !== 0 && retuneSign !== (prev.retuneSign || 0) ? retuneSign : 0;
+
+        if (edge('pauseMenu', unified.pauseMenu)) {
+            this.togglePause();
+        }
+        if (this.isPaused) {
+            this._prevBrowserActions = {
+                pauseMenu: unified.pauseMenu,
+                retuneSign
+            };
+            return {};
+        }
+
+        if (edge('togglePerspective', unified.togglePerspective)) {
+            this.togglePerspective();
+            Controls.setLockingEnabled?.(
+                this.cameraController.perspective === 'first_person' || inInteriorWalk
+            );
+        }
+        if (edge('toggleComms', unified.toggleComms)) {
+            if (this.commsWindow.open) this.commsWindow.closeChannel?.();
+            else this.commsWindow.openChannel?.(this.playerCrew.commsLog[this.playerCrew.commsLog.length - 1] || {});
+        }
+        if (edge('crewStationNext', unified.crewStationNext)) {
+            this.cycleLocalRole(1);
+        }
+        if (edge('shieldTuneCycle', unified.shieldTuneCycle)) {
+            this.playerCrew.cycleShieldTuning?.();
+        }
+        if (edge('poundShield', unified.poundShield)) {
+            this.playerCrew.poundShield?.();
+        }
+        if (edge('vortexHack', unified.vortexHack)) {
+            this.playerCrew.triggerVortexHack?.();
+        }
+        if (edge('microChronoAnchor', unified.microChronoAnchor)) {
+            this.playerCrew.deployMicroChronoAnchor?.();
+        }
+        if (unified.fireWeapon && !inInteriorWalk) {
+            this.firePlayerWeapon();
+        }
+        if (retuneEdge !== 0) {
+            this.playerFlight.retuneByStep(retuneEdge);
+            this.raceAudio?.playRetuneStep?.(this.playerFlight.engineTuning, this.playerFlight.inHarmony);
+        }
+
+        const toggleMagBoots = edge('toggleMagBoots', unified.toggleMagBoots);
+        const interact = edge('interact', unified.interact);
+        const toggleScoop = edge('toggleScoop', unified.toggleScoop);
+
+        if (inInteriorWalk) {
+            this.handleInteriorInput({
+                toggleMagBoots,
+                interact,
+                moveForward: unified.forward,
+                moveRight: unified.strafe,
+                sprint: unified.sprint,
+                yawDelta: (unified.yaw || 0) * 0.04
+            }, dt);
+            this.shipInterior?.setCrewLook?.(this.localCrewId, {
+                pitch: Math.max(-1.45, Math.min(1.45, (this.cameraController.lookPitchOffset || 0) + (unified.pitch || 0) * 0.04))
+            });
+            this.cameraController.lookYawOffset = Math.max(-Math.PI, Math.min(Math.PI, (this.cameraController.lookYawOffset || 0) + (unified.yaw || 0) * 0.04));
+            this.cameraController.lookPitchOffset = Math.max(-1.45, Math.min(1.45, (this.cameraController.lookPitchOffset || 0) + (unified.pitch || 0) * 0.04));
+        } else {
+            if (toggleMagBoots || interact) {
+                this.handleInteriorInput({ toggleMagBoots, interact }, dt);
+            }
+            if (this.cameraController.perspective === 'first_person') {
+                this.cameraController.lookYawOffset = Math.max(-1.2, Math.min(1.2, (this.cameraController.lookYawOffset || 0) + (unified.yaw || 0) * 0.035));
+                this.cameraController.lookPitchOffset = Math.max(-0.9, Math.min(0.9, (this.cameraController.lookPitchOffset || 0) + (unified.pitch || 0) * 0.035));
+            }
+        }
+
+        this._prevBrowserActions = {
+            pauseMenu: unified.pauseMenu,
+            togglePerspective: unified.togglePerspective,
+            toggleComms: unified.toggleComms,
+            crewStationNext: unified.crewStationNext,
+            shieldTuneCycle: unified.shieldTuneCycle,
+            poundShield: unified.poundShield,
+            vortexHack: unified.vortexHack,
+            microChronoAnchor: unified.microChronoAnchor,
+            toggleMagBoots: unified.toggleMagBoots,
+            interact: unified.interact,
+            toggleScoop: unified.toggleScoop,
+            retuneSign
+        };
+
+        if (inInteriorWalk) {
+            return { thrust: 0.65, rollInput: 0 };
+        }
+        return {
+            thrust: unified.thrust,
+            rollInput: unified.strafe,
+            compressShield: Boolean(unified.primaryAction),
+            ...(toggleScoop ? { toggleScoop: true } : {})
+        };
     }
 
     update(time, deltaMs = 16.67) {
         const dt = Math.min(0.05, Math.max(0.001, (Number(deltaMs) || 16.67) / 1000));
-        const liveControls = this._sampleBrowserControls();
+        const liveControls = this._sampleBrowserControls(dt);
         const hud = this.step(dt, liveControls);
         if (this.onHudUpdate) {
             this.onHudUpdate(hud);
@@ -443,6 +806,83 @@ export class WormholeRaceScene extends Scene {
             group.add(lower, upper);
             this.trackMesh = group;
             this.scene.add(this.trackMesh);
+        }
+
+        // Checkpoint torus rings & finish portal along wormhole centerline
+        const gateSpecs = [
+            { u: 0.25, color: 0x38e8ff, isFinish: false },
+            { u: 0.50, color: 0x38e8ff, isFinish: false },
+            { u: 0.75, color: 0x7ee8fa, isFinish: false },
+            { u: 0.995, color: 0xffd166, isFinish: true }
+        ];
+        for (const gate of gateSpecs) {
+            const frame = this.wormholeEnv.getFrameAt(gate.u, 48, 0);
+            const radius = Math.max(8, this.wormholeEnv.getProfileRadiusAt(gate.u) * (gate.isFinish ? 0.95 : 0.88));
+            const ringGeom = new THREE.TorusGeometry(radius, gate.isFinish ? 1.15 : 0.45, 8, 24);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: gate.color,
+                transparent: true,
+                opacity: gate.isFinish ? 0.88 : 0.42
+            });
+            const ringMesh = new THREE.Mesh(ringGeom, ringMat);
+            ringMesh.name = gate.isFinish ? 'finish-portal-ring' : `checkpoint-ring-${Math.round(gate.u * 100)}`;
+            ringMesh.position.copy(frame.position);
+            _markerMat.makeBasis(frame.normal, frame.binormal, frame.tangent);
+            _markerQuat.setFromRotationMatrix(_markerMat).normalize();
+            ringMesh.quaternion.copy(_markerQuat);
+            this.scene.add(ringMesh);
+            this._trackMarkers.push(ringMesh);
+        }
+        this._syncObstacleMeshes();
+    }
+
+    _syncObstacleMeshes() {
+        if (!Array.isArray(this.wormholeEnv?.obstacles) || !this.scene) return;
+        const activeIds = new Set();
+        const activeList = typeof this.wormholeEnv.getActiveObstacles === 'function'
+            ? this.wormholeEnv.getActiveObstacles(this.wormholeEnv.globalTime)
+            : this.wormholeEnv.obstacles;
+
+        for (const obs of activeList) {
+            const id = obs.id;
+            if (!id) continue;
+            activeIds.add(id);
+            let mesh = this._obstacleMeshes.get(id);
+            const u = clamp01(obs.currentU ?? obs.u ?? 0.5);
+            const theta = Number(obs.theta) || 0;
+            const frame = this.wormholeEnv.getFrameAt(u, 48, this.wormholeEnv.globalTime);
+            const wallR = this.wormholeEnv.getProfileRadiusAt(u);
+            const depth = Math.max(2, Number(obs.penetrationDepth) || 8);
+            const offset = obs.kind === 'mega-vessel' ? 0 : Math.max(2, wallR - depth * 0.5);
+
+            if (!mesh) {
+                const isMega = obs.kind === 'mega-vessel';
+                const geom = isMega
+                    ? new THREE.CylinderGeometry(Math.max(4, wallR * 0.42), Math.max(4, wallR * 0.42), 18, 10)
+                    : new THREE.DodecahedronGeometry(Math.max(2.2, depth * 0.38), 0);
+                if (isMega) geom.rotateX(Math.PI / 2);
+                const mat = new THREE.MeshLambertMaterial({
+                    color: isMega ? 0x6c757d : 0xd94848
+                });
+                mesh = new THREE.Mesh(geom, mat);
+                mesh.name = `obstacle-${id}`;
+                this.scene.add(mesh);
+                this._obstacleMeshes.set(id, mesh);
+            }
+            mesh.position.copy(frame.position)
+                .addScaledVector(frame.normal, Math.cos(theta) * offset)
+                .addScaledVector(frame.binormal, Math.sin(theta) * offset);
+            const scale = obs.kind === 'mega-vessel' ? 1 : Math.max(0.35, Math.min(1.4, depth / 10));
+            mesh.scale.setScalar(scale);
+        }
+
+        for (const [id, mesh] of this._obstacleMeshes.entries()) {
+            if (!activeIds.has(id)) {
+                mesh.parent?.remove?.(mesh);
+                mesh.geometry?.dispose?.();
+                mesh.material?.dispose?.();
+                this._obstacleMeshes.delete(id);
+            }
         }
     }
 
@@ -569,14 +1009,27 @@ export class WormholeRaceScene extends Scene {
         const safeStep = this.performanceGovernor.computeSafeStep(dt, 1 / 60);
         const stepDt = safeStep.stepDt;
 
+        if (this.isPaused) {
+            return this.getRaceHudSnapshot();
+        }
+
+        this._weaponFireCooldown = Math.max(0, this._weaponFireCooldown - stepDt);
+        this._updateBeams(stepDt);
+
         if (this.phase === 'loading') {
             this.phase = this.countdownRemaining > 0 ? 'countdown' : 'racing';
         }
 
         if (this.phase === 'countdown') {
             this.countdownRemaining = Math.max(0, this.countdownRemaining - stepDt);
+            const nextBucket = Math.ceil(this.countdownRemaining);
+            if (nextBucket < this._lastCountdownBucket && nextBucket >= 1) {
+                this._lastCountdownBucket = nextBucket;
+                this.raceAudio?.playCountdownTick?.(false);
+            }
             if (this.countdownRemaining <= 0) {
                 this.phase = 'racing';
+                this.raceAudio?.playCountdownTick?.(true);
                 this.ordealBridge.startRaceOrdeal({ raceId: this.raceId, numStages: this._checkpointCount });
                 const callout = this.playerCrew.emitCommsCallout({
                     speakerRole: 'navigator',
@@ -595,11 +1048,21 @@ export class WormholeRaceScene extends Scene {
             this._updateFollowCamera(stepDt, budget);
             this.lodManager.update(this.camera, budget);
             this.commsWindow.step(stepDt, { wormholeInstability: 0, budget });
+            this.raceAudio?.update?.({
+                musicCue: this.wormholeEnv.getMusicCueAt(this.playerFlight.u, this.wormholeEnv.globalTime),
+                telemetry: this.playerFlight.getTelemetry(),
+                paused: false
+            });
             return this.getRaceHudSnapshot();
         }
 
         if (this.phase === 'finished') {
             this.lodManager.update(this.camera, budget);
+            this.raceAudio?.update?.({
+                musicCue: this.wormholeEnv.getMusicCueAt(this.playerFlight.u, this.wormholeEnv.globalTime),
+                telemetry: this.playerFlight.getTelemetry(),
+                paused: true
+            });
             return this.getRaceHudSnapshot();
         }
 
@@ -625,6 +1088,24 @@ export class WormholeRaceScene extends Scene {
             opponents: this.opponents,
             allowWeapons: this.allowWeapons
         });
+
+        // Trigger jump / jump-cancel audio feedback on count changes
+        if (this.playerFlight.jumpCancelBoostCount > this._lastJumpCancelCount) {
+            this._lastJumpCancelCount = this.playerFlight.jumpCancelBoostCount;
+            this.raceAudio?.playShieldJump?.(true);
+        } else if (this.playerFlight.shieldJumpCount > this._lastJumpCount) {
+            this._lastJumpCount = this.playerFlight.shieldJumpCount;
+            this.raceAudio?.playShieldJump?.(false);
+        }
+
+        // Decay any impact shield flare gently back to resting alpha
+        for (const shipFlight of [this.playerFlight, ...this.opponents.map(o => o.flight)]) {
+            const shieldMat = shipFlight?.mesh?.userData?.shieldMaterial;
+            if (shieldMat) {
+                const restAlpha = shipFlight.shieldCompressed ? 0.52 : 0.28;
+                shieldMat.opacity = THREE.MathUtils.lerp(shieldMat.opacity, restAlpha, Math.min(1, stepDt * 8));
+            }
+        }
 
         // Hyperspace inversion jump between lower floor and upper ceiling
         if (this.raceMode === 'hyperspace') {
@@ -662,12 +1143,13 @@ export class WormholeRaceScene extends Scene {
             }
         }
 
-        // 2. Update Wormhole Visual Geometry (zero-alloc path, full vertex integrity guaranteed)
+        // 2. Update Wormhole Visual Geometry & synced obstacles (zero-alloc path, full vertex integrity guaranteed)
         if (this.raceMode === 'wormhole' && this.trackMesh?.geometry) {
             this.wormholeEnv.updateTunnelGeometry(this.trackMesh.geometry, 0, {
                 normalRecomputeStride: budget.normalRecomputeStride
             });
         }
+        this._syncObstacleMeshes();
 
         // 3. Emit Idempotent Race Observations into T13Session Bridge
         if (this.playerFlight.inHarmony === false) {
@@ -703,13 +1185,15 @@ export class WormholeRaceScene extends Scene {
             this.playerFinished = true;
             this.playerFinishTime = this.elapsedRaceTime;
             const standings = this.getStandings();
-            const placement = standings.findIndex(s => s.id === this.playerShip.id) + 1;
+            const placement = Math.max(1, standings.findIndex(s => s.id === this.playerShip.id) + 1);
             this.ordealBridge.recordObservation({
                 eventKey: `finish:${this.raceId}`,
                 type: 'race-finished',
-                placement: Math.max(1, placement)
+                placement
             });
             this.phase = 'finished';
+            this.raceAudio?.playFinishFanfare?.(placement);
+            this.onRaceFinished?.(this.getRaceHudSnapshot());
         }
 
         this._updateFollowCamera(stepDt, budget);
@@ -718,6 +1202,11 @@ export class WormholeRaceScene extends Scene {
         this.commsWindow.step(stepDt, {
             wormholeInstability: curSeg?.instability || 0,
             budget
+        });
+        this.raceAudio?.update?.({
+            musicCue: this.wormholeEnv.getMusicCueAt(this.playerFlight.u, this.wormholeEnv.globalTime),
+            telemetry: this.playerFlight.getTelemetry(),
+            paused: false
         });
         return {
             ...this.getRaceHudSnapshot(),
@@ -782,16 +1271,33 @@ export class WormholeRaceScene extends Scene {
 
     getRaceHudSnapshot() {
         const musicCue = this.wormholeEnv.getMusicCueAt(this.playerFlight.u, this.wormholeEnv.globalTime);
+        const locked = this.getLockedTarget();
+        const targetSubsystems = locked ? summarizeShipSubsystems(locked.ship) : [];
         return {
             raceId: this.raceId,
             raceMode: this.raceMode,
             phase: this.phase,
+            isPaused: this.isPaused,
+            allowWeapons: this.allowWeapons,
+            gamepadConnected: Boolean(Controls?.getConnectedGamepadInfo?.()?.connected),
             countdownRemaining: Number(this.countdownRemaining.toFixed(2)),
             elapsedRaceTime: Number(this.elapsedRaceTime.toFixed(2)),
             tunnelRadius: Number(this.wormholeEnv.getStabilizedTubeRadius().toFixed(2)),
             activeShipsCount: this.wormholeEnv.ships.size,
             standings: this.getStandings(),
             playerTelemetry: this.playerFlight.getTelemetry(),
+            playerSubsystems: summarizeShipSubsystems(this.playerShip),
+            targetLock: locked ? {
+                id: locked.ship.id,
+                name: locked.ship.name,
+                pilotName: locked.pilotName,
+                rangeMeters: locked.rangeMeters,
+                ahead: locked.ahead,
+                targetSystem: this.selectedTargetSystem,
+                shieldStatus: targetSubsystems.find(s => s.slot === 'shield')?.status || 'Nominal',
+                engineStatus: targetSubsystems.find(s => s.slot === 'engine')?.status || 'Nominal'
+            } : null,
+            lastCombatCue: this.lastCombatCue,
             groundSection: this.raceMode === 'ground' ? this.getGroundSectionAt(this.playerFlight.u) : null,
             hyperspaceSurface: this.raceMode === 'hyperspace' ? this.getHyperspaceSurfaceAt(this.playerFlight) : null,
             perspective: this.cameraController.perspective,

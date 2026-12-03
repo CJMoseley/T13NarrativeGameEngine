@@ -18,6 +18,7 @@ import {
     executeVortexManipulatorHack
 } from './WormholeWeaponsCatalog.js';
 import { WormholeCrewDynamics } from './WormholeCrewAI.js';
+import { SilentOrdealPool, resolveShipWeaponAttack } from './WormholeCombatAndMotionEngine.js';
 
 export class CrewStationsController {
     /**
@@ -28,6 +29,7 @@ export class CrewStationsController {
         this.flight = flightController;
         this.ship = flightController.ship;
         this.env = flightController.env;
+        this._combatPool = flightController._ordealPool || new SilentOrdealPool({ seed: `${this.ship?.id || 'crew'}-combat` });
         this.powerAllocation = {
             drive: 0.4,
             shield: 0.35,
@@ -191,6 +193,12 @@ export class CrewStationsController {
         if (!comp) return { repaired: false, reason: 'NO_DAMAGED_COMPONENT' };
         const before = comp.hp;
         comp.hp = Math.min(comp.maxHp, comp.hp + Math.max(1, Number(repairAmount) || 25));
+        if (Array.isArray(comp.wounds)) {
+            for (const w of comp.wounds) {
+                if (!w || w.freshness === 'Stabilized') continue;
+                w.freshness = comp.hp >= comp.maxHp ? 'Stabilized' : 'Treated';
+            }
+        }
         const t13Desc = this.getComponentDescendantState(comp);
         comp.descendantState = t13Desc.descendantState;
         comp.activeWoundLevel = t13Desc.activeWoundLevel;
@@ -250,13 +258,101 @@ export class CrewStationsController {
     }
 
     /**
+     * Gunner / Weapons Station: fires ship weapon/disruptor turret.
+     * Clears/weakens realspace obstacles, excites the vortex standing wave, and if `targetShip`
+     * is supplied, resolves a silent T13 Hybrid ship-to-ship attack (Shield Passive Soak ->
+     * Hull Soak -> Targeted Subsystem Wound).
+     */
+    fireWeaponAtShip({
+        weaponId = null,
+        targetShip = null,
+        targetFlight = null,
+        targetInterior = null,
+        targetSystem = null,
+        hitRegion = null,
+        hitPosition = null,
+        rangeMeters = 60,
+        stakes = 'High',
+        ordealBridge = null,
+        theta = this.flight.theta,
+        power = 1.0
+    } = {}) {
+        const weapons = (this.ship?.components || []).filter(c => c.usage === 'weapon' || c.combatStats?.damage > 0);
+        const weaponComp = weaponId
+            ? weapons.find(c => c.weaponCatalogId === weaponId || c.id === weaponId || c.instanceID === weaponId)
+            : weapons[0];
+        if (!weaponComp) {
+            return { fired: false, reason: 'NO_WEAPON_INSTALLED' };
+        }
+        if (!targetShip) {
+            return { fired: false, reason: 'NO_TARGET_SHIP' };
+        }
+
+        this.weaponPulseCount++;
+        this.turretHeat = Math.min(100, this.turretHeat + 15);
+        const existingFreqs = Array.isArray(this.ship.componentFrequencies) ? this.ship.componentFrequencies : [];
+        this.env.updateShipState(this.flight.shipId, {
+            u: this.flight.u,
+            theta,
+            wallContactPressure: 0.35 * power,
+            componentFrequencies: [
+                ...existingFreqs,
+                { id: `weapon-pulse-${this.weaponPulseCount}`, frequency: weaponComp.frequency_characteristics?.base_frequency_hz || 740, amplitude: 1.4 * power, harmonicOrder: 4 }
+            ]
+        });
+
+        const defenderPool = targetFlight?._ordealPool
+            || (targetShip._silentOrdealPool ??= new SilentOrdealPool({ seed: `${targetShip.id || 'target'}-combat` }));
+        const shipAttack = resolveShipWeaponAttack({
+            attackerShip: this.ship,
+            attackerPool: this._combatPool,
+            weaponComponent: weaponComp,
+            targetShip,
+            targetPool: defenderPool,
+            targetFlight,
+            targetInterior,
+            wormholeEnv: this.env,
+            targetSystem,
+            hitRegion,
+            hitPosition,
+            rangeMeters,
+            stakes,
+            ordealBridge
+        });
+
+        return {
+            fired: true,
+            pulseCount: this.weaponPulseCount,
+            turretHeat: this.turretHeat,
+            shipAttack
+        };
+    }
+
+    /**
      * Gunner / Weapons Station: fires ship disruptor/laser turret. Clears/weakens realspace-breach
      * and dragged-debris obstacles AND injects a high-frequency harmonic ripple into the wormhole!
+     * Optionally resolves a ship-to-ship attack when `targetShip` is supplied.
      */
-    fireTurret({ targetObstacleId = null, theta = this.flight.theta, power = 1.0 } = {}) {
+    fireTurret({ targetObstacleId = null, targetShip = null, targetFlight = null, targetInterior = null, targetSystem = null, hitRegion = null, hitPosition = null, rangeMeters = 60, weaponId = null, stakes = 'High', ordealBridge = null, theta = this.flight.theta, power = 1.0 } = {}) {
         const hasWeapon = this.ship.components.some(c => c.usage === 'weapon');
         if (!hasWeapon) {
             return { fired: false, reason: 'NO_WEAPON_INSTALLED' };
+        }
+        if (targetShip) {
+            return this.fireWeaponAtShip({
+                weaponId,
+                targetShip,
+                targetFlight,
+                targetInterior,
+                targetSystem,
+                hitRegion,
+                hitPosition,
+                rangeMeters,
+                stakes,
+                ordealBridge,
+                theta,
+                power
+            });
         }
         this.weaponPulseCount++;
         this.turretHeat = Math.min(100, this.turretHeat + 15);

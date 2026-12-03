@@ -84,7 +84,7 @@
       z-index: 40;
       pointer-events: none;
       display: none;
-      padding: 16px;
+      padding: 14px;
     }
     .wr-hud-bar {
       pointer-events: auto;
@@ -98,6 +98,56 @@
       border: 1px solid #3c6fb5;
       background: rgba(7, 13, 28, 0.86);
     }
+    .wr-hud-footer {
+      position: fixed;
+      left: 14px;
+      right: 14px;
+      bottom: 14px;
+      pointer-events: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+    .wr-hud-card {
+      pointer-events: auto;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid #3c6fb5;
+      background: rgba(7, 13, 28, 0.88);
+      font-size: 0.84rem;
+      max-width: 440px;
+    }
+    .wr-modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1500;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(4, 7, 16, 0.72);
+    }
+    .wr-modal-card {
+      width: min(460px, 92vw);
+      padding: 22px;
+      border-radius: 12px;
+      border: 1px solid #4d88db;
+      background: rgba(8, 13, 30, 0.96);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+    }
+    .wr-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      border: 1px solid #3c6fb5;
+      background: rgba(20, 42, 82, 0.75);
+      margin-right: 4px;
+    }
+    .wr-pill.nominal { border-color: #2ec4b6; color: #aef5ea; }
+    .wr-pill.strained { border-color: #ffd166; color: #ffe69c; }
+    .wr-pill.damaged, .wr-pill.offline { border-color: #e63946; color: #ffb3ba; }
   </style>
 </head>
 <body>
@@ -105,14 +155,59 @@
 
   <div id="race-hud-overlay">
     <div class="wr-hud-bar">
-      <div id="race-hud-telemetry" class="wr-status" style="font-size:0.85rem;">Station Active | Mode: Ionian</div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <div>
+        <div id="race-hud-telemetry" class="wr-status" style="font-size:0.85rem;">Station Active | Mode: Ionian</div>
+        <div id="race-hud-subsystems" style="margin-top:6px;"></div>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
         <button class="wr-btn" id="btn-hud-retune-down" style="padding:6px 10px;">Mode -</button>
         <button class="wr-btn" id="btn-hud-retune-up" style="padding:6px 10px;">Mode +</button>
+        <button class="wr-btn" id="btn-hud-target-ship" style="padding:6px 10px;">Target Rival</button>
+        <button class="wr-btn" id="btn-hud-target-sys" style="padding:6px 10px;">Aim: Auto</button>
+        <button class="wr-btn" id="btn-hud-fire" style="padding:6px 10px;">Fire (Click/X)</button>
+        <button class="wr-btn" id="btn-hud-perspective" style="padding:6px 10px;">Cam 1st/3rd (V)</button>
+        <button class="wr-btn" id="btn-hud-cycle-role" style="padding:6px 10px;">Station (Tab)</button>
         <button class="wr-btn" id="btn-hud-magboots" style="padding:6px 10px;">Mag Gear (M)</button>
         <button class="wr-btn" id="btn-hud-leaveseat" style="padding:6px 10px;">Walk Ship</button>
-        <button class="wr-btn" id="btn-hud-repair" style="padding:6px 10px;">Interact / Repair (E)</button>
-        <button class="wr-btn" id="btn-hud-return-dock" style="padding:6px 10px;">Return to Dock</button>
+        <button class="wr-btn" id="btn-hud-repair" style="padding:6px 10px;">Repair (E)</button>
+        <button class="wr-btn" id="btn-hud-pause" style="padding:6px 10px;">Pause (Esc)</button>
+        <button class="wr-btn" id="btn-hud-return-dock" style="padding:6px 10px;">Dock</button>
+      </div>
+    </div>
+
+    <div class="wr-hud-footer">
+      <div class="wr-hud-card">
+        <div style="font-size:0.74rem; color:#7ee8fa; text-transform:uppercase; margin-bottom:4px;">Crew &amp; Comms</div>
+        <div id="race-hud-comms" class="wr-status" style="font-size:0.8rem;">Channel Clear</div>
+      </div>
+      <div class="wr-hud-card" style="text-align:right;">
+        <div id="race-hud-target-lock" style="font-size:0.82rem; color:#ffd166;">No Target Lock</div>
+        <div id="race-hud-combat" class="wr-status" style="font-size:0.78rem; color:#aac0e4; margin-top:4px;">Weapons Standing By</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="race-pause-overlay" class="wr-modal-overlay">
+    <div class="wr-modal-card">
+      <h2 style="margin-top:0; color:#7ee8fa;">Race Paused</h2>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="wr-btn" id="btn-pause-resume">Resume Race</button>
+        <button class="wr-btn" id="btn-pause-perspective">Switch Camera (1st / 3rd Person)</button>
+        <button class="wr-btn" id="btn-pause-settings">Settings (Controls, Invert Y, Audio, FOV)</button>
+        <button class="wr-btn" id="btn-pause-rematch">Restart / Rematch</button>
+        <button class="wr-btn" id="btn-pause-dock">Return to Dock</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="race-finish-overlay" class="wr-modal-overlay">
+    <div class="wr-modal-card">
+      <h2 id="finish-headline" style="margin-top:0; color:#ffd166;">Race Complete</h2>
+      <div id="finish-time" style="color:#9be8ff; margin-bottom:10px;"></div>
+      <div id="finish-standings" class="wr-status" style="margin-bottom:14px; font-size:0.85rem;"></div>
+      <div style="display:flex; gap:10px;">
+        <button class="wr-btn" id="btn-finish-rematch" style="flex:1; text-align:center;">Rematch</button>
+        <button class="wr-btn" id="btn-finish-dock" style="flex:1; text-align:center;">Return to Dock</button>
       </div>
     </div>
   </div>
@@ -172,6 +267,29 @@
         <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
           Sector Seed
           <input id="galaxy-seed-input" type="text" value="wormhole-galaxy" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;" />
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Quick Play Mode
+          <select id="quickplay-mode-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="wormhole">Wormhole Transit Race</option>
+            <option value="ground">Planetary Shield-Roll Sprint</option>
+            <option value="hyperspace">Dual-Ceiling Hyperspace League</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Grid Difficulty
+          <select id="quickplay-difficulty-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="rookie">Rookie Class</option>
+            <option value="pro" selected>Pro Circuit</option>
+            <option value="ace">Star / Ace League</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Combat Systems
+          <select id="quickplay-weapons-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="armed" selected>Armed Circuit (Weapons Live)</option>
+            <option value="pacifist">Pure Transit (Non-Combat)</option>
+          </select>
         </label>
         <button class="wr-btn" id="btn-randomize-galaxy" style="text-align:center;">Generate New Galaxy</button>
       </div>

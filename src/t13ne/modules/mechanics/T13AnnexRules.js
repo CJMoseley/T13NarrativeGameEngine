@@ -154,8 +154,9 @@ export function extractAnnexRoleFacets(annex = {}) {
     let rootFacet = annex.rootFacet || annex.RootFacet || null;
     let channelFacet = annex.channelFacet || annex.ChannelFacet || null;
     let tangleFacet = annex.tangleFacet || annex.TangleFacet || annex.tangle || null;
-    const umbralFacets = Array.isArray(annex.umbralFacets) ? [...annex.umbralFacets] : [];
-    const nimbedFacets = Array.isArray(annex.nimbedFacets) ? [...annex.nimbedFacets] : [];
+    const hasExplicitProfs = profs.length > 0;
+    const umbralFacets = !hasExplicitProfs && Array.isArray(annex.umbralFacets) ? [...annex.umbralFacets] : [];
+    const nimbedFacets = !hasExplicitProfs && Array.isArray(annex.nimbedFacets) ? [...annex.nimbedFacets] : [];
 
     for (const p of profs) {
         const facet = p?.facet || p?.Facet || p?.tags?.facets?.[0] || p?.Tags?.Facets?.[0] || null;
@@ -436,6 +437,101 @@ export function calculateAnnexRTandGRT(annex = {}, { boon = 13, size = 1, sizeCa
 }
 
 /**
+ * Evaluates active T13 Wounds against an Annex per docs/rules/Wounds.md:
+ * - Stabilized wounds do not impose active penalties.
+ * - Treated wounds behave at -1 Level.
+ * - Untreated / Re-opened wounds cause an additional Distract (+2 Pips); Festering wounds cause an additional Flesh (+1 card discard).
+ * - Maiming (level 3) deletes Proficiency slots (Nimbeds -> Umbrals -> core Root/Channel/Tangle).
+ * - Crippling+ (level 4+) disables the Annex (0 Draw / 0 Play), and Mortal+ (level 5+) triggers Hitch escalation.
+ */
+export function evaluateAnnexUnderWounds(annex = {}, wounds = [], charBoons = {}, options = {}) {
+    const type = annex?.type || annex?.annexType || 'Skill';
+    const extracted = extractAnnexRoleFacets(annex || {});
+    let rootFacet = extracted.rootFacet;
+    let channelFacet = extracted.channelFacet;
+    let tangleFacet = extracted.tangleFacet;
+    const umbralFacets = [...extracted.umbralFacets];
+    const nimbedFacets = [...extracted.nimbedFacets];
+
+    let distractCount = 0;
+    let fleshCount = 0;
+    let maimedSlots = 0;
+    let disabled = false;
+    let hitchTriggered = false;
+
+    for (const w of Array.isArray(wounds) ? wounds : []) {
+        if (!w || typeof w !== 'object') continue;
+        const freshness = String(w.freshness || 'Fresh');
+        if (freshness === 'Stabilized') continue;
+
+        if (freshness === 'Untreated' || freshness === 'Re-opened') distractCount += 1;
+        else if (freshness === 'Festering') fleshCount += 1;
+
+        const baseLevel = Math.max(0, Math.trunc(Number(w.level) || 0));
+        const effLevel = freshness === 'Treated' ? Math.max(0, baseLevel - 1) : baseLevel;
+        if (effLevel <= 0) continue;
+
+        if (effLevel === 1) distractCount += 1;
+        else if (effLevel === 2) fleshCount += 1;
+        else if (effLevel === 3) maimedSlots += 1;
+        else {
+            disabled = true;
+            if (effLevel >= 5) hitchTriggered = true;
+        }
+    }
+
+    for (let i = 0; i < maimedSlots; i++) {
+        if (nimbedFacets.length > 0) {
+            nimbedFacets.pop();
+        } else if (umbralFacets.length > 0) {
+            umbralFacets.pop();
+        } else {
+            // Maiming past Umbrals/Nimbeds cuts into Root, Channel, or Tangle and disables the Annex
+            if (channelFacet) channelFacet = null;
+            else if (tangleFacet && tangleFacet !== rootFacet) tangleFacet = null;
+            else rootFacet = null;
+            disabled = true;
+        }
+    }
+
+    const effectiveProfs = [
+        ...(rootFacet ? [{ role: 'root', facet: rootFacet }] : []),
+        ...(channelFacet ? [{ role: 'channel', facet: channelFacet }] : []),
+        ...umbralFacets.map(facet => ({ role: 'umbral', facet })),
+        ...nimbedFacets.map(facet => ({ role: 'nimbed', facet }))
+    ];
+    const effectiveAnnex = {
+        ...annex,
+        type,
+        rootFacet,
+        channelFacet,
+        tangleFacet,
+        umbralFacets,
+        nimbedFacets,
+        proficiencies: effectiveProfs
+    };
+
+    const boonInfo = disabled
+        ? { type, boon: 0, value: 0, score: 0, draw: 0 }
+        : calculateAnnexBoon(effectiveAnnex, charBoons, options);
+    const draw = disabled ? 0 : Math.max(1, Number(boonInfo.draw) || 1);
+    const play = disabled ? 0 : Math.max(1, draw - 1);
+
+    return {
+        disabled,
+        effectiveAnnex,
+        boon: boonInfo.boon || 0,
+        score: boonInfo.score || 0,
+        draw,
+        play,
+        distractPipDrain: distractCount * 2,
+        fleshCardDrain: fleshCount,
+        maimedSlots,
+        hitchTriggered
+    };
+}
+
+/**
  * Validates Pattern hierarchy rules (docs/rules/Patterns-Extras-Descendants.md:10-14):
  * Sub-Annexes in a Pattern should be lower rank than the Master/Pattern Annex (except Super-Annex).
  */
@@ -622,6 +718,7 @@ export default {
     evaluateNimbedProgression,
     lookupDescendantSizeTier,
     calculateAnnexRTandGRT,
+    evaluateAnnexUnderWounds,
     validatePatternSubAnnexes,
     calculateDescendantCost,
     calculateSizeShift,

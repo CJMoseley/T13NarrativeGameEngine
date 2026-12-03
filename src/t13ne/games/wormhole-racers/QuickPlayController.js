@@ -50,8 +50,12 @@ export class QuickPlayController {
         playerSpeciesId = null,
         fovPercent = undefined,
         requiresPipedGravity = undefined,
+        allowWeapons = undefined,
         countdownSeconds = 3.0,
-        length = 1600
+        length = 1600,
+        onHudUpdate = null,
+        onPauseToggle = null,
+        onRaceFinished = null
     } = {}) {
         const cleanMode = QUICKPLAY_MODES.includes(mode) ? mode : 'wormhole';
         const diff = QUICKPLAY_DIFFICULTIES[difficulty] || QUICKPLAY_DIFFICULTIES.pro;
@@ -87,14 +91,17 @@ export class QuickPlayController {
             playerCrewRoster,
             psychosocialAdapter,
             leagueTier: leagueSpec?.leagueType || 'orbital',
-            allowWeapons: Boolean(leagueSpec?.rules?.weaponsAllowed),
+            allowWeapons: allowWeapons !== undefined ? Boolean(allowWeapons) : Boolean(leagueSpec?.rules?.weaponsAllowed),
             playerShip: ship,
             perspective,
             localRoleId,
             playerProfile,
             playerSpeciesId: playerSpeciesId || playerProfile?.speciesId || 'SPECIES_HUMANS',
             fovPercent,
-            requiresPipedGravity
+            requiresPipedGravity,
+            onHudUpdate,
+            onPauseToggle,
+            onRaceFinished
         });
         this.activeRaceScene.enterFromScene({ fromScene: 'QuickPlay' });
 
@@ -106,8 +113,20 @@ export class QuickPlayController {
             difficulty,
             perspective,
             leagueSpec,
+            localRoleId,
+            pilotName,
+            playerCrewRoster,
+            psychosocialAdapter,
+            playerProfile,
+            playerSpeciesId,
+            fovPercent,
+            requiresPipedGravity,
+            allowWeapons,
             countdownSeconds,
-            length
+            length,
+            onHudUpdate,
+            onPauseToggle,
+            onRaceFinished
         };
 
         return {

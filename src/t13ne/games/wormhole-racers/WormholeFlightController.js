@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { modeNotes } from '../../modules/minigames/adapters/wormhole/wormholeMode.js';
 import { buildBasicRacerMesh } from '../../procgen/ships/T13ShipBlueprint.js';
+import { SilentOrdealPool, resolveSilentMovementDraw } from './WormholeCombatAndMotionEngine.js';
 
 const _fwdZ = new THREE.Vector3(0, 0, 1);
 const _rollQuat = new THREE.Quaternion();
@@ -77,6 +78,12 @@ export class WormholeFlightController {
 
         // Register ship inside wormhole so standing waves & radius respond
         this.shipId = shipBlueprint.id || 'player-racer';
+        this._ordealPool = options.ordealPool || new SilentOrdealPool({ seed: options.cardSeed ?? this.shipId });
+        this._cardCadenceTimer = 0;
+        this._cardCadenceSec = Number(options.cardCadenceSec) || 0.5;
+        this.driveCadenceFactor = 1.0;
+        this._targetDriveCadenceFactor = 1.0;
+        this._lastMovementOrdeal = null;
         this.env.registerShip(this.shipId, {
             u: this.u,
             theta: this.theta,
@@ -202,11 +209,27 @@ export class WormholeFlightController {
             this.fuelLevel = Math.max(0, this.fuelLevel - burnRate * 0.6);
         }
 
+        const driveComp = Array.isArray(this.ship?.components)
+            ? (this.ship.components.find(c => c.usage === 'vortex-drive' || c.usage === 'engine')
+                || this.ship.components.find(c => c.usage === 'thrusters'))
+            : null;
+
+        this._cardCadenceTimer -= stepDt;
+        if (this._cardCadenceTimer <= 0) {
+            this._cardCadenceTimer = this._cardCadenceSec;
+            const moveRes = resolveSilentMovementDraw(this._ordealPool, {
+                driveComponent: driveComp
+            });
+            this._targetDriveCadenceFactor = moveRes.driveCadenceFactor;
+            this._lastMovementOrdeal = moveRes;
+        }
+        this.driveCadenceFactor = THREE.MathUtils.lerp(this.driveCadenceFactor, this._targetDriveCadenceFactor, Math.min(1, stepDt * 6));
+
         const scoopDragFactor = this.scoopActive ? 0.86 : 1.0;
         const fuelThrottle = this.reactionMass > 1 ? 1.0 : 0.45;
         const harmonyAccelBonus = this.inHarmony ? 45 * this.harmonyScore : -30;
-        const maxCruise = 420 * (lane.speedFactor || 1.0) * scoopDragFactor * coreState.speedBoostMultiplier * (this.inHarmony ? (0.85 + 0.35 * this.harmonyScore) : 0.7);
-        this.forwardSpeed += (thrust * 180 * fuelThrottle + harmonyAccelBonus) * stepDt;
+        const maxCruise = 420 * (lane.speedFactor || 1.0) * scoopDragFactor * coreState.speedBoostMultiplier * this.driveCadenceFactor * (this.inHarmony ? (0.85 + 0.35 * this.harmonyScore) : 0.7);
+        this.forwardSpeed += (thrust * 180 * fuelThrottle * this.driveCadenceFactor + harmonyAccelBonus) * stepDt;
         this.forwardSpeed *= Math.max(0.7, 1 - (this.effectiveFriction * 0.25 + (this.scoopActive ? 0.14 : 0)) * stepDt);
         this.forwardSpeed = Math.max(30, Math.min(maxCruise, this.forwardSpeed));
 
@@ -311,7 +334,18 @@ export class WormholeFlightController {
             scoopHarvestTotal: this.scoopHarvestTotal,
             inDarkEnergyCore: this.inDarkEnergyCore,
             coreShearExposure: Number(this.coreShearExposure.toFixed(3)),
+            driveCadenceFactor: Number(this.driveCadenceFactor.toFixed(4)),
             wakeCoupling: { ...this.wakeCoupling }
+        };
+    }
+
+    getInternalOrdealState() {
+        return {
+            totalDraws: this._ordealPool?.totalDraws || 0,
+            totalPlays: this._ordealPool?.totalPlays || 0,
+            handSize: this._ordealPool?.hand?.length || 0,
+            driveCadenceFactor: Number(this.driveCadenceFactor.toFixed(4)),
+            lastMovementOrdeal: this._lastMovementOrdeal
         };
     }
 }
