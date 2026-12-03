@@ -1,0 +1,9 @@
+{
+  "name": "Wormhole Racers",
+  "short_name": "Wormhole Racers",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050814",
+  "theme_color": "#1a3c6e",
+  "description": "Standalone acoustic-harmonic wormhole racing game powered by the T13 Narrative Game Engine."
+}

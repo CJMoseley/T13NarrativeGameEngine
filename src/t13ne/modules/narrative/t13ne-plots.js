@@ -21,7 +21,7 @@ import { SuperKnot } from "../mechanics/t13ne-knots.js";
 
 /**
  * Represents a single Plot instance.
- * Acts as a "Narrative Director" or "DM", guiding narrative events.
+ * Acts as a character-like T13 Narrative Daemon hooking Embodiments and driving Conflicts.
  */
 class T13Plot extends SuperKnot {
     constructor(data, t13ne = null) {

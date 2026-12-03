@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wormhole Racers</title>
+  <link rel="manifest" href="./manifest.json" />
+  <style>
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% 20%, #101e40 0%, #050814 70%);
+      color: #e6eefc;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    #game-canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      display: none;
+      background: #040710;
+    }
+    .wr-shell {
+      position: relative;
+      z-index: 120;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px 20px 60px;
+    }
+    .wr-hero {
+      border: 1px solid #2e4b7e;
+      border-radius: 14px;
+      padding: 24px;
+      background: rgba(9, 15, 32, 0.9);
+      box-shadow: 0 12px 38px rgba(0, 0, 0, 0.55);
+    }
+    .wr-title {
+      margin: 0 0 8px;
+      font-size: 2.1rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #7ee8fa;
+    }
+    .wr-sub {
+      margin: 0 0 18px;
+      color: #aac0e4;
+    }
+    .wr-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .wr-btn {
+      padding: 12px 16px;
+      border-radius: 8px;
+      border: 1px solid #3c6fb5;
+      background: rgba(25, 62, 118, 0.65);
+      color: #f0f6ff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .wr-btn:hover { background: #2d62b2; }
+    .wr-panel {
+      margin-top: 18px;
+      padding: 16px;
+      border: 1px solid #2b4470;
+      border-radius: 10px;
+      background: rgba(6, 11, 24, 0.9);
+      min-height: 120px;
+    }
+    .wr-status {
+      font-family: ui-monospace, Consolas, monospace;
+      color: #9be8ff;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+    #race-hud-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      pointer-events: none;
+      display: none;
+      padding: 16px;
+    }
+    .wr-hud-bar {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid #3c6fb5;
+      background: rgba(7, 13, 28, 0.86);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-canvas-container"></div>
+
+  <div id="race-hud-overlay">
+    <div class="wr-hud-bar">
+      <div id="race-hud-telemetry" class="wr-status" style="font-size:0.85rem;">Station Active | Mode: Ionian</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="wr-btn" id="btn-hud-retune-down" style="padding:6px 10px;">Mode -</button>
+        <button class="wr-btn" id="btn-hud-retune-up" style="padding:6px 10px;">Mode +</button>
+        <button class="wr-btn" id="btn-hud-magboots" style="padding:6px 10px;">Mag Gear (M)</button>
+        <button class="wr-btn" id="btn-hud-leaveseat" style="padding:6px 10px;">Walk Ship</button>
+        <button class="wr-btn" id="btn-hud-repair" style="padding:6px 10px;">Interact / Repair (E)</button>
+        <button class="wr-btn" id="btn-hud-return-dock" style="padding:6px 10px;">Return to Dock</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wr-shell">
+    <div id="intro-sequence" class="wr-hero intro-content" style="margin-bottom: 18px;">
+      <p id="loading-status" style="margin: 0 0 12px; color: #9fc2f5;">Calibrating Resonance Drives & League Telemetry...</p>
+      <button id="skip-intro-btn" class="wr-btn" style="width:auto;">Skip Intro → Title Page</button>
+    </div>
+
+    <div id="title-screen" class="wr-hero main-menu">
+      <h1 class="wr-title">Wormhole Racers</h1>
+      <p class="wr-sub">Harmonic Transit Racing • Orbital to Galactic Formula • Multi-Role Ship & Crew Simulation</p>
+
+      <div class="wr-panel" style="margin-top:0; margin-bottom:14px; min-height:auto; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; align-items:end;">
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Pilot Name / Callsign
+          <input id="pilot-name-input" type="text" placeholder="Enter Pilot Callsign..." style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;" />
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Crew Station Role
+          <select id="crew-role-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="pilot">Pilot (Helm Flight Console)</option>
+            <option value="engineer">Engineer (Engine Room Tuning & Repairs)</option>
+            <option value="navigator">Navigator (Astrogation & Mode Scanner)</option>
+            <option value="gunner">Gunner (Dorsal Turret & Disruptors)</option>
+            <option value="marine_security">Security (Deck & Airlock Containment)</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Visual Shader Mode
+          <select id="shader-mode-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="cel_cartoon">Cel-Shaded Cartoon</option>
+            <option value="synthwave_glow">Synthwave Neon Grid</option>
+            <option value="reflective_scifi">Reflective Sci-Fi</option>
+            <option value="flat_retro">PS1/PS2 Low-Poly Lambert</option>
+            <option value="wireframe_sim">Vector Wireframe Simulator</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Canvas Render Scale
+          <select id="render-scale-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="1">100% Native Buffer</option>
+            <option value="0.75">75% Scaled Canvas</option>
+            <option value="0.67">67% Scaled Canvas</option>
+            <option value="0.5">50% Retro Scaled</option>
+            <option value="0.33">33% Miniature Fast Scale</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Galaxy Sector
+          <select id="galaxy-mode-select" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;">
+            <option value="canonical">Shared Canonical Galaxy (Default)</option>
+            <option value="custom">Custom Seeded Galaxy</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+          Sector Seed
+          <input id="galaxy-seed-input" type="text" value="wormhole-galaxy" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;" />
+        </label>
+        <button class="wr-btn" id="btn-randomize-galaxy" style="text-align:center;">Generate New Galaxy</button>
+      </div>
+
+      <div class="wr-grid">
+        <button class="wr-btn" id="btn-new-game">New Game (Character Generator)</button>
+        <button class="wr-btn" id="btn-rookie">Story Mode: The Rookie (Tutorial)</button>
+        <button class="wr-btn" id="btn-quickplay">Quick Play (Live 3D Grid)</button>
+        <button class="wr-btn" id="btn-simulator">League Simulator Training</button>
+        <button class="wr-btn" id="btn-stories">Chronicle Modules</button>
+        <button class="wr-btn" id="btn-multiplayer">Multiplayer P2P (Host / Join)</button>
+        <button class="wr-btn" id="btn-save-load">Save / Load Chrono-Slots</button>
+        <button class="wr-btn" id="btn-settings">Settings (Controls, Shaders, FOV, Scale)</button>
+      </div>
+
+      <div id="character-generator-panel" class="wr-panel" style="display:none; border-color:#53c9ff;">
+        <h3 style="margin-top:0;color:#7ee8fa;">New Game: Pilot &amp; Crew Character Registry</h3>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; align-items:end;">
+          <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+            Character Callsign
+            <input id="chargen-callsign" type="text" value="Rookie Pilot" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+            Species (Sets Optical FOV &amp; Body Rig)
+            <select id="chargen-species" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;"></select>
+          </label>
+          <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+            Skin / Suit Complexion
+            <select id="chargen-skintone" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;"></select>
+          </label>
+          <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+            Home Planet
+            <select id="chargen-homeworld" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;"></select>
+          </label>
+          <label style="display:flex; flex-direction:column; gap:4px; font-size:0.85rem; color:#aac0e4;">
+            FOV Adjustment (%)
+            <input id="chargen-fov-percent" type="number" min="70" max="150" step="5" value="100" style="padding:8px 10px; border-radius:6px; border:1px solid #3c6fb5; background:#091126; color:#f0f6ff;" />
+          </label>
+          <button class="wr-btn" id="btn-chargen-confirm" style="text-align:center; background:#1c5f7a; border-color:#7ee8fa;">Confirm Character &amp; Start</button>
+        </div>
+      </div>
+
+      <div class="wr-panel">
+        <h3 id="panel-title" style="margin-top:0;color:#7ee8fa;">Ready on Starting Grid</h3>
+        <div id="panel-output" class="wr-status">Select a mode above to launch.</div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
-import { LoreData } from '/src/t13ne/procgen/lore/LoreData.js';
-import { NameGenerator } from '/src/t13ne/procgen/lore/factories/NameGenerator.js';
-import Logger from '/src/t13ne/core/Logger.js';
+import { LoreData } from '../lore/LoreData.js';
+import { NameGenerator } from '../lore/factories/NameGenerator.js';
+import Logger from '../../core/Logger.js';
 
 export class SpeciesGenerator {
     constructor(pluginManager, nameGenerator) {

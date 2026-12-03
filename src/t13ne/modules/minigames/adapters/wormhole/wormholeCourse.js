@@ -14,6 +14,7 @@ import { stageDifficultyRatio } from '../../../systems/ordeals/t13ne-stage-diffi
 import {
     SONG_SECTIONS,
     MODE_TONICS,
+    ALL_MODE_TONICS,
     resolveSystemMusicalKey,
     buildSongSectionsForSystems
 } from './wormholeSong.js';
@@ -87,7 +88,7 @@ export function keySegments(song) {
     }
     let offset = 0;
     const segments = song.keys.map(key => {
-        const mode = MODE_TONICS[key.mode];
+        const mode = ALL_MODE_TONICS[key.mode] || MODE_TONICS[key.mode];
         if (!mode) throw new Error(`Unknown mode "${key.mode}" in section "${song.id}"`);
         if (!Number.isInteger(key.beats) || key.beats <= 0) {
             throw new Error(`Key segments in section "${song.id}" need positive integer beats`);

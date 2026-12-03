@@ -1,21 +1,27 @@
 import * as THREE from 'three';
-import Logger from '/src/t13ne/core/Logger.js';
-import { T13Scene } from '/src/t13ne/core/T13Scene.js';
-import T13NE_SocialOrdeals from '/src/t13ne/modules/systems/ordeals/t13ne-social-ordeals.js';
-import T13NE from '/src/t13ne/T13NE.js';
+import Logger from '../core/Logger.js';
+import { T13Scene } from '../core/T13Scene.js';
+import T13NE_SocialOrdeals from '../modules/systems/ordeals/t13ne-social-ordeals.js';
+import T13NE from '../T13NE.js';
+import { resolveVoiceFXConfig } from '../modules/audio/VoiceFXChain.js';
+import { CommsWindowController } from '../core/CommsWindowController.js';
 
 /**
  * DialogueScene
- * Handles social interactions and dialogue trees using T13 Social Ordeal rules.
+ * Handles social interactions and dialogue trees using T13 Social Ordeal rules,
+ * with optional puppeted 3D station NPC avatar & VoiceFX configuration.
  */
 export class DialogueScene extends T13Scene {
-    constructor(viewManager, sceneData) {
+    constructor(viewManager, sceneData = {}) {
         super(viewManager, { ...sceneData, renderMode: '2d' });
         
-        this.plot = sceneData.plot;
-        this.participants = this.plot?.characters || [];
-        this.currentActor = this.participants[0]; // Player usually
-        this.currentTarget = this.participants[1]; // NPC usually
+        this.plot = sceneData.plot || null;
+        this.campaign = sceneData.campaign || null;
+        this.station = sceneData.station || null;
+        this.npc = sceneData.npc || null;
+        this.participants = this.plot?.characters || (this.npc ? [{ id: 'player', name: 'Pilot' }, this.npc] : []);
+        this.currentActor = this.participants[0] || { id: 'player', name: 'Pilot' };
+        this.currentTarget = this.participants[1] || this.npc || { id: 'npc', name: 'Station Contact' };
         
         this.dialogueHistory = [];
         this.ui = {
@@ -26,14 +32,32 @@ export class DialogueScene extends T13Scene {
         };
 
         this.dialogueTree = {};
+        this.puppetedNpcProfile = this.prepareNpcAvatar(this.npc);
 
         // Initialize Psychosocial spaces if not present
-        if (this.currentActor && !this.currentActor.psychosocialSpace) {
+        if (this.currentActor && !this.currentActor.psychosocialSpace && typeof T13NE_SocialOrdeals.createHexagonalMap === 'function') {
             this.currentActor.psychosocialSpace = T13NE_SocialOrdeals.createHexagonalMap(this.currentActor);
         }
-        if (this.currentTarget && !this.currentTarget.psychosocialSpace) {
+        if (this.currentTarget && !this.currentTarget.psychosocialSpace && typeof T13NE_SocialOrdeals.createHexagonalMap === 'function') {
             this.currentTarget.psychosocialSpace = T13NE_SocialOrdeals.createHexagonalMap(this.currentTarget);
         }
+    }
+
+    prepareNpcAvatar(npc = null) {
+        if (!npc) return null;
+        const voiceProfile = npc.voiceProfile || resolveVoiceFXConfig({
+            incarna: npc.incarna || 'Nature',
+            speciesDescendant: npc.speciesDescendant || null
+        });
+        return {
+            id: npc.id,
+            name: npc.name,
+            species: npc.species || 'Humans',
+            incarna: npc.incarna || 'Nature',
+            bodyPlan: npc.bodyPlan || 'humanoid',
+            voiceProfile,
+            puppetConfig: npc.puppetConfig || { mode: 'audio', enabled: true }
+        };
     }
 
     async _prepare(onProgress) {
@@ -111,11 +135,14 @@ export class DialogueScene extends T13Scene {
 
     onLoad() {
         super.onLoad();
-        this.createDialogueUI();
-        this.refreshDialogueOptions();
+        if (typeof document !== 'undefined') {
+            this.createDialogueUI();
+            this.refreshDialogueOptions();
+        }
     }
 
     createDialogueUI() {
+        if (typeof document === 'undefined') return;
         const container = document.createElement('div');
         container.id = 'dialogue-scene-ui';
         Object.assign(container.style, {
@@ -334,6 +361,29 @@ export class DialogueScene extends T13Scene {
         }
         // Transition back to previous or next scene
         this.viewManager.showMainMenu(); // Fallback
+    }
+
+    /**
+     * Produces a diegetic in-cockpit communications window state for this NPC/station contact,
+     * applying FPS governor throttling and wormhole static without kicking the player out of 1st/3rd person view.
+     */
+    createCommsWindowState(governor = null, wormholeInstability = 0) {
+        const comms = new CommsWindowController();
+        const npc = this.npc || this.currentTarget || {};
+        comms.openChannel({
+            id: `dlg-${npc.id || 'contact'}`,
+            title: this.station?.name ? `${this.station.name} Comms` : 'Station Comms',
+            speakerName: npc.name || 'Station Contact',
+            speakerRole: npc.role || 'contact',
+            stationName: this.station?.name || null,
+            species: npc.species || 'human',
+            formation: npc.incarna || 'Key',
+            voiceProfile: this.puppetedNpcProfile?.voiceProfile || null,
+            text: npc.greeting || `${npc.name || 'Contact'} linked via diegetic comms channel.`,
+            locationStory: this.station?.locationStory || null
+        });
+        const budget = governor?.getBudget ? governor.getBudget() : governor;
+        return comms.step(1 / 60, { wormholeInstability, budget });
     }
 
     onUnload() {

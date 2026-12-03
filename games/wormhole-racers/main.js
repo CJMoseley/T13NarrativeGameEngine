@@ -1,0 +1,514 @@
+import { QuickPlayController } from '../../src/t13ne/games/wormhole-racers/QuickPlayController.js';
+import { YarnTellerRegistry } from '../../src/t13ne/games/wormhole-racers/YarnTellerRegistry.js';
+import { TheRookieSession } from '../../src/t13ne/games/wormhole-racers/TheRookieModule.js';
+import { LeagueDirectory } from '../../src/t13ne/games/wormhole-racers/LeagueDirectory.js';
+import { LeagueSimulatorController } from '../../src/t13ne/games/wormhole-racers/LeagueSimulatorController.js';
+import { MultiplayerLobbyController } from '../../src/t13ne/games/wormhole-racers/MultiplayerLobbyController.js';
+import { WormholePsychosocialAdapter } from '../../src/t13ne/games/wormhole-racers/WormholePsychosocialAdapter.js';
+import { WormholeWarpMonsterController } from '../../src/t13ne/games/wormhole-racers/WormholeWarpMonsters.js';
+import { WormholePilotIdentity } from '../../src/t13ne/games/wormhole-racers/WormholePilotIdentity.js';
+import { PlayerCharacterGenerator } from '../../src/t13ne/games/wormhole-racers/PlayerCharacterGenerator.js';
+import { PLAYER_DEFAULT_CREW_ROSTER } from '../../src/t13ne/games/wormhole-racers/aiRosterDefaults.js';
+import { Controls } from '../../src/t13ne/core/Controls.js';
+import { GameSettingsStore } from '../../src/t13ne/core/GameSettingsStore.js';
+import { SaveGameManager } from '../../src/t13ne/core/SaveGameManager.js';
+import { SettingsMenu } from '../../src/t13ne/core/ui/components/settingsMenu.js';
+
+const BASE_TITLE_ITEMS = Object.freeze(['rookie', 'quickplay', 'simulator', 'multiplayer', 'settings']);
+const CAREER_TITLE_ITEMS = Object.freeze(['leagues', 'stories', 'save_load']);
+
+export class WormholeRacersTitleApp {
+    constructor(options = {}) {
+        this.settingsStore = new GameSettingsStore();
+        this.saveGameManager = new SaveGameManager();
+        this.yarnTellerRegistry = new YarnTellerRegistry();
+        this.controlsManager = Controls;
+        this.psychosocial = new WormholePsychosocialAdapter();
+        this.warpThreats = new WormholeWarpMonsterController();
+
+        this.viewManager = options.viewManager || null;
+        this.t13Booted = false;
+
+        this.settingsStore.applyToSystems({
+            controlsManager: this.controlsManager,
+            yarnTellerRegistry: this.yarnTellerRegistry,
+            viewManager: this.viewManager
+        });
+
+        const s = this.settingsStore.getSettings();
+        this.pilotName = s.profile?.pilotName || 'Rookie Pilot';
+        this.galaxySeed = s.galaxy?.seed || 'wormhole-galaxy';
+        this.localRoleId = options.localRoleId || 'pilot';
+        this.shaderMode = s.graphics?.shaderMode || 'cel_cartoon';
+        this.renderScale = s.graphics?.renderScale || 1.0;
+
+        this.characterGenerator = new PlayerCharacterGenerator({ galaxySeed: this.galaxySeed });
+        this.playerProfile = this.characterGenerator.createCharacterProfile({
+            callsign: this.pilotName,
+            speciesId: s.profile?.speciesId || 'SPECIES_HUMANS',
+            skinToneId: s.profile?.skinToneId || 'terran_medium',
+            homePlanetId: s.profile?.homePlanetId || null,
+            startingRoleId: this.localRoleId,
+            galaxySeed: this.galaxySeed,
+            preferReducedDual: Boolean(s.profile?.preferReducedDual)
+        });
+        this.pilotIdentity = this.playerProfile.pilotIdentity;
+        this.leagueDirectory = LeagueDirectory.fromGalaxySeed(this.galaxySeed, 4);
+        this.quickPlay = new QuickPlayController({ defaultPerspective: s.camera.perspective });
+        this.simulator = new LeagueSimulatorController();
+        this.lobby = new MultiplayerLobbyController();
+        this.rookieSession = null;
+        this.introSkipped = false;
+        this.careerUnlocked = Boolean(options.careerUnlocked);
+
+        this.settingsMenu = new SettingsMenu({
+            viewManager: {
+                settingsStore: this.settingsStore,
+                controlsManager: this.controlsManager,
+                yarnTellerRegistry: this.yarnTellerRegistry,
+                renderStyleManager: this.viewManager?.renderStyleManager || null,
+                viewportManager: this.viewManager?.viewportManager || null,
+                renderer: this.viewManager?.renderer || null,
+                applyGraphicsSettings: (gfx) => this.viewManager?.applyGraphicsSettings?.(gfx),
+                resizeRenderer: (w, h) => this.viewManager?.resizeRenderer?.(w, h)
+            },
+            showMainMenu: () => {}
+        }, { diegetic: true, showEngineRules: false });
+    }
+
+    /**
+     * Mounts the game onto the canonical T13 Engine ViewManager, SceneManager, and IntroSequence
+     * in browser sessions so T13 controls both the intro scenes and the WebGL canvas.
+     */
+    async bootT13Runtime({ skipIntro = false } = {}) {
+        if (typeof window === 'undefined' || typeof document === 'undefined') {
+            return { ok: false, reason: 'HEADLESS_ENVIRONMENT' };
+        }
+        const [{ default: T13NE }, { default: WormholeRacersAdapter }] = await Promise.all([
+            import('../../src/t13ne/T13NE.js'),
+            import('../../src/t13ne/games/wormhole-racers/WormholeRacersAdapter.js')
+        ]);
+        if (!T13NE.engineInitialized) {
+            await T13NE.initializeEngine({ mode: 'full', gameAdapter: WormholeRacersAdapter });
+        }
+        this.viewManager = T13NE.viewManager || this.viewManager;
+        if (this.viewManager) {
+            this.settingsMenu.viewManager = this.viewManager;
+            this.settingsStore.applyToSystems({
+                cameraController: this.viewManager.cameraController,
+                performanceGovernor: this.viewManager.performanceGovernor,
+                controlsManager: this.controlsManager,
+                yarnTellerRegistry: this.yarnTellerRegistry,
+                viewManager: this.viewManager
+            });
+            if (skipIntro) {
+                this.viewManager.showMainMenu?.();
+            } else {
+                this.viewManager.sceneManager?.startIntro?.().catch?.(() => {});
+            }
+        }
+        this.t13Booted = true;
+        return { ok: true, hasViewManager: Boolean(this.viewManager), introSkipped: Boolean(skipIntro) };
+    }
+
+    skipIntro() {
+        this.introSkipped = true;
+        if (typeof document !== 'undefined') {
+            const intro = document.getElementById('intro-sequence') || document.getElementById('intro-overlay');
+            if (intro) intro.style.display = 'none';
+        }
+        if (this.viewManager?.showMainMenu) {
+            this.viewManager.showMainMenu();
+        }
+        return true;
+    }
+
+    getProgressiveTitleItems() {
+        return this.careerUnlocked
+            ? [...BASE_TITLE_ITEMS, ...CAREER_TITLE_ITEMS]
+            : [...BASE_TITLE_ITEMS];
+    }
+
+    unlockCareerModules() {
+        this.careerUnlocked = true;
+        return this.getProgressiveTitleItems();
+    }
+
+    setLocalRole(roleId = 'pilot') {
+        const valid = ['pilot', 'engineer', 'navigator', 'gunner', 'marine_security'];
+        this.localRoleId = valid.includes(roleId) ? roleId : 'pilot';
+        if (this.quickPlay.activeRaceScene?.switchLocalRole) {
+            this.quickPlay.activeRaceScene.switchLocalRole(this.localRoleId);
+        }
+        return {
+            title: `Crew Station: ${this.localRoleId.replace('_', ' ')}`,
+            text: `Active Local Station set to '${this.localRoleId}'.`
+        };
+    }
+
+    setShaderMode(modeId = 'cel_cartoon') {
+        const updated = this.settingsStore.updateSettings({ graphics: { shaderMode: modeId } });
+        this.shaderMode = updated.graphics.shaderMode;
+        this.viewManager?.setShaderMode?.(this.shaderMode);
+        return {
+            title: 'Visual Shader Updated',
+            text: `Shader Preset: ${this.shaderMode} (audio-only harmonic cues active)`
+        };
+    }
+
+    setRenderScale(scale = 1.0) {
+        const updated = this.settingsStore.updateSettings({ graphics: { renderScale: Number(scale) || 1.0 } });
+        this.renderScale = updated.graphics.renderScale;
+        const size = this.viewManager?.setRenderScale?.(this.renderScale);
+        return {
+            title: 'Canvas Render Scale Updated',
+            text: `Internal Scale: ${Math.round(this.renderScale * 100)}%${size ? ` (${size.width}x${size.height})` : ''}`
+        };
+    }
+
+    setPilotName(pilotName) {
+        const clean = String(pilotName || 'Rookie Pilot').trim() || 'Rookie Pilot';
+        this.pilotName = clean;
+        this.settingsStore.setPilotProfile({ pilotName: clean });
+        this.pilotIdentity = new WormholePilotIdentity({
+            pilotName: clean,
+            preferReducedDual: Boolean(this.settingsStore.getSettings().profile?.preferReducedDual)
+        });
+        return this.getPilotBrief();
+    }
+
+    setGalaxySeed(seed = 'wormhole-galaxy', mode = null) {
+        const updated = this.settingsStore.setGalaxySeed({ mode, seed });
+        this.galaxySeed = updated.galaxy.seed;
+        this.leagueDirectory = LeagueDirectory.fromGalaxySeed(this.galaxySeed, 4);
+        return {
+            title: 'Galaxy Sector Calibrated',
+            text: `Mode: ${updated.galaxy.mode === 'canonical' ? 'Shared Canonical Galaxy' : 'Custom Seeded Galaxy'}\nSector Seed: ${this.galaxySeed}\nSystems Charted: ${this.leagueDirectory.systems.length} | Circuits: ${this.leagueDirectory.leagues.length}`
+        };
+    }
+
+    randomizeGalaxy(rng = Math.random) {
+        const updated = this.settingsStore.randomizeGalaxySeed(rng);
+        this.galaxySeed = updated.galaxy.seed;
+        this.leagueDirectory = LeagueDirectory.fromGalaxySeed(this.galaxySeed, 4);
+        return {
+            title: 'New Galaxy Charted',
+            text: `Generated Custom Seed: ${this.galaxySeed}\nSystems Charted: ${this.leagueDirectory.systems.length} | Apex Circuits Ready`
+        };
+    }
+
+    getPilotBrief() {
+        const summary = this.pilotIdentity.getDiegeticSummary();
+        const compat = this.pilotIdentity.evaluateCrewCompatibility(PLAYER_DEFAULT_CREW_ROSTER);
+        return {
+            title: `Pilot Registry: ${summary.callsign}`,
+            text: `Drive Signature: ${summary.driveSignature} | Tuning: ${summary.resonantScaleName}\nChrono-Charges: ${summary.chronoCharges} | Cockpit Crew Rapport: ${compat.overallRapport}\nCockpit Instinct: ${summary.instinctCue}`
+        };
+    }
+
+    getCharacterGeneratorOptions() {
+        return this.characterGenerator.getOptions(this.galaxySeed);
+    }
+
+    openNewGameGenerator() {
+        const opts = this.getCharacterGeneratorOptions();
+        if (typeof document !== 'undefined') {
+            const panel = document.getElementById('character-generator-panel');
+            if (panel) panel.style.display = 'block';
+        }
+        return {
+            title: 'New Game: Character Generator Ready',
+            text: `Default Species: ${opts.speciesList[0]?.label}\nAvailable Complexions: ${opts.skinTones.length} | Home Planets (${this.galaxySeed}): ${opts.homePlanets.map(p => p.name).join(', ')}`,
+            options: opts
+        };
+    }
+
+    createPlayerCharacter(spec = {}) {
+        const s = this.settingsStore.getSettings();
+        const profile = this.characterGenerator.createCharacterProfile({
+            callsign: spec.callsign ?? this.pilotName,
+            speciesId: spec.speciesId ?? s.profile?.speciesId ?? 'SPECIES_HUMANS',
+            skinToneId: spec.skinToneId ?? s.profile?.skinToneId ?? 'terran_medium',
+            homePlanetId: spec.homePlanetId ?? s.profile?.homePlanetId ?? null,
+            startingRoleId: spec.startingRoleId ?? this.localRoleId,
+            galaxySeed: this.galaxySeed,
+            preferReducedDual: Boolean(s.profile?.preferReducedDual)
+        });
+        this.playerProfile = profile;
+        this.pilotName = profile.callsign;
+        this.pilotIdentity = profile.pilotIdentity;
+        this.localRoleId = profile.startingRoleId;
+        this.settingsStore.updateSettings({
+            profile: {
+                pilotName: profile.callsign,
+                speciesId: profile.speciesId,
+                skinToneId: profile.skinToneId,
+                homePlanetId: profile.homePlanetId
+            },
+            ...(Number.isFinite(Number(spec.fovPercent)) ? { camera: { fovPercent: Number(spec.fovPercent) } } : {})
+        });
+        this.viewManager?.cameraController?.setSpeciesFovProfile?.(profile.fovProfile);
+        if (Number.isFinite(Number(spec.fovPercent))) {
+            this.viewManager?.cameraController?.setFovPercent?.(Number(spec.fovPercent));
+        }
+        return {
+            title: `Character Registered: ${profile.callsign}`,
+            text: `${profile.diegeticSummary}\nStation: ${profile.startingRoleId} | Effective FOV: ${Math.round(profile.fovProfile.defaultFov * ((spec.fovPercent ?? s.camera?.fovPercent ?? 100) / 100))} deg`,
+            profile
+        };
+    }
+
+    launchRookieTutorial() {
+        const s = this.settingsStore.getSettings();
+        this.rookieSession = new TheRookieSession({
+            pilotName: this.pilotName,
+            preferReducedDual: Boolean(s.profile?.preferReducedDual),
+            galaxySeed: this.galaxySeed,
+            yarnTellerRegistry: this.yarnTellerRegistry,
+            perspective: s.camera.perspective
+        });
+        const ch1 = this.rookieSession.completeShipBuild();
+        const brief = this.rookieSession.getPilotInstincts();
+        this.unlockCareerModules();
+        return {
+            title: `Story Mode: The Rookie (${brief.callsign})`,
+            text: `Started Chapter 1 -> ${ch1.chapter.title} [Galaxy: ${this.galaxySeed}]\nWiring Subharmonic: ${ch1.subharmonicRatio} | Drive Mode: ${ch1.engineMode} | Chrono-Charges: ${brief.chronoCharges}\nInstinct: ${brief.instinctCue}\nHails: ${this.rookieSession.comms.getWindowState().channel?.rawText}`
+        };
+    }
+
+    launchQuickPlay(options = {}) {
+        const s = this.settingsStore.getSettings();
+        const leagueSpec = options.leagueSpec || this.leagueDirectory.listByLevel(1)[0] || null;
+        const localRoleId = options.localRoleId || this.localRoleId || 'pilot';
+        const res = this.quickPlay.startRace({
+            countdownSeconds: 0,
+            leagueSpec,
+            pilotName: this.pilotName,
+            playerCrewRoster: PLAYER_DEFAULT_CREW_ROSTER,
+            psychosocialAdapter: this.psychosocial,
+            localRoleId,
+            playerProfile: options.playerProfile || this.playerProfile,
+            playerSpeciesId: options.playerSpeciesId || this.playerProfile?.speciesId || 'SPECIES_HUMANS',
+            fovPercent: options.fovPercent ?? s.camera?.fovPercent ?? 100,
+            ...options
+        });
+
+        // When running in browser with ViewManager, present the live 3D WormholeRaceScene on T13 canvas
+        if (typeof window !== 'undefined' && this.viewManager?.transitionToScene) {
+            this.viewManager.showWormholeRace?.({
+                raceMode: res.mode === 'orbital' ? 'wormhole' : res.mode,
+                topology: res.topology,
+                leagueSpec,
+                pilotName: this.pilotName,
+                localRoleId,
+                playerProfile: options.playerProfile || this.playerProfile,
+                playerSpeciesId: options.playerSpeciesId || this.playerProfile?.speciesId || 'SPECIES_HUMANS',
+                fovPercent: s.camera?.fovPercent ?? 100
+            }).catch?.(() => {});
+        }
+
+        const crewCohesion = res.snapshot?.crewSynergy?.cohesionLabel || 'Ready';
+        return {
+            title: 'Quick Play Grid Ready',
+            text: `Pilot: ${this.pilotName} (${localRoleId}) | Galaxy: ${this.galaxySeed} | Crew Chemistry: ${crewCohesion}\nMode: ${res.mode} | Topology: ${res.topology} | Perspective: ${res.snapshot.perspective}\nActive Ships: ${res.snapshot.activeShipsCount}`
+        };
+    }
+
+    launchSimulator(leagueId = 'league-galactic-f1') {
+        const league = this.leagueDirectory.getLeagueById(leagueId) || this.leagueDirectory.listByLevel(1)[0];
+        const sim = this.simulator.buildCoarseTrainingCourse(league);
+        return {
+            title: `League Simulator: ${league.name}`,
+            text: `Wireframe Course Loaded (${sim.vertexCount} vertices)\nTopology: ${sim.topology} | Primary Mode: ${sim.primaryMode}\nOmitted Race Hazards: ${sim.omittedRaceDetails.join(', ')}`
+        };
+    }
+
+    listStoryModulesSummary() {
+        const mods = this.yarnTellerRegistry.listModules();
+        return {
+            title: `Installed Story Modules (${mods.length})`,
+            text: mods.map(m => `- ${m.playerDisplayName} [${m.category}]${m.requiresExplicitOptIn ? ' (Mature Opt-In)' : ''}`).join('\n')
+        };
+    }
+
+    hostQuickLobby(matchMode = 'coop_crew') {
+        const res = this.lobby.hostLobby({ hostName: 'Host Pilot', matchMode });
+        return {
+            title: `P2P Host Active (${res.roomCode})`,
+            text: `Match Mode: ${matchMode} | Room Code: ${res.roomCode}\nShare this room code with crewmates or rival pilots to join.`
+        };
+    }
+
+    getSettingsSummary() {
+        const s = this.settingsStore.getSettings();
+        const defs = this.controlsManager.getActionDefinitions({ diegetic: true });
+        const sampleBindings = defs.slice(0, 6).map(d => `${d.label}: ${d.primaryDisplay}`).join(' | ');
+        const modViews = this.yarnTellerRegistry.getDiegeticSettingsView();
+        return {
+            title: 'Controls, Camera, Shader & Scale Settings',
+            text: `Perspective: ${s.camera.perspective} | Shader: ${s.graphics?.shaderMode || 'cel_cartoon'} | Scale: ${Math.round((s.graphics?.renderScale || 1) * 100)}% | Target FPS: ${s.performance.targetFps}\nKeybindings (${defs.length} mappable): ${sampleBindings}\nConfigurable Story Modules: ${modViews.length}`
+        };
+    }
+
+    openSettingsModal() {
+        this.settingsMenu?.show?.({ returnTo: 'main' });
+        return this.getSettingsSummary();
+    }
+
+    bindDOM() {
+        if (typeof document === 'undefined') return;
+        const out = document.getElementById('panel-output');
+        const heading = document.getElementById('panel-title');
+        const show = (res) => {
+            if (heading) heading.textContent = res.title;
+            if (out) out.textContent = res.text;
+        };
+
+        document.getElementById('skip-intro-btn')?.addEventListener('click', () => this.skipIntro());
+        const pilotInput = document.getElementById('pilot-name-input');
+        const roleSelect = document.getElementById('crew-role-select');
+        const shaderSelect = document.getElementById('shader-mode-select');
+        const scaleSelect = document.getElementById('render-scale-select');
+        const modeSelect = document.getElementById('galaxy-mode-select');
+        const seedInput = document.getElementById('galaxy-seed-input');
+        const randBtn = document.getElementById('btn-randomize-galaxy');
+
+        if (pilotInput) {
+            pilotInput.value = this.settingsStore.getSettings().profile?.pilotName || '';
+            pilotInput.addEventListener('change', (e) => show(this.setPilotName(e.target.value)));
+        }
+        if (roleSelect) {
+            roleSelect.value = this.localRoleId;
+            roleSelect.addEventListener('change', (e) => show(this.setLocalRole(e.target.value)));
+        }
+        if (shaderSelect) {
+            shaderSelect.value = this.shaderMode;
+            shaderSelect.addEventListener('change', (e) => show(this.setShaderMode(e.target.value)));
+        }
+        if (scaleSelect) {
+            scaleSelect.value = String(this.renderScale);
+            scaleSelect.addEventListener('change', (e) => show(this.setRenderScale(e.target.value)));
+        }
+        if (modeSelect && seedInput) {
+            const g = this.settingsStore.getSettings().galaxy || {};
+            modeSelect.value = g.mode || 'canonical';
+            seedInput.value = g.seed || 'wormhole-galaxy';
+            seedInput.disabled = modeSelect.value === 'canonical';
+            modeSelect.addEventListener('change', (e) => {
+                const mode = e.target.value;
+                seedInput.disabled = mode === 'canonical';
+                const nextSeed = mode === 'canonical' ? 'wormhole-galaxy' : (seedInput.value === 'wormhole-galaxy' ? `sector-${Date.now().toString(36).slice(-5)}` : seedInput.value);
+                seedInput.value = nextSeed;
+                show(this.setGalaxySeed(nextSeed, mode));
+            });
+            seedInput.addEventListener('change', (e) => {
+                modeSelect.value = e.target.value.trim() === 'wormhole-galaxy' ? 'canonical' : 'custom';
+                show(this.setGalaxySeed(e.target.value, modeSelect.value));
+            });
+        }
+        randBtn?.addEventListener('click', () => {
+            const res = this.randomizeGalaxy();
+            if (modeSelect) modeSelect.value = 'custom';
+            if (seedInput) {
+                seedInput.disabled = false;
+                seedInput.value = this.galaxySeed;
+            }
+            show(res);
+        });
+
+        document.getElementById('btn-new-game')?.addEventListener('click', () => {
+            const opened = this.openNewGameGenerator();
+            const opts = opened.options;
+            const spSel = document.getElementById('chargen-species');
+            const skSel = document.getElementById('chargen-skintone');
+            const hwSel = document.getElementById('chargen-homeworld');
+            const csInput = document.getElementById('chargen-callsign');
+            const fovInput = document.getElementById('chargen-fov-percent');
+            if (csInput) csInput.value = this.pilotName;
+            if (fovInput) fovInput.value = String(this.settingsStore.getSettings().camera?.fovPercent ?? 100);
+            if (spSel && spSel.options.length === 0) {
+                for (const sp of opts.speciesList) {
+                    const o = document.createElement('option');
+                    o.value = sp.id;
+                    o.textContent = `${sp.label} (${sp.fovProfile.defaultFov} deg FOV)`;
+                    spSel.appendChild(o);
+                }
+            }
+            if (skSel && skSel.options.length === 0) {
+                for (const sk of opts.skinTones) {
+                    const o = document.createElement('option');
+                    o.value = sk.id;
+                    o.textContent = sk.label;
+                    skSel.appendChild(o);
+                }
+            }
+            if (hwSel) {
+                hwSel.innerHTML = '';
+                for (const hw of opts.homePlanets) {
+                    const o = document.createElement('option');
+                    o.value = hw.id;
+                    o.textContent = `${hw.name} (${hw.primaryMode} | ${hw.gravityClass})`;
+                    hwSel.appendChild(o);
+                }
+            }
+            show(opened);
+        });
+        document.getElementById('btn-chargen-confirm')?.addEventListener('click', () => {
+            const callsign = document.getElementById('chargen-callsign')?.value || this.pilotName;
+            const speciesId = document.getElementById('chargen-species')?.value || 'SPECIES_HUMANS';
+            const skinToneId = document.getElementById('chargen-skintone')?.value || 'terran_medium';
+            const homePlanetId = document.getElementById('chargen-homeworld')?.value || null;
+            const fovPercent = Number(document.getElementById('chargen-fov-percent')?.value || 100);
+            const charRes = this.createPlayerCharacter({
+                callsign,
+                speciesId,
+                skinToneId,
+                homePlanetId,
+                startingRoleId: this.localRoleId,
+                fovPercent
+            });
+            show(charRes);
+        });
+
+        document.getElementById('btn-rookie')?.addEventListener('click', () => show(this.launchRookieTutorial()));
+        document.getElementById('btn-quickplay')?.addEventListener('click', () => show(this.launchQuickPlay()));
+        document.getElementById('btn-simulator')?.addEventListener('click', () => show(this.launchSimulator()));
+        document.getElementById('btn-stories')?.addEventListener('click', () => show(this.listStoryModulesSummary()));
+        document.getElementById('btn-multiplayer')?.addEventListener('click', () => show(this.hostQuickLobby('coop_crew')));
+        document.getElementById('btn-save-load')?.addEventListener('click', () => {
+            const slots = this.saveGameManager.listSlots();
+            show({
+                title: 'Chrono-Reserve Save Slots',
+                text: slots.length ? slots.map(s => `${s.slotId}: ${s.label} (Chrono remaining: ${s.chiRemaining ?? 'n/a'})`).join('\n') : 'No saved campaigns yet. Saving & loading consumes 1 Chrono-Charge.'
+            });
+        });
+        document.getElementById('btn-settings')?.addEventListener('click', () => show(this.openSettingsModal()));
+
+        // Live In-Race HUD Console & Interior Action Buttons
+        document.getElementById('btn-hud-retune-down')?.addEventListener('click', () => {
+            this.quickPlay.activeRaceScene?.playerFlight?.retuneByStep?.(-1);
+        });
+        document.getElementById('btn-hud-retune-up')?.addEventListener('click', () => {
+            this.quickPlay.activeRaceScene?.playerFlight?.retuneByStep?.(1);
+        });
+        document.getElementById('btn-hud-magboots')?.addEventListener('click', () => {
+            this.quickPlay.activeRaceScene?.handleInteriorInput?.({ toggleMagBoots: true });
+        });
+        document.getElementById('btn-hud-leaveseat')?.addEventListener('click', () => {
+            this.quickPlay.activeRaceScene?.handleInteriorInput?.({ leaveSeat: true });
+        });
+        document.getElementById('btn-hud-repair')?.addEventListener('click', () => {
+            this.quickPlay.activeRaceScene?.handleInteriorInput?.({ interact: true });
+        });
+        document.getElementById('btn-hud-return-dock')?.addEventListener('click', () => {
+            this.viewManager?.showMainMenu?.();
+        });
+    }
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const app = new WormholeRacersTitleApp();
+    app.bindDOM();
+    app.bootT13Runtime({ skipIntro: false }).catch(() => {});
+    window.__WORMHOLE_RACERS_APP__ = app;
+}

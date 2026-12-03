@@ -10,6 +10,7 @@ import { ComponentDefs } from './components/ComponentDefs.js';
 import { getComponentIncarnaCandidates } from './components/ComponentFacetHints.js';
 import T13SwayPurse from '../../modules/mechanics/T13SwayPurse.js';
 import { costDescendant, techChi, techChiForShipTechLevel } from '../sway/SwayCosting.js';
+import { createT13Pact } from '../../modules/mechanics/T13PactSocialAges.js';
 
 export const T13_CREW_ROLES = Object.freeze({
     pilot: {
@@ -342,16 +343,36 @@ export function createBasicWormholeRacer(options = {}) {
 
     const customCrew = options.crew || {};
     const crew = {
-        pilot: { role: T13_CREW_ROLES.pilot, occupantId: customCrew.pilot?.occupantId || 'player-1', isAI: Boolean(customCrew.pilot?.isAI ?? false), active: true },
-        navigator: { role: T13_CREW_ROLES.navigator, occupantId: customCrew.navigator?.occupantId || 'ai-nav', isAI: Boolean(customCrew.navigator?.isAI ?? true), active: true },
-        engineer: { role: T13_CREW_ROLES.engineer, occupantId: customCrew.engineer?.occupantId || 'ai-eng', isAI: Boolean(customCrew.engineer?.isAI ?? true), active: true },
-        gunner: { role: T13_CREW_ROLES.gunner, occupantId: customCrew.gunner?.occupantId || 'ai-gun', isAI: Boolean(customCrew.gunner?.isAI ?? true), active: options.includeTurret !== false },
-        marine_security: { role: T13_CREW_ROLES.marine_security, occupantId: customCrew.marine_security?.occupantId || 'ai-sec', isAI: Boolean(customCrew.marine_security?.isAI ?? true), active: Boolean(customCrew.marine_security?.active ?? false) }
+        pilot: { role: T13_CREW_ROLES.pilot, occupantId: customCrew.pilot?.occupantId || 'player-1', isAI: Boolean(customCrew.pilot?.isAI ?? false), characterTier: customCrew.pilot?.characterTier || 'Grunt', active: true },
+        navigator: { role: T13_CREW_ROLES.navigator, occupantId: customCrew.navigator?.occupantId || 'ai-nav', isAI: Boolean(customCrew.navigator?.isAI ?? true), characterTier: customCrew.navigator?.characterTier || ((customCrew.navigator?.isAI ?? true) ? 'Chorus' : 'Grunt'), active: true },
+        engineer: { role: T13_CREW_ROLES.engineer, occupantId: customCrew.engineer?.occupantId || 'ai-eng', isAI: Boolean(customCrew.engineer?.isAI ?? true), characterTier: customCrew.engineer?.characterTier || ((customCrew.engineer?.isAI ?? true) ? 'Chorus' : 'Grunt'), active: true },
+        gunner: { role: T13_CREW_ROLES.gunner, occupantId: customCrew.gunner?.occupantId || 'ai-gun', isAI: Boolean(customCrew.gunner?.isAI ?? true), characterTier: customCrew.gunner?.characterTier || ((customCrew.gunner?.isAI ?? true) ? 'Chorus' : 'Grunt'), active: options.includeTurret !== false },
+        marine_security: { role: T13_CREW_ROLES.marine_security, occupantId: customCrew.marine_security?.occupantId || 'ai-sec', isAI: Boolean(customCrew.marine_security?.isAI ?? true), characterTier: customCrew.marine_security?.characterTier || ((customCrew.marine_security?.isAI ?? true) ? 'Cast' : 'Grunt'), active: Boolean(customCrew.marine_security?.active ?? false) }
     };
 
+    const shipId = options.id || 'racer-sparrow-mk1';
+    const shipName = options.name || 'Sparrow Mk-I';
+    const crewPactMembers = Object.values(crew).map(slot => ({
+        id: slot.occupantId,
+        name: `${slot.role.title} (${slot.occupantId})`,
+        role: slot.role.id,
+        characterTier: slot.characterTier,
+        membershipType: slot.role.id === 'pilot' ? 'Sovereign Membership' : 'Paid Membership',
+        isAI: slot.isAI
+    }));
+    const crewPact = createT13Pact({
+        id: `pact-crew-${shipId}`,
+        name: `${shipName} Crew`,
+        pactCategory: 'crew',
+        pactType: 'Group Pact',
+        populationCount: crewPactMembers.length,
+        members: crewPactMembers,
+        seed: options.crewPactSeed || `${shipId}:crew-pact`
+    });
+
     const ship = {
-        id: options.id || 'racer-sparrow-mk1',
-        name: options.name || 'Sparrow Mk-I',
+        id: shipId,
+        name: shipName,
         descendantType: 'Vehicle',
         shipClass: 'light-wormhole-racer',
         radius: Number.isFinite(options.radius) ? options.radius : 2.2,
@@ -388,6 +409,7 @@ export function createBasicWormholeRacer(options = {}) {
             }));
         })() : []),
         crew,
+        crewPact,
         cargo: [],
         physics: {
             position: { x: 0, y: 0, z: 0 },

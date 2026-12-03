@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { CSG } from 'three-csg-ts';
-import Logger from '/src/t13ne/core/Logger.js';
-import { ShipComponent } from '/src/t13ne/core/ship/ShipComponent.js';
-import { COMPONENT_COLORS, getCompProps, mulberry32 } from '/src/t13ne/core/ship/ShipUtils.js';
-import { racingLiveryShader, industrialLiveryShader, boxyLiveryShader, organicLiveryShader, miningLiveryShader, metallicLiveryShader } from '/src/t13ne/core/ship/ShipShaders.js';
-import { GlyphGenerator } from '/src/t13ne/core/ship/GlyphGenerator.js';
+import Logger from '../Logger.js';
+import { ShipComponent } from './ShipComponent.js';
+import { COMPONENT_COLORS, getCompProps, mulberry32 } from './ShipUtils.js';
+import { racingLiveryShader, industrialLiveryShader, boxyLiveryShader, organicLiveryShader, miningLiveryShader, metallicLiveryShader } from './ShipShaders.js';
+import { GlyphGenerator } from './GlyphGenerator.js';
+import { buildLOD } from '../../procgen/lod/LODPolicy.js';
+import { createMaterialSkin } from '../../procgen/skin/MaterialSkins.js';
 import { SimplifyModifier } from 'three/examples/jsm/modifiers/SimplifyModifier.js';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -818,67 +820,15 @@ export class ShipAssembler {
             }
         }
 
-        // --- LOD GENERATION ---
-        const lod = new THREE.LOD();
-        
-        // LOD 1: Normal (Distance 100)
-        // This is the shipGroup we just built.
-        lod.addLevel(shipGroup, 100);
-
-        // LOD 0: Human Scale (Distance 0) - With Interiors Carved
-        // We clone the shipGroup and replace the hull with a carved version if interiors exist.
-        if (interior && interior.length > 0 && hullMesh && effectiveStyle.method !== 'SKELETON') {
-            const lod0Group = shipGroup.clone();
-            const lod0Hull = lod0Group.getObjectByName("procedural_hull");
-            
-            if (lod0Hull) {
-                try {
-                    // Perform extra carving for interiors on the solid CSG Hull
-                    let hullCSG = CSG.fromMesh(lod0Hull);
-                    for (const space of interior) {
-                        const spaceMesh = this.componentFactory.createProxy(space.type, space.dims);
-                        spaceMesh.position.set(...(space.pos || [0, 0, 0]));
-                        if (space.rot) spaceMesh.rotation.set(...space.rot);
-                        spaceMesh.updateMatrix();
-                        hullCSG = hullCSG.subtract(CSG.fromMesh(spaceMesh));
-                    }
-                    const carvedMesh = CSG.toMesh(hullCSG, lod0Hull.matrix);
-                    lod0Hull.geometry.dispose();
-                    lod0Hull.geometry = carvedMesh.geometry;
-                    // Re-apply attributes if lost (CSG usually preserves them but let's be safe)
-                    if (!lod0Hull.geometry.attributes.color && hullMesh.geometry.attributes.color) {
-                        lod0Hull.geometry.setAttribute('color', hullMesh.geometry.attributes.color);
-                    }
-                } catch (e) {
-                    console.warn("ShipAssembler: LOD 0 Interior carving failed", e);
-                }
-            }
-            lod.addLevel(lod0Group, 0);
-        } else {
-            lod.addLevel(shipGroup.clone(), 0);
-        }
-
-        // LOD 2: Mid Distance (Distance 300) - Simplified Mesh
-        // Merge everything into one mesh and simplify
+        // --- LOD GENERATION (routed through shared LODPolicy) ---
         await new Promise(r => setTimeout(r, 0)); // Yield
-        const mergedGeo = this._mergeShipGeometries(shipGroup);
-        if (mergedGeo) {
-            const modifier = new SimplifyModifier();
-            // Reduce by 50%
-            const count = mergedGeo.attributes.position.count;
-            const simplifiedGeo = modifier.modify(mergedGeo, Math.floor(count * 0.5));
-            
-            const lod2Mesh = new THREE.Mesh(simplifiedGeo, hullMesh ? hullMesh.material : new THREE.MeshStandardMaterial({ color: 0x888888 }));
-            lod2Mesh.name = "lod2_mesh";
-            lod.addLevel(lod2Mesh, 300);
-
-            // LOD 3: Far Distance (Distance 1000) - Heavily Simplified
-            // Reduce by 80%
-            const simplifiedGeoFar = modifier.modify(mergedGeo, Math.floor(count * 0.8));
-            const lod3Mesh = new THREE.Mesh(simplifiedGeoFar, hullMesh ? hullMesh.material : new THREE.MeshStandardMaterial({ color: 0x888888 }));
-            lod3Mesh.name = "lod3_mesh";
-            lod.addLevel(lod3Mesh, 1000);
-        }
+        const lod = this.buildShipLOD(shipGroup, {
+            interior,
+            hullMesh,
+            effectiveStyle,
+            culture: components.culture || styleConfig?.culture || null,
+            size: Math.max(8, Number(styleConfig?.lodSize) || 12)
+        });
 
         // If we added the raw group to the scene for the showcase, replace it with the LOD
         if (scene && isShowcase) {
@@ -887,6 +837,84 @@ export class ShipAssembler {
         }
 
         return lod;
+    }
+
+    /**
+     * Builds a 4-level ship THREE.LOD through shared `LODPolicy.buildLOD`.
+     * Level 0: carved interior hero, Level 1: standard hull, Level 2/3: simplified/proxy meshes.
+     */
+    buildShipLOD(shipGroup, { interior = null, hullMesh = null, effectiveStyle = {}, culture = null, size = 12 } = {}) {
+        const mergedGeo = this._mergeShipGeometries(shipGroup);
+        const modifier = new SimplifyModifier();
+        const fallbackMat = hullMesh?.material
+            || createMaterialSkin({ skinKind: 'brushed', culture, color: 0x888888, texSize: 16, seed: shipGroup.name || 'ship' });
+
+        return buildLOD((spec) => {
+            if (spec.level === 0) {
+                if (interior && interior.length > 0 && hullMesh && effectiveStyle.method !== 'SKELETON') {
+                    const lod0Group = shipGroup.clone();
+                    const lod0Hull = lod0Group.getObjectByName('procedural_hull');
+                    if (lod0Hull) {
+                        try {
+                            let hullCSG = CSG.fromMesh(lod0Hull);
+                            for (const space of interior) {
+                                const spaceMesh = this.componentFactory.createProxy(space.type, space.dims);
+                                spaceMesh.position.set(...(space.pos || [0, 0, 0]));
+                                if (space.rot) spaceMesh.rotation.set(...space.rot);
+                                spaceMesh.updateMatrix();
+                                hullCSG = hullCSG.subtract(CSG.fromMesh(spaceMesh));
+                            }
+                            const carvedMesh = CSG.toMesh(hullCSG, lod0Hull.matrix);
+                            lod0Hull.geometry.dispose();
+                            lod0Hull.geometry = carvedMesh.geometry;
+                            if (!lod0Hull.geometry.attributes.color && hullMesh.geometry.attributes.color) {
+                                lod0Hull.geometry.setAttribute('color', hullMesh.geometry.attributes.color);
+                            }
+                        } catch (e) {
+                            console.warn('ShipAssembler: LOD 0 Interior carving failed', e);
+                        }
+                    }
+                    return lod0Group;
+                }
+                return shipGroup.clone();
+            }
+
+            if (spec.level === 1) {
+                return shipGroup;
+            }
+
+            const ratio = spec.level === 2 ? 0.5 : 0.8;
+            if (mergedGeo && mergedGeo.attributes?.position?.count > 12) {
+                try {
+                    const count = mergedGeo.attributes.position.count;
+                    const removeCount = Math.max(0, Math.min(count - 6, Math.floor(count * ratio)));
+                    const simplifiedGeo = removeCount > 0 ? modifier.modify(mergedGeo, removeCount) : mergedGeo.clone();
+                    const lodMesh = new THREE.Mesh(simplifiedGeo, fallbackMat);
+                    lodMesh.name = `lod${spec.level}_mesh`;
+                    return lodMesh;
+                } catch {
+                    // Fall through to low-poly bounding proxy
+                }
+            }
+
+            const box = new THREE.Box3().setFromObject(shipGroup);
+            const dims = new THREE.Vector3();
+            box.getSize(dims);
+            const proxyGeo = new THREE.BoxGeometry(
+                Math.max(0.5, dims.x || 2),
+                Math.max(0.5, dims.y || 1),
+                Math.max(0.5, dims.z || 4)
+            );
+            const proxyMat = createMaterialSkin({
+                skinKind: 'brushed',
+                culture,
+                texSize: spec.texSize,
+                seed: `${shipGroup.name || 'ship'}-lod${spec.level}`
+            });
+            const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+            proxy.name = `lod${spec.level}_proxy`;
+            return proxy;
+        }, { size, levels: 4, name: shipGroup.name || 'ship' });
     }
 
     _mergeShipGeometries(group) {

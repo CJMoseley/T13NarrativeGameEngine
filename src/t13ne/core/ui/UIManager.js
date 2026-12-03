@@ -83,17 +83,26 @@ export class UIManager {
         if (this.pauseMenu && this.pauseMenu.element) {
             this.viewManager.assignLayer(this.pauseMenu.element, 'MENUS');
         }
-        if (this.pauseMenu) this.pauseMenu.show();
+        if (this.pauseMenu) {
+            this.pauseMenu.show();
+            this.activeMenu = this.pauseMenu;
+        }
     }
 
     hidePauseMenu() {
         if (this.pauseMenu) this.pauseMenu.hide();
+        if (this.activeMenu === this.pauseMenu) {
+            this.activeMenu = null;
+        }
     }
 
-    showSettingsMenu() {
+    showSettingsMenu(options = {}) {
         this.hideAll();
+        if (this.settingsMenu?.element) {
+            this.viewManager.assignLayer(this.settingsMenu.element, 'MENUS');
+        }
         if (this.settingsMenu) {
-            this.settingsMenu.show();
+            this.settingsMenu.show(options);
             this.activeMenu = this.settingsMenu;
         }
     }
@@ -103,7 +112,7 @@ export class UIManager {
             this.viewManager.uiMessage.showMessage({
                 title: 'Controls',
                 template: 'simple_text',
-                data: { message: 'WASD to Move\nMouse to Look\nESC to Pause/Menu' }
+                data: { message: 'WASD / Thrust to Move\nMouse to Look / Steer\nV: Toggle 1st / 3rd Person View\nC: Open Comms Window\nESC: Pause / Save / Settings Menu' }
             });
         } else {
             Logger.warn("UIManager: Cannot show controls, uiMessage system missing.");

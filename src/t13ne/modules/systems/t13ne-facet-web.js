@@ -6,7 +6,36 @@
 class FacetWeb {
     constructor(data = {}) {
         this.Stats = [];
+        this.monsterFacets = new Set();
         Object.assign(this, data);
+        if (Array.isArray(data.monsterFacets)) {
+            this.monsterFacets = new Set(data.monsterFacets);
+        } else if (!(this.monsterFacets instanceof Set)) {
+            this.monsterFacets = new Set();
+        }
+    }
+
+    setMonsterFacet(facetIdentifier, enabled = true) {
+        const idx = typeof facetIdentifier === 'number'
+            ? facetIdentifier
+            : FacetWeb.getFacetIndex(facetIdentifier);
+        const name = idx >= 0 ? FacetWeb.getFacetName(idx) : String(facetIdentifier || '').trim();
+        if (!name) return false;
+        if (enabled) this.monsterFacets.add(name);
+        else this.monsterFacets.delete(name);
+        return true;
+    }
+
+    getMonsterFacets() {
+        return Array.from(this.monsterFacets);
+    }
+
+    isMonsterFacet(facetIdentifier) {
+        const idx = typeof facetIdentifier === 'number'
+            ? facetIdentifier
+            : FacetWeb.getFacetIndex(facetIdentifier);
+        const name = idx >= 0 ? FacetWeb.getFacetName(idx) : String(facetIdentifier || '').trim();
+        return this.monsterFacets.has(name);
     }
 
     static getPairs(customPairs = null) {

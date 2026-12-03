@@ -53,7 +53,7 @@ export class WormholeFlightController {
         this.jumpCancelBoostCount = 0;
         this.shieldJumpCount = 0;
 
-        // Vortex containment state
+        // Vortex containment, Scoop (Q), Dark Energy Core shear & Wake Coupling state
         this.harmonyScore = 1.0;
         this.inHarmony = true;
         this.ejected = false;
@@ -61,6 +61,19 @@ export class WormholeFlightController {
         this.cumulativeRollRadians = 0;
         this.maxStepWallContacts = 0;
         this.effectiveFriction = 0.25;
+        this.scoopActive = Boolean(options.scoopActive);
+        this.fuelLevel = Number.isFinite(options.fuelLevel) ? options.fuelLevel : 100;
+        this.reactionMass = Number.isFinite(options.reactionMass) ? options.reactionMass : 100;
+        this.scoopHarvestTotal = 0;
+        this.coreShearExposure = 0;
+        this.inDarkEnergyCore = false;
+        this.wakeCoupling = {
+            rank: 0,
+            isLeadShip: true,
+            wakeTurbulenceMultiplier: 1.0,
+            wakeSmoothingBonus: 0,
+            backToFrontRipple: 0
+        };
 
         // Register ship inside wormhole so standing waves & radius respond
         this.shipId = shipBlueprint.id || 'player-racer';
@@ -106,9 +119,18 @@ export class WormholeFlightController {
         if (controls.retuneDelta) {
             this.retuneByStep(Math.sign(controls.retuneDelta));
         }
+        if (controls.toggleScoop) {
+            this.scoopActive = !this.scoopActive;
+        } else if (controls.scoopActive !== undefined) {
+            this.scoopActive = Boolean(controls.scoopActive);
+        }
 
-        // 1. Evaluate segment harmony & wiring subharmonics at current wormhole position
+        // 1. Evaluate segment harmony, wake coupling & wiring subharmonics at current position
         const segState = this.env.getStateAt(this.u);
+        this.wakeCoupling = typeof this.env.computeWakeCouplingForShip === 'function'
+            ? this.env.computeWakeCouplingForShip(this.shipId)
+            : this.wakeCoupling;
+        const effectiveInstability = (segState.instability || 0) * (this.wakeCoupling?.wakeTurbulenceMultiplier ?? 1.0);
         const wiringRatio = this.ship.wiringSubharmonicFactor || 1.0;
         const wiringDetune = Math.abs(wiringRatio - 1.0) * 0.45;
         const lane = segState.lanes?.find(l => l.id === controls.laneId) || segState.lanes?.[0] || { surface: 'solid', speedFactor: 1.0, shieldHold: true };
@@ -116,7 +138,7 @@ export class WormholeFlightController {
         this.harmonyScore = clamp01(
             (segState.consonance * 0.72) +
             (lane.shieldHold ? 0.28 : -0.45) -
-            (segState.instability * 0.25) -
+            (effectiveInstability * 0.25) -
             wiringDetune
         );
         this.inHarmony = this.harmonyScore >= this.harmonyThreshold && lane.shieldHold !== false;
@@ -152,12 +174,40 @@ export class WormholeFlightController {
             this.jumpCancelTimer = Math.max(0, this.jumpCancelTimer - stepDt);
         }
 
-        // 3. Forward thrust, speed damping & Mode-lane speed multiplier
+        // 3. Forward thrust, Molecular Scoop (Q), Dark Energy Core surge & Mode-lane speed multiplier
+        const coreState = typeof this.env.getDarkEnergyCoreState === 'function'
+            ? this.env.getDarkEnergyCoreState(this.u, this.radialOffset)
+            : { inCore: false, corePenetration: 0, speedBoostMultiplier: 1.0, shearRate: 0 };
+        this.inDarkEnergyCore = Boolean(coreState.inCore);
+        if (this.inDarkEnergyCore) {
+            this.coreShearExposure = clamp01(this.coreShearExposure + coreState.shearRate * stepDt);
+            if (this.coreShearExposure >= 1.0) {
+                this.ejected = true;
+                this.ejectionReason = 'dark-energy-core-vaporization';
+            }
+        } else {
+            this.coreShearExposure = clamp01(this.coreShearExposure - 0.25 * stepDt);
+        }
+
         const thrust = Math.max(-1, Math.min(1, Number(controls.thrust ?? 0.6)));
+        if (this.scoopActive) {
+            const harvestRate = (14 + (this.inDarkEnergyCore ? 12 : 0)) * (0.5 + 0.5 * this.harmonyScore);
+            const harvested = harvestRate * stepDt;
+            this.fuelLevel = Math.min(100, this.fuelLevel + harvested);
+            this.reactionMass = Math.min(100, this.reactionMass + harvested * 0.9);
+            this.scoopHarvestTotal = Number((this.scoopHarvestTotal + harvested).toFixed(3));
+        } else {
+            const burnRate = (0.5 + Math.max(0, thrust) * 0.7) * stepDt;
+            this.reactionMass = Math.max(0, this.reactionMass - burnRate);
+            this.fuelLevel = Math.max(0, this.fuelLevel - burnRate * 0.6);
+        }
+
+        const scoopDragFactor = this.scoopActive ? 0.86 : 1.0;
+        const fuelThrottle = this.reactionMass > 1 ? 1.0 : 0.45;
         const harmonyAccelBonus = this.inHarmony ? 45 * this.harmonyScore : -30;
-        const maxCruise = 420 * (lane.speedFactor || 1.0) * (this.inHarmony ? (0.85 + 0.35 * this.harmonyScore) : 0.7);
-        this.forwardSpeed += (thrust * 180 + harmonyAccelBonus) * stepDt;
-        this.forwardSpeed *= Math.max(0.7, 1 - (this.effectiveFriction * 0.25) * stepDt);
+        const maxCruise = 420 * (lane.speedFactor || 1.0) * scoopDragFactor * coreState.speedBoostMultiplier * (this.inHarmony ? (0.85 + 0.35 * this.harmonyScore) : 0.7);
+        this.forwardSpeed += (thrust * 180 * fuelThrottle + harmonyAccelBonus) * stepDt;
+        this.forwardSpeed *= Math.max(0.7, 1 - (this.effectiveFriction * 0.25 + (this.scoopActive ? 0.14 : 0)) * stepDt);
         this.forwardSpeed = Math.max(30, Math.min(maxCruise, this.forwardSpeed));
 
         // 4. Circumferential wall rolling (unbounded 360-deg+ around vortex interior)
@@ -254,7 +304,14 @@ export class WormholeFlightController {
             shieldJumpCount: this.shieldJumpCount,
             jumpCancelBoostCount: this.jumpCancelBoostCount,
             cumulativeRollDegrees: Number(((this.cumulativeRollRadians * 180) / Math.PI).toFixed(1)),
-            effectiveFriction: this.effectiveFriction
+            effectiveFriction: this.effectiveFriction,
+            scoopActive: this.scoopActive,
+            fuelLevel: Number(this.fuelLevel.toFixed(2)),
+            reactionMass: Number(this.reactionMass.toFixed(2)),
+            scoopHarvestTotal: this.scoopHarvestTotal,
+            inDarkEnergyCore: this.inDarkEnergyCore,
+            coreShearExposure: Number(this.coreShearExposure.toFixed(3)),
+            wakeCoupling: { ...this.wakeCoupling }
         };
     }
 }

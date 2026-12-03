@@ -1,9 +1,17 @@
-import { LoreData } from '/src/t13ne/procgen/lore/LoreData.js';
-import ProcGen from '/src/t13ne/procgen/ProcGen.js';
-import Logger from '/src/t13ne/core/Logger.js';
-import { ResourceFactory } from '/src/t13ne/procgen/lore/factories/ResourceFactory.js';
-import { PlanetGenerator } from '/src/t13ne/procgen/system/PlanetGenerator.js';
-import CodexLoader from '/src/t13ne/modules/codex/CodexLoader.js';
+import { LoreData } from '../lore/LoreData.js';
+import ProcGen from '../ProcGen.js';
+import Logger from '../../core/Logger.js';
+import { ResourceFactory } from '../lore/factories/ResourceFactory.js';
+import { PlanetGenerator } from './PlanetGenerator.js';
+import CodexLoader from '../../modules/codex/CodexLoader.js';
+import { createT13Pact, drawSocialAge } from '../../modules/mechanics/T13PactSocialAges.js';
+import {
+    createHistoricalPlot,
+    attachSubPlot,
+    deriveLocalSeed,
+    resolvePlanetPlotRank,
+    generateLocationStory
+} from '../../modules/narrative/T13HistoricalPlots.js';
 
 export class PlanetarySystemGenerator {
     constructor(pluginManager, nameGenerator, speciesGenerator) {
@@ -24,7 +32,14 @@ export class PlanetarySystemGenerator {
         }
 
         const systemId = systemData.coords || `${Math.round(systemData.star?.x)},${Math.round(systemData.star?.y)},${Math.round(systemData.star?.z)}`;
-        const cachedPlanets = await CodexLoader.getCache('planets', systemId);
+        let cachedPlanets = null;
+        if (typeof indexedDB !== 'undefined') {
+            try {
+                cachedPlanets = await CodexLoader.getCache('planets', systemId);
+            } catch {
+                cachedPlanets = null;
+            }
+        }
         if (cachedPlanets) {
             Logger.message(`${funcName}: Returning cached planets for ${systemId}`);
             return cachedPlanets;
@@ -377,8 +392,157 @@ export class PlanetarySystemGenerator {
             Logger.warn(`${funcName}: No homeworld was designated in planetary loop. Forced fallback to planet ${fallbackIndex}.`);
         }
 
+        // 4. Propagate causal Galactic -> System history onto planets
+        const sysHistory = systemData.systemHistory || null;
+        const parentSystemPlot = systemData.historyPlot || sysHistory?.systemPlot || null;
+        const sysCorp = systemData.corporatePresence || sysHistory?.corporations?.[0] || null;
+        const sysWarScars = systemData.warScars || sysHistory?.warScars || { count: 0, salvageBonusMultiplier: 1, securityLevel: 'Frontier' };
+        const sysRelicSites = systemData.relicSites || sysHistory?.relicSites || { count: 0, techBoostChi: 0, artifacts: [] };
+
+        planets.forEach((planet, idx) => {
+            const habitable = planet.biosphere && !['None', 'Extinct'].includes(planet.biosphere);
+            const hasCorpOutpost = Boolean(sysCorp && (planet.isHomeworld || idx === 0 || habitable));
+            planet.culture = systemData.culture || null;
+            planet.warScars = sysWarScars;
+            planet.relicSites = (planet.isHomeworld || idx === planets.length - 1) ? sysRelicSites : { count: 0, techBoostChi: 0, artifacts: [] };
+            planet.corporateOutpost = hasCorpOutpost ? {
+                corporationId: sysCorp.id,
+                name: sysCorp.name,
+                preferredMode: sysCorp.preferredMode,
+                tuningHz: sysCorp.tuningHz
+            } : null;
+            planet.hasSpacePort = Boolean(planet.isHomeworld || hasCorpOutpost || habitable);
+            planet.systemHistorySummary = sysHistory ? {
+                era: sysHistory.era,
+                securityLevel: sysWarScars.securityLevel,
+                musicalMode: sysHistory.musicalKey?.mode,
+                leagueCount: (sysHistory.leagues || []).length
+            } : null;
+
+            const isRelicOrBarren = planet.society === 'None (Relic Site)' || (!habitable && !planet.isHomeworld && !planet.hasSpacePort);
+            const planetSocialAge = drawSocialAge({
+                seed: `${systemData.localSeed || systemId}:${planet.name}:${idx}:social-age`
+            });
+            planet.socialAge = planetSocialAge;
+            planet.localSeed = deriveLocalSeed(systemData.localSeed || systemId, {
+                scope: 'planet',
+                index: idx,
+                name: planet.name,
+                type: planet.type,
+                biosphere: planet.biosphere,
+                socialAge: planetSocialAge.cardKey
+            });
+
+            const locationKind = planet.isHomeworld
+                ? 'homeworld'
+                : planet.type.includes('Giant')
+                    ? 'gas_giant'
+                    : (planet.relicSites?.count > 0 && isRelicOrBarren)
+                        ? 'relic_world'
+                        : habitable
+                            ? 'habitable'
+                            : 'barren_world';
+
+            const locationStory = generateLocationStory({
+                id: `${systemId}-planet-${idx}`,
+                name: planet.name,
+                kind: locationKind,
+                localSeed: planet.localSeed,
+                originHint: `${planet.name} is a ${planet.type}${planet.atmosphere ? ` (${planet.atmosphere} atmosphere)` : ''}.`
+            }, {
+                seed: planet.localSeed,
+                mythicTraces: systemData.mythicTraces || [],
+                parentPlot: parentSystemPlot
+            });
+            planet.locationStory = locationStory;
+
+            const planetRank = resolvePlanetPlotRank({
+                isHomeworld: Boolean(planet.isHomeworld),
+                habitable: Boolean(habitable),
+                hasSpacePort: Boolean(planet.hasSpacePort),
+                hasCorpOutpost: Boolean(planet.corporateOutpost),
+                warCount: planet.warScars?.count || 0,
+                relicCount: planet.relicSites?.count || 0
+            });
+
+            if (!isRelicOrBarren) {
+                const popCount = planet.isHomeworld
+                    ? 2500000000
+                    : habitable
+                        ? 45000000
+                        : 180000;
+                const pactType = planet.isHomeworld
+                    ? 'Nation Pact'
+                    : planet.hasSpacePort
+                        ? 'Society Pact'
+                        : 'Club Pact';
+                const planetPact = createT13Pact({
+                    id: `pact-planet-${systemId}-${idx}`,
+                    name: `${planet.name} ${planet.society || 'Settlement'}`,
+                    pactCategory: 'society',
+                    pactType,
+                    populationCount: popCount,
+                    socialAge: planetSocialAge,
+                    seed: planet.localSeed
+                });
+                planet.societyPact = planetPact;
+                planet.populationDemographics = planetPact.demographics;
+                planet.storyPlot = createHistoricalPlot({
+                    id: `plot-planet-${systemId}-${idx}`,
+                    name: `${planet.name} Local Chronicle`,
+                    description: `${locationStory.origin.summary} ${planet.story}`,
+                    rank: planetRank,
+                    scope: 'World',
+                    socialAge: planetSocialAge,
+                    seed: planet.localSeed,
+                    parentSeed: systemData.localSeed || systemId,
+                    tags: ['CURRENT_ACTIVE', planet.isHomeworld ? 'HOMEWORLD_PLOT' : 'PLANET_STORY'],
+                    events: locationStory.historicalEvents.map(e => e.title),
+                    pacts: [planetPact],
+                    embodiments: {
+                        Dominant: planet.corporateOutpost ? planet.corporateOutpost.name : (systemData.society || 'Sector Authorities'),
+                        Pressed: planetPact,
+                        Below: `${planetPact.name} (Extras & Grunts)`
+                    }
+                });
+                if (parentSystemPlot) {
+                    attachSubPlot(parentSystemPlot, planet.storyPlot);
+                }
+                planet.story = `${locationStory.origin.summary} ${planet.story} Active Yarn Social Age: ${planetSocialAge.title} (${planetSocialAge.cardKey}). ${planetPact.demographics.summary}`;
+            } else {
+                planet.societyPact = null;
+                planet.populationDemographics = null;
+                planet.storyPlot = createHistoricalPlot({
+                    id: `plot-planet-${systemId}-${idx}`,
+                    name: `${planet.name} Origin Chronicle`,
+                    description: locationStory.origin.summary,
+                    rank: planetRank,
+                    scope: 'World',
+                    socialAge: planetSocialAge,
+                    seed: planet.localSeed,
+                    parentSeed: systemData.localSeed || systemId,
+                    tags: ['HISTORICAL', 'UNINHABITED_ORIGIN'],
+                    events: locationStory.historicalEvents.map(e => e.title),
+                    embodiments: {
+                        Dominant: planet.type,
+                        Shadows: planet.relicSites?.artifacts?.map(a => a.name) || []
+                    }
+                });
+                if (parentSystemPlot) {
+                    attachSubPlot(parentSystemPlot, planet.storyPlot);
+                }
+                planet.story = `${locationStory.origin.summary} ${planet.story}`;
+            }
+        });
+
         Logger.end(funcName, `Generated ${planets.length} planets.`);
-        await CodexLoader.storeCache('planets', systemId, planets);
+        if (typeof indexedDB !== 'undefined') {
+            try {
+                await CodexLoader.storeCache('planets', systemId, planets);
+            } catch {
+                // Ignore cache errors
+            }
+        }
         return planets;
     }
 
@@ -684,6 +848,15 @@ export class PlanetarySystemGenerator {
         // Determine if this is a colony world (Human or similar) or an Alien world
         const species = systemData?.speciesKey || 'Unknown';
         const isHuman = species === 'SPECIES_HUMANS' || species === 'Humans';
+
+        if (!this.nameGenerator) {
+            const numerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+            const idx = Math.floor(Math.abs(n1 + n2) * numerals.length) % numerals.length;
+            const base = systemData?.name || 'Sector';
+            name = `${base} ${numerals[idx]}-${Math.floor(n2 * 90 + 10)}`;
+            Logger.end(funcName, name);
+            return name;
+        }
 
         if (isHuman) {
             // Colony Naming Logic

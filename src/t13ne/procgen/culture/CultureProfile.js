@@ -12,8 +12,9 @@
 import ProcGen from '../ProcGen.js';
 import { FORMATION_PALETTES } from '../avatar/AvatarAtlas.js';
 import { materialForFormation, NEUTRAL_BOON } from '../avatar/AvatarFacetBody.js';
-import { canonicalTechniqueName, resolveSettingTechniques, techniqueChi } from '../sway/SwayCosting.js';
+import { techniqueChi } from '../sway/SwayCosting.js';
 import { MATERIALS, availableMaterials, deriveWorldSupply } from './MaterialCatalog.js';
+import { resolveCultureTechniqueAnnexes } from './TechniqueAnnexes.js';
 
 export const DESIGN_AXES = Object.freeze([
     'angularity', 'ornamentation', 'symmetry', 'massiveness', 'verticality', 'austerity', 'martial', 'sacred', 'organic'
@@ -81,6 +82,12 @@ export const facetWeight = (boon) => clamp((Number(boon) - NEUTRAL_BOON) / NEUTR
  * @param {string[]} [spec.techniques] Extra Sway Table techniques (technology or magic names) beyond the Era/Genre defaults
  * @param {string[]} [spec.without] Era/Genre default techniques this culture lacks
  * @param {object} [spec.techniqueChi] Technique -> Chi this culture pays where it is commonplace
+ * @param {Array} [spec.techniqueAnnexes] Structured Annexes holding technique Proficiencies
+ * @param {object} [spec.species] Optional T13SpeciesDescendant (and its socialDescendant / naturalAnnexes)
+ * @param {object} [spec.socialDescendant] Optional Pact Descendant supplying techniques as Annexes
+ * @param {Array} [spec.pacts] Optional Pacts supplying techniques as Annexes
+ * @param {object} [spec.character] Optional Character supplying techniques as Annexes
+ * @param {Array} [spec.descendants] Optional Descendants supplying techniques as Annexes
  * @param {object} [spec.potency] Facet -> 'Banal'|'Intrepid'|'Bold'|'Monstrous'|'Twisted' (default Intrepid)
  * @param {string[]} [spec.extraSupply] Trade goods that widen the supply beyond the home world
  */
@@ -89,12 +96,12 @@ export function createCultureProfile(spec = {}) {
     const seed = String(spec.seed ?? name);
     const facets = normalizeFacetBoons(spec.facets);
     const formation = spec.formation || 'Nature';
-    const named = (list, label) => (list || []).map(n => canonicalTechniqueName(n) ?? (() => { throw new Error(`CultureProfile: unknown ${label} '${n}'`); })());
-    const without = new Set(named(spec.without, 'technique'));
-    const techniques = [...new Set([...resolveSettingTechniques({ eras: spec.eras, genres: spec.genres }), ...named(spec.techniques, 'technique')])].filter(n => !without.has(n));
-    // Chi the culture actually pays for a technique: the Sway Table cost unless commonplace there (author override).
-    const techniqueChiPaid = {};
-    for (const name of techniques) techniqueChiPaid[name] = spec.techniqueChi?.[name] ?? techniqueChi(name);
+    const {
+        techniques,
+        techniqueChi: techniqueChiPaid,
+        techniqueAnnexes
+    } = resolveCultureTechniqueAnnexes(spec);
+
     const potency = {};
     for (const facet of FACET_NAMES) potency[facet] = POTENCY_TIERS.includes(spec.potency?.[facet]) ? spec.potency[facet] : 'Intrepid';
     const supply = deriveWorldSupply({ ...(spec.world || {}), extraSupply: [...(spec.world?.extraSupply || []), ...(spec.extraSupply || [])] });
@@ -137,6 +144,7 @@ export function createCultureProfile(spec = {}) {
         genres: [...(spec.genres || [])],
         techniques,
         techniqueChi: techniqueChiPaid,
+        techniqueAnnexes,
         potency,
         supply: [...supply].sort(),
         materials,

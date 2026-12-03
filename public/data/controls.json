@@ -27,63 +27,179 @@
         },
         "flight_air": {
             "THRUST": {
+                "actionId": "MOVE_FORWARD",
                 "key": "w",
                 "label": "Forward Thrust",
-                "alt_key": "mouse2"
+                "alt_key": "arrowup",
+                "gamepad": "gamepad_axis_1_neg"
+            },
+            "BRAKE": {
+                "actionId": "BRAKE_BACKWARD",
+                "key": "s",
+                "label": "Brake / Reverse",
+                "alt_key": "arrowdown",
+                "gamepad": "gamepad_axis_1_pos"
             },
             "STEER_LEFT": {
+                "actionId": "STEER_LEFT",
                 "key": "a",
-                "label": "Strafe Left"
+                "label": "Strafe Left",
+                "alt_key": "arrowleft",
+                "gamepad": "gamepad_axis_0_neg"
             },
             "STEER_RIGHT": {
+                "actionId": "STEER_RIGHT",
                 "key": "d",
-                "label": "Strafe Right"
+                "label": "Strafe Right",
+                "alt_key": "arrowright",
+                "gamepad": "gamepad_axis_0_pos"
             },
             "BOOST": {
+                "actionId": "SLIDE_JUMP",
                 "key": " ",
-                "label": "Jump / Boost",
-                "display": "<SPACE>"
+                "label": "Jump Up / Boost",
+                "display": "<SPACE>",
+                "gamepad": "gamepad_button_0"
+            },
+            "OVERDRIVE": {
+                "actionId": "SPRINT_BOOST",
+                "key": "shift",
+                "label": "Overdrive Surge",
+                "gamepad": "gamepad_button_1"
             }
         },
         "rolling_mode": {
             "ACCEL_ROLL": {
+                "actionId": "MOVE_FORWARD",
                 "key": "w",
-                "label": "Roll Accel (Shield Torque)"
+                "label": "Roll Accel (Shield Torque)",
+                "alt_key": "arrowup",
+                "gamepad": "gamepad_axis_1_neg"
+            },
+            "BRAKE": {
+                "actionId": "BRAKE_BACKWARD",
+                "key": "s",
+                "label": "Slow Down / Stabilize",
+                "alt_key": "arrowdown",
+                "gamepad": "gamepad_axis_1_pos"
             },
             "STEER_LEFT": {
+                "actionId": "STEER_LEFT",
                 "key": "a",
-                "label": "Roll Left"
+                "label": "Roll Left",
+                "alt_key": "arrowleft",
+                "gamepad": "gamepad_axis_0_neg"
             },
             "STEER_RIGHT": {
+                "actionId": "STEER_RIGHT",
                 "key": "d",
-                "label": "Roll Right"
+                "label": "Roll Right",
+                "alt_key": "arrowright",
+                "gamepad": "gamepad_axis_0_pos"
             },
             "SLIDE": {
+                "actionId": "SLIDE_JUMP",
                 "key": " ",
-                "label": "Flatten Shield (Slide)",
-                "display": "<SPACE>"
+                "label": "Flatten Shield (Hold to Slide)",
+                "display": "<SPACE>",
+                "gamepad": "gamepad_button_0"
+            },
+            "RETUNE_UP": {
+                "actionId": "RETUNE_UP",
+                "key": "]",
+                "label": "Retune Harmonic Up",
+                "alt_key": "="
+            },
+            "RETUNE_DOWN": {
+                "actionId": "RETUNE_DOWN",
+                "key": "[",
+                "label": "Retune Harmonic Down",
+                "alt_key": "-"
             }
         },
         "sliding_mode": {
             "STEER_LEFT": {
+                "actionId": "STEER_LEFT",
                 "key": "a",
-                "label": "Inertial Slide Left"
+                "label": "Inertial Slide Left",
+                "alt_key": "arrowleft"
             },
             "STEER_RIGHT": {
+                "actionId": "STEER_RIGHT",
                 "key": "d",
-                "label": "Inertial Slide Right"
+                "label": "Inertial Slide Right",
+                "alt_key": "arrowright"
             },
             "JUMP": {
+                "actionId": "SLIDE_JUMP",
                 "key": " ",
-                "label": "Release to Jump Inward",
-                "display": "<SPACE_REL>"
+                "label": "Release to Jump Up (Away from Wall)",
+                "display": "<SPACE_REL>",
+                "gamepad": "gamepad_button_0"
+            }
+        },
+        "combat": {
+            "FIRE_WEAPON": {
+                "actionId": "FIRE_WEAPON",
+                "key": "mouse0",
+                "alt_key": "x",
+                "gamepad": "gamepad_button_7",
+                "label": "Fire Primary Weapon"
+            },
+            "SHIELD_TUNE_CYCLE": {
+                "actionId": "SHIELD_TUNE_CYCLE",
+                "key": "t",
+                "gamepad": "gamepad_button_6",
+                "label": "Cycle Shield Tuning"
+            },
+            "POUND_SHIELD": {
+                "actionId": "POUND_SHIELD",
+                "key": "g",
+                "label": "Pounding Shield Slam"
+            },
+            "VORTEX_HACK": {
+                "actionId": "VORTEX_HACK",
+                "key": "h",
+                "label": "Vortex Disruptor Hack"
+            },
+            "MICRO_CHRONO_ANCHOR": {
+                "actionId": "MICRO_CHRONO_ANCHOR",
+                "key": "z",
+                "label": "Micro-Chrono Slip Anchor"
+            }
+        },
+        "camera": {
+            "TOGGLE_PERSPECTIVE": {
+                "actionId": "TOGGLE_PERSPECTIVE",
+                "key": "v",
+                "gamepad": "gamepad_button_3",
+                "label": "Toggle 1st / 3rd Person"
+            }
+        },
+        "comms": {
+            "TOGGLE_COMMS": {
+                "actionId": "TOGGLE_COMMS",
+                "key": "c",
+                "label": "Toggle Comms Window"
+            },
+            "VOIP_PTT": {
+                "actionId": "VOIP_PTT",
+                "key": "p",
+                "label": "VOIP Push-to-Talk"
             }
         },
         "system_actions": {
+            "PAUSE_MENU": {
+                "actionId": "PAUSE_MENU",
+                "key": "escape",
+                "gamepad": "gamepad_button_9",
+                "label": "Pause / Settings"
+            },
             "DEBUG_TOGGLE": {
-               "key": "@",
-               "alt_key": "£",
-               "label": "Toggle Debug Overlays"
+                "actionId": "DEBUG_TOGGLE",
+                "key": "`",
+                "alt_key": "f3",
+                "label": "Toggle Debug Overlays"
             }
         }
     },

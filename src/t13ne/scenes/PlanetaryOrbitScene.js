@@ -966,6 +966,24 @@ export class PlanetaryOrbitScene extends Scene {
         return { x, y };
     }
 
+    getDockableStations() {
+        const fromPlanet = Array.isArray(this.planetData?.stations) ? this.planetData.stations : [];
+        const fromSystem = Array.isArray(this.systemData?.stations) ? this.systemData.stations : [];
+        return fromPlanet.length > 0 ? fromPlanet : fromSystem;
+    }
+
+    async dockAtStation(stationId = null) {
+        const stations = this.getDockableStations();
+        const target = stationId
+            ? stations.find(s => s.id === stationId || s.name === stationId)
+            : stations[0];
+        if (!target) return { ok: false, error: 'NO_DOCKABLE_STATION' };
+        if (this.viewManager?.showShipyard && target.hasShipyard) {
+            await this.viewManager.showShipyard({ station: target, system: this.systemData, planet: this.planetData });
+        }
+        return { ok: true, station: target };
+    }
+
     onUnload() {
         super.onUnload();
         this.infoPanels.forEach(p => {

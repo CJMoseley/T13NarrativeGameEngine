@@ -25,12 +25,13 @@ export default class T13Name {
     }
 
     // Perform Gematria Calculations automatically and embed the data.
+    const rawInitial = String(this.full).trim().slice(0, 1);
     const normalizedFull = tidyName(this.full);
     this.geometryData = {
       full: calculateValue(this.full),
       soul: calculateValue(normalizedFull.replace(/[bcdfghjklmnpqrstvwxz]+/g, '')),
       facade: calculateValue(normalizedFull.replace(/[aeiouy]+/g, '')),
-      nascent: calculateValue(normalizedFull.slice(0, 1)),
+      nascent: calculateValue(rawInitial || normalizedFull.slice(0, 1)),
       geometryNumber: calculateValue(this.common)
     };
   }

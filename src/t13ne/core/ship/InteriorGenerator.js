@@ -13,8 +13,14 @@ export const generateInteriors = (components) => {
     }
     if (!habitable.length) return interior;
 
+    // Normalize pos/dims on procedural components before sorting
+    habitable.forEach((c, idx) => {
+        if (!Array.isArray(c.pos)) c.pos = [0, 0, -idx * 2.5];
+        if (!c.dims) c.dims = { width: 2.5, height: 2.0, depth: 2.5 };
+    });
+
     // Sort by Z to create a spine-like connection sequence
-    habitable.sort((a, b) => b.pos[2] - a.pos[2]);
+    habitable.sort((a, b) => (b.pos?.[2] || 0) - (a.pos?.[2] || 0));
 
     // Create corridors connecting sorted components
     for (let i = 0; i < habitable.length - 1; i++) {

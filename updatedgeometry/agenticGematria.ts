@@ -246,7 +246,7 @@ export class AgenticGematria {
       let offset = tidied.indexOf(letter);
       while (offset >= 0) {
         total += value;
-        offset = tidied.indexOf(letter, offset + 1);
+        offset = tidied.indexOf(letter, offset + letter.length);
       }
     }
     return this.crunchNumbers(total);
@@ -306,12 +306,15 @@ export class AgenticGematria {
     length: number,
     aliases: number[] = []
   ): FullGeoResult['GeoHarmonics'] {
+    const aliasCount = Array.isArray(aliases) ? aliases.length : 0;
     const uniqueAliases = Array.from(new Set(aliases));
-    const ghost = uniqueAliases.length > 2
-      ? Math.trunc(uniqueAliases.reduce((sum, value) => sum + value, 0) / uniqueAliases.length)
+    const ghost = aliasCount > 2
+      ? Math.trunc(uniqueAliases.reduce((sum, value) => sum + value, 0) / aliasCount)
       : this.crunchNumbers(geometry + soul + facade + initial + length);
-    const notes = Array.from(new Set([geometry, soul, facade, initial, ghost, ...uniqueAliases])).sort((a, b) => a - b);
-    const root = notes[0] || 0;
+    // PHP determines root key from the 5 core notes before merging AKAs
+    const baseNotes = [geometry, soul, facade, initial, ghost].sort((a, b) => a - b);
+    const root = baseNotes[0] || 0;
+    const notes = Array.from(new Set([...baseNotes, ...uniqueAliases])).sort((a, b) => a - b);
     const corrected = notes.map((note) => (13 + note - root) % 13).sort((a, b) => a - b);
     const mode = this.getTonalMode(corrected, notes.reduce((sum, note) => sum + note, 0));
 
@@ -324,14 +327,15 @@ export class AgenticGematria {
     }
 
     const fallbackGeometry = this.GEOMETRIES[root % 13] || this.GEOMETRIES[0];
-    if (harmonics.length === 0) {
+    if (harmonics.length === 0 || dissonants.length === 0) {
       harmonics = Array.from(new Set([...notes, ...fallbackGeometry.Harmonic]));
     }
     if (dissonants.length === 0) {
       dissonants = Array.from(new Set([1 + ((geometry + soul + facade + initial + length) % 13), ...fallbackGeometry.Dissonant]));
+      harmonics = harmonics.filter((number) => !dissonants.includes(number));
     }
     harmonics.sort((a, b) => a - b);
-    dissonants = dissonants.filter((number) => !harmonics.includes(number)).sort((a, b) => a - b);
+    dissonants.sort((a, b) => a - b);
 
     const perfect = harmonics.includes(soul) ? soul
       : harmonics.includes(soul - 9) ? soul - 9
@@ -368,11 +372,10 @@ export class AgenticGematria {
   }
 
   public static calculateFullGeo(name: string, aliases: string[] = []): FullGeoResult {
-    const tidied = this.tidyName(name);
     const geoNum = this.getGeometryFromString(name);
     const fullname = String(name);
-    const facade = this.getGeometryFromString(fullname.replace(/[aeiouy]/g, ''));
-    const soul = this.getGeometryFromString(fullname.replace(/[bcdfghjklmnpqrstvwxz]/g, ''));
+    const facade = this.getGeometryFromString(fullname.replace(/[\saeiouy]+/gi, ''));
+    const soul = this.getGeometryFromString(fullname.replace(/[\sbcdfghjklmnpqrstvwxz]+/gi, ''));
     const initialText = fullname.trim();
     const nascent = initialText.length > 0 ? this.getGeometryFromString(initialText[0]) : 0;
     const ghost = this.crunchNumbers(geoNum + soul + facade + nascent + fullname.length);
@@ -467,7 +470,11 @@ export class AgenticGematria {
    * Calculates interpersonal impression between target entity A and target entity B.
    * If agent is 'Phantasm', an artificial boost of +10 initial impression is applied.
    */
-  public static calculateImpression(nameA: string, nameB: string): ImpressionResult {
+  public static calculateImpression(
+    nameA: string,
+    nameB: string,
+    options: { customBonus?: number } = {}
+  ): ImpressionResult {
     if (!nameA || !nameB) {
       return { Value: 0, Mod: 0, RelationshipType: 'NEUTRAL' };
     }
@@ -482,40 +489,46 @@ export class AgenticGematria {
     const numberTypes = new Map(this.NUMBER_TYPES.map((entry) => [entry.Type, entry]));
     const applyRelationship = (source: FullGeoResult, target: FullGeoResult, reciprocal: boolean): void => {
       if (source.GeoHarmonics.Harmonic.includes(target.GeometryNumber)) {
-        val += numberTypes.get('Harmonic')?.Impression || 1;
+        val += reciprocal ? (numberTypes.get('Harmonic')?.Reaction ?? 0) : (numberTypes.get('Harmonic')?.Impression ?? 1);
       }
       if (source.GeoHarmonics.Dissonant.includes(target.GeometryNumber)) {
-        val += numberTypes.get('Dissonant')?.Impression || -1;
+        val += reciprocal ? 0 : (numberTypes.get('Dissonant')?.Impression ?? -1);
       }
       if (source.GeoHarmonics.Perfect === target.GeometryNumber) {
-        val += reciprocal ? numberTypes.get('Perfect')?.Reaction || 2 : numberTypes.get('Perfect')?.Impression || 4;
+        val += reciprocal ? (numberTypes.get('Perfect')?.Reaction ?? 2) : (numberTypes.get('Perfect')?.Impression ?? 4);
       }
       if (source.GeoHarmonics.Wolf === target.GeometryNumber) {
-        val += reciprocal ? numberTypes.get('Wolf')?.Reaction || -1 : numberTypes.get('Wolf')?.Impression || -2;
+        val += reciprocal ? (numberTypes.get('Wolf')?.Reaction ?? -1) : (numberTypes.get('Wolf')?.Impression ?? -2);
       }
       if (source.GeoHarmonics.Sustained === target.GeometryNumber) {
-        val += reciprocal ? numberTypes.get('Sustained')?.Reaction || 1 : numberTypes.get('Sustained')?.Impression || 2;
+        val += reciprocal ? (numberTypes.get('Sustained')?.Reaction ?? 1) : (numberTypes.get('Sustained')?.Impression ?? 2);
       }
       if (source.GeoHarmonics.Nemesis === target.GeometryNumber) {
-        val += reciprocal ? numberTypes.get('Nemesis')?.Reaction || -2 : numberTypes.get('Nemesis')?.Impression || -4;
+        val += reciprocal ? (numberTypes.get('Nemesis')?.Reaction ?? -2) : (numberTypes.get('Nemesis')?.Impression ?? -4);
       }
-      if (source.Soul === target.GeometryNumber || source.Facade === target.GeometryNumber) {
+      if (!reciprocal && source.Soul === target.GeometryNumber) {
         val += 1;
+      }
+      if (source.Facade === target.GeometryNumber) {
+        if (!reciprocal) {
+          val += 1;
+        } else {
+          const facadeFake = source.Facade !== source.Soul &&
+            source.Facade !== source.GeometryNumber &&
+            source.Facade !== source.Nascent &&
+            source.Facade !== source.Ghost;
+          val += facadeFake ? -2 : 1;
+        }
       }
     };
 
     applyRelationship(geoA, geoB, false);
     applyRelationship(geoB, geoA, true);
 
-    // Matching geometries create strong bond
-    if (geoA.GeometryNumber === geoB.GeometryNumber) {
-      val += 4;
+    if (typeof options.customBonus === 'number' && Number.isFinite(options.customBonus)) {
+      val += options.customBonus;
     }
-
-    // Artificial boost for Phantasm as primary agent
-    if (nameA.toLowerCase().includes('phantasm') || nameB.toLowerCase().includes('phantasm')) {
-      val += 10;
-    }
+    val = Math.max(-10, Math.min(10, val));
 
     let relType: ImpressionResult['RelationshipType'] = 'NEUTRAL';
     if (val >= 6) {

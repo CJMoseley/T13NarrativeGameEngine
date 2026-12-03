@@ -1,8 +1,8 @@
 import { LoreData } from '../LoreData.js';
 import { NameGenerator } from './NameGenerator.js';
-import { GalacticHistory } from '/src/t13ne/procgen/galaxy/GalacticHistory.js';
+import { GalacticHistory } from '../../galaxy/GalacticHistory.js';
 import Logger from '../../../core/Logger.js';
-import ProcGen from '/src/t13ne/procgen/ProcGen.js';
+import ProcGen from '../../ProcGen.js';
 
 export class SpeciesGenerator {
     constructor(pluginManager, nameGenerator) {

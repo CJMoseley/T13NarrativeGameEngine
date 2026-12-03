@@ -17,6 +17,8 @@ export const WormholeShader = {
         u_gravityWell: { value: 0.0 },
         u_beatPulse: { value: 0.0 },
         u_noiseStrength: { value: 0.5 },
+        u_shaderMode: { value: 0.0 },
+        u_audioOnlyHarmonics: { value: 1.0 },
         u_waveFreqs: { value: new THREE.Vector4(1.0, 2.0, 3.0, 4.0) },
         u_waveAmps: { value: new THREE.Vector4(0.4, 0.25, 0.15, 0.1) },
         u_contactPoint: { value: new THREE.Vector3(0.5, 0.0, 0.0) },
@@ -69,6 +71,8 @@ export const WormholeShader = {
         uniform float u_tuningRatio;
         uniform float u_gravityWell;
         uniform float u_beatPulse;
+        uniform float u_shaderMode;
+        uniform float u_audioOnlyHarmonics;
         uniform vec3 u_baseColor;
         uniform vec3 u_accentColor;
         uniform vec3 u_forkColor;
@@ -85,14 +89,34 @@ export const WormholeShader = {
             // Scrolling breakbeat & velocity rings + harmonic longitudinal lanes/ribs
             float ringPhase = u * 96.0 - u_time * (6.0 * u_speed);
             float rings = pow(0.5 + 0.5 * sin(ringPhase), 6.0);
-            float ribs = pow(0.5 + 0.5 * sin(theta * (8.0 + floor(u_tuningRatio * 4.0))), 4.0);
+            float ribCount = (u_audioOnlyHarmonics > 0.5) ? 12.0 : (8.0 + floor(u_tuningRatio * 4.0));
+            float ribs = pow(0.5 + 0.5 * sin(theta * ribCount), 4.0);
+            float harmonicVisualWeight = (u_audioOnlyHarmonics > 0.5) ? 0.65 : clamp(u_consonance, 0.2, 1.0);
 
             vec3 col = mix(u_baseColor, u_accentColor, clamp(rings * (0.45 + 0.45 * u_beatPulse) + ribs * 0.35, 0.0, 1.0));
             col = mix(col, u_forkColor, clamp(v_instabilityBand * 0.65 + u_gravityWell * 0.25, 0.0, 1.0));
 
             // Highlight standing-wave crests & wall contact pressure
-            col += u_accentColor * abs(v_standingWave) * 0.35 * clamp(u_consonance, 0.2, 1.0);
+            col += u_accentColor * abs(v_standingWave) * 0.35 * harmonicVisualWeight;
             col += vec3(1.0, 0.45, 0.15) * clamp(v_contactGlow, 0.0, 1.0);
+
+            // Shader mode stylization:
+            // 0 = Cel-Shaded Cartoon | 1 = Synthwave Neon Grid | 2 = Reflective Sci-Fi
+            // 3 = Flat Retro PS1/PS2 | 4 = Vector Wireframe Simulator
+            if (u_shaderMode < 0.5) {
+                col = floor(col * 4.0 + 0.25) / 4.0;
+            } else if (u_shaderMode < 1.5) {
+                float gridLine = max(pow(0.5 + 0.5 * sin(u * 120.0), 10.0), pow(0.5 + 0.5 * sin(theta * 16.0), 10.0));
+                col = mix(vec3(0.05, 0.02, 0.12), vec3(0.22, 0.92, 1.0), gridLine * 0.85) + vec3(0.95, 0.15, 0.72) * rings * 0.35;
+            } else if (u_shaderMode < 2.5) {
+                float spec = pow(clamp(0.5 + 0.5 * cos(theta - u_time * 0.4), 0.0, 1.0), 6.0);
+                col = col * 0.85 + vec3(0.55, 0.78, 1.0) * (spec * 0.45);
+            } else if (u_shaderMode < 3.5) {
+                col = floor(col * 8.0) / 8.0;
+            } else {
+                float wire = max(pow(0.5 + 0.5 * sin(u * 64.0), 12.0), pow(0.5 + 0.5 * sin(theta * 12.0), 12.0));
+                col = vec3(0.18, 0.95, 0.68) * (0.25 + 0.75 * wire);
+            }
 
             gl_FragColor = vec4(col, 0.92);
         }
@@ -112,6 +136,8 @@ export function createWormholeShaderMaterial(options = {}) {
     if (Number.isFinite(options.instability)) uniforms.u_instability.value = options.instability;
     if (Number.isFinite(options.consonance)) uniforms.u_consonance.value = options.consonance;
     if (Number.isFinite(options.tuningRatio)) uniforms.u_tuningRatio.value = options.tuningRatio;
+    if (Number.isFinite(options.shaderModeIndex)) uniforms.u_shaderMode.value = options.shaderModeIndex;
+    if (options.audioOnlyHarmonics !== undefined) uniforms.u_audioOnlyHarmonics.value = options.audioOnlyHarmonics ? 1.0 : 0.0;
     if (options.baseColor) uniforms.u_baseColor.value = new THREE.Color(options.baseColor);
     if (options.accentColor) uniforms.u_accentColor.value = new THREE.Color(options.accentColor);
     if (options.forkColor) uniforms.u_forkColor.value = new THREE.Color(options.forkColor);

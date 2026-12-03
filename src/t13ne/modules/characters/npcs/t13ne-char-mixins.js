@@ -1,7 +1,5 @@
 ﻿import { Annex, Hitch, SizeAnnex, TIE } from "../../mechanics/t13ne-knots.js";
 import Logger from "../../../core/Logger.js";
-﻿import { Annex, Hitch, SizeAnnex, TIE } from "../../mechanics/t13ne-knots.js";
-import Logger from "../../core/Logger.js";
 
 export const ChiUser = (Base) => class extends Base {
     constructor(...args) {

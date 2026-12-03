@@ -8,6 +8,10 @@ import * as THREE from 'three';
 import { FORMATION_PALETTES } from '../avatar/AvatarAtlas.js';
 import { materialForFormation, resolveFormation } from '../avatar/AvatarFacetBody.js';
 import { hashSeed, mulberry32 } from '../avatar/avatarRandom.js';
+import { createMaterialSkin } from '../skin/MaterialSkins.js';
+import { buildLOD, getLevelObject } from '../lod/LODPolicy.js';
+import { PROP_CATALOG } from '../props/PropCatalog.js';
+import { buildCulturalPropLOD } from '../props/PropMeshBuilder.js';
 
 export const UHPP_PROP_TYPES = Object.freeze([
     'pillar',
@@ -211,11 +215,32 @@ export function createProceduralGroundTexture(presetId = 'outpost-courtyard') {
     return texture;
 }
 
-function createPerimeterProp(kind, { width = 1, height = 1.5, depth = 1, color, accentColor, trimColor }) {
+function createPerimeterProp(kind, { width = 1, height = 1.5, depth = 1, color, accentColor, trimColor, culture = null }) {
     const group = new THREE.Group();
-    const matMain = new THREE.MeshLambertMaterial({ color });
-    const matTrim = new THREE.MeshLambertMaterial({ color: trimColor });
-    const matAccent = new THREE.MeshLambertMaterial({ color: accentColor });
+    const matMain = createMaterialSkin({
+        skinKind: kind === 'wall-segment' ? 'blocks' : kind === 'console' ? 'molded' : 'speckle',
+        culture,
+        color,
+        accent: trimColor,
+        texSize: 16,
+        seed: `perim-main:${kind}:${color}`
+    });
+    const matTrim = createMaterialSkin({
+        skinKind: kind === 'tree' ? 'grain' : 'polished',
+        culture,
+        color: trimColor,
+        accent: color,
+        texSize: 16,
+        seed: `perim-trim:${kind}:${trimColor}`
+    });
+    const matAccent = createMaterialSkin({
+        skinKind: kind === 'tree' ? 'weave' : 'glassy',
+        culture,
+        color: accentColor,
+        accent: trimColor,
+        texSize: 16,
+        seed: `perim-acc:${kind}:${accentColor}`
+    });
 
     if (kind === 'tower' || kind === 'spire') {
         const base = new THREE.Mesh(
@@ -441,40 +466,87 @@ function createPropGeometry(propType, { width, height, depth, seed }) {
 }
 
 /**
- * Builds a low-poly MeshLambertMaterial prop/terrain THREE.Group tinted by Formation Incarna.
+ * Builds a 4-level low-poly MeshLambertMaterial LOD for a UHPP prop/terrain or catalog Descendant.
  */
-export function buildUHPPPropMesh(spec = {}) {
-    const propType = UHPP_PROP_TYPES.includes(spec.propType) ? spec.propType : 'crate';
-    const width = Math.max(0.25, Math.min(8, Number(spec.width ?? 0.9)));
-    const height = Math.max(0.25, Math.min(8, Number(spec.height ?? 1.0)));
-    const depth = Math.max(0.25, Math.min(8, Number(spec.depth ?? 0.9)));
-    const seed = String(spec.seed ?? spec.name ?? propType);
+export function buildUHPPPropLOD(spec = {}) {
+    const rawType = String(spec.propType || 'crate');
+    const width = Math.max(0.1, Math.min(8, Number(spec.width ?? 0.9)));
+    const height = Math.max(0.1, Math.min(8, Number(spec.height ?? 1.0)));
+    const depth = Math.max(0.1, Math.min(8, Number(spec.depth ?? 0.9)));
+    const seed = String(spec.seed ?? spec.name ?? rawType);
 
     const { formation, material: materialFamily } = resolveFormation(
         { incarna: spec.incarna ?? spec.formation ?? 'Burden' },
         null
     );
     const palette = FORMATION_PALETTES[materialFamily] ?? { base: 0x7e7b75, dark: 0x3a3835 };
-    const color = Number.isInteger(spec.color) ? spec.color : palette.base;
 
-    const group = new THREE.Group();
-    group.name = `uhpp-prop-${propType}`;
-
-    const propMeshGeo = createPropGeometry(propType, { width, height, depth, seed });
-    const mat = new THREE.MeshLambertMaterial({ color });
-    const body = new THREE.Mesh(propMeshGeo, mat);
-    group.add(body);
-
-    // Optional Formation accent trim
-    if (propType === 'console' || propType === 'monolith' || propType === 'relic') {
-        const trimGeo = new THREE.BoxGeometry(width * 0.45, height * 0.14, depth * 0.45);
-        const trimMat = new THREE.MeshLambertMaterial({ color: palette.dark });
-        const trim = new THREE.Mesh(trimGeo, trimMat);
-        trim.position.y = height * 0.78;
-        group.add(trim);
+    if (Object.hasOwn(PROP_CATALOG, rawType) && !['crate', 'console', 'monolith', 'relic'].includes(rawType)) {
+        const { lod, spec: propSpec } = buildCulturalPropLOD(rawType, spec.culture || null, {
+            width: spec.width,
+            height: spec.height,
+            depth: spec.depth,
+            seed,
+            incarna: spec.incarna ?? spec.formation
+        });
+        lod.userData.uhppProp = {
+            propType: rawType,
+            formation,
+            material: materialFamily,
+            width: propSpec.definition.dimensions.width,
+            height: propSpec.definition.dimensions.height,
+            depth: propSpec.definition.dimensions.depth,
+            seed
+        };
+        return lod;
     }
 
-    group.userData.uhppProp = {
+    const propType = UHPP_PROP_TYPES.includes(rawType) ? rawType : 'crate';
+    const color = Number.isInteger(spec.color) ? spec.color : (spec.culture ? null : palette.base);
+    const hasCustomDims = spec.width !== undefined || spec.height !== undefined || spec.depth !== undefined;
+
+    if (Object.hasOwn(PROP_CATALOG, propType) && spec.culture && !hasCustomDims) {
+        const { lod } = buildCulturalPropLOD(propType, spec.culture, { seed, incarna: formation });
+        lod.userData.uhppProp = { propType, formation, material: materialFamily, width, height, depth, seed };
+        return lod;
+    }
+
+    const lod = buildLOD((levelSpec) => {
+        const group = new THREE.Group();
+        group.name = `uhpp-prop-${propType}`;
+
+        const propMeshGeo = createPropGeometry(propType, { width, height, depth, seed });
+        const mat = createMaterialSkin({
+            materialId: spec.materialId || null,
+            skinKind: propType === 'crystal' ? 'glassy' : propType === 'crate' ? 'grain' : propType === 'console' ? 'molded' : 'blocks',
+            formation,
+            culture: spec.culture || null,
+            color,
+            accent: palette.dark,
+            texSize: levelSpec.texSize,
+            seed
+        });
+        const body = new THREE.Mesh(propMeshGeo, mat);
+        group.add(body);
+
+        if (levelSpec.keep(1) && (propType === 'console' || propType === 'monolith' || propType === 'relic')) {
+            const trimGeo = new THREE.BoxGeometry(width * 0.45, height * 0.14, depth * 0.45);
+            const trimMat = createMaterialSkin({
+                skinKind: 'polished',
+                formation,
+                culture: spec.culture || null,
+                color: palette.dark,
+                texSize: Math.max(8, Math.floor(levelSpec.texSize / 2)),
+                seed: `${seed}:trim`
+            });
+            const trim = new THREE.Mesh(trimGeo, trimMat);
+            trim.position.y = height * 0.78;
+            group.add(trim);
+        }
+        return group;
+    }, { size: Math.max(width, height, depth), name: `uhpp-prop-${propType}` });
+
+    lod.userData.uhppProp = {
         propType,
         formation,
         material: materialFamily,
@@ -483,6 +555,18 @@ export function buildUHPPPropMesh(spec = {}) {
         depth,
         seed
     };
+    return lod;
+}
+
+/**
+ * Builds a low-poly MeshLambertMaterial prop/terrain THREE.Group tinted by Formation Incarna or CultureProfile.
+ */
+export function buildUHPPPropMesh(spec = {}) {
+    const lod = buildUHPPPropLOD(spec);
+    const group = getLevelObject(lod, Number.isInteger(spec.lodLevel) ? spec.lodLevel : 0);
+    group.name = `uhpp-prop-${lod.userData.uhppProp?.propType || spec.propType || 'crate'}`;
+    group.userData.uhppProp = lod.userData.uhppProp;
+    group.userData.lod = lod.userData.lod;
     return group;
 }
 

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import Logger from '../core/Logger.js';
 import { createCloudTexture, createLiquidTexture, createProceduralTexture } from '../procgen/ProceduralTexture.js';
+import { createMaterialSkin, createCultureBuildingSkin } from '../procgen/skin/MaterialSkins.js';
+import { buildLOD } from '../procgen/lod/LODPolicy.js';
 
 const BIOME_COLORS = {
     ocean: [0x1c6681, 0x477a43, 0xc5c18d],
@@ -11,15 +13,15 @@ const BIOME_COLORS = {
     terrestrial: [0x355b36, 0x6f853c, 0xb9a76d]
 };
 
-const ROCK_COLORS = {
-    boulder: 0x70695d,
-    stone: 0x55565a,
-    ore: 0x875341,
-    crystal: 0x887bc1,
-    basalt: 0x2a292b,
-    obsidian: 0x1e1a25,
-    scoria: 0x56352f,
-    ice: 0xbadff0
+const ROCK_SKIN_CONFIG = {
+    boulder: { materialId: 'stone', color: 0x70695d, skinKind: 'speckle' },
+    stone: { materialId: 'stone', color: 0x55565a, skinKind: 'blocks' },
+    ore: { materialId: 'iron', color: 0x875341, skinKind: 'hammered' },
+    crystal: { materialId: 'focusCrystal', color: 0x887bc1, skinKind: 'glassy' },
+    basalt: { materialId: 'stone', color: 0x2a292b, skinKind: 'speckle' },
+    obsidian: { materialId: 'obsidian', color: 0x1e1a25, skinKind: 'glassy' },
+    scoria: { materialId: 'clay', color: 0x56352f, skinKind: 'speckle' },
+    ice: { materialId: 'glass', color: 0xbadff0, skinKind: 'glassy' }
 };
 
 export class PlanetaryRenderer {
@@ -39,6 +41,7 @@ export class PlanetaryRenderer {
         this.renderTerrain(environment);
         this.renderVegetation(environment);
         this.renderBuildings(environment);
+        this.renderPaths(environment);
         this.renderRocks(environment);
         this.renderHydrology(environment);
         this.renderPointsOfInterest(environment);
@@ -48,7 +51,11 @@ export class PlanetaryRenderer {
         return this.root;
     }
 
-    update(deltaSeconds) {
+    update(deltaSeconds, options = {}) {
+        const budget = options?.budget || options?.governor?.getBudget?.() || null;
+        if (budget && budget.ambientSceneryAnimations === false) {
+            return;
+        }
         for (const liquid of this.animatedLiquids) {
             liquid.map.offset.x = (liquid.map.offset.x + deltaSeconds * liquid.speed) % 1;
             liquid.map.offset.y = (liquid.map.offset.y + deltaSeconds * liquid.speed * 0.37) % 1;
@@ -99,10 +106,94 @@ export class PlanetaryRenderer {
     renderVegetation(environment) {
         const group = new THREE.Group();
         group.name = 'procedural-vegetation';
-        for (const plant of environment.vegetation || []) {
-            const model = this.createPlant(plant);
-            group.add(model);
+
+        const allPlants = [
+            ...(environment.vegetation || []),
+            ...(environment.denseFoliage || [])
+        ];
+        if (!allPlants.length) {
+            this.root.add(group);
+            return;
         }
+
+        // Batch flora by variant into InstancedMesh wrapped in a 2-band THREE.LOD for low draw calls
+        const byVariant = new Map();
+        for (const plant of allPlants) {
+            const variant = plant.variant || 'broadleaf';
+            if (!byVariant.has(variant)) byVariant.set(variant, []);
+            byVariant.get(variant).push(plant);
+        }
+
+        const culture = environment.culture || null;
+        const dummy = new THREE.Object3D();
+
+        for (const [variant, list] of byVariant.entries()) {
+            const variantLod = buildLOD((levelSpec) => {
+                const levelGroup = new THREE.Group();
+                const isCrystal = variant.includes('crystal') || variant === 'frost_fan';
+                const trunkColor = isCrystal ? 0x9381bd : variant === 'cactus' ? 0x557c44 : 0x554027;
+                const trunkGeo = isCrystal
+                    ? new THREE.ConeGeometry(0.45, 1, levelSpec.seg(5, 3))
+                    : new THREE.CylinderGeometry(0.18, 0.3, 0.68, levelSpec.seg(5, 3));
+                trunkGeo.translate(0, isCrystal ? 0.5 : 0.34, 0);
+
+                const trunkMat = createMaterialSkin({
+                    materialId: isCrystal ? 'focusCrystal' : 'wood',
+                    skinKind: isCrystal ? 'glassy' : 'grain',
+                    culture,
+                    color: trunkColor,
+                    texSize: levelSpec.texSize,
+                    seed: `flora-trunk:${variant}`
+                });
+
+                const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
+                trunkInst.name = `${variant}-trunks`;
+
+                let crownInst = null;
+                const hasCrown = !isCrystal && !['cactus', 'succulent', 'shrub', 'grass_clump', 'lichen_mat'].includes(variant);
+                if (hasCrown && levelSpec.keep(2)) {
+                    const canopyColor = variant === 'palm' ? 0x4b8a4f : variant === 'fungus' ? 0xc46f67 : 0x3f703c;
+                    const crownGeo = variant === 'conifer'
+                        ? new THREE.ConeGeometry(0.95, 0.78, levelSpec.seg(7, 4))
+                        : variant === 'fungus'
+                            ? new THREE.ConeGeometry(0.92, 0.28, levelSpec.seg(8, 4))
+                            : new THREE.IcosahedronGeometry(0.68, 0);
+                    crownGeo.translate(0, 0.76, 0);
+
+                    const crownMat = createMaterialSkin({
+                        skinKind: 'weave',
+                        culture,
+                        color: canopyColor,
+                        texSize: Math.max(8, Math.floor(levelSpec.texSize / 2)),
+                        seed: `flora-crown:${variant}`
+                    });
+                    crownInst = new THREE.InstancedMesh(crownGeo, crownMat, list.length);
+                    crownInst.name = `${variant}-crowns`;
+                }
+
+                for (let i = 0; i < list.length; i++) {
+                    const p = list[i];
+                    const h = Math.max(0.5, Number(p.height) || 2);
+                    const r = Math.max(0.25, Number(p.radius) || h * 0.25);
+                    dummy.position.set(p.position.x, p.position.y, p.position.z);
+                    dummy.rotation.set(0, this.seedAngle(p.seed), 0);
+                    dummy.scale.set(r * 2.1, h, r * 2.1);
+                    dummy.updateMatrix();
+                    trunkInst.setMatrixAt(i, dummy.matrix);
+                    if (crownInst) crownInst.setMatrixAt(i, dummy.matrix);
+                }
+                trunkInst.instanceMatrix.needsUpdate = true;
+                levelGroup.add(trunkInst);
+                if (crownInst) {
+                    crownInst.instanceMatrix.needsUpdate = true;
+                    levelGroup.add(crownInst);
+                }
+                return levelGroup;
+            }, { size: 4, levels: 3, name: `flora-lod-${variant}` });
+
+            group.add(variantLod);
+        }
+
         this.root.add(group);
     }
 
@@ -114,129 +205,132 @@ export class PlanetaryRenderer {
         const trunkColor = plant.variant.includes('crystal') ? 0x9381bd : plant.variant === 'cactus' ? 0x557c44 : 0x554027;
         const trunk = new THREE.Mesh(
             new THREE.CylinderGeometry(plant.radius * 0.26, plant.radius * 0.42, plant.height * 0.68, 5),
-            new THREE.MeshLambertMaterial({ color: trunkColor, flatShading: true })
+            createMaterialSkin({ skinKind: 'grain', color: trunkColor, texSize: 16, seed: plant.seed })
         );
         trunk.position.y = plant.height * 0.34;
         group.add(trunk);
-
-        if (['conifer', 'palm', 'broadleaf'].includes(plant.variant)) {
-            const canopyColor = plant.variant === 'palm' ? 0x4b8a4f : 0x3f703c;
-            if (plant.variant === 'conifer') {
-                group.add(this.createCrown(new THREE.ConeGeometry(plant.radius * 2.2, plant.height * 0.78, 7), canopyColor, plant.height * 0.78));
-            } else if (plant.variant === 'palm') {
-                for (let i = 0; i < 6; i++) {
-                    const frond = new THREE.Mesh(new THREE.ConeGeometry(plant.radius * 0.42, plant.height * 0.55, 4), new THREE.MeshLambertMaterial({ color: canopyColor, flatShading: true }));
-                    frond.rotation.z = Math.PI / 2;
-                    frond.rotation.y = i * Math.PI / 3;
-                    frond.position.set(Math.cos(i) * plant.radius, plant.height * 0.75, Math.sin(i) * plant.radius);
-                    group.add(frond);
-                }
-            } else {
-                group.add(this.createCrown(new THREE.IcosahedronGeometry(plant.radius * 1.6, 0), canopyColor, plant.height * 0.72));
-            }
-        } else if (plant.variant === 'fungus') {
-            group.add(this.createCrown(new THREE.ConeGeometry(plant.radius * 2.1, plant.height * 0.25, 8), 0xc46f67, plant.height * 0.72));
-        } else if (['crystal_spire', 'frost_fan'].includes(plant.variant)) {
-            group.children[0].geometry = new THREE.ConeGeometry(plant.radius, plant.height, 5);
-            group.children[0].material.color.setHex(plant.variant === 'crystal_spire' ? 0x8bb9e5 : 0xd8f5ff);
-        } else {
-            trunk.scale.set(1.8, 0.45, 1.8);
-            trunk.material.color.setHex(plant.variant === 'cactus' ? 0x557c44 : 0x71814c);
-        }
         group.userData.procedural = true;
         return group;
-    }
-
-    createCrown(geometry, color, y) {
-        const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color, flatShading: true }));
-        mesh.position.y = y;
-        return mesh;
     }
 
     renderBuildings(environment) {
         const group = new THREE.Group();
         group.name = 'procedural-buildings';
-        for (const building of environment.buildings || []) {
-            group.add(this.createBuilding(building));
+        const allBuildings = [
+            ...(environment.buildings || []),
+            ...((environment.settlementLayouts || []).flatMap(s => s.buildings || []))
+        ];
+        for (const building of allBuildings) {
+            group.add(this.createBuilding(building, environment.culture || null));
         }
         this.root.add(group);
     }
 
-    createBuilding(building) {
-        const group = new THREE.Group();
-        group.name = building.type;
-        group.position.set(building.position.x, building.position.y, building.position.z);
-        group.rotation.y = building.rotation || 0;
+    createBuilding(building, culture = null) {
         const { x, y, z } = building.size;
-        const facade = createProceduralTexture(building.seed, this.buildingPalette(building.style), {
-            width: 32,
-            height: 32,
-            scale: 0.18,
-            threshold: 0.54
-        });
-        const wall = new THREE.MeshLambertMaterial({ color: 0xffffff, map: facade, flatShading: true });
-        const dark = new THREE.MeshLambertMaterial({ color: 0x293039, flatShading: true });
-        const mainGeometry = building.type === 'dome' || building.type === 'buried_dome'
-            ? new THREE.SphereGeometry(Math.max(x, z) * 0.55, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2)
-            : building.type === 'observatory'
-                ? new THREE.CylinderGeometry(x * 0.45, x * 0.55, y, 8)
-                : building.type === 'arch'
-                    ? new THREE.BoxGeometry(x * 0.34, y, z)
-                    : new THREE.BoxGeometry(x, y, z);
-        const main = new THREE.Mesh(mainGeometry, wall);
-        main.position.y = y * 0.5;
-        group.add(main);
+        const maxDim = Math.max(4, x, y, z);
 
-        if (['dome', 'observatory', 'laboratory', 'power_station'].includes(building.type)) {
-            const top = new THREE.Mesh(new THREE.CylinderGeometry(x * 0.52, x * 0.52, 0.35, 8), dark);
-            top.position.y = y + 0.2;
-            group.add(top);
-        }
-        if (building.type === 'tower' || building.type === 'ruined_tower') {
-            main.geometry.dispose();
-            main.geometry = new THREE.CylinderGeometry(x * 0.32, x * 0.55, y, 6);
-        }
-        for (const attachment of building.attachments || []) {
-            if (attachment.type === 'antenna') {
-                const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, attachment.height, 4), dark);
-                antenna.position.y = y + attachment.height * 0.5;
-                group.add(antenna);
-            } else if (attachment.type === 'awning') {
-                const awning = new THREE.Mesh(new THREE.BoxGeometry(x * 0.8, 0.12, z * 0.28), new THREE.MeshLambertMaterial({ color: 0xbd5d43 }));
-                awning.position.set(0, y * 0.45, z * 0.52);
-                group.add(awning);
-            } else if (attachment.type === 'exhausts' || attachment.type === 'roof_equipment') {
-                for (let i = 0; i < attachment.count; i++) {
-                    const unit = new THREE.Mesh(new THREE.BoxGeometry(x * 0.12, 0.9, z * 0.12), dark);
-                    unit.position.set((i - (attachment.count - 1) / 2) * x * 0.24, y + 0.45, 0);
-                    group.add(unit);
+        const lod = buildLOD((levelSpec) => {
+            const group = new THREE.Group();
+            const { wallMaterial, trimMaterial, accentMaterial } = createCultureBuildingSkin(culture, {
+                style: building.style,
+                seed: building.seed || building.id,
+                texSize: levelSpec.texSize
+            });
+
+            const seg = levelSpec.seg(8, 4);
+            const mainGeometry = building.type === 'dome' || building.type === 'buried_dome'
+                ? new THREE.SphereGeometry(Math.max(x, z) * 0.55, seg, levelSpec.seg(5, 3), 0, Math.PI * 2, 0, Math.PI / 2)
+                : building.type === 'observatory'
+                    ? new THREE.CylinderGeometry(x * 0.45, x * 0.55, y, seg)
+                    : building.type === 'arch'
+                        ? new THREE.BoxGeometry(x * 0.34, y, z)
+                        : (building.type === 'tower' || building.type === 'ruined_tower')
+                            ? new THREE.CylinderGeometry(x * 0.32, x * 0.55, y, levelSpec.seg(6, 4))
+                            : new THREE.BoxGeometry(x, y, z);
+
+            const main = new THREE.Mesh(mainGeometry, wallMaterial);
+            main.position.y = y * 0.5;
+            group.add(main);
+
+            if (levelSpec.keep(2) && ['dome', 'observatory', 'laboratory', 'power_station'].includes(building.type)) {
+                const top = new THREE.Mesh(new THREE.CylinderGeometry(x * 0.52, x * 0.52, 0.35, seg), trimMaterial);
+                top.position.y = y + 0.2;
+                group.add(top);
+            }
+
+            if (levelSpec.keep(1)) {
+                for (const attachment of building.attachments || []) {
+                    if (attachment.type === 'antenna') {
+                        const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, attachment.height, 4), trimMaterial);
+                        antenna.position.y = y + attachment.height * 0.5;
+                        group.add(antenna);
+                    } else if (attachment.type === 'awning') {
+                        const awning = new THREE.Mesh(new THREE.BoxGeometry(x * 0.8, 0.12, z * 0.28), accentMaterial);
+                        awning.position.set(0, y * 0.45, z * 0.52);
+                        group.add(awning);
+                    } else if (attachment.type === 'exhausts' || attachment.type === 'roof_equipment') {
+                        for (let i = 0; i < attachment.count; i++) {
+                            const unit = new THREE.Mesh(new THREE.BoxGeometry(x * 0.12, 0.9, z * 0.12), trimMaterial);
+                            unit.position.set((i - (attachment.count - 1) / 2) * x * 0.24, y + 0.45, 0);
+                            group.add(unit);
+                        }
+                    }
                 }
             }
-        }
-        return group;
+            return group;
+        }, { size: maxDim * 0.25, levels: 4, name: building.type || 'building' });
+
+        lod.position.set(building.position.x, building.position.y, building.position.z);
+        lod.rotation.y = building.rotation || 0;
+        lod.userData.buildingId = building.id;
+        return lod;
     }
 
-    buildingPalette(style) {
-        return ({
-            industrial: [0x4a5053, 0xb37c3f, 0x2e3438],
-            vernacular: [0x79533c, 0xc8ad78, 0x7c8c63],
-            organic: [0x5a7653, 0x9a9b70, 0x4a4b50],
-            brutalist: [0x44464a, 0x777773, 0xaaa49a],
-            nomadic: [0x8c5a48, 0xd09b63, 0x556c65]
-        })[style] || [0x777777, 0xaaaaaa];
+    renderPaths(environment) {
+        const pathItems = environment.paths || [];
+        if (!pathItems.length) return;
+        const group = new THREE.Group();
+        group.name = 'procedural-paths';
+        const roadMat = createMaterialSkin({
+            materialId: 'stone',
+            skinKind: 'blocks',
+            culture: environment.culture || null,
+            texSize: 16,
+            seed: `${environment.generator.seed}:roads`
+        });
+        const geo = new THREE.BoxGeometry(1, 0.14, 1);
+        const inst = new THREE.InstancedMesh(geo, roadMat, pathItems.length);
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < pathItems.length; i++) {
+            const p = pathItems[i];
+            dummy.position.set(p.x, p.y, p.z);
+            dummy.scale.set(p.width || 4, 1, p.length || 8);
+            dummy.rotation.set(0, 0, 0);
+            dummy.updateMatrix();
+            inst.setMatrixAt(i, dummy.matrix);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        group.add(inst);
+        this.root.add(group);
     }
 
     renderRocks(environment) {
         const group = new THREE.Group();
         group.name = 'procedural-rocks';
+        const culture = environment.culture || null;
         for (const rock of environment.generator.rocks || []) {
+            const cfg = ROCK_SKIN_CONFIG[rock.kind] || ROCK_SKIN_CONFIG.boulder;
             const geometry = rock.kind === 'crystal'
                 ? new THREE.OctahedronGeometry(rock.size, 0)
                 : new THREE.DodecahedronGeometry(rock.size, 0);
-            const material = new THREE.MeshLambertMaterial({
-                color: ROCK_COLORS[rock.kind] || 0x666666,
-                map: createProceduralTexture(rock.seed, [ROCK_COLORS[rock.kind] || 0x666666, 0xaaaaaa], { width: 16, height: 16, threshold: 0.63 }),
-                flatShading: true
+            const material = createMaterialSkin({
+                materialId: cfg.materialId,
+                skinKind: cfg.skinKind,
+                culture,
+                color: cfg.color,
+                texSize: 16,
+                seed: rock.seed
             });
             const mesh = new THREE.Mesh(geometry, material);
             mesh.position.set(rock.x, environment.getTerrainHeight(rock.x, rock.z) + rock.size * 0.35, rock.z);

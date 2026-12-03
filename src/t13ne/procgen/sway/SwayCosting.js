@@ -6,6 +6,8 @@
  *  - Technology and Magic tiers (sway_technology.json / sway_magic.json) used to gate what a culture can make.
  *  - Descendant Pattern cost: Type Chi + Annex Chi - Hitch Boons, then exactly ONE of the Commonality, State or
  *    Age modifiers (Patterns-Extras-Descendants rules; tables in descendants/descendantTypes.json).
+ *  - Facet Potency (Banal/Intrepid/Bold/Monstrous/Twisted) selects the Difficulty/Creation Sway column and
+ *    gates techniques above the Descendant's Incarna Facet potency ceiling.
  */
 
 import swayData from '../../data/json/sway/sway.json' with { type: 'json' };
@@ -100,7 +102,7 @@ export function resolveSettingTechniques({ eras = [], genres = [] } = {}) {
     return TECHNIQUES.filter(t => t.chi <= limits[t.kind]).map(t => t.name);
 }
 
-// --- Descendant costing ---------------------------------------------------------------------------------------
+// --- Descendant costing & Facet Potency ----------------------------------------------------------------------------
 
 export const COMMONALITY = Object.freeze({
     Ubiquitous: { multiplier: 1, currency: 'Banal Tao Sway', column: 'banal' },
@@ -110,6 +112,90 @@ export const COMMONALITY = Object.freeze({
     Rare: { multiplier: 3, currency: 'Chi', column: 'chi' },
     Unique: { multiplier: 1, currency: 'Yarn', column: 'yarn' }
 });
+
+export const POTENCY_SWAY_COLUMN = Object.freeze({
+    Banal: Object.freeze({ column: 'banal', currency: 'Banal Tao Sway', maxTechChi: 14 }),
+    Intrepid: Object.freeze({ column: 'intrepid', currency: 'Intrepid Facet Sway', maxTechChi: 32 }),
+    Bold: Object.freeze({ column: 'chi', currency: 'Bold Facet Sway (Chi)', maxTechChi: 83 }),
+    Monstrous: Object.freeze({ column: 'yarn', currency: 'Monstrous Facet Sway (Yarn)', maxTechChi: 153 }),
+    Twisted: Object.freeze({ column: 'twists', currency: 'Twisted Sway (Twists)', maxTechChi: Infinity })
+});
+
+export const INCARNA_BY_DESCENDANT_TYPE = Object.freeze({
+    Weapon: 'Trial',
+    Armour: 'Rook',
+    Tool: 'Craft',
+    Item: 'Craft',
+    Vehicle: 'Zeal',
+    Location: 'Yonder',
+    Pact: 'Dominion',
+    Connection: 'Yonder',
+    Phenomenon: 'Wyrd',
+    Trait: 'Nature'
+});
+
+export function resolveDescendantIncarna(spec = {}) {
+    if (spec?.incarna && typeof spec.incarna === 'string') return spec.incarna;
+    const type = spec?.type || spec?.descendantType || 'Item';
+    return INCARNA_BY_DESCENDANT_TYPE[type] || 'Craft';
+}
+
+export function resolvePotencyColumn(potency = 'Intrepid') {
+    const key = Object.keys(POTENCY_SWAY_COLUMN).find(
+        k => k.toLowerCase() === String(potency ?? '').trim().toLowerCase()
+    );
+    return key ? { potency: key, ...POTENCY_SWAY_COLUMN[key] } : { potency: 'Intrepid', ...POTENCY_SWAY_COLUMN.Intrepid };
+}
+
+/**
+ * Checks whether a culture can produce a Descendant given its technique Annexes and the
+ * potency ceiling of the Descendant's Incarna Facet (e.g. Trial for Weapon, Rook for Armour, Craft for Tool/Work).
+ */
+export function canCultureMakeWithPotency(culture, {
+    incarna = null,
+    type = 'Item',
+    requiredTechniques = [],
+    potencyCeilings = null
+} = {}) {
+    const resolvedIncarna = resolveDescendantIncarna({ incarna, type });
+    const rawPotency = culture?.potency?.[resolvedIncarna] || 'Intrepid';
+    const potInfo = resolvePotencyColumn(rawPotency);
+    const maxChi = potencyCeilings?.[potInfo.potency] ?? potInfo.maxTechChi;
+
+    const haveSet = new Set((culture?.techniques || []).map(t => canonicalTechniqueName(t) ?? t));
+    const missingTechniques = [];
+    const blockedTechniques = [];
+    const reasons = [];
+
+    for (const rawTech of requiredTechniques || []) {
+        const canon = canonicalTechniqueName(rawTech);
+        if (!canon) {
+            missingTechniques.push(String(rawTech));
+            reasons.push(`unknown technique '${rawTech}'`);
+            continue;
+        }
+        if (!haveSet.has(canon)) {
+            missingTechniques.push(canon);
+            reasons.push(`culture lacks technique '${canon}'`);
+            continue;
+        }
+        const effectiveChi = culture?.techniqueChi?.[canon] ?? techniqueChi(canon);
+        if (effectiveChi > maxChi) {
+            blockedTechniques.push({ name: canon, chi: effectiveChi, maxChi });
+            reasons.push(`'${canon}' (${effectiveChi} Chi) exceeds ${resolvedIncarna} ${potInfo.potency} potency ceiling (${maxChi} Chi)`);
+        }
+    }
+
+    return {
+        allowed: missingTechniques.length === 0 && blockedTechniques.length === 0,
+        incarna: resolvedIncarna,
+        potency: potInfo.potency,
+        maxChi,
+        missingTechniques,
+        blockedTechniques,
+        reasons
+    };
+}
 
 const reduced = (chi) => Math.max(0, Math.floor(T13Boons.getBoonReduced(chi)));
 const atLeast = (value, floor) => Math.max(floor, value);
@@ -156,6 +242,9 @@ export const PROTOTYPE_MIN_CHI = activityData.find(a => /^invention/i.test(a.Typ
  * Costs a Descendant Pattern.
  * @param {object} spec
  * @param {string} [spec.type='Item'] Key of DESCENDANT_BASE_CHI (Item, Weapon, Armour, Tool, Vehicle, Location...)
+ * @param {string} [spec.incarna] Optional Incarna Facet override (defaults by type: Weapon->Trial, Armour->Rook, etc.)
+ * @param {object} [spec.culture] Optional CultureProfile supplying per-Facet potency for Difficulty quoting
+ * @param {string} [spec.potency] Explicit potency tier (Banal|Intrepid|Bold|Monstrous|Twisted)
  * @param {number} [spec.annexChi=0] Master Annex Chi plus Sub-Annex costs
  * @param {number} [spec.hitchBoons=0] Boons of Hitches (reduce the cost)
  * @param {number} [spec.techChi=0] Technology Chi required to build it
@@ -170,6 +259,7 @@ export const PROTOTYPE_MIN_CHI = activityData.find(a => /^invention/i.test(a.Typ
  */
 export function costDescendant(spec = {}) {
     const type = spec.type && Object.hasOwn(DESCENDANT_BASE_CHI, spec.type) ? spec.type : 'Item';
+    const incarna = resolveDescendantIncarna({ incarna: spec.incarna, type });
     const typeChi = DESCENDANT_BASE_CHI[type];
     const premium = techPremiumChi(spec.techChi || 0) + techPremiumChi(spec.magicChi || 0);
     const baseChi = Math.max(typeChi, typeChi + (Number(spec.annexChi) || 0) + premium - (Number(spec.hitchBoons) || 0));
@@ -190,11 +280,15 @@ export function costDescendant(spec = {}) {
     const floor = spec.prototype ? (spec.prototypeMinChi ?? PROTOTYPE_MIN_CHI) : 0;
     const chi = Math.max(floor, applied ? applied.chi : baseChi);
 
-    // Commonality sets the currency a price is quoted in, even when State or Age sets the amount.
+    // Commonality sets the currency a purchase price is quoted in, even when State or Age sets the amount.
     const quoting = commonality ? COMMONALITY[commonality] : COMMONALITY.Common;
     const row = chiToSway(chi);
+    const rawPotency = spec.potency ?? spec.culture?.potency?.[incarna] ?? 'Intrepid';
+    const potInfo = resolvePotencyColumn(rawPotency);
+
     return {
         type,
+        incarna,
         typeChi,
         baseChi,
         modifier: applied ? { kind: applied.kind, id: applied.id } : null,
@@ -202,6 +296,12 @@ export function costDescendant(spec = {}) {
         chi,
         currency: quoting.currency,
         amount: quoting.column === 'chi' ? chi : row[quoting.column],
+        difficulty: {
+            potency: potInfo.potency,
+            column: potInfo.column,
+            value: potInfo.column === 'chi' ? chi : row[potInfo.column],
+            currency: potInfo.currency
+        },
         sway: row
     };
 }

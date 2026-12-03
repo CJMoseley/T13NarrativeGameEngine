@@ -7,6 +7,8 @@ import T13LoreManager from "../narrative/t13ne-lore.js";
 import CodexLoader from "../codex/CodexLoader.js";
 import { SceneDirector } from "./t13ne-scene-director.js";
 import { WorkerPool } from "../../core/WorkerPool.js";
+import { buildRefereeHistoryBrief } from "../narrative/T13HistoricalPlots.js";
+import T13NarrativeGenerator from "../ai/T13NarrativeGenerator.js";
 
 /**
  * T13NE Referee Module
@@ -463,6 +465,33 @@ class T13NE_Referee {
                 }
             }
         }
+    }
+
+    /**
+     * Builds a structured summary brief across Mythic Cycle, Modern Cycle, System/Planet Plots,
+     * Location origin stories, Pact demographics, and local Plot Hooks for Referee narration.
+     */
+    summarizeHistoricalContext(context = {}) {
+        return buildRefereeHistoryBrief(context);
+    }
+
+    /**
+     * Converts historical/location context into diegetic flavor text and logs it to the Chronicle.
+     */
+    async narrateLocationFlavor(context = {}, options = {}) {
+        const brief = this.summarizeHistoricalContext(context);
+        const flavorText = await T13NarrativeGenerator.generateHistoricalFlavorText(brief, options);
+        this.logChronicle({
+            type: 'Diegetic',
+            source: 'RefereeHistory',
+            message: flavorText,
+            details: {
+                location: brief.location?.name,
+                system: brief.system?.name,
+                socialAge: brief.location?.socialAge
+            }
+        });
+        return { brief, flavorText };
     }
 
     /**

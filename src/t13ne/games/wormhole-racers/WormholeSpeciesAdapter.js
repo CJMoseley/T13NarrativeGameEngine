@@ -83,8 +83,54 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
         incarna: 'Gossamer',
         bodyPlan: 'humanoid',
         voiceProfile: { preset: 'ethereal-shimmer', pitchSemitones: 3, formantShift: 0.3, dryWet: 0.6 }
+    },
+    SPECIES_ARACHNOID: {
+        category: 'alien',
+        incarna: 'Nature',
+        bodyPlan: 'spider',
+        voiceProfile: { preset: 'chitin-click', pitchSemitones: -1, formantShift: -0.15, dryWet: 0.5 }
+    },
+    SPECIES_INSECTOID: {
+        category: 'alien',
+        incarna: 'Burden',
+        bodyPlan: 'insectoid',
+        voiceProfile: { preset: 'chitin-click', pitchSemitones: 2, formantShift: 0.25, dryWet: 0.55 }
     }
 });
+
+export const SPECIES_FOV_PROFILES = Object.freeze({
+    SPECIES_HUMANS: Object.freeze({ defaultFov: 68, minFov: 50, maxFov: 115, eyeHeight: 1.65, opticalType: 'Binocular' }),
+    SPECIES_ARACHNOID: Object.freeze({ defaultFov: 124, minFov: 75, maxFov: 150, eyeHeight: 1.9, opticalType: 'Panoramic 8-Eye' }),
+    SPECIES_INSECTOID: Object.freeze({ defaultFov: 112, minFov: 70, maxFov: 145, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
+    SPECIES_FIRST_RELIC: Object.freeze({ defaultFov: 124, minFov: 75, maxFov: 150, eyeHeight: 1.9, opticalType: 'Panoramic 8-Eye' }),
+    SPECIES_KATHORRI: Object.freeze({ defaultFov: 112, minFov: 70, maxFov: 145, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
+    SPECIES_THERIOS: Object.freeze({ defaultFov: 78, minFov: 55, maxFov: 120, eyeHeight: 1.72, opticalType: 'Predatory Binocular' }),
+    SPECIES_DRACO: Object.freeze({ defaultFov: 82, minFov: 55, maxFov: 122, eyeHeight: 1.85, opticalType: 'Wide-Aperture Reptilian' }),
+    SPECIES_DRONES: Object.freeze({ defaultFov: 96, minFov: 60, maxFov: 135, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
+    SPECIES_VEMLEK: Object.freeze({ defaultFov: 96, minFov: 60, maxFov: 135, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
+    SPECIES_CONVERGENT: Object.freeze({ defaultFov: 96, minFov: 60, maxFov: 135, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
+    SPECIES_THFTHF: Object.freeze({ defaultFov: 102, minFov: 65, maxFov: 140, eyeHeight: 1.62, opticalType: 'Radial Light-Sensing' }),
+    SPECIES_GRENK: Object.freeze({ defaultFov: 74, minFov: 52, maxFov: 115, eyeHeight: 1.55, opticalType: 'Binocular' })
+});
+
+export function resolveSpeciesFovProfile(speciesIdOrObj = 'SPECIES_HUMANS') {
+    const rawId = typeof speciesIdOrObj === 'string'
+        ? speciesIdOrObj.trim()
+        : String(speciesIdOrObj?.id || speciesIdOrObj?.speciesId || speciesIdOrObj?.sourceMetadata?.sourceId || '').trim();
+    if (rawId && SPECIES_FOV_PROFILES[rawId]) {
+        return { speciesId: rawId, ...SPECIES_FOV_PROFILES[rawId] };
+    }
+    const bodyPlan = typeof speciesIdOrObj === 'object'
+        ? String(speciesIdOrObj?.bodyPlan || speciesIdOrObj?.sourceMetadata?.wormholeBodyPlan || '').toLowerCase()
+        : rawId.toLowerCase();
+    if (bodyPlan.includes('spider') || bodyPlan.includes('arachnid') || bodyPlan.includes('octopod')) {
+        return { speciesId: rawId || 'SPECIES_ARACHNOID', ...SPECIES_FOV_PROFILES.SPECIES_ARACHNOID };
+    }
+    if (bodyPlan.includes('insect') || bodyPlan.includes('hexapod')) {
+        return { speciesId: rawId || 'SPECIES_INSECTOID', ...SPECIES_FOV_PROFILES.SPECIES_INSECTOID };
+    }
+    return { speciesId: rawId || 'SPECIES_HUMANS', ...SPECIES_FOV_PROFILES.SPECIES_HUMANS };
+}
 
 const ARCHETYPE_TO_INCARNA = Object.freeze({
     ARCHETYPE_PRIMORDIAL: 'Enigma',
@@ -101,6 +147,7 @@ const ARCHETYPE_TO_INCARNA = Object.freeze({
 function inferBodyPlan(wrSpecies) {
     const raw = String(wrSpecies?.bodyPlan ?? wrSpecies?.baseTraits?.bodyPlan ?? '').toLowerCase();
     if (raw.includes('octopod') || raw.includes('spider') || raw.includes('arachnid')) return 'spider';
+    if (raw.includes('insect') || raw.includes('hexapod')) return 'insectoid';
     if (raw.includes('quadruped') || wrSpecies?.baseTraits?.locomotiveLimbs === 4) return 'quadruped';
     return 'humanoid';
 }

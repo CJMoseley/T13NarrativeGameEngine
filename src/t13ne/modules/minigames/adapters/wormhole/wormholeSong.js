@@ -25,8 +25,32 @@ export const MODE_TONICS = {
     Aeolian: { tonic: 'A', ratio: [5, 3] }
 };
 
+export const EXTENDED_MODE_TONICS = Object.freeze({
+    Locrian: { tonic: 'B', ratio: [15, 8] },
+    'Harmonic Minor': { tonic: 'A', ratio: [5, 3] },
+    'Melodic Minor': { tonic: 'A', ratio: [5, 3] },
+    'Major Pentatonic': { tonic: 'C', ratio: [1, 1] },
+    'Minor Pentatonic': { tonic: 'A', ratio: [5, 3] },
+    Blues: { tonic: 'E', ratio: [5, 4] },
+    Chromatic: { tonic: 'C', ratio: [1, 1] },
+    'Whole Tone': { tonic: 'D', ratio: [9, 8] },
+    Diminished: { tonic: 'C#', ratio: [16, 15] },
+    Hirajoshi: { tonic: 'A', ratio: [5, 3] },
+    Iwato: { tonic: 'B', ratio: [15, 8] },
+    Yo: { tonic: 'D', ratio: [9, 8] },
+    Yaman: { tonic: 'F', ratio: [4, 3] },
+    Hijaz: { tonic: 'E', ratio: [5, 4] }
+});
+
+export const ALL_MODE_TONICS = Object.freeze({
+    ...MODE_TONICS,
+    ...EXTENDED_MODE_TONICS
+});
+
+export const ALL_MODE_NAMES = Object.freeze(Object.keys(ALL_MODE_TONICS));
+
 /**
- * Interval ratios of each mode, relative to its tonic, from the Modes and Ratios table in the wormhole mechanics.
+ * Interval ratios of all 20 modes, relative to tonic.
  * @type {Record<string, Array<[number, number]>>}
  */
 export const MODE_INTERVALS = {
@@ -35,7 +59,21 @@ export const MODE_INTERVALS = {
     Phrygian: [[1, 1], [16, 15], [6, 5], [4, 3], [3, 2], [8, 5], [9, 5], [2, 1]],
     Lydian: [[1, 1], [9, 8], [5, 4], [45, 32], [3, 2], [5, 3], [15, 8], [2, 1]],
     Mixolydian: [[1, 1], [9, 8], [5, 4], [4, 3], [3, 2], [5, 3], [9, 5], [2, 1]],
-    Aeolian: [[1, 1], [9, 8], [6, 5], [4, 3], [3, 2], [8, 5], [9, 5], [2, 1]]
+    Aeolian: [[1, 1], [9, 8], [6, 5], [4, 3], [3, 2], [8, 5], [9, 5], [2, 1]],
+    Locrian: [[1, 1], [16, 15], [6, 5], [4, 3], [64, 45], [8, 5], [9, 5], [2, 1]],
+    'Harmonic Minor': [[1, 1], [9, 8], [6, 5], [4, 3], [3, 2], [8, 5], [15, 8], [2, 1]],
+    'Melodic Minor': [[1, 1], [9, 8], [6, 5], [4, 3], [3, 2], [5, 3], [15, 8], [2, 1]],
+    'Major Pentatonic': [[1, 1], [9, 8], [5, 4], [3, 2], [5, 3], [2, 1]],
+    'Minor Pentatonic': [[1, 1], [6, 5], [4, 3], [3, 2], [9, 5], [2, 1]],
+    Blues: [[1, 1], [6, 5], [4, 3], [45, 32], [3, 2], [9, 5], [2, 1]],
+    Chromatic: [[1, 1], [16, 15], [9, 8], [6, 5], [5, 4], [4, 3], [45, 32], [3, 2], [8, 5], [5, 3], [9, 5], [15, 8], [2, 1]],
+    'Whole Tone': [[1, 1], [9, 8], [5, 4], [45, 32], [8, 5], [9, 5], [2, 1]],
+    Diminished: [[1, 1], [9, 8], [6, 5], [4, 3], [45, 32], [8, 5], [5, 3], [15, 8], [2, 1]],
+    Hirajoshi: [[1, 1], [9, 8], [6, 5], [3, 2], [8, 5], [2, 1]],
+    Iwato: [[1, 1], [16, 15], [4, 3], [64, 45], [9, 5], [2, 1]],
+    Yo: [[1, 1], [9, 8], [4, 3], [3, 2], [5, 3], [2, 1]],
+    Yaman: [[1, 1], [9, 8], [5, 4], [45, 32], [3, 2], [5, 3], [15, 8], [2, 1]],
+    Hijaz: [[1, 1], [16, 15], [5, 4], [4, 3], [3, 2], [8, 5], [9, 5], [2, 1]]
 };
 
 /**

@@ -245,6 +245,8 @@ export class WormholeEnvironment {
             : 23;
         this.perlin12D = new CyclicPerlin12D(options.seed || 1337, this.noiseCycleTicks);
         this.ships = new Map();
+        this._radialTrigCache = new Map();
+        this.activeVortexDistortions = [];
 
         // Course + Multi-System Key + Coupled Breakbeat Music + Ordeal Surface Split Pipeline
         this.stageCardsByKey = options.stageCardsByKey || DEFAULT_STAGE_CARDS;
@@ -537,6 +539,81 @@ export class WormholeEnvironment {
             if (!s) continue;
             this.registerShip(s.id || s.instanceID || `ship-${this.ships.size}`, s);
         }
+    }
+
+    /**
+     * Lead-ship wake smoothing & back-to-front standing-wave ripple coupling:
+     * - Lead ship (frontmost `u`) cuts rougher front turbulence while smoothing a draft wake behind it.
+     * - Trailing ships drafting behind a leader enjoy smoothed turbulence while radiating ripples forward.
+     */
+    computeWakeCouplingForShip(shipId) {
+        const id = String(shipId || '');
+        const self = this.ships.get(id);
+        if (!self) {
+            return {
+                rank: 0,
+                isLeadShip: true,
+                wakeTurbulenceMultiplier: 1.0,
+                wakeSmoothingBonus: 0,
+                backToFrontRipple: 0
+            };
+        }
+
+        const ordered = Array.from(this.ships.values()).sort((a, b) => b.u - a.u);
+        const rank = ordered.findIndex(s => s.id === id);
+        const isLeadShip = rank === 0;
+
+        let smoothingBonus = 0;
+        if (!isLeadShip) {
+            for (let i = 0; i < rank; i++) {
+                const leader = ordered[i];
+                const gap = leader.u - self.u;
+                if (gap >= 0 && gap <= 0.14) {
+                    const draftWeight = (1 - gap / 0.14) * 0.38;
+                    if (draftWeight > smoothingBonus) smoothingBonus = draftWeight;
+                }
+            }
+        }
+
+        let backToFrontRipple = 0;
+        for (let i = rank + 1; i < ordered.length; i++) {
+            const trailer = ordered[i];
+            const gap = self.u - trailer.u;
+            if (gap > 0 && gap <= 0.18) {
+                backToFrontRipple += (1 - gap / 0.18) * Math.min(1.5, Number(trailer.vortexPower) || 1) * 0.18;
+            }
+        }
+
+        const wakeTurbulenceMultiplier = isLeadShip
+            ? Number((1.18 + Math.min(0.35, backToFrontRipple)).toFixed(3))
+            : Number(Math.max(0.62, 1.0 - smoothingBonus).toFixed(3));
+
+        return {
+            rank,
+            isLeadShip,
+            wakeTurbulenceMultiplier,
+            wakeSmoothingBonus: Number(smoothingBonus.toFixed(3)),
+            backToFrontRipple: Number(backToFrontRipple.toFixed(3))
+        };
+    }
+
+    /**
+     * Central Dark Energy Core hazard near radial center of the stabilized tube.
+     * Grants high-risk speed surge at the cost of escalating hull/shield shear & vaporization risk.
+     */
+    getDarkEnergyCoreState(u, radialOffset) {
+        const tubeRadius = this.getProfileRadiusAt(u);
+        const coreRadius = Math.max(2.5, tubeRadius * 0.24);
+        const offset = Math.max(0, Number(radialOffset) || 0);
+        const inCore = offset < coreRadius;
+        const corePenetration = inCore ? clamp01((coreRadius - offset) / Math.max(0.01, coreRadius)) : 0;
+        return {
+            inCore,
+            coreRadius: Number(coreRadius.toFixed(2)),
+            corePenetration: Number(corePenetration.toFixed(3)),
+            speedBoostMultiplier: inCore ? Number((1 + 0.35 * corePenetration).toFixed(3)) : 1.0,
+            shearRate: inCore ? Number((0.42 * corePenetration).toFixed(3)) : 0
+        };
     }
 
     /**
@@ -896,6 +973,21 @@ export class WormholeEnvironment {
      * through 12D stepped cyclically every `noiseCycleTicks` (23 ticks) near
      * entrance, mid-realspace, and exit. Never alters tunnel color or drag.
      */
+    getRealspaceNoiseRadialOffset(u, theta, tick = this.tick, cosTheta = null, sinTheta = null) {
+        const t = clamp01(u);
+        const midSineEnvelope = Math.sin(Math.PI * t); // peaks strictly in mid-tunnel (u=0.5)
+        const portalShear = Math.exp(-t * 14) + Math.exp(-(1 - t) * 14);
+        const weight = midSineEnvelope * 0.75 + portalShear * 0.45;
+
+        const c = cosTheta !== null ? cosTheta : Math.cos(theta);
+        const s = sinTheta !== null ? sinTheta : Math.sin(theta);
+        const nx = c * 1.4;
+        const ny = s * 1.4;
+        const nz = t * 6.0;
+        const perlinVal = this.perlin12D.sample12DCycled(nx, ny, nz, tick);
+        return perlinVal * weight * 4.5;
+    }
+
     getRealspaceNoiseDisplacement(u, theta, tick = this.tick) {
         const t = clamp01(u);
         const midSineEnvelope = Math.sin(Math.PI * t); // peaks strictly in mid-tunnel (u=0.5)
@@ -1009,6 +1101,114 @@ export class WormholeEnvironment {
     }
 
     /**
+     * Precomputes typed-array cos/sin lookup tables per radial ring segment count for zero-alloc vertex loops.
+     */
+    _getRadialTrigTables(rad) {
+        if (this._radialTrigCache.has(rad)) {
+            return this._radialTrigCache.get(rad);
+        }
+        const len = rad + 1;
+        const cosTable = new Float64Array(len);
+        const sinTable = new Float64Array(len);
+        const thetaTable = new Float64Array(len);
+        const vTable = new Float32Array(len);
+        for (let i = 0; i <= rad; i++) {
+            const v = i / rad;
+            const theta = v * Math.PI * 2;
+            vTable[i] = v;
+            thetaTable[i] = theta;
+            cosTable[i] = Math.cos(theta);
+            sinTable[i] = Math.sin(theta);
+        }
+        const entry = { cosTable, sinTable, thetaTable, vTable };
+        this._radialTrigCache.set(rad, entry);
+        return entry;
+    }
+
+    /**
+     * Injects a timed Vortex Manipulator Hack ('pinch' | 'ripple' | 'whip') or Pounding Shield wall impact wave.
+     */
+    applyVortexHack({
+        id = null,
+        kind = 'ripple',
+        u = 0.5,
+        theta = 0,
+        strength = 8,
+        duration = 6,
+        harmonicFrequency = 440
+    } = {}) {
+        const cleanKind = ['pinch', 'ripple', 'whip'].includes(kind) ? kind : 'ripple';
+        const dist = {
+            id: id || `vortex-${cleanKind}-${this.activeVortexDistortions.length + 1}`,
+            kind: cleanKind,
+            u: clamp01(u),
+            theta: Number.isFinite(theta) ? theta : 0,
+            strength: Math.max(0.5, Math.min(28, Number(strength) || 8)),
+            duration: Math.max(0.25, Number(duration) || 6),
+            createdAt: this.globalTime,
+            harmonicFrequency: Math.max(40, Number(harmonicFrequency) || 440)
+        };
+        this.activeVortexDistortions.push(dist);
+        if (this.activeVortexDistortions.length > 32) {
+            this.activeVortexDistortions.shift();
+        }
+        return dist;
+    }
+
+    /**
+     * Records a Pounding Shield ship-on-ship collision that simultaneously deforms the adjacent vortex wall.
+     */
+    applyPoundingShieldImpact({ u = 0.5, theta = 0, impulse = 10, duration = 4 } = {}) {
+        return this.applyVortexHack({
+            kind: 'whip',
+            u,
+            theta,
+            strength: Math.max(2, Math.min(24, Number(impulse) || 10)),
+            duration
+        });
+    }
+
+    getVortexHackDisplacementAt(u, theta, time = this.globalTime) {
+        if (!this.activeVortexDistortions || this.activeVortexDistortions.length === 0) return 0;
+        let offset = 0;
+        for (let k = 0; k < this.activeVortexDistortions.length; k++) {
+            const d = this.activeVortexDistortions[k];
+            const age = time - d.createdAt;
+            if (age < 0 || age > d.duration) continue;
+            const envelope = Math.sin(Math.PI * (age / d.duration));
+            const du = u - d.u;
+            const dTheta = theta - d.theta;
+
+            if (d.kind === 'pinch') {
+                // Radial squeeze constricting the passage at target u
+                const axial = Math.exp(-(du * du) / (2 * 0.035 * 0.035));
+                offset -= d.strength * axial * envelope * (0.75 + 0.25 * Math.cos(2 * dTheta));
+            } else if (d.kind === 'whip') {
+                // Asymmetric whiplash surge pushing one wall sharply while rebounding opposite
+                const axial = Math.exp(-(du * du) / (2 * 0.05 * 0.05));
+                offset += d.strength * axial * envelope * Math.cos(dTheta + age * 4.5);
+            } else {
+                // Standing multi-crest ripple train propagating from source u
+                const axial = Math.exp(-(du * du) / (2 * 0.09 * 0.09));
+                offset += (d.strength * 0.65) * axial * envelope * Math.sin(du * 48 - age * 8 + dTheta * 2);
+            }
+        }
+        return offset;
+    }
+
+    /**
+     * Zero-allocation scalar radius sample matching `sampleWallDisplacement(...).totalRadius`.
+     */
+    sampleWallDisplacementRadius(u, theta, time = this.globalTime, cosTheta = null, sinTheta = null) {
+        const profile = this.getProfileRadiusAt(u);
+        const wave = this.getStandingWaveDisplacement(u, theta, time);
+        const contact = this.getWallContactDisplacementAt(u, theta);
+        const noise = this.getRealspaceNoiseRadialOffset(u, theta, this.tick, cosTheta, sinTheta);
+        const hack = this.getVortexHackDisplacementAt(u, theta, time);
+        return Math.max(4, profile + wave + contact + noise + hack);
+    }
+
+    /**
      * Combined radial surface displacement at `(u, theta)` relative to the frame centerline.
      */
     sampleWallDisplacement(u, theta, time = this.globalTime) {
@@ -1016,12 +1216,14 @@ export class WormholeEnvironment {
         const wave = this.getStandingWaveDisplacement(u, theta, time);
         const contact = this.getWallContactDisplacementAt(u, theta);
         const noise = this.getRealspaceNoiseDisplacement(u, theta, this.tick).radialOffset;
+        const hack = this.getVortexHackDisplacementAt(u, theta, time);
         return {
             baseProfileRadius: profile,
             standingWave: wave,
             contactDisplacement: contact,
             noiseDisplacement: noise,
-            totalRadius: Math.max(4, profile + wave + contact + noise)
+            vortexHackDisplacement: hack,
+            totalRadius: Math.max(4, profile + wave + contact + noise + hack)
         };
     }
 
@@ -1063,9 +1265,10 @@ export class WormholeEnvironment {
 
     /**
      * Advances simulation time/ticks (stepping the 12D noise basis every 23 ticks), updates
-     * vertices in place, and returns live uniform values for WormholeShader.
+     * vertices in place (preserving full wormhole integrity at every FPS tier), and returns
+     * live uniform values for WormholeShader.
      */
-    updateTunnelGeometry(geometry, deltaSeconds = 0) {
+    updateTunnelGeometry(geometry, deltaSeconds = 0, options = {}) {
         if (deltaSeconds > 0) {
             this.update(deltaSeconds);
         }
@@ -1077,34 +1280,62 @@ export class WormholeEnvironment {
 
         if (posAttr && uvAttr) {
             const frames = this._computeFrames(ax, this.globalTime);
+            const { cosTable, sinTable, thetaTable, vTable } = this._getRadialTrigTables(rad);
+            const posArr = posAttr.array;
+            const uvArr = uvAttr.array;
+            const writeUVs = !geometry.userData.uvInitialized;
+
             let idx = 0;
             let uvIdx = 0;
             for (let j = 0; j <= ax; j++) {
                 const u = j / ax;
                 const frame = frames[j];
                 const { tidalAmplitude, tidalAngle } = frame.gravity;
+                const fnx = frame.normal.x;
+                const fny = frame.normal.y;
+                const fnz = frame.normal.z;
+                const fbx = frame.binormal.x;
+                const fby = frame.binormal.y;
+                const fbz = frame.binormal.z;
+                const fpx = frame.position.x;
+                const fpy = frame.position.y;
+                const fpz = frame.position.z;
+
                 for (let i = 0; i <= rad; i++) {
-                    const v = i / rad;
-                    const theta = v * Math.PI * 2;
-                    const sample = this.sampleWallDisplacement(u, theta, this.globalTime);
+                    const cosT = cosTable[i];
+                    const sinT = sinTable[i];
+                    const theta = thetaTable[i];
+                    const baseR = this.sampleWallDisplacementRadius(u, theta, this.globalTime, cosT, sinT);
                     const tidalMod = tidalAmplitude * Math.cos(2 * (theta - tidalAngle));
-                    const r = Math.max(4, sample.totalRadius + tidalMod);
+                    const r = Math.max(4, baseR + tidalMod);
 
-                    const dirX = frame.normal.x * Math.cos(theta) + frame.binormal.x * Math.sin(theta);
-                    const dirY = frame.normal.y * Math.cos(theta) + frame.binormal.y * Math.sin(theta);
-                    const dirZ = frame.normal.z * Math.cos(theta) + frame.binormal.z * Math.sin(theta);
+                    const dirX = fnx * cosT + fbx * sinT;
+                    const dirY = fny * cosT + fby * sinT;
+                    const dirZ = fnz * cosT + fbz * sinT;
 
-                    posAttr.array[idx++] = frame.position.x + dirX * r;
-                    posAttr.array[idx++] = frame.position.y + dirY * r;
-                    posAttr.array[idx++] = frame.position.z + dirZ * r;
-                    uvAttr.array[uvIdx++] = v;
-                    uvAttr.array[uvIdx++] = u;
+                    posArr[idx++] = fpx + dirX * r;
+                    posArr[idx++] = fpy + dirY * r;
+                    posArr[idx++] = fpz + dirZ * r;
+                    if (writeUVs) {
+                        uvArr[uvIdx++] = vTable[i];
+                        uvArr[uvIdx++] = u;
+                    }
                 }
             }
             posAttr.needsUpdate = true;
-            uvAttr.needsUpdate = true;
-            geometry.computeVertexNormals();
-            geometry.computeBoundingSphere();
+            if (writeUVs) {
+                uvAttr.needsUpdate = true;
+                geometry.userData.uvInitialized = true;
+            }
+            const normalStride = Math.max(1, Math.trunc(Number(options.normalRecomputeStride) || 1));
+            if (normalStride === 1 || (this.tick % normalStride) === 0 || !geometry.userData.normalsInitialized) {
+                geometry.computeVertexNormals();
+                geometry.userData.normalsInitialized = true;
+            }
+            if (!geometry.userData.boundingSphereInitialized || (this.tick % 12) === 0) {
+                geometry.computeBoundingSphere();
+                geometry.userData.boundingSphereInitialized = true;
+            }
         }
 
         const midState = this.getStateAt(0.5);

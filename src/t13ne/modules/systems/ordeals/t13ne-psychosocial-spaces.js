@@ -2,8 +2,9 @@
 import { PsychosocialSpace } from './ActionSpaces/PsychosocialSpace.js';
 
 /**
- * Module for handling T13NE Psychosocial Spaces.
- * Manages Mindscapes, Social Maps, and Abstract Territories.
+ * Module for handling T13NE Psychosocial Action Spaces across Classes 1-4 and all
+ * canonical Empathic Map complexities (Triangular, Animal Triangular, 4-Quadrant Elemental
+ * Temperaments, Hexagonal, Private Geometry, Clique Social Maps, Underworld Overlays, Mercurial).
  */
 class T13NE_PsychosocialSpaces {
     constructor() {
@@ -17,11 +18,6 @@ class T13NE_PsychosocialSpaces {
         Logger.message('T13NE_PsychosocialSpaces: Initialized.');
     }
 
-    /**
-     * Creates a new Psychosocial Space.
-     * @param {object} config 
-     * @returns {PsychosocialSpace}
-     */
     createSpace(config) {
         const space = new PsychosocialSpace(config);
         this.spaces.set(space.id, space);
@@ -29,42 +25,45 @@ class T13NE_PsychosocialSpaces {
     }
 
     /**
-     * Creates a standard Triangular Empathic Map for simple characters.
-     * @param {object} character 
+     * Canonical Simple Triangular Empathic Map (Extras / Grunts / Synthetic & Simplified NPCs).
      */
-    createTriangularMap(character) {
+    createTriangularMap(ownerOrConfig = {}) {
+        const cfg = ownerOrConfig?.name ? ownerOrConfig : { id: 'npc', name: 'Extra' };
         const space = this.createSpace({
-            name: `${character.name}'s Empathic Map`,
+            id: ownerOrConfig.spaceId || undefined,
+            name: ownerOrConfig.spaceName || `${cfg.name}'s Triangular Empathic Map`,
             subType: 'Private',
-            owner: character.id
+            spaceClass: 'Private',
+            complexity: 'triangular_basic',
+            owner: cfg.id || null,
+            sharedSpeciesId: ownerOrConfig.sharedSpeciesId || null
         });
 
-        // Define States (Positions are abstract coordinates)
         space.addState({
             id: 'thoughts_feelings',
             name: 'Thoughts and Feelings',
-            description: 'Internal state of processing emotions and logic.',
-            facets: ['Temperament', 'Humour', 'Thoughts', 'Dreamscape'],
+            description: 'Internal state processing emotions and thought.',
+            facets: ['Temperament', 'Humour', 'Thoughts', 'Dreamscape', 'Broadness', 'Sickness', 'Darkness', 'Judgement'],
+            behavioralBias: { dialogueTone: 'reflective', racingAggression: 0.25, cooperationBias: 0.5, defensiveBias: 0.5 },
             position: { x: 0, y: 10, z: 0 }
         });
-
         space.addState({
             id: 'intentions_reactions',
             name: 'Intentions and Reactions',
-            description: 'Acting and reacting towards goals.',
-            facets: ['Wishes', 'Muscle-Memory', 'Secrets', 'Drives'],
+            description: 'Acting, reacting, and moving towards goals.',
+            facets: ['Wishes', 'Muscle-Memory', 'Secrets', 'Principles', 'Urges', 'Passions', 'Mental Defences', 'Drives'],
+            behavioralBias: { dialogueTone: 'decisive', racingAggression: 0.75, cooperationBias: 0.4, defensiveBias: 0.65 },
             position: { x: -10, y: -10, z: 0 }
         });
-
         space.addState({
             id: 'beliefs_education',
             name: 'Beliefs and Education',
-            description: 'Communicating beliefs or learning.',
-            facets: ['Supernature', 'Folk', 'Masks', 'Knowledge'],
+            description: 'Communicating beliefs, knowledge, or debating.',
+            facets: ['Supernature', 'Folk', 'Masks', 'Perceptions', 'Language', 'Knowledge', 'Memories', 'Arsenal'],
+            behavioralBias: { dialogueTone: 'didactic', racingAggression: 0.35, cooperationBias: 0.75, defensiveBias: 0.4 },
             position: { x: 10, y: -10, z: 0 }
         });
 
-        // Connect them all
         space.connectStates('thoughts_feelings', 'intentions_reactions');
         space.connectStates('intentions_reactions', 'beliefs_education');
         space.connectStates('beliefs_education', 'thoughts_feelings');
@@ -73,24 +72,172 @@ class T13NE_PsychosocialSpaces {
     }
 
     /**
-     * Creates a Hexagonal Empathic Map for complex characters.
-     * @param {object} character 
+     * Canonical Animal / Instinctual Triangular Map (Content -> Seeking -> Agitated).
      */
-    createHexagonalMap(character) {
+    createAnimalTriangularMap(ownerOrConfig = {}) {
+        const cfg = ownerOrConfig?.name ? ownerOrConfig : { id: 'animal', name: 'Fauna' };
         const space = this.createSpace({
-            name: `${character.name}'s Mindscape`,
+            id: ownerOrConfig.spaceId || undefined,
+            name: ownerOrConfig.spaceName || `${cfg.name} Instinctual Map`,
             subType: 'Private',
-            owner: character.id
+            spaceClass: 'Private',
+            complexity: 'triangular_animal',
+            owner: cfg.id || null,
+            sharedSpeciesId: ownerOrConfig.sharedSpeciesId || null
+        });
+
+        space.addState({
+            id: 'content',
+            name: 'Content',
+            description: 'Resting or idling until disturbed by pressure, sound, or wake.',
+            facets: ['Quiet', 'Nature'],
+            behavioralBias: { dialogueTone: 'calm', racingAggression: 0.1, cooperationBias: 0.6, defensiveBias: 0.2 },
+            position: { x: 0, y: 10, z: 0 }
+        });
+        space.addState({
+            id: 'seeking',
+            name: 'Seeking',
+            description: 'Alert and pursuing a biological or sensory goal.',
+            facets: ['Key', 'Zeal'],
+            behavioralBias: { dialogueTone: 'focused', racingAggression: 0.55, cooperationBias: 0.3, defensiveBias: 0.45 },
+            position: { x: -10, y: -10, z: 0 }
+        });
+        space.addState({
+            id: 'agitated',
+            name: 'Agitated',
+            description: 'Fight-flight-freeze threat response or feeding frenzy.',
+            facets: ['Fury', 'Trial'],
+            behavioralBias: { dialogueTone: 'feral', racingAggression: 0.95, cooperationBias: 0.05, defensiveBias: 0.8 },
+            position: { x: 10, y: -10, z: 0 }
+        });
+
+        space.connectStates('content', 'seeking');
+        space.connectStates('seeking', 'agitated');
+        space.connectStates('agitated', 'content');
+        return space;
+    }
+
+    /**
+     * Canonical 4-Quadrant Elemental Temperaments Map (Water/Phlegmatic, Air/Sanguine, Earth/Melancholic, Fire/Choleric).
+     * Adjacent moves take 1 transition; diagonal opposites require 2 transitions.
+     */
+    createElementalTemperamentsMap(ownerOrConfig = {}) {
+        const cfg = ownerOrConfig?.name ? ownerOrConfig : { id: 'cast', name: 'Temperament' };
+        const space = this.createSpace({
+            id: ownerOrConfig.spaceId || undefined,
+            name: ownerOrConfig.spaceName || `${cfg.name} Elemental Temperaments Map`,
+            subType: 'Private',
+            spaceClass: 'Private',
+            complexity: 'elemental_temperaments',
+            owner: cfg.id || null,
+            sharedSpeciesId: ownerOrConfig.sharedSpeciesId || null
+        });
+
+        space.addState({
+            id: 'phlegmatic',
+            name: 'Water / Phlegmatic (Hearts)',
+            description: 'Calm, rational, unemotional, dry humour or recovering.',
+            facets: ['Secrets', 'Masks', 'Humour', 'Dreamscape', 'Urges', 'Passions'],
+            suit: 'Hearts',
+            behavioralBias: { dialogueTone: 'measured', racingAggression: 0.3, cooperationBias: 0.75, defensiveBias: 0.6 },
+            position: { x: -10, y: 10, z: 0 }
+        });
+        space.addState({
+            id: 'sanguine',
+            name: 'Air / Sanguine (Spades)',
+            description: 'Optimistic, curious, socially engaged, focused positive flow.',
+            facets: ['Language', 'Memories', 'Perceptions', 'Sickness', 'Arsenal', 'Broadness'],
+            suit: 'Spades',
+            behavioralBias: { dialogueTone: 'upbeat', racingAggression: 0.55, cooperationBias: 0.9, defensiveBias: 0.35 },
+            position: { x: 10, y: 10, z: 0 }
+        });
+        space.addState({
+            id: 'melancholic',
+            name: 'Earth / Melancholic (Diamonds)',
+            description: 'Methodical, brooding, diligent routine, cautious or mild stress.',
+            facets: ['Supernature', 'Muscle-Memory', 'Knowledge', 'Thoughts', 'Principles', 'Drives'],
+            suit: 'Diamonds',
+            behavioralBias: { dialogueTone: 'guarded', racingAggression: 0.45, cooperationBias: 0.45, defensiveBias: 0.75 },
+            position: { x: -10, y: -10, z: 0 }
+        });
+        space.addState({
+            id: 'choleric',
+            name: 'Fire / Choleric (Clubs)',
+            description: 'Agitated, irritable, combative, paranoid, high-stress action.',
+            facets: ['Wishes', 'Folk', 'Temperament', 'Mental Defences', 'Darkness', 'Judgement'],
+            suit: 'Clubs',
+            behavioralBias: { dialogueTone: 'combative', racingAggression: 0.92, cooperationBias: 0.2, defensiveBias: 0.65 },
+            position: { x: 10, y: -10, z: 0 }
+        });
+
+        // Ring edges ONLY (diagonal opposite Phlegmatic <-> Choleric and Sanguine <-> Melancholic take 2 moves!)
+        space.connectStates('phlegmatic', 'sanguine');
+        space.connectStates('sanguine', 'choleric');
+        space.connectStates('choleric', 'melancholic');
+        space.connectStates('melancholic', 'phlegmatic');
+
+        return space;
+    }
+
+    /**
+     * Canonical Hexagonal Empathic Map for Complex Cast / PCs / Major Species.
+     */
+    createHexagonalMap(ownerOrConfig = {}) {
+        const cfg = ownerOrConfig?.name ? ownerOrConfig : { id: 'pc', name: 'Character' };
+        const space = this.createSpace({
+            id: ownerOrConfig.spaceId || undefined,
+            name: ownerOrConfig.spaceName || `${cfg.name} Mindscape`,
+            subType: 'Private',
+            spaceClass: 'Private',
+            complexity: 'hexagonal',
+            owner: cfg.id || null,
+            sharedSpeciesId: ownerOrConfig.sharedSpeciesId || null
         });
 
         const radius = 10;
         const states = [
-            { id: 'socializing', name: 'Socializing', facets: ['Folk', 'Masks', 'Secrets', 'Language'] },
-            { id: 'mood', name: 'Mood', facets: ['Temperament', 'Humour', 'Sickness', 'Darkness'] },
-            { id: 'considering', name: 'Considering', facets: ['Thoughts', 'Mental Defences', 'Judgement', 'Principles'] },
-            { id: 'aware', name: 'Aware', facets: ['Perception', 'Supernature', 'Dreamscape', 'Arsenal'] },
-            { id: 'focused', name: 'Focused', facets: ['Knowledge', 'Muscle-Memories', 'Memories', 'Broadness'] },
-            { id: 'yearning', name: 'Yearning', facets: ['Urges', 'Wishes', 'Drives', 'Passions'] }
+            {
+                id: 'socializing',
+                name: 'Socializing',
+                description: 'Making friends, chatting, crew banter, negotiation.',
+                facets: ['Folk', 'Masks', 'Secrets', 'Language'],
+                behavioralBias: { dialogueTone: 'gregarious', racingAggression: 0.3, cooperationBias: 0.9, defensiveBias: 0.3 }
+            },
+            {
+                id: 'mood',
+                name: 'Mood',
+                description: 'Experiencing a reactive emotional state.',
+                facets: ['Temperament', 'Humour', 'Sickness', 'Darkness'],
+                behavioralBias: { dialogueTone: 'emotional', racingAggression: 0.55, cooperationBias: 0.45, defensiveBias: 0.5 }
+            },
+            {
+                id: 'considering',
+                name: 'Considering',
+                description: 'Weighing consequences, defending a position, or debating.',
+                facets: ['Thoughts', 'Mental Defences', 'Judgement', 'Principles'],
+                behavioralBias: { dialogueTone: 'analytical', racingAggression: 0.35, cooperationBias: 0.6, defensiveBias: 0.7 }
+            },
+            {
+                id: 'aware',
+                name: 'Aware',
+                description: 'Attuned to subtle external telemetry, intuition, or surroundings.',
+                facets: ['Perceptions', 'Supernature', 'Dreamscape', 'Arsenal'],
+                behavioralBias: { dialogueTone: 'alert', racingAggression: 0.5, cooperationBias: 0.55, defensiveBias: 0.85 }
+            },
+            {
+                id: 'focused',
+                name: 'Focused',
+                description: 'Locked onto execution, muscle-memory, and technical execution.',
+                facets: ['Knowledge', 'Muscle-Memories', 'Memories', 'Broadness'],
+                behavioralBias: { dialogueTone: 'tersely_focused', racingAggression: 0.72, cooperationBias: 0.65, defensiveBias: 0.65 }
+            },
+            {
+                id: 'yearning',
+                name: 'Yearning',
+                description: 'Driven by ambition, victory, or personal desire.',
+                facets: ['Urges', 'Wishes', 'Drives', 'Passions'],
+                behavioralBias: { dialogueTone: 'driven', racingAggression: 0.85, cooperationBias: 0.4, defensiveBias: 0.35 }
+            }
         ];
 
         states.forEach((s, i) => {
@@ -105,25 +252,158 @@ class T13NE_PsychosocialSpaces {
             });
         });
 
-        // Connect adjacent states (Ring)
         for (let i = 0; i < states.length; i++) {
             const next = (i + 1) % states.length;
             space.connectStates(states[i].id, states[next].id);
         }
 
-        // Add cross connections (Internal logic paths)
         space.connectStates('considering', 'focused');
         space.connectStates('yearning', 'socializing');
         space.connectStates('mood', 'aware');
 
         return space;
     }
+
+    /**
+     * Class 1 Private Mindscape anchored by Character Geometry, Incarna, Persona, Core, and Hitches.
+     */
+    createPrivateGeometryMap(character = {}) {
+        const space = this.createSpace({
+            id: `private_${character.id || character.name || Date.now()}`,
+            name: `${character.name || 'Character'} Private Mindscape`,
+            subType: 'Private',
+            spaceClass: 'Private',
+            complexity: 'private_geometry',
+            owner: character.id || null,
+            eidolon: character.id || character.name || null
+        });
+
+        const baseFacets = [
+            character.incarnaFacet || 'Nature',
+            character.personaFacet || 'Zeal',
+            character.coreFacet || 'Virtue',
+            character.hitchFacet || 'Burden'
+        ];
+        const uniqueFacets = Array.from(new Set(baseFacets)).slice(0, 12);
+        uniqueFacets.forEach((facet, idx) => {
+            const id = `facet_${facet.toLowerCase()}`;
+            space.addState({
+                id,
+                name: `${facet} Center`,
+                description: `Private psychic territory governed by ${facet}.`,
+                facets: [facet],
+                behavioralBias: { dialogueTone: idx === 0 ? 'authentic' : 'intense', racingAggression: 0.6, cooperationBias: 0.55, defensiveBias: 0.6 },
+                position: { x: Math.cos(idx) * 8, y: Math.sin(idx) * 8, z: 0 }
+            });
+            if (idx > 0) {
+                space.connectStates(`facet_${uniqueFacets[idx - 1].toLowerCase()}`, id);
+            }
+        });
+        if (uniqueFacets.length > 2) {
+            space.connectStates(`facet_${uniqueFacets[uniqueFacets.length - 1].toLowerCase()}`, `facet_${uniqueFacets[0].toLowerCase()}`);
+        }
+        return space;
+    }
+
+    /**
+     * Class 2 Clique Impressions Grid (-10 Violent to +10 Kinship) + Social Map Edges.
+     */
+    createCliqueSocialMap(characters = [], impressions = {}) {
+        const space = this.createSpace({
+            id: `clique_${Date.now()}`,
+            name: 'Clique Social Map',
+            subType: 'Clique',
+            spaceClass: 'Clique',
+            complexity: 'clique'
+        });
+
+        characters.forEach((c, idx) => {
+            const id = typeof c === 'string' ? c : (c.id || c.name);
+            const name = typeof c === 'string' ? c : (c.name || c.id);
+            const angle = (idx / Math.max(1, characters.length)) * Math.PI * 2;
+            space.addState({
+                id,
+                name,
+                description: `Social presence of ${name}`,
+                position: { x: Math.cos(angle) * 10, y: Math.sin(angle) * 10, z: 0 }
+            });
+        });
+
+        for (const [key, val] of Object.entries(impressions || {})) {
+            const [from, to] = key.split('->');
+            if (!from || !to) continue;
+            const score = Number(val?.level ?? val ?? 0);
+            const color = score <= -4 ? 'Red' : score >= 4 ? 'Green' : val?.mixed ? 'Blue' : 'Yellow';
+            const lineStyle = Math.abs(score) >= 7 ? 'solid' : Math.abs(score) >= 3 ? 'dashed' : 'wavy';
+            space.connectStates(from, to, `Impression:${score}`, Math.abs(score) + 1, {
+                bidirectional: false,
+                color,
+                lineStyle
+            });
+        }
+
+        return space;
+    }
+
+    /**
+     * Class 3 Underworld Territorial Overlay.
+     */
+    createUnderworldOverlay(territories = []) {
+        const space = this.createSpace({
+            id: `underworld_${Date.now()}`,
+            name: 'Underworld Territorial Overlay',
+            subType: 'Underworld',
+            spaceClass: 'Underworld',
+            complexity: 'underworld'
+        });
+        territories.forEach((t, idx) => {
+            const id = t.id || `terr_${idx}`;
+            space.addState({
+                id,
+                name: t.name || id,
+                description: t.description || 'Underworld overlay faction node',
+                facets: t.facets || ['Dominion'],
+                position: t.position || { x: idx * 5, y: 0, z: 0 }
+            });
+            for (const linkId of (t.allies || [])) {
+                space.connectStates(id, linkId, 'AlliedTerritory', 2, { color: 'Green', lineStyle: 'solid' });
+            }
+            for (const enemyId of (t.rivals || [])) {
+                space.connectStates(id, enemyId, 'HostileTerritory', 2, { color: 'Red', lineStyle: 'solid' });
+            }
+        });
+        return space;
+    }
+
+    /**
+     * Class 4 Mercurial Space (Shifting / Chaotic States).
+     */
+    createMercurialSpace(config = {}) {
+        const space = this.createSpace({
+            id: config.id || `mercurial_${Date.now()}`,
+            name: config.name || 'Mercurial Space',
+            subType: 'Mercurial',
+            spaceClass: 'Mercurial',
+            complexity: 'mercurial'
+        });
+        const poles = ['flux_apex', 'echo_drift', 'inversion_node', 'maelstrom_core'];
+        poles.forEach((p, idx) => {
+            space.addState({
+                id: p,
+                name: p.replace('_', ' '),
+                description: 'Volatile shifting psychosocial node',
+                facets: ['Wyrd', 'Liberty'],
+                position: { x: Math.cos(idx * 1.57) * 9, y: Math.sin(idx * 1.57) * 9, z: 0 }
+            });
+        });
+        for (let i = 0; i < poles.length; i++) {
+            space.connectStates(poles[i], poles[(i + 1) % poles.length], 'MercurialShift', 1, {
+                color: 'Blue',
+                lineStyle: 'wavy'
+            });
+        }
+        return space;
+    }
 }
 
 export default new T13NE_PsychosocialSpaces();
-
-
-
-
-
-

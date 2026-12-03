@@ -19,8 +19,8 @@ export class Scene {
      * @param {object} sceneData - Data passed to the scene during its creation.
      */
     constructor(viewManager, sceneData = {}) {
-        this.viewManager = viewManager;
-        this.gameEngine = viewManager.gameEngine;
+        this.viewManager = viewManager || null;
+        this.gameEngine = viewManager ? viewManager.gameEngine : null;
         this.sceneData = sceneData;
 
         // Scene flow control properties
@@ -42,11 +42,13 @@ export class Scene {
         this.musicTransition = sceneData.musicTransition || 'replace'; 
 
         this.scene = new THREE.Scene();
-        this.renderer = this.viewManager.renderer;
-        if (!this.renderer) {
+        this.renderer = this.viewManager ? this.viewManager.renderer : null;
+        if (!this.renderer && typeof window !== 'undefined' && typeof document !== 'undefined') {
             this.renderer = new THREE.WebGLRenderer({ antialias: true });
             this.renderer.setSize(window.innerWidth, window.innerHeight);
-            this.viewManager.renderer = this.renderer; // Assign back to ViewManager
+            if (this.viewManager) {
+                this.viewManager.renderer = this.renderer; // Assign back to ViewManager
+            }
             // The canvas is appended by the ViewManager when a scene is first shown.
         }
 
@@ -74,18 +76,27 @@ export class Scene {
         this.isActive = false;
 
         // Default camera
-        const defaultCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 5000);
+        const aspect = (typeof window !== 'undefined' && window.innerHeight > 0)
+            ? window.innerWidth / window.innerHeight
+            : (16 / 9);
+        const defaultCamera = new THREE.PerspectiveCamera(75, aspect, 0.1, 5000);
         defaultCamera.position.set(0, 10, 20);
         this.addCamera('default', defaultCamera);
         this.setActiveCamera('default');
 
-        window.addEventListener('resize', this.onWindowResize.bind(this), false);
+        this._boundWindowResize = this.onWindowResize.bind(this);
+        if (typeof window !== 'undefined') {
+            window.addEventListener('resize', this._boundWindowResize, false);
+        }
     }
 
     /**
      * Initializes the 2D SVG/Raster layer for the scene.
      */
     init2DLayer() {
+        if (typeof document === 'undefined' || !document.body) {
+            return;
+        }
         this.twoDContainer = document.createElement('div');
         this.twoDContainer.id = `t13-scene-2d-${Date.now()}`;
         Object.assign(this.twoDContainer.style, {
@@ -385,7 +396,7 @@ export class Scene {
      * @protected
      */
     async _generateTheme() {
-        const music = this.gameEngine.engine.getModule('Music');
+        const music = this.gameEngine?.engine?.getModule?.('Music') || null;
         if (music && music.themeGenerator) {
             Logger.message(`Scene: Generating theme for ${this.constructor.name}...`);
             try {
@@ -436,14 +447,16 @@ export class Scene {
         }
 
         // Initialize default controls if 3D and camera exists and no controls set
-        if ((this.renderMode === '3d' || this.renderMode === 'dual') && this.activeCamera && this.viewManager.renderer) {
+        if ((this.renderMode === '3d' || this.renderMode === 'dual') && this.activeCamera && this.viewManager?.renderer) {
             if (!this.cameraControls.has(this.activeCameraName)) {
                 // Default to Trackball for T13 compatibility if not specified
                 this.setupControls('trackball');
             }
         }
 
-        this.animate();
+        if (typeof requestAnimationFrame === 'function' && this.renderer) {
+            this.animate();
+        }
         this.isPlaying = true;
         EventBus.emit('scene:playing', this);
         Logger.message(`Scene loaded and playing: ${this.constructor.name}`);
@@ -561,7 +574,19 @@ export class Scene {
             this.gameEngine.update(time, delta);
         }
 
-        if (this.activeCamera && this.renderer) {
+        this.renderFrame();
+    }
+
+    /**
+     * Renders the active frame, routing through ViewManager's ViewportRegionManager
+     * when available so scaled canvas buffers and sub-region viewports work automatically.
+     */
+    renderFrame() {
+        if (!this.activeCamera || !this.renderer) return;
+        const vm = this.viewManager;
+        if (vm?.viewportManager?.renderComposite) {
+            vm.viewportManager.renderComposite(this.renderer, this.scene, this.activeCamera);
+        } else {
             this.renderer.render(this.scene, this.activeCamera);
         }
     }
@@ -570,12 +595,19 @@ export class Scene {
      * Handles window resize events to keep the camera and renderer updated.
      */
     onWindowResize() {
+        if (typeof window === 'undefined') {
+            return;
+        }
         if (this.activeCamera) {
             const width = window.innerWidth;
             const height = window.innerHeight;
-            this.activeCamera.aspect = width / height;
+            this.activeCamera.aspect = width / Math.max(1, height);
             this.activeCamera.updateProjectionMatrix();
-            this.renderer.setSize(width, height);
+            if (this.viewManager?.resizeRenderer) {
+                this.viewManager.resizeRenderer(width, height);
+            } else if (this.renderer) {
+                this.renderer.setSize(width, height);
+            }
 
             // Resize controls if they exist
             if (this.activeCameraName && this.cameraControls.has(this.activeCameraName)) {
@@ -610,7 +642,9 @@ export class Scene {
         }
         this.sprites = [];
 
-        window.removeEventListener('resize', this.onWindowResize.bind(this));
+        if (typeof window !== 'undefined' && this._boundWindowResize) {
+            window.removeEventListener('resize', this._boundWindowResize);
+        }
         Logger.message(`Scene disposed: ${this.constructor.name}`);
     }
 }

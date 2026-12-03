@@ -21,9 +21,12 @@ The type of Ordeal Tricks that a character can play on another vary with the num
 
 | Type | Description | Rules |
 | --- | --- | --- |
-| Advantage | An Advantage is a bonus that can be applied to a single roll. It may be a +1 bonus, a re-roll, or some other benefit. | Advantages can be gained through clever play, by using a Character's strengths, or by spending a resource such as a Fate Point. |
-| Disadvantage | A Disadvantage is a penalty that can be applied to a single roll. It may be a -1 penalty, a forced re-roll, or some other hindrance. | Disadvantages can be imposed by the GM as a consequence of a Character's actions, or by an opponent's special ability. |
-| Complication | A Complication is a new problem or obstacle that arises during a scene. It may be a new enemy, a sudden change in the environment, or a moral dilemma. | Complications are used to increase the challenge and make the story more interesting. They should be a direct or indirect consequence of the Characters' actions. |
+| Pair (Promise) | Two cards of matching Face Value (with Trumps matching +2 Pips up to Ace if permitted by the Yarn-Teller) unlock a minor Narrative Trick such as a Promise. | One card from the Ordeal Trick is played as a Wyrd Tarot Promise card upon the target, either taking immediate effect or triggering the next time the Characters meet. |
+| Two Pair / Matched Set (Karmic Shift) | Multi-card Trick sets reverse fortune around a Character, rewarding allies or imposing karmic setbacks on opposition. | Two cards from the Ordeal Trick are played as Wyrd Tarot cards in addition to their normal Ordeal Action roles — one upon the target and one upon the Trick Player. |
+| Three-of-a-Kind / Straight (Plight) | A three-card Narrative Trick plunges the target into a 3-card History-Situation-Solution Yarn Spread. | Three cards from the Ordeal Trick form a History-Situation-Solution Spread applied to the Target; the Yarn-Tellers and Referee weave it into the active Plot. |
+| Four-of-a-Kind (Discord) | A four-card (or five-card with Plot Significator) Trick spawns a new Simple Conflict Plot centred on the Target. | Four cards from the Trick create a Simple Conflict with the Target as the Pressed Side against the Trick Player's Dominant Side; an optional fifth card sets the Plot Significator. |
+| Six-Card Set / Full Formation (Geas) | A six-card Narrative Trick binds the Target into a compulsory Quest, Lore, or Doomed Hitch imposed by magic, oath, or social authority. | Six cards from the Trick construct a compulsory Quest and Lore for the Target, optionally backed by a Doomed Hitch. |
+| Nine-Card Formation (Schism) | A nine-card (or ten-card with Significator) Trick triggers an Internalised Conflict Plot inside the Target. | Nine cards create a new Internalised Conflict Plot inside the Target (with an optional tenth card defining its Plot Significator). |
 
 
 	

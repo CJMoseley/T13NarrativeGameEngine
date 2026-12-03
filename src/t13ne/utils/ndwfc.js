@@ -1,8 +1,8 @@
-var WFC = function({nd,weights,rules,wave}){
+var WFC = function({nd,weights,rules,wave,rng}){
   wave = wave || {};
+  rng = typeof rng === 'function' ? rng : Math.random;
   var wavefront = {}
   var n_patterns = weights.length
-  var wavefront = {}
 
   function coord(k){
     return k.split(",").map(x=>parseInt(x))
@@ -28,7 +28,7 @@ var WFC = function({nd,weights,rules,wave}){
     for (var i = 0; i < x.length; i++){
       one += x[i]*weights[i]
     }
-    var r = Math.random()*one
+    var r = rng()*one
     for (var i = 0; i < x.length; i++){
       r -= x[i]*weights[i]
       if (r < 0){
@@ -77,7 +77,7 @@ var WFC = function({nd,weights,rules,wave}){
           q.push(p[j]+dirs[i][j])
         }
         var x = wavefront[p]; if (x == undefined) {x = wave[p]}
-        var y = wavefront[q]; if (x == undefined) {x = wave[q]}
+        var y = wavefront[q]; if (y == undefined) {y = wave[q]}
 
         if (typeof y == 'number' || typeof y == 'undefined'){
           continue
@@ -206,7 +206,7 @@ var WFC = function({nd,weights,rules,wave}){
       if (ent == 0){
         continue;
       }
-      ent += (Math.random()-0.5)
+      ent += (rng()-0.5)
       if (ent < min_ent){
         min_ent = ent
         min_arg = coord(k)

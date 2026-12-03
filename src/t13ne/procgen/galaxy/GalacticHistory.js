@@ -1,68 +1,158 @@
-import { GalacticTimelineGenerator } from '/src/t13ne/procgen/galaxy/GalacticTimelineGenerator.js';
-import { LoreData } from '/src/t13ne/procgen/lore/LoreData.js';
-import Logger from '/src/t13ne/core/Logger.js';
-import TerritoryManager from '/src/t13ne/procgen/galaxy/TerritoryManager.js';
-import CodexLoader from '/src/t13ne/modules/codex/CodexLoader.js';
+import { GalacticTimelineGenerator } from './GalacticTimelineGenerator.js';
+import { LoreData } from '../lore/LoreData.js';
+import Logger from '../../core/Logger.js';
+import TerritoryManager from './TerritoryManager.js';
+import CodexLoader from '../../modules/codex/CodexLoader.js';
+
+function dist2D(ax, ay, bx, by) {
+    return Math.hypot((Number(ax) || 0) - (Number(bx) || 0), (Number(ay) || 0) - (Number(by) || 0));
+}
 
 /**
  * Manages the galactic timeline and historical events.
- * This class is a singleton that loads and provides access to the galaxy's history.
+ * Provides spatial causal queries so local systems inherit galactic wars, relics, corporations, and racing leagues.
  */
 class GalacticHistoryManager {
     constructor() {
         this._timeline = null;
         this._corporations = [];
         this._activeSpecies = [];
+        this._leagues = [];
+        this._wars = [];
+        this._relics = [];
+        this._mythicTraces = [];
+        this._mythicCyclePlot = null;
+        this._modernCyclePlot = null;
+        this._cyclePlot = null;
         this._isLoaded = false;
-        this.seed = 'default-seed'; // This should be set from the main game state
+        this.seed = 'default-seed';
+    }
+
+    async generateHeadless(seed = this.seed, { pluginManager = null, loreMaster = null, force = true } = {}) {
+        if (seed !== undefined && seed !== null) {
+            this.seed = String(seed);
+        }
+        if (this._isLoaded && !force) {
+            return this.getSummary();
+        }
+        const generator = new GalacticTimelineGenerator(this.seed, pluginManager, loreMaster);
+        const history = await generator.generate();
+        this._timeline = history.timeline || [];
+        this._corporations = history.corporations || [];
+        this._activeSpecies = history.activeSpecies || [];
+        this._leagues = history.leagues || [];
+        this._wars = history.wars || [];
+        this._relics = history.relics || [];
+        this._mythicTraces = history.mythicTraces || [];
+        this._mythicCyclePlot = history.mythicCyclePlot || null;
+        this._modernCyclePlot = history.modernCyclePlot || history.cyclePlot || null;
+        this._cyclePlot = this._modernCyclePlot;
+        this._isLoaded = true;
+        return this.getSummary();
     }
 
     async load(pluginManager, loreMaster) {
         const funcName = 'GalacticHistoryManager.load';
         Logger.start(funcName);
-        if (this._isLoaded) return;
-        // Ensure LoreData is loaded first, as the generator depends on it.
-        await LoreData.load();
+        if (this._isLoaded) return this.getSummary();
 
-        // The LoreMaster must be instantiated after LoreData is loaded.
-        // We do this check here to ensure the dependency is met before GalacticTimelineGenerator uses it.
-        if (!LoreData.isLoaded()) {
-            throw new Error("Cannot generate galactic history because LoreData failed to load.");
+        if (typeof window !== 'undefined' && typeof fetch === 'function' && !LoreData.isLoaded()) {
+            await LoreData.load();
         }
+
         try {
-            const cachedHistory = await CodexLoader.getCache('systems', 'galactic_history_' + this.seed);
-            if (cachedHistory) {
-                this._timeline = cachedHistory.timeline;
-                this._corporations = cachedHistory.corporations;
-                this._activeSpecies = cachedHistory.activeSpecies;
-                TerritoryManager.deserialize(cachedHistory.territories);
-                this._isLoaded = true;
-                Logger.message("Cached galactic history loaded.");
-                Logger.end(funcName);
-                return;
+            let cachedHistory = null;
+            if (typeof indexedDB !== 'undefined') {
+                try {
+                    cachedHistory = await CodexLoader.getCache('systems', 'galactic_history_' + this.seed);
+                } catch {
+                    cachedHistory = null;
+                }
             }
 
-            // Procedurally generate the history instead of fetching a static file
-            const generator = new GalacticTimelineGenerator(this.seed, pluginManager, loreMaster);
-            const history = await generator.generate();
-            this._timeline = history.timeline;
-            this._corporations = history.corporations;
-            this._activeSpecies = history.activeSpecies;
-            this._isLoaded = true;
+            if (cachedHistory) {
+                this._timeline = cachedHistory.timeline || [];
+                this._corporations = cachedHistory.corporations || [];
+                this._activeSpecies = cachedHistory.activeSpecies || [];
+                this._leagues = cachedHistory.leagues || [];
+                this._wars = cachedHistory.wars || [];
+                this._relics = cachedHistory.relics || [];
+                this._mythicTraces = cachedHistory.mythicTraces || [];
+                this._mythicCyclePlot = cachedHistory.mythicCyclePlot || null;
+                this._modernCyclePlot = cachedHistory.modernCyclePlot || cachedHistory.cyclePlot || null;
+                this._cyclePlot = this._modernCyclePlot;
+                TerritoryManager.deserialize(cachedHistory.territories);
+                this._isLoaded = true;
+                Logger.message('Cached galactic history loaded.');
+                Logger.end(funcName);
+                return this.getSummary();
+            }
 
-            await CodexLoader.storeCache('systems', 'galactic_history_' + this.seed, {
-                timeline: this._timeline,
-                corporations: this._corporations,
-                activeSpecies: this._activeSpecies,
-                territories: TerritoryManager.serialize()
-            });
+            await this.generateHeadless(this.seed, { pluginManager, loreMaster, force: true });
 
-            Logger.message("Procedural galactic history generated and loaded.");
+            if (typeof indexedDB !== 'undefined') {
+                try {
+                    await CodexLoader.storeCache('systems', 'galactic_history_' + this.seed, {
+                        timeline: this._timeline,
+                        corporations: this._corporations,
+                        activeSpecies: this._activeSpecies,
+                        leagues: this._leagues,
+                        wars: this._wars,
+                        relics: this._relics,
+                        mythicTraces: this._mythicTraces,
+                        mythicCyclePlot: this._mythicCyclePlot,
+                        modernCyclePlot: this._modernCyclePlot,
+                        cyclePlot: this._cyclePlot,
+                        territories: TerritoryManager.serialize()
+                    });
+                } catch {
+                    // Ignore cache errors
+                }
+            }
+
+            Logger.message('Procedural galactic history generated and loaded.');
         } catch (error) {
             Logger.message(`ERROR: Failed to load galactic history: ${error}`);
             throw error;
         }
         Logger.end(funcName);
+        return this.getSummary();
+    }
+
+    getSummary() {
+        return {
+            seed: this.seed,
+            timeline: this._timeline || [],
+            corporations: this._corporations,
+            activeSpecies: this._activeSpecies,
+            leagues: this._leagues,
+            wars: this._wars,
+            relics: this._relics,
+            mythicTraces: this._mythicTraces,
+            mythicCyclePlot: this._mythicCyclePlot,
+            modernCyclePlot: this._modernCyclePlot,
+            cyclePlot: this._cyclePlot
+        };
+    }
+
+    getCyclePlot() {
+        return this._modernCyclePlot || this._cyclePlot;
+    }
+
+    getModernCyclePlot() {
+        return this._modernCyclePlot || this._cyclePlot;
+    }
+
+    getMythicCyclePlot() {
+        return this._mythicCyclePlot;
+    }
+
+    getMythicTraces() {
+        return this._mythicTraces || [];
+    }
+
+    getEraPlots() {
+        return (this._timeline || []).map(a => a.plot).filter(Boolean);
     }
 
     getTimeline() {
@@ -77,41 +167,85 @@ class GalacticHistoryManager {
         return this._activeSpecies;
     }
 
-    /**
-     * Finds the dominant species at a given galactic coordinate based on historical emergence.
-     * @param {number} x 
-     * @param {number} y 
-     * @param {number} radius - Search radius (unscaled, approx ~200-500)
-     * @returns {string|null} The species key or null.
-     */
+    getLeagues() {
+        return this._leagues;
+    }
+
+    getWars() {
+        return this._wars;
+    }
+
+    getRelics() {
+        return this._relics;
+    }
+
+    getEventsNear(x, y, radius = 650) {
+        if (!Array.isArray(this._timeline)) return [];
+        const nearby = [];
+        for (const age of this._timeline) {
+            for (const event of age.events || []) {
+                if (!event.position) continue;
+                const d = dist2D(x, y, event.position.x, event.position.y);
+                const effectiveRadius = Math.max(radius, event.radius || 0);
+                if (d <= effectiveRadius) {
+                    nearby.push({ ...event, ageName: age.age, distance: Number(d.toFixed(2)) });
+                }
+            }
+        }
+        nearby.sort((a, b) => a.distance - b.distance);
+        return nearby;
+    }
+
+    getWarsNear(x, y, radius = 650) {
+        return (this._wars || [])
+            .map(w => ({ ...w, distance: dist2D(x, y, w.position?.x, w.position?.y) }))
+            .filter(w => w.distance <= Math.max(radius, w.radius || 0))
+            .sort((a, b) => a.distance - b.distance);
+    }
+
+    getRelicsNear(x, y, radius = 650) {
+        return (this._relics || [])
+            .map(r => ({ ...r, distance: dist2D(x, y, r.position?.x, r.position?.y) }))
+            .filter(r => r.distance <= Math.max(radius, r.radius || 0))
+            .sort((a, b) => a.distance - b.distance);
+    }
+
+    getLeaguesNear(x, y, radius = 900) {
+        return (this._leagues || [])
+            .map(l => ({ ...l, distance: dist2D(x, y, l.position?.x, l.position?.y) }))
+            .filter(l => l.distance <= Math.max(radius, l.radius || 0))
+            .sort((a, b) => a.distance - b.distance);
+    }
+
+    getCorporationsNear(x, y, radius = 850) {
+        return (this._corporations || [])
+            .filter(c => c.status === 'Active')
+            .map(c => ({ ...c, distance: dist2D(x, y, c.position?.x, c.position?.y) }))
+            .filter(c => c.distance <= radius)
+            .sort((a, b) => a.distance - b.distance);
+    }
+
     getDominantSpeciesAt(x, y, radius = 400) {
         if (!this._timeline) return null;
-
-        // Find all emergence events within the radius
         const appearances = [];
         this._timeline.forEach(age => {
-            age.events.forEach(event => {
+            (age.events || []).forEach(event => {
                 if (event.type === 'SPECIES_EMERGENCE' && event.position) {
-                    const dx = x - event.position.x;
-                    const dy = y - event.position.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-                    if (dist <= radius) {
-                        appearances.push({ species: event.species, dist });
-                    }
+                    const dist = dist2D(x, y, event.position.x, event.position.y);
+                    if (dist <= radius) appearances.push({ species: event.species, dist });
                 }
             });
         });
-
         if (appearances.length === 0) return null;
-
-        // Sort by distance (closest species is dominant)
         appearances.sort((a, b) => a.dist - b.dist);
-        return appearances[0].species.id || appearances[0].species.commonName;
+        return appearances[0].species.id || appearances[0].species.speciesKey || appearances[0].species.commonName;
     }
 
     setSeed(seed) {
-        this.seed = seed;
+        this.seed = String(seed ?? 'default-seed');
+        this._isLoaded = false;
     }
 }
 
 export const GalacticHistory = new GalacticHistoryManager();
+export { GalacticHistoryManager };

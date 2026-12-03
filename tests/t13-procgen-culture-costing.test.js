@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { costDescendant, resolveSettingTechniques, techniqueChi, PROTOTYPE_MIN_CHI } from '../src/t13ne/procgen/sway/SwayCosting.js';
+import { costDescendant, resolveSettingTechniques, techniqueChi, canCultureMakeWithPotency, getMagicTier, PROTOTYPE_MIN_CHI } from '../src/t13ne/procgen/sway/SwayCosting.js';
 import { createCultureProfile } from '../src/t13ne/procgen/culture/CultureProfile.js';
 import { explainMaterial, deriveWorldSupply } from '../src/t13ne/procgen/culture/MaterialCatalog.js';
 import T13Boons from '../src/t13ne/modules/mechanics/t13ne-boon.js';
@@ -80,4 +80,31 @@ test('cultural design is deterministic and Facet-driven', () => {
 
 test('unknown technique names are rejected so typos surface', () => {
     assert.throws(() => createCultureProfile({ techniques: ['Steelworking'] }), /unknown technique/);
+});
+
+test('Alchemical Tones stays in sway_magic.json while all alchemical metals gate on Transmutation', () => {
+    const tones = getMagicTier('Alchemical Tones');
+    assert.ok(tones && tones.chi === 30);
+    const tonesOnly = createCultureProfile({ name: 'TonesOnly', world, eras: ['medieval'], techniques: ['Alchemical Tones'] });
+    assert.equal(alchemical(tonesOnly).length, 0);
+});
+
+test('Facet potency sets Difficulty column and gates techniques while Commonality quotes purchase currency', () => {
+    const culture = createCultureProfile({
+        name: 'Artificers',
+        world: { ...world, resources: [...world.resources, 'Titanium', 'Quartz', 'Hydrocarbons'] },
+        eras: ['human-space'],
+        genres: ['sci-fi'],
+        potency: { Trial: 'Banal', Rook: 'Bold', Craft: 'Twisted' }
+    });
+    const weaponCost = costDescendant({ type: 'Weapon', annexChi: 4, commonality: 'Uncommon', culture });
+    assert.equal(weaponCost.currency, 'Chi');
+    assert.equal(weaponCost.difficulty.potency, 'Banal');
+    assert.equal(weaponCost.difficulty.column, 'banal');
+    assert.ok(weaponCost.difficulty.value > weaponCost.chi);
+
+    const highTechGate = canCultureMakeWithPotency(culture, { type: 'Weapon', requiredTechniques: ['Force-fields'] });
+    assert.equal(highTechGate.allowed, false, 'Trial Banal potency (max 14 Chi) blocks Force-fields (32 Chi)');
+    const armourGate = canCultureMakeWithPotency(culture, { type: 'Armour', requiredTechniques: ['Force-fields'] });
+    assert.equal(armourGate.allowed, true, 'Rook Bold potency (max 83 Chi) allows Force-fields (32 Chi)');
 });

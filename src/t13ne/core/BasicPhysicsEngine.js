@@ -183,14 +183,25 @@ export class BasicPhysicsEngine {
             q: { isDown: false },
         };
 
-        const onKey = (key, isDown) => {
-            let k = key.toLowerCase();
+        const onKey = (e, isDown) => {
+            if (!e) return;
+            const rawKey = typeof e.key === 'string' ? e.key : '';
+            let k = rawKey.toLowerCase();
             if (k === ' ') k = 'space';
-            if (this.keys[k]) this.keys[k].isDown = isDown;
+            if (k) {
+                if (!this.keys[k]) this.keys[k] = { isDown: false };
+                this.keys[k].isDown = isDown;
+            }
+            if (e.code) {
+                if (!this.keys[e.code]) this.keys[e.code] = { isDown: false };
+                this.keys[e.code].isDown = isDown;
+            }
         };
 
-        window.addEventListener('keydown', (e) => onKey(e.key, true));
-        window.addEventListener('keyup', (e) => onKey(e.key, false));
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('keydown', (e) => onKey(e, true));
+            window.addEventListener('keyup', (e) => onKey(e, false));
+        }
     }
 
     // --- Core physics logic ---

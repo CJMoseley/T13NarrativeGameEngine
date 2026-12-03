@@ -54,7 +54,10 @@ export class MainMenu {
         const titleElement = UI.CE('h1', {}, Localization.__('MENU_TITLE'));
         this.menuOptionsElement.appendChild(titleElement);
 
-        // These actions will now be handled by the ViewManager or UIManager
+        // Game & Title Page entry actions (diegetic labels cleanly masking T13 internals)
+        this._addOption({ text: 'Skip Intro / Quick Play', onClick: () => this.viewManager.showWormholeRace?.({ raceMode: 'wormhole' }) || this.viewManager.showGalaxyMap() });
+        this._addOption({ text: 'Story Mode: The Rookie', onClick: () => window.location.href = '/games/wormhole-racers/index.html' });
+        this._addOption({ text: 'Multiplayer P2P (Host / Join)', onClick: () => window.location.href = '/games/wormhole-racers/index.html#multiplayer' });
         this._addOption({ text: Localization.__('MENU_NEW_GAME'), onClick: () => this.viewManager.showGalaxyMap() });
         this._addOption({ text: Localization.__('MENU_GALAXY_MAP'), onClick: () => this.viewManager.showGalaxyMap() });
         this._addOption({ text: Localization.__('MENU_AVATAR_MAKER'), onClick: async () => {

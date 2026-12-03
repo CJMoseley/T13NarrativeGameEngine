@@ -1,6 +1,10 @@
-﻿﻿import Logger from "../../core/Logger.js";
+﻿import Logger from "../../core/Logger.js";
 import T13NE from '../../T13NE.js';
 import { characterGuidance } from './t13ne-character-guidance.js';
+import {
+    normalizeCharacterIChing,
+    deriveIChingBehaviorBiases
+} from '../mechanics/T13IChingRuntime.js';
 
 /**
  * T13NE NPC Handler
@@ -239,40 +243,29 @@ export class NPCController {
             gains.chi.push("Hitches: Gain Chi whenever a Hitch is Triggered.");
         }
 
-        // I-Ching Gains
-        if (this.character.iching && Array.isArray(this.character.iching)) {
-            const IChing = T13NE.getModule('IChing');
-            if (IChing) {
-                const [hex1, hex2] = this.character.iching;
-                const hexData = await IChing.getHexagramData(hex1 + 1);
-
-                if (hexData) {
-                    // Global Hexagram Gains
-                    if (hexData.Hexagram_Character.Gains) {
-                        for (const g of hexData.Hexagram_Character.Gains) {
-                            const target = g.Type.toLowerCase();
-                            if (gains[target]) {
-                                gains[target].push(`I-Ching (${hexData.Hexagram.Name}): ${g.Condition}`);
-                            }
-                        }
+        // I-Ching Gains (normalized across both [hex1, hex2] and rich objects, including Unchanging & Twisted)
+        if (this.character.iching || this.character.ichingProfile) {
+            const ic = this.character.ichingProfile || normalizeCharacterIChing(this.character.iching, {
+                name: Array.isArray(this.character.name) ? this.character.name[0] : this.character.name,
+                geometryNumber: this.geometryData?.geometryNumber || 0
+            });
+            if (ic.isTwisted) {
+                gains.chi.push('I-Ching (Twisted): Gains Twists instead of Chi until untwisted.');
+            } else {
+                for (const g of ic.gains || []) {
+                    const target = String(g.Type || '').toLowerCase();
+                    if (gains[target]) {
+                        gains[target].push(`I-Ching (${ic.hexagramName}): ${g.Condition}`);
                     }
-
-                    // Changing Line Gains
-                    if (hex1 !== hex2) {
-                        const changingMask = IChing.binXor(hex1, hex2);
-                        for (let i = 0; i < 6; i++) {
-                            if ((changingMask >> i) & 1) {
-                                const lineNum = i + 1;
-                                const lineGain = hexData.Hexagram_Character.LineGains.find(lg => lg.Line === lineNum);
-                                if (lineGain) {
-                                    const target = lineGain.Type.toLowerCase();
-                                    if (gains[target]) {
-                                        gains[target].push(`I-Ching Line ${lineNum}: ${lineGain.Condition}`);
-                                    }
-                                }
-                            }
-                        }
+                }
+                for (const lg of ic.changingLines || []) {
+                    const target = String(lg.Type || '').toLowerCase();
+                    if (gains[target]) {
+                        gains[target].push(`I-Ching Line ${lg.Line} (${lg.lineName}): ${lg.Condition}`);
                     }
+                }
+                if (ic.isUnchanging && ic.unchangingPower) {
+                    gains.chi.push(`Unchanging Edge (${ic.hexagramName}): ${ic.unchangingPower}`);
                 }
             }
         }
@@ -312,42 +305,32 @@ export class NPCController {
     }
 
     async _getIChingAdvice() {
-        if (!this.character.iching || !Array.isArray(this.character.iching)) return null;
+        const raw = this.character.ichingProfile || this.character.iching;
+        if (!raw) return null;
 
-        const IChing = T13NE.getModule('IChing');
-        if (!IChing) return null;
+        const ic = normalizeCharacterIChing(raw, {
+            name: Array.isArray(this.character.name) ? this.character.name[0] : this.character.name,
+            geometryNumber: this.geometryData?.geometryNumber || 0
+        });
+        const behaviorBiases = deriveIChingBehaviorBiases(ic);
 
-        const [hex1, hex2] = this.character.iching;
-        const hexData = await IChing.getHexagramData(hex1 + 1);
-        if (!hexData) return null;
-
-        const advice = {
-            hexagram: hexData.Hexagram.Name,
-            advice: hexData.Hexagram_AI?.Roleplaying_Guidance,
-            philosophy: hexData.Hexagram_Wilhelm?.Philosophy,
-            judgment: hexData.Hexagram_Wilhelm?.The_Judgment?.comments,
-            plotAdvice: hexData.Hexagram_AI?.Plot_Complication_Guidance,
-            changingLines: []
+        return {
+            hexagramNumber: ic.hexagramNumber,
+            hexagram: ic.hexagramName,
+            relatingHexagramNumber: ic.relatingHexagramNumber,
+            relatingHexagram: ic.relatingHexagramName,
+            isUnchanging: ic.isUnchanging,
+            unchangingPower: ic.unchangingPower,
+            isTwisted: ic.isTwisted,
+            advice: ic.aiGuidance?.Roleplaying_Guidance || null,
+            plotAdvice: ic.aiGuidance?.Plot_Complication_Guidance || null,
+            behaviorBiases: behaviorBiases.biases,
+            changingLines: (ic.changingLines || []).map(cl => ({
+                line: cl.Line,
+                name: cl.lineName,
+                advice: cl.aiAdvice?.Roleplaying || null,
+                plotAdvice: cl.aiAdvice?.Plot || null
+            }))
         };
-
-        // Handle Changing Lines
-        if (hex1 !== hex2) {
-            const changingMask = IChing.binXor(hex1, hex2);
-            for (let i = 0; i < 6; i++) {
-                if ((changingMask >> i) & 1) {
-                    const lineNum = i + 1;
-                    const lineAI = hexData.Hexagram_AI?.Line_Advice?.[lineNum];
-                    if (lineAI) {
-                        advice.changingLines.push({
-                            line: lineNum,
-                            advice: lineAI.Roleplaying,
-                            plotAdvice: lineAI.Plot
-                        });
-                    }
-                }
-            }
-        }
-
-        return advice;
     }
 }

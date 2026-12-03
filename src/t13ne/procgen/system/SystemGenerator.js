@@ -1,20 +1,23 @@
-import { LoreData } from '/src/t13ne/procgen/lore/LoreData.js';
-import Logger from '/src/t13ne/core/Logger.js';
-import { SystemHistoryGenerator } from '/src/t13ne/procgen/system/SystemHistoryGenerator.js';
-import { GalacticHistory } from '/src/t13ne/procgen/galaxy/GalacticHistory.js';
-import TerritoryManager from '/src/t13ne/procgen/galaxy/TerritoryManager.js';
+import { LoreData } from '../lore/LoreData.js';
+import Logger from '../../core/Logger.js';
+import { SystemHistoryGenerator } from './SystemHistoryGenerator.js';
+import { GalacticHistory } from '../galaxy/GalacticHistory.js';
+import TerritoryManager from '../galaxy/TerritoryManager.js';
+import { createCultureProfile } from '../culture/CultureProfile.js';
+import { createT13Pact, drawSocialAge } from '../../modules/mechanics/T13PactSocialAges.js';
+import ProcGen from '../ProcGen.js';
 
 export class SystemGenerator {
-    constructor(pluginManager, generators) {
+    constructor(pluginManager = null, generators = {}) {
         const funcName = 'SystemGenerator.constructor';
         Logger.start(funcName);
         this.pluginManager = pluginManager;
-        this.speciesGenerator = generators.speciesGenerator;
-        this.techGenerator = generators.techGenerator;
-        this.scienceGenerator = generators.scienceGenerator;
-        this.corporationGenerator = generators.corporationGenerator;
-        this.nameGenerator = generators.nameGenerator;
-        this.characterGenerator = generators.characterGenerator;
+        this.speciesGenerator = generators.speciesGenerator || null;
+        this.techGenerator = generators.techGenerator || null;
+        this.scienceGenerator = generators.scienceGenerator || null;
+        this.corporationGenerator = generators.corporationGenerator || null;
+        this.nameGenerator = generators.nameGenerator || null;
+        this.characterGenerator = generators.characterGenerator || null;
         Logger.end(funcName);
     }
 
@@ -31,7 +34,7 @@ export class SystemGenerator {
             const galaxySeed = galaxyParams?.seed || '';
             const salt = galaxyParams?.salt || '';
             const uniqueId = star.id || `${star.x},${star.y},${star.z}`;
-            const seed = `---system-lore`; // Removed Date.now() to ensure persistence
+            const seed = `${galaxySeed}-${salt}-${uniqueId}-system-lore`;
             const prng = T13NE_PRNG.create(seed);
             n1 = prng.nextDouble();
             n2 = prng.nextDouble();
@@ -60,7 +63,9 @@ export class SystemGenerator {
         // 1. Species Determination & Influence
         Logger.message(`: Step 1 - Species Determination`);
         const influence = TerritoryManager.getInfluenceAt(star.x, star.y, star.z);
-        let initialSpeciesKey = this.speciesGenerator.determineSpecies(star, safeNoise, galaxyParams);
+        let initialSpeciesKey = this.speciesGenerator?.determineSpecies
+            ? this.speciesGenerator.determineSpecies(star, safeNoise, galaxyParams)
+            : (GalacticHistory.getDominantSpeciesAt(star.x, star.y) || 'SPECIES_HUMANS');
 
         if (influence.POLITICAL) {
             Logger.message(`System influenced by POLITICAL entity: ${influence.POLITICAL.commonName || influence.POLITICAL.name}`);
@@ -78,7 +83,9 @@ export class SystemGenerator {
             isRelicSystem = true;
             // Reroll for inhabitants using a modified seed to get a different result
             const inhabitantNoise = { ...safeNoise, n3: (safeNoise.n3 + 0.17) % 1.0 };
-            let inhabitantKey = this.speciesGenerator.determineSpecies(star, inhabitantNoise, galaxyParams);
+            let inhabitantKey = this.speciesGenerator?.determineSpecies
+                ? this.speciesGenerator.determineSpecies(star, inhabitantNoise, galaxyParams)
+                : this.fallbackToRandomNonHumanTemplate(safeNoise).primarySpeciesKey;
 
             if (inhabitantKey === 'SPECIES_FIRST_RELIC') {
                 const fallback = this.fallbackToRandomNonHumanTemplate(safeNoise);
@@ -91,7 +98,9 @@ export class SystemGenerator {
         // Chance for secondary species (e.g. 30% chance)
         if (n4 > 0.7) {
             const secondaryNoise = { ...safeNoise, n3: (safeNoise.n3 + 0.43) % 1.0 };
-            let secondaryKey = this.speciesGenerator.determineSpecies(star, secondaryNoise, galaxyParams);
+            let secondaryKey = this.speciesGenerator?.determineSpecies
+                ? this.speciesGenerator.determineSpecies(star, secondaryNoise, galaxyParams)
+                : this.fallbackToRandomNonHumanTemplate(secondaryNoise).primarySpeciesKey;
             if (secondaryKey !== primarySpeciesKey && secondaryKey !== 'SPECIES_FIRST_RELIC') {
                 inhabitants.push(secondaryKey);
             }
@@ -106,17 +115,17 @@ export class SystemGenerator {
         Logger.message(`: Primary Species: , Relic: , Inhabitants: ${inhabitants.join(', ')}`);
 
         // 2. Tech Level - Integrated with T13 Sway
-        Logger.message(`: Step 2 - Tech Level`);
-        const baseTech = (1 - star.r) * 0.5 + n2 * 0.5;
-        // Map baseTech (0-1) to Chi (1-289 approx, though usually lower for systems)
-        // Let's say max normal system tech is Chi 100 (Portal/Teleport)
+        Logger.message(`${star.name || star.id}: Step 2 - Tech Level`);
+        const baseTech = (1 - (Number(star.r) || 0.5)) * 0.5 + n2 * 0.5;
         const chiLevel = Math.floor(Math.pow(baseTech, 2) * 100) + 1;
 
-        const swayTech = this.techGenerator.getSwayTechLevel(chiLevel);
+        const swayTech = this.techGenerator?.getSwayTechLevel
+            ? this.techGenerator.getSwayTechLevel(chiLevel)
+            : { Chi: chiLevel, Type: chiLevel >= 60 ? 'Force-fields' : chiLevel >= 30 ? 'Electronics' : 'Mechanics', Sway_Type_Description: 'System technological baseline.' };
         const techLevelKey = swayTech.Type;
         const techDescription = swayTech.Sway_Type_Description;
 
-        let techString = ` (Chi: )`;
+        let techString = `${techLevelKey} (Chi: ${chiLevel})`;
 
         // Apply Magical Tech Costing if applicable (e.g. for high chi or specific species)
         const Sway = T13NE?.getModule('Sway');
@@ -129,10 +138,12 @@ export class SystemGenerator {
 
         // Generate a technobabble flavor for this system's specific tech advancement
         let techFlavor = "Unknown Tech";
-        try {
-            techFlavor = await this.scienceGenerator.generateTechnobabble(chiLevel, n3);
-        } catch (e) {
-            Logger.warn(`: ScienceGenerator failed.`, e);
+        if (this.scienceGenerator?.generateTechnobabble) {
+            try {
+                techFlavor = await this.scienceGenerator.generateTechnobabble(chiLevel, n3);
+            } catch (e) {
+                Logger.warn(`${star.name || star.id}: ScienceGenerator failed.`, e);
+            }
         }
 
         // 3. Narrative Generation
@@ -146,7 +157,9 @@ export class SystemGenerator {
         const template = foundations.find(s => s.type === 'template' && (s.id === primarySpeciesKey || s.name === primarySpeciesKey));
 
         if (primarySpeciesKey === 'Progenitor') {
-            speciesLore = await this.speciesGenerator.generateProceduralSpecies(safeNoise);
+            speciesLore = this.speciesGenerator?.generateProceduralSpecies
+                ? await this.speciesGenerator.generateProceduralSpecies(safeNoise)
+                : null;
             if (!speciesLore) {
                 const fallback = this.fallbackToRandomNonHumanTemplate(safeNoise);
                 primarySpeciesKey = fallback.primarySpeciesKey;
@@ -194,19 +207,25 @@ export class SystemGenerator {
             if (secondaryTemplate) {
                 secondarySpeciesLore = {
                     commonName: secondaryTemplate.name,
-                    scientificName: this.speciesGenerator.generateScientificName(secondarySpeciesKey, {}, safeNoise),
+                    scientificName: this.speciesGenerator?.generateScientificName
+                        ? this.speciesGenerator.generateScientificName(secondarySpeciesKey, {}, safeNoise)
+                        : `${secondaryTemplate.name} Stellaris`,
                     descTemplate: secondaryTemplate.desc
                 };
             }
-        } else if (speciesLore.isCreator && n4 > 0.95) {
+        } else if (speciesLore.isCreator && n4 > 0.95 && this.speciesGenerator?.generateProceduralSpecies) {
             const newSpecies = await this.speciesGenerator.generateProceduralSpecies({ n1: n2, n2: n3, n3: n1, n4: n4 });
             secondarySpeciesLore = newSpecies;
             eventDescription = `This system is the cradle of the ${newSpecies.commonName}, a newly emerged species created by the system's primary inhabitants. They are developing rapidly.`;
         }
 
-        const scientificName = this.speciesGenerator.generateScientificName(primarySpeciesKey, speciesLore, safeNoise);
+        const scientificName = this.speciesGenerator?.generateScientificName
+            ? this.speciesGenerator.generateScientificName(primarySpeciesKey, speciesLore, safeNoise)
+            : `${speciesLore.commonName || 'Homo'} Stellaris`;
         const namesToAnalyze = [scientificName, speciesLore.commonName].filter(Boolean);
-        speciesLore = this.speciesGenerator.deriveTraitsFromHarmonics(namesToAnalyze, speciesLore);
+        if (this.speciesGenerator?.deriveTraitsFromHarmonics) {
+            speciesLore = this.speciesGenerator.deriveTraitsFromHarmonics(namesToAnalyze, speciesLore);
+        }
         speciesLore.scientificName = scientificName;
 
         await new Promise(r => setTimeout(r, 0)); // Yield before card operations
@@ -229,7 +248,7 @@ export class SystemGenerator {
                     const adj = adjList[adjIndex];
                     const noun = nounList[nounIndex];
                     if (adj && noun) {
-                        society = `${adj.charAt(0).toUpperCase() + adj.slice(1)} `;
+                        society = `${adj.charAt(0).toUpperCase() + adj.slice(1)} ${noun}`;
                     }
                 }
             }
@@ -352,19 +371,28 @@ export class SystemGenerator {
 
         // Force syllabic generation more often to avoid repetitive list names
         let systemNameArray;
-        if (this.nameGenerator.generateSyllabicName && n4 > 0.3) { // 70% chance of unique syllabic name
+        const sysSeedKey = `${star.id || `${star.x},${star.y},${star.z}`}-${n1}`;
+        if (this.nameGenerator?.generateSyllabicName && n4 > 0.3) {
             const flavor = n3 > 0.5 ? 'alien' : (n3 > 0.25 ? 'tech' : 'ancient');
-            const name = this.nameGenerator.generateSyllabicName(`-`, flavor);
+            const name = this.nameGenerator.generateSyllabicName(sysSeedKey, flavor);
             systemNameArray = [name, name, ""];
-        } else {
+        } else if (this.nameGenerator?.generateSystemName) {
             systemNameArray = await this.nameGenerator.generateSystemName(n1, n2, n3, nearbySpecies);
+        } else {
+            const prefixes = ['Vega', 'Kestrel', 'Aether', 'Helios', 'Lyra', 'Cygni', 'Draconis', 'Solis'];
+            const suffixes = ['Prime', 'Reach', 'Drift', 'Expanse', 'Haven', 'Verge', 'Core', 'Gate'];
+            const prngName = ProcGen.create32PRNG(ProcGen.deriveSeed(sysSeedKey, 'sys-name'));
+            const fallbackName = `${prefixes[Math.floor(prngName.nextDouble() * prefixes.length)]} ${suffixes[Math.floor(prngName.nextDouble() * suffixes.length)]}`;
+            systemNameArray = [star.name || fallbackName, star.name || fallbackName, ""];
         }
 
         if (!Array.isArray(systemNameArray)) {
             systemNameArray = [systemNameArray, systemNameArray, ""];
         }
 
-        const homeWorldNameArray = await this.nameGenerator.generateHomeworldName(systemNameArray[0], speciesLore.commonName, primarySpeciesKey, techLevelKey, n3, star, nearbySpecies);
+        const homeWorldNameArray = this.nameGenerator?.generateHomeworldName
+            ? await this.nameGenerator.generateHomeworldName(systemNameArray[0], speciesLore.commonName, primarySpeciesKey, techLevelKey, n3, star, nearbySpecies)
+            : [`${systemNameArray[0]} Prime`, `${systemNameArray[0]} Prime`, ""];
 
         // Sanitize potentially offensive or broken names
         if (homeWorldNameArray && homeWorldNameArray.length > 0) {
@@ -430,19 +458,124 @@ export class SystemGenerator {
             }
         }
 
+        const historyGen = new SystemHistoryGenerator({
+            id: star.id || `${star.x},${star.y},${star.z}`,
+            name: systemNameArray[0],
+            star,
+            primarySpecies: speciesLore.commonName,
+            secondarySpecies: secondarySpeciesLore?.commonName || null,
+            speciesCore: speciesLore
+        }, GalacticHistory, `${star.id || systemNameArray[0]}-${n1}`, this.pluginManager);
+        const systemHistory = historyGen.generate();
+
+        if (!corporatePresence && systemHistory.corporations.length > 0) {
+            corporatePresence = systemHistory.corporations[0];
+        }
+
+        const effectiveTechChi = chiLevel + (systemHistory.relicSites?.techBoostChi || 0);
+        const systemSocialAge = (cardSociety?.socialAge) || systemHistory.socialAge || drawSocialAge({ seed: `${systemNameArray[0]}-${n1}` });
+        const sysIdSlug = String(star.id || systemNameArray[0]).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const totalPopCount = Math.max(500000, numPlanets * 1500000);
+        const societyPact = createT13Pact({
+            id: `pact-society-${sysIdSlug}`,
+            name: `${systemNameArray[0]} ${society}`,
+            pactCategory: 'society',
+            pactType: 'Society Pact',
+            populationCount: totalPopCount,
+            socialAge: systemSocialAge,
+            seed: `${systemNameArray[0]}-${n1}:society-pact`
+        });
+
+        const inhabitantsPacts = Object.entries(systemHistory.population || {}).map(([speciesName, entry], idx) => {
+            const share = Math.max(0.05, Math.min(1, (Number(entry?.percentage) || 100) / 100));
+            return createT13Pact({
+                id: `pact-inhabitants-${sysIdSlug}-${idx}`,
+                name: `${speciesName} of ${systemNameArray[0]}`,
+                pactCategory: 'inhabitants',
+                pactType: share >= 0.5 ? 'Nation Pact' : 'Society Pact',
+                populationCount: Math.max(1000, Math.round(totalPopCount * share)),
+                socialAge: drawSocialAge({ seed: `${sysIdSlug}:${speciesName}:age` }),
+                seed: `${sysIdSlug}:${speciesName}`
+            });
+        });
+
+        const allSystemPacts = [societyPact, ...inhabitantsPacts];
+
+        const culture = createCultureProfile({
+            name: `${systemNameArray[0]} Culture`,
+            seed: `${systemNameArray[0]}-${n1}`,
+            eras: ['human-space'],
+            genres: ['sci-fi', 'space-opera'],
+            pacts: allSystemPacts,
+            facets: {
+                Zeal: 16 + Math.round(n1 * 8),
+                Craft: 15 + Math.round(n2 * 8),
+                Key: 14 + Math.round(n3 * 8),
+                Trial: 13 + (systemHistory.warScars.count > 0 ? 6 : 2)
+            },
+            world: {
+                type: 'Terrestrial',
+                biosphere: 'Complex Life',
+                treeDensity: 0.5,
+                resources: ['Iron', 'Titanium', 'Quartz', 'Hydrocarbons', 'Gold']
+            },
+            potency: {
+                Trial: systemHistory.warScars.count > 0 ? 'Bold' : 'Intrepid',
+                Craft: effectiveTechChi >= 45 ? 'Bold' : 'Intrepid',
+                Zeal: 'Bold',
+                Rook: 'Intrepid',
+                Key: systemHistory.relicSites.count > 0 ? 'Bold' : 'Intrepid'
+            }
+        });
+
+        const historyPlot = systemHistory.systemPlot || null;
+        if (historyPlot) {
+            for (const p of allSystemPacts) {
+                historyPlot.plotDescendants.push({
+                    id: p.id,
+                    name: p.name,
+                    descendantType: p.descendantType,
+                    pactCategory: p.pactCategory,
+                    pactType: p.pactType
+                });
+            }
+            historyPlot.embodiments.Pressed.push({ id: societyPact.id, name: societyPact.name, type: 'Pact', pactType: societyPact.pactType });
+            if (inhabitantsPacts[0]) {
+                historyPlot.embodiments.Below.push({ id: inhabitantsPacts[0].id, name: inhabitantsPacts[0].name, type: 'Pact', pactType: inhabitantsPacts[0].pactType });
+            }
+        }
+
         const result = {
+            id: star.id || `${Math.round(star.x || 0)},${Math.round(star.y || 0)},${Math.round(star.z || 0)}`,
             name: systemNameArray[0], // Common name
+            localSeed: systemHistory.localSeed,
             systemNameFull: systemNameArray, // Full name object
             influence: influence,
-            tech: ` ()`,
+            tech: techString,
+            techChi: effectiveTechChi,
             numPlanets: numPlanets,
             homeWorldIndex: homeWorldIndex,
             society: society,
+            socialAge: systemSocialAge,
+            societyPact,
+            inhabitantsPacts,
+            pacts: allSystemPacts,
+            populationDemographics: societyPact.demographics,
+            mythicTraces: systemHistory.mythicTraces || [],
+            locationStory: systemHistory.locationStory || null,
+            historyPlot,
             species: speciesLore.commonName,
             speciesKey: primarySpeciesKey,
             speciesCore: speciesLore,
             description: description,
             corporatePresence: corporatePresence,
+            corporations: systemHistory.corporations,
+            leagues: systemHistory.leagues,
+            warScars: systemHistory.warScars,
+            relicSites: systemHistory.relicSites,
+            musicalKey: systemHistory.musicalKey,
+            systemHistory,
+            culture,
             homeWorldName: homeWorldNameArray[0], // Common name
             homeWorldNameFull: homeWorldNameArray, // Full name object
             techDetails: swayTech, // Pass full sway tech object for UI
@@ -492,9 +625,8 @@ export class SystemGenerator {
     }
 
     _generateHistoricalEventFromCards() {
-        const CardsAPI = this.pluginManager.getApi('T13', 'CardsAPI');
+        const CardsAPI = this.pluginManager?.getApi?.('T13', 'CardsAPI');
         if (!CardsAPI || !CardsAPI.isInitialized) {
-            Logger.warn("SystemGenerator: CardsAPI not available for history generation.");
             return null;
         }
 
@@ -520,7 +652,7 @@ export class SystemGenerator {
     }
 
     _generateNPCsFromCards() {
-        const CardsAPI = this.pluginManager.getApi('T13', 'CardsAPI');
+        const CardsAPI = this.pluginManager?.getApi?.('T13', 'CardsAPI');
         if (!CardsAPI || !CardsAPI.isInitialized) {
             return null;
         }
@@ -543,9 +675,8 @@ export class SystemGenerator {
     }
 
     _generateSocietyFromCards(noiseValues) {
-        const CardsAPI = this.pluginManager.getApi('T13', 'CardsAPI');
+        const CardsAPI = this.pluginManager?.getApi?.('T13', 'CardsAPI');
         if (!CardsAPI || !CardsAPI.isInitialized) {
-            Logger.warn("SystemGenerator: CardsAPI not available for Age-based society generation.");
             return null;
         }
 
@@ -575,8 +706,9 @@ export class SystemGenerator {
             }
 
             return {
-                name: `a society currently shaped by ${ageData.Type.toLowerCase()}`,
-                description: ageData.Description || ''
+                name: `${societyName}currently shaped by ${ageData.Type.toLowerCase()}`,
+                description: ageData.Description || '',
+                socialAge: drawSocialAge({ seed: `${ageData.Type}:${noiseValues.n3}` })
             };
         }
 
@@ -594,7 +726,7 @@ export class SystemGenerator {
         Logger.start(funcName);
 
         // Get all available template species, explicitly excluding 'Humans' and other special types.
-        const availableTemplates = LoreData.speciesFoundations.filter(s =>
+        const availableTemplates = (LoreData.speciesFoundations || []).filter(s =>
             s.type === 'template' && s.name !== 'Humans' && s.name !== 'Progenitor' && s.name !== 'FirstRelic'
         );
 

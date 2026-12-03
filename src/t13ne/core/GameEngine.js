@@ -281,7 +281,12 @@ export class GameEngine {
             });
         }
 
-        // Generic Fallback (only if Referee is missing)
+        const cyclePlot = GalacticHistory.getCyclePlot?.();
+        if (cyclePlot) {
+            return cyclePlot;
+        }
+
+        // Generic Fallback (only if Referee and GalacticHistory cycle plot are missing)
         return {
             rank: "Cycle",
             name: "Current Era",

@@ -1,5 +1,4 @@
-import ProcGen from '../ProcGen.js';
-import Logger from '/src/t13ne/core/Logger.js';
+import Logger from '../../core/Logger.js';
 
 /**
  * TerritoryManager
@@ -26,7 +25,7 @@ export class TerritoryManager {
      * Adds a territory to a specific layer.
      * @param {string} layer - POLITICAL, CORPORATE, ECONOMIC, RACING
      * @param {object} faction - The faction/corp object
-     * @param {THREE.Vector3} center - Center of territory
+     * @param {object} center - Center of territory {x, y, z}
      * @param {number} radius - Radius of influence
      */
     addTerritory(layer, faction, center, radius) {
@@ -35,10 +34,38 @@ export class TerritoryManager {
         }
         this.layers[layer].push({
             faction,
-            center,
-            radius,
-            id: faction.id || faction.name
+            center: { x: Number(center?.x) || 0, y: Number(center?.y) || 0, z: Number(center?.z) || 0 },
+            radius: Math.max(1, Number(radius) || 100),
+            id: faction?.id || faction?.name
         });
+    }
+
+    /**
+     * Returns all overlapping territories at a given coordinate per layer, sorted by pressure descending.
+     */
+    getAllInfluencesAt(x, y, z = 0) {
+        const result = {};
+        const px = Number(x) || 0;
+        const py = Number(y) || 0;
+        const pz = Number(z) || 0;
+
+        for (const [layerName, territories] of Object.entries(this.layers)) {
+            const hits = [];
+            for (const t of territories) {
+                const dx = px - t.center.x;
+                const dy = py - t.center.y;
+                const dz = pz - t.center.z;
+                const distSq = dx * dx + dy * dy + dz * dz;
+                const radiusSq = t.radius * t.radius;
+                if (distSq <= radiusSq) {
+                    const pressure = 1 - (Math.sqrt(distSq) / t.radius);
+                    hits.push({ faction: t.faction, pressure, distance: Math.sqrt(distSq), radius: t.radius });
+                }
+            }
+            hits.sort((a, b) => b.pressure - a.pressure);
+            result[layerName] = hits;
+        }
+        return result;
     }
 
     /**
@@ -48,29 +75,11 @@ export class TerritoryManager {
      * @param {number} z
      * @returns {object} Map of layer to faction
      */
-    getInfluenceAt(x, y, z) {
+    getInfluenceAt(x, y, z = 0) {
+        const all = this.getAllInfluencesAt(x, y, z);
         const influence = {};
-        for (const [layerName, territories] of Object.entries(this.layers)) {
-            let strongest = null;
-            let maxPressure = 0;
-
-            territories.forEach(t => {
-                const dx = x - t.center.x;
-                const dy = y - t.center.y;
-                const dz = z - t.center.z;
-                const distSq = dx * dx + dy * dy + dz * dz;
-                const radiusSq = t.radius * t.radius;
-
-                if (distSq <= radiusSq) {
-                    // Linear falloff pressure
-                    const pressure = 1 - (Math.sqrt(distSq) / t.radius);
-                    if (pressure > maxPressure) {
-                        maxPressure = pressure;
-                        strongest = t.faction;
-                    }
-                }
-            });
-            influence[layerName] = strongest;
+        for (const [layerName, hits] of Object.entries(all)) {
+            influence[layerName] = hits.length > 0 ? hits[0].faction : null;
         }
         return influence;
     }

@@ -9,8 +9,16 @@ import { PluginManager } from '/src/t13ne/core/PluginManager.js'; // Import Plug
 import IntroSequenceUI from '/src/t13ne/core/ui/IntroSequence.js';
 import { UIMessage } from '/src/t13ne/core/ui/UIMessage.js';
 import { PerformanceMonitor } from '/src/t13ne/core/PerformanceMonitor.js';
+import { UnifiedCameraController } from '/src/t13ne/core/UnifiedCameraController.js';
+import { UnifiedLODManager } from '/src/t13ne/procgen/lod/UnifiedLODManager.js';
+import { CommsWindowController } from '/src/t13ne/core/CommsWindowController.js';
+import { GameSettingsStore } from '/src/t13ne/core/GameSettingsStore.js';
+import { SaveGameManager } from '/src/t13ne/core/SaveGameManager.js';
+import { Controls } from '/src/t13ne/core/Controls.js';
 import Localization from '/src/t13ne/core/ui/Localization.js';
 import { sharedAvatarCache } from '/src/t13ne/procgen/avatar/AvatarCache.js';
+import { ViewportRegionManager } from '../rendering/ViewportRegionManager.js';
+import { RenderStyleManager } from '../rendering/RenderStyleManager.js';
 
 /**
  * ViewManager
@@ -53,14 +61,36 @@ export class ViewManager {
             OVERLAY: 10000
         };
 
-        // Initialize renderer with preserveDrawingBuffer to allow screen capture for transitions
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(window.devicePixelRatio);
+        this.viewportManager = new ViewportRegionManager();
+        this.renderStyleManager = new RenderStyleManager();
 
-        this.canvasContainer = document.getElementById('game-canvas-container');
-        this.canvasContainer.appendChild(this.renderer.domElement);
-        this.canvasContainer.style.zIndex = this.Z_LAYERS.CANVAS;
+        // Initialize renderer with preserveDrawingBuffer to allow screen capture for transitions
+        this.renderer = null;
+        if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+            try {
+                this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+                this.renderer.setPixelRatio(window.devicePixelRatio || 1);
+            } catch (e) {
+                Logger.warn('ViewManager: WebGLRenderer unavailable, falling back to null renderer.', e?.message || e);
+            }
+        }
+
+        this.canvasContainer = (typeof document !== 'undefined')
+            ? (document.getElementById('game-canvas-container') || (() => {
+                const el = document.createElement('div');
+                el.id = 'game-canvas-container';
+                Object.assign(el.style, { position: 'fixed', inset: '0', display: 'none' });
+                document.body?.appendChild?.(el);
+                return el;
+            })())
+            : null;
+        if (this.renderer && this.canvasContainer) {
+            this.canvasContainer.appendChild(this.renderer.domElement);
+        }
+        if (this.canvasContainer) {
+            this.canvasContainer.style.zIndex = this.Z_LAYERS.CANVAS;
+        }
+        this.resizeRenderer();
 
         // Game State
         this.currentScene = null;
@@ -80,6 +110,21 @@ export class ViewManager {
         this.isPaused = false;
 
         this.performanceMonitor = new PerformanceMonitor(this);
+        this.performanceGovernor = this.performanceMonitor.governor;
+        this.cameraController = new UnifiedCameraController({ perspective: 'third_person', context: 'interior' });
+        this.lodManager = new UnifiedLODManager();
+        this.commsWindow = new CommsWindowController();
+        this.settingsStore = new GameSettingsStore();
+        this.saveGameManager = new SaveGameManager();
+        this.activeCampaign = null;
+        this.activeSession = null;
+        this.settingsStore.applyToSystems({
+            cameraController: this.cameraController,
+            performanceGovernor: this.performanceGovernor,
+            voipManager: this.gameEngine?.voipManager || null,
+            controlsManager: Controls,
+            viewManager: this
+        });
         this.performanceMonitor.start();
 
         this.initGlobalListeners();
@@ -94,8 +139,17 @@ export class ViewManager {
 
     initGlobalListeners() {
         window.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' || e.key === '`') {
+            if (Controls._captureSession) return;
+            if (Controls.matchesEvent('PAUSE_MENU', e)) {
                 this.togglePause();
+            } else if (Controls.matchesEvent('TOGGLE_PERSPECTIVE', e)) {
+                this.cameraController?.togglePerspective?.();
+                const nextPerspective = this.cameraController?.perspective;
+                if (nextPerspective) {
+                    this.settingsStore.updateSettings({ camera: { perspective: nextPerspective } });
+                }
+            } else if (Controls.matchesEvent('TOGGLE_COMMS', e)) {
+                this.commsWindow?.toggle?.();
             }
         });
     }
@@ -272,6 +326,25 @@ export class ViewManager {
         } else {
             this.uiManager.hidePauseMenu();
         }
+        EventBus.emit('game:pause_change', { paused: this.isPaused });
+    }
+
+    quickSave(campaign = this.activeCampaign, session = this.activeSession, slotId = 'quicksave') {
+        return this.saveGameManager.saveGame(slotId, {
+            campaign,
+            session,
+            settingsStore: this.settingsStore,
+            cameraController: this.cameraController
+        });
+    }
+
+    async quickLoad(campaign = this.activeCampaign, session = this.activeSession, slotId = 'quicksave') {
+        return await this.saveGameManager.loadGame(slotId, {
+            campaign,
+            session,
+            settingsStore: this.settingsStore,
+            cameraController: this.cameraController
+        });
     }
 
     /**
@@ -775,6 +848,99 @@ export class ViewManager {
             Logger.error(`ViewManager: Error loading LocalSpaceScene:`, error);
             this.handleSceneLoadFailure('LocalSpaceScene');
         }
+    }
+
+    async showStationDialogue(dialogueData = {}) {
+        Logger.message(`ViewManager: Opening DialogueScene for ${dialogueData.npc?.name || 'Station NPC'}`);
+        try {
+            const success = await this.transitionToScene('DialogueScene', dialogueData);
+            if (!success) this.handleSceneLoadFailure('DialogueScene');
+        } catch (error) {
+            Logger.error(`ViewManager: Error loading DialogueScene:`, error);
+            this.handleSceneLoadFailure('DialogueScene');
+        }
+    }
+
+    async showShipyard(shipyardData = {}) {
+        Logger.message(`ViewManager: Opening ShipyardScene at ${shipyardData.station?.name || 'Orbital Shipyard'}`);
+        try {
+            const success = await this.transitionToScene('ShipyardScene', shipyardData);
+            if (!success) this.handleSceneLoadFailure('ShipyardScene');
+        } catch (error) {
+            Logger.error(`ViewManager: Error loading ShipyardScene:`, error);
+            this.handleSceneLoadFailure('ShipyardScene');
+        }
+    }
+
+    async showWormholeRace(raceData = {}) {
+        Logger.message(`ViewManager: Launching WormholeRaceScene (${raceData.raceSpec?.name || 'League Race'})`);
+        try {
+            const success = await this.transitionToScene('WormholeRaceScene', raceData);
+            if (!success) this.handleSceneLoadFailure('WormholeRaceScene');
+        } catch (error) {
+            Logger.error(`ViewManager: Error loading WormholeRaceScene:`, error);
+            this.handleSceneLoadFailure('WormholeRaceScene');
+        }
+    }
+
+    applyPerformanceBudget(budget = null) {
+        const b = budget || this.performanceGovernor?.getBudget?.();
+        if (!b || !this.renderer?.setPixelRatio) return;
+        const dpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;
+        this.renderer.setPixelRatio(Math.min(dpr, b.pixelRatioCap || 2));
+        this.resizeRenderer();
+    }
+
+    resizeRenderer(displayW = null, displayH = null) {
+        const w = displayW || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+        const h = displayH || (typeof window !== 'undefined' ? window.innerHeight : 720);
+        return this.viewportManager.applyToRenderer(this.renderer, w, h, {
+            performanceGovernor: this.performanceGovernor
+        });
+    }
+
+    applyGraphicsSettings(graphics = {}) {
+        if (!graphics || typeof graphics !== 'object') return;
+        if (graphics.shaderMode) {
+            this.renderStyleManager.setMode(graphics.shaderMode);
+        }
+        if (graphics.audioOnlyHarmonics !== undefined) {
+            this.renderStyleManager.setAudioOnlyHarmonics(Boolean(graphics.audioOnlyHarmonics));
+        }
+        this.viewportManager.configure({
+            renderScale: graphics.renderScale,
+            upscaleFilter: graphics.upscaleFilter,
+            dynamicResolution: graphics.dynamicResolution,
+            subViewportScale: graphics.subViewportScale
+        });
+        this.resizeRenderer();
+        if (this.currentScene?.scene) {
+            this.renderStyleManager.applyToScene(this.currentScene.scene);
+        }
+    }
+
+    setShaderMode(modeId) {
+        const res = this.renderStyleManager.setMode(modeId);
+        if (res.ok && this.currentScene?.scene) {
+            this.renderStyleManager.applyToScene(this.currentScene.scene, modeId);
+        }
+        this.settingsStore?.updateSettings?.({ graphics: { shaderMode: modeId } });
+        return res;
+    }
+
+    setRenderScale(scale, upscaleFilter = null) {
+        this.viewportManager.configure({
+            renderScale: scale,
+            ...(upscaleFilter ? { upscaleFilter } : {})
+        });
+        const size = this.resizeRenderer();
+        this.settingsStore?.updateSettings?.({
+            graphics: {
+                renderScale: this.viewportManager.renderScale,
+                ...(upscaleFilter ? { upscaleFilter } : {})
+            }
+        });
+        return size;
     }
 
     handleSceneLoadFailure(sceneName, reason = 'Unknown') {

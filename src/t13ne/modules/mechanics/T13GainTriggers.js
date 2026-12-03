@@ -6,6 +6,10 @@
  */
 
 import { FACET_CATALOG, SUIT_ID_BY_NAME, getFacetMeta } from './T13TestRules.js';
+import {
+    normalizeCharacterIChing,
+    evaluateIChingGains
+} from './T13IChingRuntime.js';
 
 function normStr(val) {
     return String(val ?? '').trim().toLowerCase();
@@ -84,23 +88,25 @@ export function characterHasCore(character, facetOrCoreName) {
 
 /**
  * Checks whether a character has the given I-Ching Hexagram (and optional active changing Line).
+ * Handles both `[hex1Index, hex2Index]` pairs (from Tapestry/Character) and rich I-Ching objects.
  * @param {object} character
  * @param {number} hexNumber
  * @param {number|null} [lineNumber=null]
  * @returns {boolean}
  */
 export function characterHasIChingGain(character, hexNumber, lineNumber = null) {
-    const iching = character?.iching;
-    if (!iching || typeof iching !== 'object') return false;
-    const num = Number(iching.hexagramNumber ?? iching.number ?? iching.Hexagram?.Number);
-    if (!Number.isFinite(num) || num !== Number(hexNumber)) return false;
+    const raw = character?.ichingProfile || character?.iching;
+    if (!raw || typeof raw !== 'object') return false;
+    const profile = normalizeCharacterIChing(raw);
+    if (!profile || profile.isTwisted) return false;
+    if (profile.hexagramNumber !== Number(hexNumber)) return false;
     if (lineNumber === null || lineNumber === undefined) return true;
     const line = Number(lineNumber);
-    if (Number.isFinite(Number(iching.changingMask)) && (Number(iching.changingMask) & (1 << (line - 1))) !== 0) {
+    if ((Number(profile.changingMask) & (1 << (line - 1))) !== 0) {
         return true;
     }
-    if (Array.isArray(iching.changingLines)) {
-        return iching.changingLines.some(l => Number(l?.Line ?? l?.line ?? l) === line);
+    if (Array.isArray(profile.changingLines)) {
+        return profile.changingLines.some(l => Number(l?.Line ?? l?.line ?? l) === line);
     }
     return false;
 }
@@ -642,6 +648,39 @@ export function createCoreGainTriggerRegistry() {
             return {
                 reason: 'I-Ching Hex 11 (Peace): Another Character gained Chi nearby',
                 dedupeKey: `iching11:${event.seq}`
+            };
+        }
+    });
+
+    // Universal dynamic I-Ching Hexagram & Changing Line gain evaluator (covers all 64 Hexagrams + 384 Lines for Players & NPCs)
+    registry.register({
+        id: 'iching:dynamic-character-gains',
+        source: 'IChing',
+        currency: 'Chi',
+        eventTypes: ['Observation:Recorded', 'Ordeal:CardsPlayed', 'Wound:Applied'],
+        priority: 25,
+        match: ({ event, character }) => {
+            const raw = character?.ichingProfile || character?.iching;
+            if (!raw || typeof raw !== 'object') return null;
+            if (!isActingCharacter(event, character)) return null;
+            const p = event.payload || {};
+            const tags = [
+                ...(Array.isArray(p.tags) ? p.tags : []),
+                p.actionType,
+                p.intent,
+                p.stageComplete ? 'stageComplete' : null,
+                event.type === 'Wound:Applied' ? 'wounded' : null
+            ].filter(Boolean);
+            if (!tags.length) return null;
+            const evalRes = evaluateIChingGains(raw, tags);
+            if (!evalRes.awards.length) return null;
+            const first = evalRes.awards[0];
+            return {
+                currency: first.currency || 'Chi',
+                amount: first.amount || 'Standard',
+                reason: first.reason,
+                dedupeKey: `ichingdyn:${first.source}:${event.seq}`,
+                meta: { awards: evalRes.awards }
             };
         }
     });

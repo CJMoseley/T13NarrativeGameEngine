@@ -77,7 +77,7 @@ test('every song section splits into key segments that sum to its beats', () => 
 });
 
 test('keySegments rejects unknown modes and key plans that do not match the section length', () => {
-    assert.throws(() => keySegments({ id: 'x', beats: 8, keys: [{ mode: 'Locrian', beats: 8 }] }), /Unknown mode "Locrian"/);
+    assert.throws(() => keySegments({ id: 'x', beats: 8, keys: [{ mode: 'NonexistentMode', beats: 8 }] }), /Unknown mode "NonexistentMode"/);
     assert.throws(() => keySegments({ id: 'x', beats: 8, keys: [{ mode: 'Ionian', beats: 4 }] }), /sum to 4, expected 8/);
     assert.throws(() => keySegments({ id: 'x', beats: 8, keys: [] }), /needs at least one key/);
 });

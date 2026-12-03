@@ -874,7 +874,14 @@ function processShortcodes(markdownContent) {
                         textVal = card.Obstacle[field];
                     }
                     if (textVal !== undefined) {
-                        md += `> - **${field.replace(/_/g, ' ')}:** *${cleanHtmlToMarkdown(String(textVal))}*\n`;
+                        if (textVal && typeof textVal === 'object' && !Array.isArray(textVal)) {
+                            const entries = Object.entries(textVal)
+                                .map(([k, v]) => `**${k.replace(/_/g, ' ')}:** ${cleanHtmlToMarkdown(String(v))}`)
+                                .join('; ');
+                            md += `> - **${field.replace(/_/g, ' ')}:** *${entries}*\n`;
+                        } else {
+                            md += `> - **${field.replace(/_/g, ' ')}:** *${cleanHtmlToMarkdown(String(textVal))}*\n`;
+                        }
                     }
                 });
             });

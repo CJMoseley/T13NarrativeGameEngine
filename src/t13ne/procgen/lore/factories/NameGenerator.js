@@ -1,6 +1,6 @@
 import { LoreData } from '../LoreData.js';
 import Logger from '../../../core/Logger.js';
-import ProcGen from '/src/t13ne/procgen/ProcGen.js';
+import ProcGen from '../../ProcGen.js';
 
 export class NameGenerator {
     constructor(pluginManager) {

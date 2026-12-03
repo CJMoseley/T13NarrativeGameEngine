@@ -76,9 +76,9 @@ const BASE_METAL_SUPPLY = { silver: 'silver', mercury: 'quicksilver', copper: 'c
 const baseMetalKey = (name) => String(name).toLowerCase().match(/[a-z]+/)[0];
 
 /**
- * Every alchemical metal needs a transmutation step. Cardinal and Mutable forms use the 'Alchemical Tones' tier
- * (30 Chi, reducible where alchemy is commonplace); the Fixed form is the full Transmutation (30 Chi) that
- * "fixing" a metal demands.
+ * Every alchemical metal (Cardinal, Fixed and Mutable forms) requires the Transmutation technique (30 Chi,
+ * reducible where commonplace); 'Alchemical Tones' remains available in sway_magic.json as an optional alchemy technique.
+ *
  */
 function buildAlchemicalMaterials() {
     const out = {};

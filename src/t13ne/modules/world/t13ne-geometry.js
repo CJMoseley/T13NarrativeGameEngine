@@ -49,6 +49,7 @@ class T13Geometry {
     this.CharacterEffects = unwrap(await this.codex.getData('character_effects'));
     this.Chords = unwrap(await this.codex.getData('chords'));
     this.tonalModes = unwrap(await this.codex.getData('tonalModes'));
+    this.numberTypes = unwrap(await this.codex.getData('numberTypes'));
   }
 
   // Utility helpers
@@ -205,7 +206,7 @@ class T13Geometry {
     const numb = Array.isArray(search) ? search.length : 0;
     this.tonalModes.forEach((mode, id) => {
       const c = (mode.ModalNumbers || []).length;
-      if (numb <= c) {
+      if (numb < c) {
         if (mode.Type !== 'Chromatic' && this.contains(mode.ModalNumbers, search)) {
           matches.push({ id, Mode: mode });
         }
@@ -248,7 +249,7 @@ class T13Geometry {
     let ghost = (Number(geo) + Number(soul) + Number(facade) + Number(nascent) + Number(length));
     if (ac > 2) {
       const uniq = Array.from(new Set(aka.map(Number)));
-      const av = Math.floor(uniq.reduce((a, b) => a + b, 0) / uniq.length);
+      const av = Math.trunc(uniq.reduce((a, b) => a + b, 0) / ac);
       ghost = av;
     } else {
       ghost = this.crunchNumbers(ghost);
@@ -423,10 +424,12 @@ class T13Geometry {
     // build geolist
     nameList.forEach((name, id) => {
       const thisgeo = this.writeGeo(name, true, geos[id % (geos.length || 1)] || 0);
-      // Harmonics object has HARMONICS mapping in our writeGeo
-      if (thisgeo.Harmonics && thisgeo.Harmonics.Harmonic) {
-        thisgeo.Harmonics.Harmonic.forEach(h => { });
-      }
+      const fullGeo = this.calculateFullGeo(name, geos[id % (geos.length || 1)] || 0);
+      thisgeo.GeometryNumber = fullGeo.GeometryNumber;
+      thisgeo.Soul = fullGeo.Soul;
+      thisgeo.Facade = fullGeo.Facade;
+      thisgeo.Nascent = fullGeo.Nascent;
+      thisgeo.Ghost = thisgeo.Harmonics?.Ghost ?? fullGeo.GeoHarmonics?.Ghost ?? 0;
       geolist.push(thisgeo);
       glist.push(thisgeo.GeoName);
     });
@@ -446,20 +449,73 @@ class T13Geometry {
         }
       }
     }
-    // apply simple rules based on harmonic/dissonant lists and keys
+    const ntMap = new Map(
+      (Array.isArray(this.numberTypes) && this.numberTypes.length ? this.numberTypes : [
+        { Type: 'Harmonic', Impression: 1, Reaction: 0 },
+        { Type: 'Perfect', Impression: 4, Reaction: 2 },
+        { Type: 'Wolf', Impression: -2, Reaction: -1 },
+        { Type: 'Dissonant', Impression: -1, Reaction: 0 },
+        { Type: 'Sustained', Impression: 2, Reaction: 1 },
+        { Type: 'Nemesis', Impression: -4, Reaction: -2 }
+      ]).map(n => [n.Type, n])
+    );
+    const harmNt = ntMap.get('Harmonic') || { Impression: 1, Reaction: 0 };
+    const perfNt = ntMap.get('Perfect') || { Impression: 4, Reaction: 2 };
+    const wolfNt = ntMap.get('Wolf') || { Impression: -2, Reaction: -1 };
+    const dissNt = ntMap.get('Dissonant') || { Impression: -1, Reaction: 0 };
+    const sustNt = ntMap.get('Sustained') || { Impression: 2, Reaction: 1 };
+    const nemNt = ntMap.get('Nemesis') || { Impression: -4, Reaction: -2 };
+
+    // apply canonical PHP harmonic, dissonant, special harmonic, soul & facade authenticity rules
     geolist.forEach((geo, i) => {
       geolist.forEach((other, j) => {
         if (i === j) return;
         const g1 = geo.Harmonics || {};
-        const g2 = other.Harmonics || {};
-        // if other's geoname in my Harmonic list
-        if ((g1.Harmonic || []).includes(other.GeoName)) this.updateImpressionGrid(grid, i, j, 1);
-        if ((g1.Dissonant || []).includes(other.GeoName)) this.updateImpressionGrid(grid, i, j, -1);
+        const targetNum = other.GeometryNumber;
+        if (Number.isInteger(targetNum)) {
+          if (geo.Soul === targetNum) this.updateImpressionGrid(grid, i, j, 1);
+          if (geo.Facade === targetNum) {
+            this.updateImpressionGrid(grid, i, j, 1);
+            const facadeFake = geo.Facade !== geo.Soul &&
+              geo.Facade !== geo.GeometryNumber &&
+              geo.Facade !== geo.Nascent &&
+              geo.Facade !== geo.Ghost;
+            this.updateImpressionGrid(grid, j, i, facadeFake ? -2 : 1);
+          }
+          if ((g1.Harmonic || []).includes(targetNum)) {
+            this.updateImpressionGrid(grid, i, j, harmNt.Impression);
+            this.updateImpressionGrid(grid, j, i, harmNt.Reaction);
+          }
+          if ((g1.Dissonant || []).includes(targetNum)) {
+            this.updateImpressionGrid(grid, i, j, dissNt.Impression);
+          }
+          if (g1.Perfect === targetNum) {
+            this.updateImpressionGrid(grid, i, j, perfNt.Impression);
+            this.updateImpressionGrid(grid, j, i, perfNt.Reaction);
+          }
+          if (g1.Wolf === targetNum) {
+            this.updateImpressionGrid(grid, i, j, wolfNt.Impression);
+            this.updateImpressionGrid(grid, j, i, wolfNt.Reaction);
+          }
+          if (g1.Sustained === targetNum) {
+            this.updateImpressionGrid(grid, i, j, sustNt.Impression);
+            this.updateImpressionGrid(grid, j, i, sustNt.Reaction);
+          }
+          if (g1.Nemesis === targetNum) {
+            this.updateImpressionGrid(grid, i, j, nemNt.Impression);
+            this.updateImpressionGrid(grid, j, i, nemNt.Reaction);
+          }
+        }
         // interval effect via keys
         const interval = this.getInterval((other.Harmonics && other.Harmonics.key) || 0, (geo.Harmonics && geo.Harmonics.key) || 0);
         if (interval && interval.Interval && typeof interval.Interval.Effect === 'number') this.updateImpressionGrid(grid, i, j, interval.Interval.Effect);
       });
     });
+    for (let i = 0; i < num; i++) {
+      for (let j = 0; j < num; j++) {
+        grid[i][j].Value = Math.max(-10, Math.min(10, grid[i][j].Value));
+      }
+    }
     const result = { grid, geolist };
     if (rngNote) result.rng = rngNote;
     return result;

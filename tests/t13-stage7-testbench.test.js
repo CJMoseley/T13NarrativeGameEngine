@@ -18,14 +18,14 @@ function createMemoryStorage() {
     };
 }
 
-test('EngineTestbench ships with all 10 built-in suites and all pass under runAll()', async () => {
+test('EngineTestbench ships with all 18 built-in suites and all pass under runAll()', async () => {
     const list = EngineTestbench.list();
-    assert.equal(list.length, 10);
+    assert.equal(list.length, 18);
 
     const summary = await EngineTestbench.runAll();
-    assert.equal(summary.total, 10);
+    assert.equal(summary.total, 18);
     assert.equal(summary.failed, 0, `unexpected failures: ${JSON.stringify(summary.results.filter(r => !r.passed).map(r => ({ id: r.id, checks: r.checks, error: r.error })), null, 2)}`);
-    assert.equal(summary.passed, 10);
+    assert.equal(summary.passed, 18);
 });
 
 test('Adjustable testbench settings directly change simulation outcomes across wormhole & song suites', async () => {
@@ -94,7 +94,7 @@ test('Testbench persists calibrated settings across storage, JSON export/import,
             };
         }
     });
-    assert.equal(regB.list().length, 11);
+    assert.equal(regB.list().length, 19);
     const customRun = await regB.runTest('stage8-ai-pilot', { aggression: 0.9 });
     assert.equal(customRun.passed, true);
     assert.equal(customRun.metrics.aggression, 0.9);

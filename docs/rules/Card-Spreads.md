@@ -281,7 +281,7 @@ Each Scene that the Yarn-Teller narrates and the PCs are involved with will actu
 > 📍 **Position: Significator**
 > - **Position Description:** *The theme or meaning of the scene.*
 > - **Example Drawn Card:** 🃁 **Ace of Diamonds**
-> - **Significator:** *[object Object]*
+> - **Significator:** *Scene: The Ambition Scenes are the scenes where we see a glimpse of what Characters want. Yarn-Tellers can play The Ambition to bring their own Ambitions closer, or reveal what another's goals are.*
 > - **Yarn Name:** *The Ambition*
 > - **Yarn Description:** *The Card of new Ambitions, sudden monetary gains, new business opportunities, new treasures or rumours of treasures and money being made. There may be conflict and collisions, new obstacles in the way or a Rival's ambitions may block progress.*
 >
@@ -408,7 +408,7 @@ The first Revelation card reveals what the Revelation is About, what fact is bei
 > 📍 **Position: Significator**
 > - **Position Description:** *The theme of the revelation.*
 > - **Example Drawn Card:** 🃁 **Ace of Diamonds**
-> - **Significator:** *[object Object]*
+> - **Significator:** *Plot: Rags-to-Riches; Side: Strong desire to improve situation; Scene: Reveals what Characters want and brings Ambitions closer.*
 > - **Yarn Name:** *The Ambition*
 > - **Yarn Description:** *The Card of new Ambitions, sudden monetary gains, new business opportunities, new treasures or rumours of treasures and money being made. There may be conflict and collisions, new obstacles in the way or a Rival's ambitions may block progress.*
 >
@@ -447,7 +447,7 @@ Optionally you may add the following extra cards, that can reveal either an addi
 > 📍 **Position: Significator**
 > - **Position Description:** *The theme of the revelation.*
 > - **Example Drawn Card:** 🃁 **Ace of Diamonds**
-> - **Significator:** *[object Object]*
+> - **Significator:** *Plot: Rags-to-Riches; Side: Strong desire to improve situation; Scene: Reveals what Characters want and brings Ambitions closer.*
 > - **Yarn Name:** *The Ambition*
 > - **Yarn Description:** *The Card of new Ambitions, sudden monetary gains, new business opportunities, new treasures or rumours of treasures and money being made. There may be conflict and collisions, new obstacles in the way or a Rival's ambitions may block progress.*
 >

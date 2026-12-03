@@ -1,0 +1,38 @@
+{
+  "id": "wormhole-racers",
+  "title": "Wormhole Racers",
+  "version": "1.0.0",
+  "description": "High-speed acoustic-harmonic wormhole racing across Galactic Leagues, featuring dual Pilot + Engineer ship systems, wireframe League Simulators, modular Story Packs, and P2P Co-op / Vs. multiplayer.",
+  "entry": "./index.html",
+  "features": {
+    "titlePage": true,
+    "skippableIntro": true,
+    "quickPlay": true,
+    "storyMode": true,
+    "leagueSimulator": true,
+    "p2pMultiplayer": true,
+    "pauseSaveSettings": true,
+    "perspectives": ["first_person", "third_person"]
+  },
+  "leagueLevels": [
+    { "level": 1, "id": "orbital", "label": "Planet Surface & Orbital Leagues" },
+    { "level": 2, "id": "system", "label": "System Leagues" },
+    { "level": 3, "id": "regional", "label": "Core, Arm/Spur & Rim Leagues" },
+    { "level": 4, "id": "galactic", "label": "Galactic Formula Championship" }
+  ],
+  "installedStoryModules": [
+    { "id": "the-rookie", "title": "The Rookie", "tutorial": true, "contentRating": "standard" },
+    { "id": "leagues", "title": "Leagues", "tutorial": false, "contentRating": "standard" },
+    { "id": "sports", "title": "Sports", "tutorial": false, "contentRating": "standard" },
+    { "id": "criminal", "title": "Criminal", "tutorial": false, "contentRating": "standard" },
+    { "id": "war-pigs", "title": "War Pigs", "tutorial": false, "contentRating": "standard" },
+    { "id": "party-pack", "title": "Party Pack", "tutorial": false, "contentRating": "standard" },
+    { "id": "big-leagues", "title": "Big Leagues", "tutorial": false, "contentRating": "standard" },
+    { "id": "the-rabbithole", "title": "The Rabbithole", "tutorial": false, "contentRating": "standard" },
+    { "id": "better-the-devil", "title": "Better the Devil", "tutorial": false, "contentRating": "mature" },
+    { "id": "grease-and-harmonics", "title": "Grease & Harmonics", "tutorial": false, "contentRating": "standard" },
+    { "id": "ghost-tracks", "title": "Ghost Tracks", "tutorial": false, "contentRating": "standard" },
+    { "id": "pit-politics", "title": "Pit Politics", "tutorial": false, "contentRating": "standard" },
+    { "id": "the-legends", "title": "The Legends", "tutorial": false, "contentRating": "standard" }
+  ]
+}

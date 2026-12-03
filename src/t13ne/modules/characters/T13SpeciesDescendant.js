@@ -96,6 +96,12 @@ export function createSpeciesDescendant(spec = {}) {
         masterAnnex,
         naturalAnnexes: Array.isArray(spec.naturalAnnexes) ? spec.naturalAnnexes.map(a => ({ ...a })) : [],
         naturalHitches: Array.isArray(spec.naturalHitches) ? spec.naturalHitches.map(h => ({ ...h })) : [],
+        ...(Array.isArray(spec.techniqueAnnexes) && spec.techniqueAnnexes.length > 0
+            ? { techniqueAnnexes: spec.techniqueAnnexes.map(a => ({ ...a })) }
+            : {}),
+        ...(spec.socialDescendant && typeof spec.socialDescendant === 'object'
+            ? { socialDescendant: { ...spec.socialDescendant } }
+            : {}),
         ...(Array.isArray(spec.avatarSkins) && spec.avatarSkins.length > 0
             ? { avatarSkins: spec.avatarSkins.map(s => ({ ...s })) }
             : {}),

@@ -3,6 +3,8 @@ import T13NE from '../../T13NE.js';
 import Logger from "../../core/Logger.js";
 import T13SwayAccount from '../mechanics/T13SwayAccount.js';
 import PRNG from '../systems/t13ne-prng.js';
+import { computeCanonicalGeometry } from '../mechanics/T13GeometryRuntime.js';
+import { deriveIChingFromFacets, normalizeCharacterIChing } from '../mechanics/T13IChingRuntime.js';
 
 /**
  * Simple Seeded RNG to ensure deterministic character generation from a seed.
@@ -277,7 +279,7 @@ export class Character extends SuperKnot {
                     if (currentSway >= threshold) {
                         // Force Facet Raise
                         this.evolveFacet(facetData.FacetIndex);
-                        // Consume Sway for the level up
+                        // Consume Sway to raise Facet Boon
                         this.swayAccount.spend(type, threshold);
                         Logger.message(`Character ${this.name}: ${facetName} Facet raised to ${currentBoon + 1} due to Sway accumulation.`);
                     }
@@ -513,9 +515,11 @@ export class Character extends SuperKnot {
         const nameResult = await NameGenerator.generate({ type: 'Character', model: charData.charType }, rng.next());
         charData.name = nameResult;
 
-        // Geometry & I-Ching
+        // Geometry & I-Ching (canonical for all Character & NPC tiers)
         if (T13Geometry && charData.name) {
-            charData.geometry = T13Geometry.calculateFullGeo(charData.name[0]);
+            charData.geometry = T13Geometry.calculateFullGeo(charData.name);
+        } else if (charData.name) {
+            charData.geometry = computeCanonicalGeometry(charData.name);
         }
 
         if (structure === 'Extra') {
@@ -676,7 +680,24 @@ export class Character extends SuperKnot {
             }
         }
 
+        if (!charData.iching) {
+            const ic = deriveIChingFromFacets({
+                name: Array.isArray(charData.name) ? charData.name[0] : charData.name,
+                geometryNumber: charData.geometry?.GeometryNumber || 0,
+                seed: options.seed ?? 1,
+                twisted: Boolean(options.twisted)
+            });
+            charData.iching = ic.pair;
+            charData.ichingProfile = ic;
+        } else {
+            charData.ichingProfile = normalizeCharacterIChing(charData.iching, {
+                name: Array.isArray(charData.name) ? charData.name[0] : charData.name,
+                geometryNumber: charData.geometry?.GeometryNumber || 0
+            });
+        }
+
         const character = new Character(codexLoader, charData);
+        character.ichingProfile = charData.ichingProfile;
         await character.initializeLimits();
         return character;
     }

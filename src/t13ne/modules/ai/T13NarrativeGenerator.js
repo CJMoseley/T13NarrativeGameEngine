@@ -80,6 +80,32 @@ Output ONLY valid JSON in this format:
 
         return null;
     }
+
+    /**
+     * Generates diegetic in-game flavor text from a `buildRefereeHistoryBrief()` summary,
+     * using `AIService` when live and falling back cleanly to deterministic prose offline.
+     */
+    static async generateHistoricalFlavorText(brief, { aiService = AIService } = {}) {
+        if (!brief) return '';
+        const canQueryAI = Boolean(
+            aiService &&
+            typeof aiService.generateText === 'function' &&
+            (aiService !== AIService || aiService.isInitialized)
+        );
+        if (canQueryAI) {
+            try {
+                const response = await aiService.generateText(brief.promptText || brief.fallbackFlavorText, {
+                    temperature: 0.75
+                });
+                if (typeof response === 'string' && response.trim().length > 0) {
+                    return response.trim();
+                }
+            } catch (error) {
+                Logger.warn('T13NarrativeGenerator: AI flavor generation failed, using deterministic fallback.', error);
+            }
+        }
+        return brief.fallbackFlavorText || '';
+    }
 }
 
 export default T13NarrativeGenerator;

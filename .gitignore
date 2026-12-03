@@ -3,6 +3,7 @@ node_modules/
 npm_output.log
 dist-build/
 dist-ttrpg/
+dist-games/
 *.mp3
 *.mp3
 *.wav

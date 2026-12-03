@@ -56,6 +56,11 @@ export const T13_RULE_DESCRIPTIONS = Object.freeze({
         category: 'Numerology',
         description: 'Matching Nemesis Dissonant triggers the active Facet Fumble and +1 Failure Level.'
     },
+    embeddedFacetConflicts: {
+        label: 'Embedded Facet Conflicts Matrix',
+        category: 'Numerology',
+        description: 'Apply 12 Yin vs 12 Yang Embedded Facet opposition impressions with optional variance.'
+    },
     cardCriticals: {
         label: 'Card Criticals',
         category: 'Card Rules',
@@ -76,6 +81,11 @@ export const T13_RULE_DESCRIPTIONS = Object.freeze({
         category: 'Card Rules',
         description: 'Enable Wyrd Tarot Significators, Promises, Karmic Shifts, and Style Reserves.'
     },
+    narrativeTricksFull: {
+        label: 'Full Narrative Tricks (Runs, Flushes, Full Houses)',
+        category: 'Card Rules',
+        description: 'Evaluate Runs/Straights, Flushes, and Full Houses in addition to Sets and Pairs.'
+    },
     ordealStages: {
         label: 'Ordeal Stages & Obstacles',
         category: 'Ordeals',
@@ -95,6 +105,16 @@ export const T13_RULE_DESCRIPTIONS = Object.freeze({
         label: 'Tide of Battle',
         category: 'Ordeals',
         description: 'Track round winners and Tide of Battle momentum across Ordeal Rounds.'
+    },
+    styleReserves: {
+        label: '24 Facet Style Reserves',
+        category: 'Ordeals',
+        description: 'Prepare and spend Style Reserve cards with Facet-specific pip bonuses and limits.'
+    },
+    alternateOrdeals: {
+        label: 'Alternate Ordeals (Snap-fire & Yarn-Tangling)',
+        category: 'Ordeals',
+        description: 'Enable Snap-fire POIS bidding, Snap-Failures, and Yarn-Tangling retcon Ordeals.'
     },
     hitches: {
         label: 'Hitches & Gnarls',
@@ -156,6 +176,46 @@ export const T13_RULE_DESCRIPTIONS = Object.freeze({
         category: 'World & VTT',
         description: 'Use Open/Closed/Confined terrain zones, Size Reach, and VTT tactical modifiers.'
     },
+    trophyEdgeGlowProgression: {
+        label: 'Trophy, Prize & Artefact Edge/Glow Progression',
+        category: 'World & VTT',
+        description: 'Accumulate Chi into Descendants to unlock and promote/demote Edges and Glows.'
+    },
+    deathAndImmortality: {
+        label: 'Death, Dead Hitches & Afterlife',
+        category: 'World & VTT',
+        description: 'Enable Dead Hitches, Chi Negation, Quantum Dodging, Yarn-Burst Death Actions, and Afterlife cosmology.'
+    },
+    monsterFacetsAndPools: {
+        label: 'Monster Facets & Monster Pools',
+        category: 'Monsters & Hazards',
+        description: 'Enable canonical 24-Facet Monster archetypes, Monster Pools, and Monstrous Edge/Glow draws.'
+    },
+    psychosocialStateMachines: {
+        label: 'Psychosocial State Machines & Empathic Maps',
+        category: 'Psychosocial & Social',
+        description: 'Drive character mood, demeanor, and push/pull transitions through shared Psychosocial Action Spaces.'
+    },
+    psychosocialBridges: {
+        label: 'Role & Mentor Psychosocial Bridge Nodes',
+        category: 'Psychosocial & Social',
+        description: 'Connect shared Species Spaces to specialized Role and Mentor Spaces via Bridge Nodes.'
+    },
+    cliqueSocialMaps: {
+        label: 'Clique Impressions & Social Maps',
+        category: 'Psychosocial & Social',
+        description: 'Track -10..+10 Social Ordeal Impressions and Clique connection graphs.'
+    },
+    characterCatalysts: {
+        label: 'Character Catalysts (Factor/Carrot/Peril/Bluff)',
+        category: 'Narrative & Arcs',
+        description: 'Evaluate dynamic Character Catalysts and catalyst collision resolution.'
+    },
+    characterArcCompositions: {
+        label: 'Musical Character Arc Compositions',
+        category: 'Narrative & Arcs',
+        description: 'Track Composition beats, bars, key progressions, and Character/Story/Blue notes.'
+    },
     autoGains: {
         label: 'Automatic Gain Event Reactor',
         category: 'Gains & Economy',
@@ -189,6 +249,21 @@ const ALL_TRUE = Object.freeze(
     Object.fromEntries(T13_RULE_KEYS.map(key => [key, true]))
 );
 
+const ADVANCED_OPTIONAL_OFF = Object.freeze({
+    embeddedFacetConflicts: false,
+    narrativeTricksFull: false,
+    styleReserves: false,
+    alternateOrdeals: false,
+    trophyEdgeGlowProgression: false,
+    deathAndImmortality: false,
+    monsterFacetsAndPools: false,
+    psychosocialStateMachines: false,
+    psychosocialBridges: false,
+    cliqueSocialMaps: false,
+    characterCatalysts: false,
+    characterArcCompositions: false
+});
+
 export const T13_RULE_PRESETS = Object.freeze({
     full: Object.freeze({
         preset: 'full',
@@ -197,6 +272,7 @@ export const T13_RULE_PRESETS = Object.freeze({
     'lite-dice': Object.freeze({
         preset: 'lite-dice',
         ...ALL_TRUE,
+        ...ADVANCED_OPTIONAL_OFF,
         cardTests: false,
         dicePoolMode: false,
         diceProficiencyCrisis: false,
@@ -225,6 +301,7 @@ export const T13_RULE_PRESETS = Object.freeze({
     'lite-card': Object.freeze({
         preset: 'lite-card',
         ...ALL_TRUE,
+        ...ADVANCED_OPTIONAL_OFF,
         diceTests: false,
         valueTests: false,
         dicePoolMode: false,
@@ -285,6 +362,12 @@ export function createRuleSettings(presetOrOverrides = 'full') {
     if (presetOrOverrides.facetConfig && typeof presetOrOverrides.facetConfig === 'object') {
         next.facetConfig = presetOrOverrides.facetConfig;
     }
+    if (presetOrOverrides.gameAxes && typeof presetOrOverrides.gameAxes === 'object') {
+        next.gameAxes = { ...presetOrOverrides.gameAxes };
+    }
+    if (typeof presetOrOverrides.afterlifeType === 'string') {
+        next.afterlifeType = presetOrOverrides.afterlifeType;
+    }
     next.preset = detectPresetName(next);
     return next;
 }
@@ -320,6 +403,19 @@ export function mergeRuleSettings(current = null, patch = {}) {
     } else if (normalizedCurrent.facetConfig) {
         next.facetConfig = normalizedCurrent.facetConfig;
     }
+
+    if (overrides.gameAxes && typeof overrides.gameAxes === 'object') {
+        next.gameAxes = { ...(normalizedCurrent.gameAxes || {}), ...overrides.gameAxes };
+    } else if (normalizedCurrent.gameAxes) {
+        next.gameAxes = { ...normalizedCurrent.gameAxes };
+    }
+
+    if (typeof overrides.afterlifeType === 'string') {
+        next.afterlifeType = overrides.afterlifeType;
+    } else if (normalizedCurrent.afterlifeType) {
+        next.afterlifeType = normalizedCurrent.afterlifeType;
+    }
+
     next.preset = detectPresetName(next);
     return next;
 }

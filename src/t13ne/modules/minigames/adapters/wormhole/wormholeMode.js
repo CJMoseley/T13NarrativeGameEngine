@@ -3,7 +3,7 @@
  * An engine can only tune to a note in its own mode, and a wormhole resonates only at notes in its mode.
  * Pitches are just-intonation ratios folded into one octave, so 2/1 and 1/1 count as the same note.
  */
-import { MODE_TONICS, MODE_INTERVALS } from './wormholeSong.js';
+import { MODE_TONICS, ALL_MODE_TONICS, MODE_INTERVALS } from './wormholeSong.js';
 
 function gcd(a, b) {
     return b === 0 ? a : gcd(b, a % b);
@@ -44,7 +44,7 @@ const noteValue = ([p, q]) => p / q;
  * @returns {Array<[number, number]>} Distinct notes, lowest first.
  */
 export function modeNotes(modeName, root) {
-    const mode = MODE_TONICS[modeName];
+    const mode = ALL_MODE_TONICS[modeName] || MODE_TONICS[modeName];
     const intervals = MODE_INTERVALS[modeName];
     if (!mode || !intervals) throw new Error(`Unknown mode "${modeName}"`);
     const base = root ?? mode.ratio;

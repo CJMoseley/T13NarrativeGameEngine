@@ -7,6 +7,17 @@
 import { modeOverlap, modeNotes } from '../../modules/minigames/adapters/wormhole/wormholeMode.js';
 import { resolveVoiceFXConfig } from '../../modules/audio/VoiceFXChain.js';
 import { T13_CREW_ROLES } from '../../procgen/ships/T13ShipBlueprint.js';
+import {
+    createT13Pact,
+    advancePactSocialAge,
+    buildPactDemographics
+} from '../../modules/mechanics/T13PactSocialAges.js';
+import {
+    SHIELD_TUNING_MODES,
+    evaluateShieldInteraction,
+    executeVortexManipulatorHack
+} from './WormholeWeaponsCatalog.js';
+import { WormholeCrewDynamics } from './WormholeCrewAI.js';
 
 export class CrewStationsController {
     /**
@@ -25,27 +36,108 @@ export class CrewStationsController {
         };
         this.weaponPulseCount = 0;
         this.turretHeat = 0;
+        this.shieldTuningMode = 'neutral';
+        this.chronoHistory = [];
         this.activeCrises = [];
         this.resolvedCrises = [];
         this.commsLog = [];
         this._aiCooldown = 0;
+        this._sensorCooldown = 0;
+        this._cachedNavBrief = null;
+        this.performanceGovernor = options.performanceGovernor || null;
+        this.allowWeapons = Boolean(options.allowWeapons);
+        this.crewDynamics = options.crewDynamics || new WormholeCrewDynamics({
+            shipId: this.ship.id || 'ship',
+            crewSlots: this.ship.crew || {},
+            crewRoster: options.crewRoster || this.ship.crewRoster || {},
+            leagueTier: options.leagueTier || 'orbital',
+            psychosocialAdapter: options.psychosocialAdapter || null,
+            allowWeapons: this.allowWeapons
+        });
+        this.lastStationOutcome = null;
+        this.subsystemStatus = {
+            sensors: { capacity: 1, degraded: false, noise: 0 },
+            comms: { capacity: 1, degraded: false, staticIntensity: 0 },
+            autoRepair: { capacity: 1, enabled: true, degraded: false },
+            autoTuner: { capacity: 1, enabled: true, degraded: false },
+            baseFlight: { active: true }
+        };
         this.onComms = typeof options.onComms === 'function' ? options.onComms : null;
     }
 
     /**
-     * Assigns a player or AI occupant to any of the 5 crew roles (allowing mid-race seat switching).
+     * Assigns a player or AI occupant to any of the 5 crew roles (allowing mid-race seat switching)
+     * and synchronizes the ship's canonical T13 Crew Pact (`crewPact`).
      */
-    assignCrewRole(roleId, occupantId, isAI = false) {
+    assignCrewRole(roleId, occupantId, isAI = false, { characterTier = null, membershipType = null, name = null, species = null, modifiers = null } = {}) {
         if (!T13_CREW_ROLES[roleId]) {
             throw new Error(`Unknown crew role "${roleId}".`);
         }
+        const resolvedTier = characterTier || (isAI ? 'Chorus' : 'Grunt');
         this.ship.crew[roleId] = {
             role: T13_CREW_ROLES[roleId],
             occupantId: String(occupantId || `crew-${roleId}`),
+            name: name || occupantId || T13_CREW_ROLES[roleId].title,
+            species: species || 'SPECIES_HUMANS',
             isAI: Boolean(isAI),
+            characterTier: resolvedTier,
             active: true
         };
+        if (this.crewDynamics) {
+            this.crewDynamics.setMemberProfile(roleId, {
+                id: this.ship.crew[roleId].occupantId,
+                name: this.ship.crew[roleId].name,
+                species: this.ship.crew[roleId].species,
+                isAI: this.ship.crew[roleId].isAI,
+                modifiers
+            });
+        }
+        if (this.ship.crewPact) {
+            const members = Object.values(this.ship.crew).map(slot => ({
+                id: slot.occupantId,
+                name: `${slot.role.title} (${slot.occupantId})`,
+                role: slot.role.id,
+                characterTier: slot.characterTier || (slot.isAI ? 'Chorus' : 'Grunt'),
+                membershipType: slot.role.id === 'pilot'
+                    ? (membershipType || 'Sovereign Membership')
+                    : (membershipType || 'Paid Membership'),
+                isAI: slot.isAI
+            }));
+            this.ship.crewPact.members = members;
+            this.ship.crewPact.demographics = buildPactDemographics({
+                populationCount: members.length,
+                pactCategory: 'crew',
+                members
+            });
+        }
         return this.ship.crew[roleId];
+    }
+
+    getCrewPact() {
+        if (!this.ship.crewPact) {
+            const members = Object.values(this.ship.crew || {}).map(slot => ({
+                id: slot.occupantId,
+                name: `${slot.role.title} (${slot.occupantId})`,
+                role: slot.role.id,
+                characterTier: slot.characterTier || (slot.isAI ? 'Chorus' : 'Grunt'),
+                membershipType: slot.role.id === 'pilot' ? 'Sovereign Membership' : 'Paid Membership',
+                isAI: slot.isAI
+            }));
+            this.ship.crewPact = createT13Pact({
+                id: `pact-crew-${this.ship.id || 'ship'}`,
+                name: `${this.ship.name || 'Ship'} Crew`,
+                pactCategory: 'crew',
+                pactType: 'Group Pact',
+                populationCount: members.length,
+                members
+            });
+        }
+        return this.ship.crewPact;
+    }
+
+    advanceCrewSocialAge(options = {}) {
+        const pact = this.getCrewPact();
+        return advancePactSocialAge(pact, options);
     }
 
     /**
@@ -80,6 +172,18 @@ export class CrewStationsController {
         return this.powerAllocation;
     }
 
+    getComponentDescendantState(comp) {
+        if (!comp) return { descendantState: 'Junk', activeWoundLevel: 'Mortal' };
+        const max = Math.max(1, Number(comp.maxHp) || 100);
+        const cur = Math.max(0, Number(comp.hp ?? max));
+        const ratio = cur / max;
+        if (ratio >= 0.99) return { descendantState: 'Pristine', activeWoundLevel: 'None' };
+        if (ratio >= 0.75) return { descendantState: 'Like New', activeWoundLevel: 'Flesh' };
+        if (ratio >= 0.5) return { descendantState: 'Dirty', activeWoundLevel: 'Maim' };
+        if (ratio >= 0.2) return { descendantState: 'Battered', activeWoundLevel: 'Crippling' };
+        return { descendantState: 'Junk', activeWoundLevel: 'Mortal' };
+    }
+
     repairComponent(instanceID, repairAmount = 25) {
         const comp = instanceID
             ? this.ship.components.find(c => c.instanceID === instanceID || c.id === instanceID)
@@ -87,7 +191,17 @@ export class CrewStationsController {
         if (!comp) return { repaired: false, reason: 'NO_DAMAGED_COMPONENT' };
         const before = comp.hp;
         comp.hp = Math.min(comp.maxHp, comp.hp + Math.max(1, Number(repairAmount) || 25));
-        return { repaired: comp.hp > before, componentId: comp.instanceID, hp: comp.hp, maxHp: comp.maxHp };
+        const t13Desc = this.getComponentDescendantState(comp);
+        comp.descendantState = t13Desc.descendantState;
+        comp.activeWoundLevel = t13Desc.activeWoundLevel;
+        return {
+            repaired: comp.hp > before,
+            componentId: comp.instanceID,
+            hp: comp.hp,
+            maxHp: comp.maxHp,
+            descendantState: t13Desc.descendantState,
+            activeWoundLevel: t13Desc.activeWoundLevel
+        };
     }
 
     /**
@@ -215,7 +329,80 @@ export class CrewStationsController {
             this.activeCrises = this.activeCrises.filter(c => c.id !== crisis.id);
             this.resolvedCrises.push(crisis);
         }
-        return { responded: true, crisis: { ...crisis } };
+        return {
+            responded: true,
+            crisis: { ...crisis }
+        };
+    }
+
+    /**
+     * Switches mutual ship-to-shield polarity ('neutral' | 'harmonic_interference' | 'attractive' | 'repulsive').
+     */
+    setShieldTuningMode(mode = 'neutral') {
+        if (!SHIELD_TUNING_MODES.includes(mode)) {
+            return { ok: false, error: 'UNKNOWN_SHIELD_TUNING', mode };
+        }
+        this.shieldTuningMode = mode;
+        this.ship.shieldTuningMode = mode;
+        return { ok: true, mode };
+    }
+
+    /**
+     * Executes a Pounding Shield ship-to-ship bounce / mutual shield interaction that also deforms
+     * the wormhole vortex wall at impact point.
+     */
+    activatePoundingShield(targetShip = {}, { poundingImpact = true } = {}) {
+        return evaluateShieldInteraction({
+            sourceShip: this.ship,
+            targetShip,
+            tuningMode: this.shieldTuningMode,
+            poundingImpact,
+            wormholeEnv: this.env,
+            u: this.flight.u,
+            theta: this.flight.theta
+        });
+    }
+
+    /**
+     * Multi-step Engineer+Pilot Vortex Manipulator Hack inducing a 'pinch', 'ripple', or 'whip' in tunnel walls.
+     */
+    executeVortexHack(pattern = 'ripple', timingAccuracy = 0.8) {
+        return executeVortexManipulatorHack({
+            wormholeEnv: this.env,
+            pattern,
+            u: Math.min(0.98, this.flight.u + 0.04),
+            theta: this.flight.theta,
+            timingAccuracy,
+            engineerSkillFactor: 1.0 + (this.powerAllocation.drive - 0.4) * 0.5
+        });
+    }
+
+    /**
+     * Diegetic Micro-Chrono Teleport Anchor (internally backed by a 1-point Chi buffer rewind).
+     */
+    triggerChronoSlip(walletPurse = null) {
+        if (!this.chronoHistory.length) {
+            return { ok: false, error: 'NO_CHRONO_BUFFER' };
+        }
+        if (walletPurse && typeof walletPurse.get === 'function') {
+            const avail = walletPurse.get('Chi');
+            if (avail < 1) {
+                return { ok: false, error: 'INSUFFICIENT_RESERVE', required: 1, available: avail };
+            }
+            walletPurse.add('Chi', -1);
+        }
+        const snap = this.chronoHistory[0];
+        this.flight.u = snap.u;
+        this.flight.theta = snap.theta;
+        this.flight.radialOffset = snap.radialOffset;
+        this.flight.forwardSpeed = snap.forwardSpeed;
+        this.flight.ejected = false;
+        this.flight.ejectionReason = null;
+        return {
+            ok: true,
+            restoredState: { ...snap },
+            remainingReserve: walletPurse ? walletPurse.get('Chi') : null
+        };
     }
 
     /**
@@ -241,11 +428,50 @@ export class CrewStationsController {
 
     /**
      * Ticks crew station AI assistance (if enabled on unoccupied crew slots) + flight step.
+     * Automatically sheds/degrades non-essential helpers (auto-tuner, auto-repair, detailed sensors, comms)
+     * under low FPS budgets (<60 / <30 / <15 FPS) while ALWAYS keeping manual player flight controls active.
      */
-    step(dt, playerControls = {}) {
+    step(dt, playerControls = {}, options = {}) {
         const stepDt = Math.min(Math.max(0.001, Number(dt) || (1 / 60)), 0.05);
         this.turretHeat = Math.max(0, this.turretHeat - stepDt * 8);
         this._aiCooldown = Math.max(0, this._aiCooldown - stepDt);
+        this._sensorCooldown = Math.max(0, this._sensorCooldown - stepDt);
+
+        const budget = options.budget || this.performanceGovernor?.getBudget?.() || null;
+        const autoRepairEnabled = budget ? budget.autoRepairEnabled !== false : true;
+        const autoRepairScale = budget && Number.isFinite(budget.autoRepairScale) ? budget.autoRepairScale : 1;
+        const autoTunerEnabled = budget ? budget.autoTunerEnabled !== false : true;
+        const autoTunerScale = budget && Number.isFinite(budget.autoTunerScale) ? budget.autoTunerScale : 1;
+        const sensorsScale = budget && Number.isFinite(budget.sensorsScale) ? budget.sensorsScale : 1;
+        const sensorUpdateHz = budget && Number.isFinite(budget.sensorUpdateHz) ? Math.max(1, budget.sensorUpdateHz) : 20;
+        const sensorNoise = budget && Number.isFinite(budget.sensorNoise) ? budget.sensorNoise : 0;
+        const commsAnimFps = budget && Number.isFinite(budget.commsAnimFps) ? budget.commsAnimFps : 30;
+        const commsStatic = budget && Number.isFinite(budget.commsGlitchLevel) ? budget.commsGlitchLevel : 0;
+
+        this.subsystemStatus = {
+            sensors: {
+                capacity: sensorsScale,
+                degraded: sensorsScale < 1,
+                degradedToBase: Boolean(budget?.sensorsDegradedToBase),
+                noise: sensorNoise
+            },
+            comms: {
+                capacity: commsAnimFps > 0 ? Math.min(1, commsAnimFps / 30) : 0,
+                degraded: commsAnimFps < 30 || commsStatic > 0,
+                staticIntensity: commsStatic
+            },
+            autoRepair: {
+                capacity: autoRepairEnabled ? autoRepairScale : 0,
+                enabled: autoRepairEnabled,
+                degraded: !autoRepairEnabled || autoRepairScale < 1
+            },
+            autoTuner: {
+                capacity: autoTunerEnabled ? autoTunerScale : 0,
+                enabled: autoTunerEnabled,
+                degraded: !autoTunerEnabled || autoTunerScale < 1
+            },
+            baseFlight: { active: true }
+        };
 
         const crew = this.ship.crew || {};
         const effectiveControls = { ...playerControls };
@@ -256,27 +482,73 @@ export class CrewStationsController {
             effectiveControls.rollInput = playerControls.rollInput ?? Math.sin(this.env.globalTime * 0.8) * 0.65;
         }
 
-        // Engineer AI assist: retune if harmony dips, or repair damaged component
-        if (crew.engineer?.isAI && this._aiCooldown <= 0) {
-            if (this.flight.harmonyScore < 0.6) {
-                this.engineerRetune({ delta: 1 });
-                this._aiCooldown = 0.5;
-            } else if (this.ship.components.some(c => c.hp < c.maxHp)) {
-                this.repairComponent(null, 10);
-                this._aiCooldown = 1.0;
+        // Full 5-Station AI Synergy (Navigator, Engineer, Gunner, Security) — respects FPS budget & non-AI human seats
+        let stationOutcome = null;
+        if (this.crewDynamics && this.crewDynamics.members.size > 0) {
+            stationOutcome = this.crewDynamics.stepStationAIs({
+                flight: this.flight,
+                crew: this,
+                env: this.env,
+                playerFlight: options.playerFlight || null,
+                opponents: options.opponents || [],
+                pilotIntent: effectiveControls,
+                dt: stepDt,
+                elapsedTime: this.env?.globalTime || 0,
+                allowWeapons: options.allowWeapons ?? this.allowWeapons,
+                budget: {
+                    autoRepairEnabled,
+                    autoRepairScale,
+                    autoTunerEnabled,
+                    autoTunerScale
+                }
+            });
+            this.lastStationOutcome = stationOutcome;
+        } else {
+            // Legacy minimal Engineer/Security fallback if crewDynamics cleared
+            if (crew.engineer?.isAI && this._aiCooldown <= 0) {
+                if (autoTunerEnabled && autoTunerScale > 0 && this.flight.harmonyScore < 0.6) {
+                    this.engineerRetune({ delta: 1 });
+                    this._aiCooldown = 0.5 / Math.max(0.15, autoTunerScale);
+                } else if (autoRepairEnabled && autoRepairScale > 0 && this.ship.components.some(c => c.hp < c.maxHp)) {
+                    this.repairComponent(null, Math.max(1, Math.round(10 * autoRepairScale)));
+                    this._aiCooldown = 1.0 / Math.max(0.15, autoRepairScale);
+                }
+            }
+            if (crew.marine_security?.isAI && this.activeCrises.length > 0) {
+                this.deploySecurityResponse(null, stepDt * 2.5);
             }
         }
 
-        // Security AI assist: resolve active internal crises automatically
-        if (crew.marine_security?.isAI && this.activeCrises.length > 0) {
-            this.deploySecurityResponse(null, stepDt * 2.5);
-        }
-
+        // Manual player flight controls ALWAYS execute with zero artificial throttling
         const flightTelemetry = this.flight.step(stepDt, effectiveControls);
+        this.chronoHistory.push({
+            u: this.flight.u,
+            theta: this.flight.theta,
+            radialOffset: this.flight.radialOffset,
+            forwardSpeed: this.flight.forwardSpeed
+        });
+        if (this.chronoHistory.length > 90) this.chronoHistory.shift();
+
+        // Throttle detailed navigation sensor scans according to FPS budget
+        let navigation = this._cachedNavBrief;
+        if (!navigation || this._sensorCooldown <= 0) {
+            navigation = this.getNavigationBrief();
+            if (sensorNoise > 0) {
+                navigation = {
+                    ...navigation,
+                    degraded: true,
+                    sensorNoise,
+                    sensorsScale
+                };
+            }
+            this._cachedNavBrief = navigation;
+            this._sensorCooldown = 1 / sensorUpdateHz;
+        }
 
         return {
             flight: flightTelemetry,
-            navigation: this.getNavigationBrief(),
+            navigation,
+            subsystemStatus: this.subsystemStatus,
             engineering: {
                 mode: this.flight.engineMode,
                 tuning: this.flight.engineTuning,
@@ -290,7 +562,9 @@ export class CrewStationsController {
             security: {
                 activeCrises: this.activeCrises.length,
                 resolvedCrises: this.resolvedCrises.length
-            }
+            },
+            crewSynergy: this.crewDynamics ? this.crewDynamics.getDiegeticCrewReport() : null,
+            stationAI: stationOutcome
         };
     }
 }
