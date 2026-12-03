@@ -163,8 +163,9 @@ export class WormholeRaceScene extends Scene {
         if (Number.isFinite(Number(options.fovPercent))) {
             this.cameraController.setFovPercent?.(Number(options.fovPercent));
         }
-        this.camera.fov = this.cameraController.getEffectiveBaseFov?.() || this.speciesFovProfile.defaultFov;
+        this.camera.fov = this.cameraController.getEffectiveVerticalFov?.(16 / 9) || 63;
         this.camera.updateProjectionMatrix?.();
+        this._prevForwardSpeed = this.playerFlight?.forwardSpeed || 0;
 
         this.shipInterior = new ShipInteriorController(this.playerShip, {
             requiresPipedGravity: options.requiresPipedGravity
@@ -392,7 +393,19 @@ export class WormholeRaceScene extends Scene {
         if (vm?.renderStyleManager) {
             vm.renderStyleManager.applyToScene(primaryScene);
         }
-        if (vm?.viewportManager?.renderComposite) {
+        const hFov = this.cameraController.currentHorizontalFov || this.cameraController.getEffectiveBaseFov?.() || 95;
+        if (hFov > 140 && vm?.panoramicRenderer && primaryScene === this.scene) {
+            const size = vm.viewportManager?.getState?.() || {};
+            vm.panoramicRenderer.render(renderer, primaryScene, primaryCamera, {
+                horizontalFovDeg: hFov,
+                speciesId: this.playerSpeciesId,
+                eyeCount: this.speciesFovProfile?.eyeCount || 8,
+                renderW: size.internalWidth || 1280,
+                renderH: size.internalHeight || 720,
+                renderScale: size.renderScale || 1.0,
+                performanceGovernor: this.performanceGovernor
+            });
+        } else if (vm?.viewportManager?.renderComposite) {
             vm.viewportManager.renderComposite(renderer, primaryScene, primaryCamera);
         } else {
             renderer.render(primaryScene, primaryCamera);
@@ -713,10 +726,14 @@ export class WormholeRaceScene extends Scene {
     }
 
     _updateFollowCamera(dt = 1 / 60, budget = null) {
-        const speedRatio = Math.min(1.2, Math.max(0, (this.playerFlight.forwardSpeed || 0) / 450));
+        const curSpeed = this.playerFlight.forwardSpeed || 0;
+        const speedRatio = Math.min(1.2, Math.max(0, curSpeed / 450));
+        const acceleration = (curSpeed - (this._prevForwardSpeed ?? curSpeed)) / (Math.max(0.001, dt) * 140);
+        this._prevForwardSpeed = curSpeed;
         const curSeg = this.wormholeEnv.getSectionAt?.(this.playerFlight.u);
         this.cameraController.update(this.camera, this.playerFlight.mesh, dt, {
             speedRatio,
+            acceleration,
             instability: curSeg?.instability || 0,
             budget: budget || this.performanceGovernor.getBudget()
         });
@@ -790,7 +807,9 @@ export class WormholeRaceScene extends Scene {
             localRoleId: this.localRoleId,
             playerSpeciesId: this.playerSpeciesId,
             speciesFovProfile: { ...this.speciesFovProfile },
-            effectiveFov: this.cameraController.getEffectiveBaseFov?.() || this.camera.fov,
+            effectiveFov: this.cameraController.currentHorizontalFov || this.cameraController.getEffectiveBaseFov?.() || 95,
+            effectiveVerticalFov: this.cameraController.currentVerticalFov || this.camera.fov,
+            panoramicVisionActive: (this.cameraController.currentHorizontalFov || 95) > 140,
             firstPersonBody: this.shipInterior.getFirstPersonBodyState?.(this.localCrewId, this.cameraController.perspective) || null,
             renderExteriorTunnel: this.shipInterior.shouldRenderExteriorTunnel(this.localCrewId),
             wallMonitorActive: this.shipInterior.shouldShowWallMonitor(this.localCrewId),

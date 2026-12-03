@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
 
 import { ViewportRegionManager } from '../src/t13ne/rendering/ViewportRegionManager.js';
 import { RenderStyleManager, RENDER_SHADER_MODE_IDS } from '../src/t13ne/rendering/RenderStyleManager.js';
@@ -20,7 +21,13 @@ import { createBasicWormholeRacer } from '../src/t13ne/procgen/ships/T13ShipBlue
 import { ALL_MODE_TONICS, ALL_MODE_NAMES } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeSong.js';
 import { modeNotes } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeMode.js';
 import { buildWormholeCourse } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeCourse.js';
-import { resolveSpeciesFovProfile } from '../src/t13ne/games/wormhole-racers/WormholeSpeciesAdapter.js';
+import { resolveSpeciesFovProfile, horizontalToVerticalFov } from '../src/t13ne/games/wormhole-racers/WormholeSpeciesAdapter.js';
+import {
+    PanoramicVisionRenderer,
+    PANORAMIC_RENDER_MODES,
+    SPIDER_EYE_LAYOUT,
+    computePerceptualBlendMatrix
+} from '../src/t13ne/rendering/PanoramicVisionRenderer.js';
 import {
     PlayerCharacterGenerator,
     HUMANOID_SKIN_TONES,
@@ -172,17 +179,51 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         assert.equal(body3p.headHiddenInFirstPerson, false);
     });
 
-    it('species-linked FOV + % adjustment and post-New-Game PlayerCharacterGenerator work end-to-end', () => {
+    it('species-linked horizontal FOV (70-120 Human -> 360 Arachnid), acceleration scaling, hybrid 360 multi-eye perceptual matrix & Character Generator work end-to-end', () => {
         const humanOptics = resolveSpeciesFovProfile('SPECIES_HUMANS');
         const insectOptics = resolveSpeciesFovProfile('SPECIES_INSECTOID');
         const arachnidOptics = resolveSpeciesFovProfile('SPECIES_ARACHNOID');
-        assert.ok(arachnidOptics.defaultFov > insectOptics.defaultFov && insectOptics.defaultFov > humanOptics.defaultFov);
+        assert.equal(humanOptics.minHorizontalFov, 70);
+        assert.equal(humanOptics.defaultHorizontalFov, 95);
+        assert.equal(humanOptics.maxHorizontalFov, 120);
+        assert.equal(insectOptics.defaultHorizontalFov, 270);
+        assert.equal(arachnidOptics.defaultHorizontalFov, 360);
+        assert.equal(arachnidOptics.eyeCount, 8);
 
-        const cam = new UnifiedCameraController({ perspective: 'first_person', context: 'interior' });
-        cam.setSpeciesFovProfile(arachnidOptics);
-        assert.equal(cam.getEffectiveBaseFov(), arachnidOptics.defaultFov);
-        cam.setFovPercent(110);
-        assert.ok(cam.getEffectiveBaseFov() > arachnidOptics.defaultFov);
+        // Accurate horizontal -> vertical FOV conversion on 16:9
+        const v95 = horizontalToVerticalFov(95, 16 / 9);
+        assert.ok(v95 > 60 && v95 < 66, `95 deg H-FOV on 16:9 should convert to ~63 deg V-FOV (got ${v95})`);
+
+        const cam = new UnifiedCameraController({ perspective: 'first_person', context: 'flight', baseFov: 95 });
+        const realCamA = new THREE.PerspectiveCamera(63, 16 / 9, 0.1, 1000);
+        const realCamB = new THREE.PerspectiveCamera(63, 16 / 9, 0.1, 1000);
+        const target = { position: new THREE.Vector3(0, 0, 0), quaternion: new THREE.Quaternion() };
+        const steady = cam.update(realCamA, target, 0.016, { speedRatio: 0.3, acceleration: 0 }).fov;
+        const accelCam = new UnifiedCameraController({ perspective: 'first_person', context: 'flight', baseFov: 95 });
+        accelCam.update(realCamB, target, 0.05, { speedRatio: 0.6, acceleration: 1.4 });
+        assert.ok(accelCam.currentHorizontalFov > 95, 'forward flight acceleration should dynamically widen horizontal FOV');
+        assert.ok(steady > 0);
+
+        // Hybrid 360 vision (multi_eye default with lower-res flanks/rear + perceptual overlap matrix, plus cylindrical_360 shader option)
+        const pano = new PanoramicVisionRenderer();
+        assert.equal(pano.mode, 'multi_eye');
+        assert.deepEqual(PANORAMIC_RENDER_MODES, ['multi_eye', 'cylindrical_360']);
+        const rig360 = pano.buildEyeRig(360, { speciesId: 'SPECIES_ARACHNOID', eyeCount: 8 });
+        assert.equal(rig360.eyes.length, SPIDER_EYE_LAYOUT.length);
+        assert.equal(rig360.eyes[0].resolutionScale, 1.0);
+        assert.ok(rig360.eyes[1].resolutionScale < 1.0 && rig360.eyes[rig360.eyes.length - 1].resolutionScale < 0.5);
+        const matrix = computePerceptualBlendMatrix(rig360.eyes);
+        assert.equal(matrix.hasPeripheralOverlap, true);
+        assert.equal(pano.setMode('cylindrical_360').ok, true);
+        const cyl = pano.render(null, null, realCamB, { horizontalFovDeg: 360, renderScale: 0.5 });
+        assert.equal(cyl.mode, 'cylindrical_360');
+        assert.ok(cyl.cubeResolution <= 256);
+
+        const insectCam = new UnifiedCameraController({ perspective: 'first_person', context: 'interior' });
+        insectCam.setSpeciesFovProfile(arachnidOptics);
+        assert.equal(insectCam.getEffectiveBaseFov(), 360);
+        insectCam.setFovPercent(80);
+        assert.equal(insectCam.getEffectiveBaseFov(), 288);
 
         const gen = new PlayerCharacterGenerator({ galaxySeed: 'wormhole-galaxy' });
         const opts = gen.getOptions();
@@ -198,7 +239,7 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
             skinToneId: 'cerulean_blue',
             startingRoleId: 'engineer'
         });
-        assert.equal(profile.fovProfile.defaultFov, 124);
+        assert.equal(profile.fovProfile.defaultHorizontalFov, 360);
         assert.equal(profile.bodyPlan, 'spider');
     });
 
@@ -213,10 +254,12 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         await scene.prepare();
         assert.equal(scene.isPrepared, true);
 
+        assert.equal(scene.cameraController.getEffectiveBaseFov(), 270);
         const snap = scene.step(1 / 60, { thrust: 0.7 });
         assert.equal(snap.localRoleId, 'engineer');
         assert.equal(snap.playerSpeciesId, 'SPECIES_INSECTOID');
-        assert.equal(snap.effectiveFov, 112);
+        assert.ok(snap.effectiveFov >= 270);
+        assert.equal(snap.panoramicVisionActive, true);
         assert.equal(snap.renderExteriorTunnel, false);
         assert.equal(snap.wallMonitorActive, true);
         assert.equal(snap.firstPersonBody.bodyPlan, 'insectoid');

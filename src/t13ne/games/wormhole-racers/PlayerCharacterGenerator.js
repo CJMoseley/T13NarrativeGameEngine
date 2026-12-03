@@ -29,49 +29,49 @@ export const PLAYABLE_SPECIES_SHORTLIST = Object.freeze([
         label: 'Humanoid (Default — Terran & Multi-Hue Colonies)',
         bodyPlan: 'humanoid',
         supportsHumanoidTones: true,
-        summary: 'Balanced crew versatility, binocular 68 deg sightline, wide suit & cockpit fit.'
+        summary: 'Balanced crew versatility, binocular 95 deg H-FOV (70-120 deg range), wide suit & cockpit fit.'
     }),
     Object.freeze({
         id: 'SPECIES_THERIOS',
         label: 'Theriocephalic',
         bodyPlan: 'humanoid',
         supportsHumanoidTones: false,
-        summary: 'Reflex-sharp beast-headed navigators and daredevil vortex runners (78 deg FOV).'
+        summary: 'Reflex-sharp beast-headed navigators and daredevil vortex runners (110 deg H-FOV).'
     }),
     Object.freeze({
         id: 'SPECIES_DRACO',
         label: 'Draco',
         bodyPlan: 'humanoid',
         supportsHumanoidTones: false,
-        summary: 'High-G resilient draconic racers with wide-aperture optics (82 deg FOV).'
+        summary: 'High-G resilient draconic racers with wide-aperture optics (125 deg H-FOV).'
     }),
     Object.freeze({
         id: 'SPECIES_INSECTOID',
         label: 'Insectoid',
         bodyPlan: 'insectoid',
         supportsHumanoidTones: false,
-        summary: 'Compound wide-arc vision (112 deg FOV) ideal for spotting tunnel forks & console faults.'
+        summary: 'Compound wide-arc vision (270 deg H-FOV) ideal for spotting tunnel forks & console faults.'
     }),
     Object.freeze({
         id: 'SPECIES_ARACHNOID',
         label: 'Arachnoid',
         bodyPlan: 'spider',
         supportsHumanoidTones: false,
-        summary: 'Panoramic 8-eye optical array (124 deg ultra-wide FOV) & multi-limb hull agility.'
+        summary: 'Full 360 deg Spider Multi-Eye Perceptual Matrix (high-res forward eyes + lower-res flanks/rear).'
     }),
     Object.freeze({
         id: 'SPECIES_DRONES',
         label: 'Synthetic Drone',
         bodyPlan: 'humanoid',
         supportsHumanoidTones: false,
-        summary: 'Multi-lens sensor frame (96 deg FOV) built for precision conduit & harmonic calibration.'
+        summary: 'Multi-lens sensor frame (165 deg H-FOV) built for precision conduit & harmonic calibration.'
     }),
     Object.freeze({
         id: 'SPECIES_THFTHF',
         label: 'Thf-Thf',
         bodyPlan: 'humanoid',
         supportsHumanoidTones: false,
-        summary: 'Gas-envelope acoustic specialists with radial light-sensing vision (102 deg FOV).'
+        summary: 'Gas-envelope acoustic specialists with radial light-sensing vision (210 deg H-FOV).'
     })
 ]);
 

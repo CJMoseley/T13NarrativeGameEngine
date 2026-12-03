@@ -21,26 +21,46 @@ function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
 }
 
+function horizontalToVerticalFov(horizontalFovDeg = 95, aspect = 16 / 9) {
+    const safeH = clamp(Number(horizontalFovDeg) || 95, 10, 170);
+    const safeAspect = Math.max(0.25, Number(aspect) || (16 / 9));
+    const halfHRad = (safeH * Math.PI) / 360;
+    const halfVRad = Math.atan(Math.tan(halfHRad) / safeAspect);
+    return Number(((halfVRad * 360) / Math.PI).toFixed(2));
+}
+
 export class UnifiedCameraController {
     constructor({
         perspective = 'third_person',
         context = 'flight',
-        baseFov = 68,
-        maxSpeedFovBoost = 14,
+        baseFov = 95,
+        maxSpeedFovBoost = 12,
+        maxAccelFovBoost = 10,
+        accelFovScale = 1.0,
         fovPercent = 100,
         speciesLinkedFov = true,
         speciesFovProfile = null
     } = {}) {
         this.perspective = CAMERA_PERSPECTIVES.includes(perspective) ? perspective : 'third_person';
         this.context = CAMERA_CONTEXTS.includes(context) ? context : 'flight';
-        this.baseFov = Number.isFinite(baseFpsSafe(baseFov)) ? baseFov : 68;
-        this.maxSpeedFovBoost = Number.isFinite(maxSpeedFovBoost) ? maxSpeedFovBoost : 14;
+        // Stored as Horizontal FOV (standard game convention: Human 70..120 deg, default 95 deg)
+        this.baseFov = Number.isFinite(baseFpsSafe(baseFov)) ? baseFov : 95;
+        this.maxSpeedFovBoost = Number.isFinite(maxSpeedFovBoost) ? maxSpeedFovBoost : 12;
+        this.maxAccelFovBoost = Number.isFinite(maxAccelFovBoost) ? maxAccelFovBoost : 10;
+        this.accelFovScale = clamp(Number.isFinite(Number(accelFovScale)) ? Number(accelFovScale) : 1.0, -1.0, 2.0);
         this.fovPercent = clamp(Number.isFinite(Number(fovPercent)) ? Number(fovPercent) : 100, 70, 150);
         this.speciesLinkedFov = Boolean(speciesLinkedFov);
         this.speciesBaseFov = this.baseFov;
-        this.speciesMinFov = 45;
-        this.speciesMaxFov = 150;
+        this.speciesMinFov = 70;
+        this.speciesMaxFov = 120;
         this.speciesId = 'SPECIES_HUMANS';
+        this.eyeCount = 2;
+        this.requiresPanoramic = false;
+
+        this.smoothedAcceleration = 0;
+        this._lastSpeedRatio = 0;
+        this.currentHorizontalFov = this.baseFov;
+        this.currentVerticalFov = horizontalToVerticalFov(this.baseFov, 16 / 9);
 
         // Player-relative free-look / head-turn offset shared cleanly between 1st and 3rd person
         this.lookYawOffset = 0;
@@ -65,37 +85,66 @@ export class UnifiedCameraController {
     setSpeciesFovProfile(profile = {}) {
         if (!profile || typeof profile !== 'object') return this.getEffectiveBaseFov();
         if (profile.speciesId) this.speciesId = String(profile.speciesId);
-        if (Number.isFinite(Number(profile.defaultFov))) {
-            this.speciesBaseFov = clamp(Number(profile.defaultFov), 45, 150);
+        const defH = profile.defaultHorizontalFov ?? profile.defaultFov;
+        const minH = profile.minHorizontalFov ?? profile.minFov;
+        const maxH = profile.maxHorizontalFov ?? profile.maxFov;
+        if (Number.isFinite(Number(defH))) {
+            this.speciesBaseFov = clamp(Number(defH), 60, 360);
         }
-        if (Number.isFinite(Number(profile.minFov))) {
-            this.speciesMinFov = clamp(Number(profile.minFov), 40, 140);
+        if (Number.isFinite(Number(minH))) {
+            this.speciesMinFov = clamp(Number(minH), 50, 340);
         }
-        if (Number.isFinite(Number(profile.maxFov))) {
-            this.speciesMaxFov = clamp(Number(profile.maxFov), this.speciesMinFov, 155);
+        if (Number.isFinite(Number(maxH))) {
+            this.speciesMaxFov = clamp(Number(maxH), this.speciesMinFov, 360);
         }
+        if (Number.isFinite(Number(profile.eyeCount))) {
+            this.eyeCount = Math.max(1, Math.trunc(Number(profile.eyeCount)));
+        }
+        this.requiresPanoramic = Boolean(profile.requiresPanoramic ?? this.speciesBaseFov > 140);
         if (Number.isFinite(Number(profile.eyeHeight))) {
             this.offsets.interior.first_person.y = clamp(Number(profile.eyeHeight), 0.9, 2.8);
         }
-        return this.getEffectiveBaseFov();
+        this.currentHorizontalFov = this.getEffectiveBaseFov();
+        return this.currentHorizontalFov;
     }
 
     setFovPercent(percent = 100) {
         this.fovPercent = clamp(Number(percent) || 100, 70, 150);
-        return this.getEffectiveBaseFov();
+        this.currentHorizontalFov = this.getEffectiveBaseFov();
+        return this.currentHorizontalFov;
     }
 
     setSpeciesLinkedFov(enabled = true) {
         this.speciesLinkedFov = Boolean(enabled);
-        return this.getEffectiveBaseFov();
+        this.currentHorizontalFov = this.getEffectiveBaseFov();
+        return this.currentHorizontalFov;
     }
 
+    setAccelFovScale(scale = 1.0) {
+        this.accelFovScale = clamp(Number.isFinite(Number(scale)) ? Number(scale) : 1.0, -1.0, 2.0);
+        return this.accelFovScale;
+    }
+
+    /**
+     * Returns effective Horizontal FOV in degrees (up to 360 deg for multi-eye Arachnid vision).
+     */
     getEffectiveBaseFov() {
         const multiplier = this.fovPercent / 100;
         if (this.speciesLinkedFov) {
             return Number(clamp(this.speciesBaseFov * multiplier, this.speciesMinFov, this.speciesMaxFov).toFixed(2));
         }
-        return Number(clamp(this.baseFov * multiplier, 45, 145).toFixed(2));
+        return Number(clamp(this.baseFov * multiplier, 70, 120).toFixed(2));
+    }
+
+    /**
+     * Converts horizontal FOV into Three.js PerspectiveCamera vertical FOV (`fov` property).
+     * For >140 deg panoramic species, caps single pinhole camera at 120 deg horizontal when fallback
+     * single-camera projection is requested (PanoramicVisionRenderer handles full 360 deg output).
+     */
+    getEffectiveVerticalFov(aspect = 16 / 9, horizontalFovOverride = null) {
+        const h = Number.isFinite(Number(horizontalFovOverride)) ? Number(horizontalFovOverride) : this.currentHorizontalFov;
+        const pinholeH = Math.min(135, Math.max(50, h));
+        return horizontalToVerticalFov(pinholeH, aspect);
     }
 
     setPerspective(mode) {
@@ -175,15 +224,24 @@ export class UnifiedCameraController {
     }
 
     /**
-     * Zero-allocation per-frame camera transform update.
+     * Zero-allocation per-frame camera transform update with flight acceleration + speed FOV scaling
+     * and horizontal -> vertical PerspectiveCamera FOV conversion.
      */
     update(camera, targetObject, dt = 1 / 60, {
         speedRatio = 0,
+        acceleration = null,
         instability = 0,
         budget = null
     } = {}) {
         if (!camera || !targetObject) return camera;
         const safeDt = clamp(Number(dt) || (1 / 60), 0.001, 0.05);
+
+        const rawAccel = acceleration !== null && Number.isFinite(Number(acceleration))
+            ? Number(acceleration)
+            : (speedRatio - this._lastSpeedRatio) / safeDt;
+        this._lastSpeedRatio = speedRatio;
+        const accelNorm = clamp(rawAccel, -1.2, 1.8);
+        this.smoothedAcceleration = THREE.MathUtils.lerp(this.smoothedAcceleration, accelNorm, Math.min(1, safeDt * 8));
 
         if (targetObject.position) {
             _targetWorldPos.copy(targetObject.position);
@@ -222,14 +280,21 @@ export class UnifiedCameraController {
             camera.quaternion.slerp(_targetWorldQuat, rotAlpha);
         }
 
+        const effectiveBaseH = this.getEffectiveBaseFov();
+        const flightDeltaH = (!lowFps && this.context === 'flight')
+            ? clamp(speedRatio, 0, 1.2) * this.maxSpeedFovBoost + (this.smoothedAcceleration * this.maxAccelFovBoost * this.accelFovScale)
+            : 0;
+        const maxCeilingH = this.speciesLinkedFov ? Math.min(360, this.speciesMaxFov + 10) : 132;
+        const minFloorH = this.speciesLinkedFov ? Math.max(55, this.speciesMinFov - 6) : 64;
+        const targetH = clamp(effectiveBaseH + flightDeltaH, minFloorH, maxCeilingH);
+        this.currentHorizontalFov = THREE.MathUtils.lerp(this.currentHorizontalFov || effectiveBaseH, targetH, 0.18);
+
         if (typeof camera.updateProjectionMatrix === 'function') {
-            const effectiveBase = this.getEffectiveBaseFov();
-            const maxBoosted = Math.min(155, this.speciesMaxFov + 8);
-            const targetFov = lowFps
-                ? effectiveBase
-                : clamp(effectiveBase + clamp(speedRatio, 0, 1.2) * this.maxSpeedFovBoost, 45, maxBoosted);
-            if (Math.abs((camera.fov || effectiveBase) - targetFov) > 0.05) {
-                camera.fov = THREE.MathUtils.lerp(camera.fov || effectiveBase, targetFov, 0.15);
+            const aspect = Number.isFinite(camera.aspect) && camera.aspect > 0 ? camera.aspect : (16 / 9);
+            const targetV = this.getEffectiveVerticalFov(aspect, this.currentHorizontalFov);
+            this.currentVerticalFov = targetV;
+            if (Math.abs((camera.fov || targetV) - targetV) > 0.05) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov || targetV, targetV, 0.25);
                 camera.updateProjectionMatrix();
             }
         }
@@ -243,9 +308,15 @@ export class UnifiedCameraController {
             baseFov: this.baseFov,
             speciesId: this.speciesId,
             speciesBaseFov: this.speciesBaseFov,
+            eyeCount: this.eyeCount,
+            requiresPanoramic: this.requiresPanoramic,
             fovPercent: this.fovPercent,
             speciesLinkedFov: this.speciesLinkedFov,
+            accelFovScale: this.accelFovScale,
+            smoothedAcceleration: Number(this.smoothedAcceleration.toFixed(3)),
             effectiveFov: this.getEffectiveBaseFov(),
+            currentHorizontalFov: Number(this.currentHorizontalFov.toFixed(2)),
+            currentVerticalFov: Number(this.currentVerticalFov.toFixed(2)),
             lookYawOffset: this.lookYawOffset,
             lookPitchOffset: this.lookPitchOffset
         };

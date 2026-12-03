@@ -253,7 +253,7 @@ export class WormholeRacersTitleApp {
         }
         return {
             title: `Character Registered: ${profile.callsign}`,
-            text: `${profile.diegeticSummary}\nStation: ${profile.startingRoleId} | Effective FOV: ${Math.round(profile.fovProfile.defaultFov * ((spec.fovPercent ?? s.camera?.fovPercent ?? 100) / 100))} deg`,
+            text: `${profile.diegeticSummary}\nStation: ${profile.startingRoleId} | Effective H-FOV: ${Math.round(profile.fovProfile.defaultHorizontalFov * ((spec.fovPercent ?? s.camera?.fovPercent ?? 100) / 100))} deg (${profile.fovProfile.requiresPanoramic ? '360/Multi-Eye Panoramic' : 'Standard Binocular'})`,
             profile
         };
     }
@@ -430,7 +430,7 @@ export class WormholeRacersTitleApp {
                 for (const sp of opts.speciesList) {
                     const o = document.createElement('option');
                     o.value = sp.id;
-                    o.textContent = `${sp.label} (${sp.fovProfile.defaultFov} deg FOV)`;
+                    o.textContent = `${sp.label} (${sp.fovProfile.defaultHorizontalFov} deg H-FOV)`;
                     spSel.appendChild(o);
                 }
             }

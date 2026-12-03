@@ -12,9 +12,10 @@ import { Controls, normalizeBindingCode } from './Controls.js';
 export const DEFAULT_GAME_SETTINGS = Object.freeze({
     camera: Object.freeze({
         perspective: 'third_person',
-        baseFov: 65,
+        baseFov: 95,
         fovPercent: 100,
         speciesLinkedFov: true,
+        accelFovScale: 1.0,
         invertY: false,
         headBob: true
     }),
@@ -61,6 +62,7 @@ export const DEFAULT_GAME_SETTINGS = Object.freeze({
     }),
     graphics: Object.freeze({
         shaderMode: 'cel_cartoon',
+        panoramicMode: 'multi_eye',
         renderScale: 1.0,
         upscaleFilter: 'smooth',
         dynamicResolution: true,
@@ -192,13 +194,16 @@ export class GameSettingsStore {
                 this.settings.camera.perspective = c.perspective;
             }
             if (Number.isFinite(Number(c.baseFov))) {
-                this.settings.camera.baseFov = clamp(Number(c.baseFov), 45, 110);
+                this.settings.camera.baseFov = clamp(Number(c.baseFov), 70, 120);
             }
             if (Number.isFinite(Number(c.fovPercent))) {
                 this.settings.camera.fovPercent = clamp(Math.round(Number(c.fovPercent)), 70, 150);
             }
             if (c.speciesLinkedFov !== undefined) {
                 this.settings.camera.speciesLinkedFov = Boolean(c.speciesLinkedFov);
+            }
+            if (Number.isFinite(Number(c.accelFovScale))) {
+                this.settings.camera.accelFovScale = clamp(Number(c.accelFovScale), -1.0, 2.0);
             }
             if (c.invertY !== undefined) {
                 this.settings.camera.invertY = Boolean(c.invertY);
@@ -349,6 +354,9 @@ export class GameSettingsStore {
             if (typeof gfx.shaderMode === 'string' && validShaders.has(gfx.shaderMode)) {
                 this.settings.graphics.shaderMode = gfx.shaderMode;
             }
+            if (gfx.panoramicMode === 'multi_eye' || gfx.panoramicMode === 'cylindrical_360') {
+                this.settings.graphics.panoramicMode = gfx.panoramicMode;
+            }
             if (Number.isFinite(Number(gfx.renderScale))) {
                 this.settings.graphics.renderScale = clamp(Number(gfx.renderScale), 0.25, 1.0);
             }
@@ -454,6 +462,7 @@ export class GameSettingsStore {
             cameraController.baseFov = s.camera.baseFov;
             cameraController.setFovPercent?.(s.camera.fovPercent ?? 100);
             cameraController.setSpeciesLinkedFov?.(s.camera.speciesLinkedFov !== false);
+            cameraController.setAccelFovScale?.(s.camera.accelFovScale ?? 1.0);
         }
 
         if (performanceGovernor) {

@@ -262,9 +262,9 @@ export class SettingsMenu {
             { value: 'first_person', label: '1st Person' }
         ], (val) => this.updateSettings({ camera: { perspective: val } }));
 
-        this.addSlider('Field of View (FOV)', cam.baseFov ?? 65, (val) => {
+        this.addSlider('Horizontal FOV Base (deg)', cam.baseFov ?? 95, (val) => {
             this.updateSettings({ camera: { baseFov: val } });
-        }, 45, 110, 1);
+        }, 70, 120, 1);
 
         this.addToggle('Species-Linked Optical FOV', cam.speciesLinkedFov !== false, (checked) => {
             this.updateSettings({ camera: { speciesLinkedFov: checked } });
@@ -273,6 +273,10 @@ export class SettingsMenu {
         this.addSlider('FOV Adjustment (%)', cam.fovPercent ?? 100, (val) => {
             this.updateSettings({ camera: { fovPercent: val } });
         }, 70, 150, 5);
+
+        this.addSlider('Flight Acceleration FOV Scaling', cam.accelFovScale ?? 1.0, (val) => {
+            this.updateSettings({ camera: { accelFovScale: val } });
+        }, 0, 2.0, 0.1);
 
         this.addToggle('Invert Look Y', Boolean(cam.invertY), (checked) => {
             this.updateSettings({ camera: { invertY: checked }, controls: { invertY: checked } });
@@ -308,6 +312,11 @@ export class SettingsMenu {
             { value: 'flat_retro', label: 'PS1/PS2 Low-Poly Lambert' },
             { value: 'wireframe_sim', label: 'Vector Wireframe Simulator' }
         ], (val) => this.updateSettings({ graphics: { shaderMode: val } }));
+
+        this.addSelect('360 deg Panoramic Vision Mode', graphics.panoramicMode || 'multi_eye', [
+            { value: 'multi_eye', label: 'Multi-Eye Perceptual Matrix (Spider/Insectoid Default)' },
+            { value: 'cylindrical_360', label: 'Seamless 360 deg Cylindrical Shader' }
+        ], (val) => this.updateSettings({ graphics: { panoramicMode: val } }));
 
         this.addSelect('Internal Render Resolution Scale', String(graphics.renderScale ?? 1.0), [
             { value: '1', label: '100% Native Resolution' },

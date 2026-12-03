@@ -19,6 +19,7 @@ import Localization from '/src/t13ne/core/ui/Localization.js';
 import { sharedAvatarCache } from '/src/t13ne/procgen/avatar/AvatarCache.js';
 import { ViewportRegionManager } from '../rendering/ViewportRegionManager.js';
 import { RenderStyleManager } from '../rendering/RenderStyleManager.js';
+import { PanoramicVisionRenderer } from '../rendering/PanoramicVisionRenderer.js';
 
 /**
  * ViewManager
@@ -63,6 +64,7 @@ export class ViewManager {
 
         this.viewportManager = new ViewportRegionManager();
         this.renderStyleManager = new RenderStyleManager();
+        this.panoramicRenderer = new PanoramicVisionRenderer({ mode: 'multi_eye' });
 
         // Initialize renderer with preserveDrawingBuffer to allow screen capture for transitions
         this.renderer = null;
@@ -903,6 +905,9 @@ export class ViewManager {
         if (!graphics || typeof graphics !== 'object') return;
         if (graphics.shaderMode) {
             this.renderStyleManager.setMode(graphics.shaderMode);
+        }
+        if (graphics.panoramicMode) {
+            this.panoramicRenderer.setMode(graphics.panoramicMode);
         }
         if (graphics.audioOnlyHarmonics !== undefined) {
             this.renderStyleManager.setAudioOnlyHarmonics(Boolean(graphics.audioOnlyHarmonics));

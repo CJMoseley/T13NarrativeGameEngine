@@ -98,19 +98,35 @@ const WORMHOLE_TEMPLATE_PROFILES = Object.freeze({
     }
 });
 
+export function horizontalToVerticalFov(horizontalFovDeg = 95, aspect = 16 / 9) {
+    const safeH = Math.min(175, Math.max(10, Number(horizontalFovDeg) || 95));
+    const safeAspect = Math.max(0.25, Number(aspect) || (16 / 9));
+    const halfHRad = (safeH * Math.PI) / 360;
+    const halfVRad = Math.atan(Math.tan(halfHRad) / safeAspect);
+    return Number(((halfVRad * 360) / Math.PI).toFixed(2));
+}
+
+export function verticalToHorizontalFov(verticalFovDeg = 63, aspect = 16 / 9) {
+    const safeV = Math.min(165, Math.max(10, Number(verticalFovDeg) || 63));
+    const safeAspect = Math.max(0.25, Number(aspect) || (16 / 9));
+    const halfVRad = (safeV * Math.PI) / 360;
+    const halfHRad = Math.atan(Math.tan(halfVRad) * safeAspect);
+    return Number(((halfHRad * 360) / Math.PI).toFixed(2));
+}
+
 export const SPECIES_FOV_PROFILES = Object.freeze({
-    SPECIES_HUMANS: Object.freeze({ defaultFov: 68, minFov: 50, maxFov: 115, eyeHeight: 1.65, opticalType: 'Binocular' }),
-    SPECIES_ARACHNOID: Object.freeze({ defaultFov: 124, minFov: 75, maxFov: 150, eyeHeight: 1.9, opticalType: 'Panoramic 8-Eye' }),
-    SPECIES_INSECTOID: Object.freeze({ defaultFov: 112, minFov: 70, maxFov: 145, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
-    SPECIES_FIRST_RELIC: Object.freeze({ defaultFov: 124, minFov: 75, maxFov: 150, eyeHeight: 1.9, opticalType: 'Panoramic 8-Eye' }),
-    SPECIES_KATHORRI: Object.freeze({ defaultFov: 112, minFov: 70, maxFov: 145, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
-    SPECIES_THERIOS: Object.freeze({ defaultFov: 78, minFov: 55, maxFov: 120, eyeHeight: 1.72, opticalType: 'Predatory Binocular' }),
-    SPECIES_DRACO: Object.freeze({ defaultFov: 82, minFov: 55, maxFov: 122, eyeHeight: 1.85, opticalType: 'Wide-Aperture Reptilian' }),
-    SPECIES_DRONES: Object.freeze({ defaultFov: 96, minFov: 60, maxFov: 135, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
-    SPECIES_VEMLEK: Object.freeze({ defaultFov: 96, minFov: 60, maxFov: 135, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
-    SPECIES_CONVERGENT: Object.freeze({ defaultFov: 96, minFov: 60, maxFov: 135, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
-    SPECIES_THFTHF: Object.freeze({ defaultFov: 102, minFov: 65, maxFov: 140, eyeHeight: 1.62, opticalType: 'Radial Light-Sensing' }),
-    SPECIES_GRENK: Object.freeze({ defaultFov: 74, minFov: 52, maxFov: 115, eyeHeight: 1.55, opticalType: 'Binocular' })
+    SPECIES_HUMANS: Object.freeze({ defaultHorizontalFov: 95, minHorizontalFov: 70, maxHorizontalFov: 120, defaultFov: 95, minFov: 70, maxFov: 120, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.65, opticalType: 'Binocular (70-120 deg H-FOV)' }),
+    SPECIES_ARACHNOID: Object.freeze({ defaultHorizontalFov: 360, minHorizontalFov: 220, maxHorizontalFov: 360, defaultFov: 360, minFov: 220, maxFov: 360, eyeCount: 8, requiresPanoramic: true, eyeHeight: 1.9, opticalType: '360 deg Spider Multi-Eye Array' }),
+    SPECIES_INSECTOID: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
+    SPECIES_FIRST_RELIC: Object.freeze({ defaultHorizontalFov: 360, minHorizontalFov: 220, maxHorizontalFov: 360, defaultFov: 360, minFov: 220, maxFov: 360, eyeCount: 8, requiresPanoramic: true, eyeHeight: 1.9, opticalType: '360 deg Spider Multi-Eye Array' }),
+    SPECIES_KATHORRI: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
+    SPECIES_THERIOS: Object.freeze({ defaultHorizontalFov: 110, minHorizontalFov: 75, maxHorizontalFov: 135, defaultFov: 110, minFov: 75, maxFov: 135, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.72, opticalType: 'Predatory Binocular' }),
+    SPECIES_DRACO: Object.freeze({ defaultHorizontalFov: 125, minHorizontalFov: 80, maxHorizontalFov: 145, defaultFov: 125, minFov: 80, maxFov: 145, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.85, opticalType: 'Wide-Aperture Reptilian' }),
+    SPECIES_DRONES: Object.freeze({ defaultHorizontalFov: 165, minHorizontalFov: 100, maxHorizontalFov: 220, defaultFov: 165, minFov: 100, maxFov: 220, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
+    SPECIES_VEMLEK: Object.freeze({ defaultHorizontalFov: 165, minHorizontalFov: 100, maxHorizontalFov: 220, defaultFov: 165, minFov: 100, maxFov: 220, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
+    SPECIES_CONVERGENT: Object.freeze({ defaultHorizontalFov: 165, minHorizontalFov: 100, maxHorizontalFov: 220, defaultFov: 165, minFov: 100, maxFov: 220, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.68, opticalType: 'Multi-Lens Sensor Array' }),
+    SPECIES_THFTHF: Object.freeze({ defaultHorizontalFov: 210, minHorizontalFov: 120, maxHorizontalFov: 270, defaultFov: 210, minFov: 120, maxFov: 270, eyeCount: 4, requiresPanoramic: true, eyeHeight: 1.62, opticalType: 'Radial Light-Sensing' }),
+    SPECIES_GRENK: Object.freeze({ defaultHorizontalFov: 100, minHorizontalFov: 70, maxHorizontalFov: 125, defaultFov: 100, minFov: 70, maxFov: 125, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.55, opticalType: 'Binocular' })
 });
 
 export function resolveSpeciesFovProfile(speciesIdOrObj = 'SPECIES_HUMANS') {

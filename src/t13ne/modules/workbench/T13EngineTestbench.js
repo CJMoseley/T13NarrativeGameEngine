@@ -2162,7 +2162,7 @@ export function registerDefaultEngineTestbenches(registry) {
                 },
                 {
                     label: 'Species FOV, 1st-person full body rig & Engineer Engine Room / walk-to-repair loop work',
-                    passed: Boolean(effectiveFov >= 68 && repairRes.repaired && bodyState.headHiddenInFirstPerson && bodyState.handsVisible && bodyState.feetVisible),
+                    passed: Boolean(effectiveFov >= 95 && repairRes.repaired && bodyState.headHiddenInFirstPerson && bodyState.handsVisible && bodyState.feetVisible),
                     detail: `fov=${effectiveFov}, repaired=${repairRes.repaired}, pitch=${bodyState.pitch}`
                 },
                 {
