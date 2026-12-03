@@ -21,7 +21,11 @@ import { createBasicWormholeRacer } from '../src/t13ne/procgen/ships/T13ShipBlue
 import { ALL_MODE_TONICS, ALL_MODE_NAMES } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeSong.js';
 import { modeNotes } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeMode.js';
 import { buildWormholeCourse } from '../src/t13ne/modules/minigames/adapters/wormhole/wormholeCourse.js';
-import { resolveSpeciesFovProfile, horizontalToVerticalFov } from '../src/t13ne/games/wormhole-racers/WormholeSpeciesAdapter.js';
+import {
+    SPECIES_FOV_PROFILES,
+    resolveSpeciesFovProfile,
+    horizontalToVerticalFov
+} from '../src/t13ne/games/wormhole-racers/WormholeSpeciesAdapter.js';
 import {
     PanoramicVisionRenderer,
     PANORAMIC_RENDER_MODES,
@@ -31,6 +35,7 @@ import {
 import {
     PlayerCharacterGenerator,
     HUMANOID_SKIN_TONES,
+    PLAYABLE_SPECIES_SHORTLIST,
     getHomePlanetShortlist
 } from '../src/t13ne/games/wormhole-racers/PlayerCharacterGenerator.js';
 import { WormholeRacersTitleApp } from '../games/wormhole-racers/main.js';
@@ -189,6 +194,9 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         assert.equal(insectOptics.defaultHorizontalFov, 270);
         assert.equal(arachnidOptics.defaultHorizontalFov, 360);
         assert.equal(arachnidOptics.eyeCount, 8);
+        assert.equal(SPECIES_FOV_PROFILES.SPECIES_FIRST_RELIC, undefined);
+        assert.equal(resolveSpeciesFovProfile('SPECIES_FIRST_RELIC'), null);
+        assert.equal(PLAYABLE_SPECIES_SHORTLIST.some(s => s.id === 'SPECIES_FIRST_RELIC'), false);
 
         // Accurate horizontal -> vertical FOV conversion on 16:9
         const v95 = horizontalToVerticalFov(95, 16 / 9);

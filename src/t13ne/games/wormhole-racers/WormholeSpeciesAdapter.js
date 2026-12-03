@@ -118,7 +118,6 @@ export const SPECIES_FOV_PROFILES = Object.freeze({
     SPECIES_HUMANS: Object.freeze({ defaultHorizontalFov: 95, minHorizontalFov: 70, maxHorizontalFov: 120, defaultFov: 95, minFov: 70, maxFov: 120, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.65, opticalType: 'Binocular (70-120 deg H-FOV)' }),
     SPECIES_ARACHNOID: Object.freeze({ defaultHorizontalFov: 360, minHorizontalFov: 220, maxHorizontalFov: 360, defaultFov: 360, minFov: 220, maxFov: 360, eyeCount: 8, requiresPanoramic: true, eyeHeight: 1.9, opticalType: '360 deg Spider Multi-Eye Array' }),
     SPECIES_INSECTOID: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
-    SPECIES_FIRST_RELIC: Object.freeze({ defaultHorizontalFov: 360, minHorizontalFov: 220, maxHorizontalFov: 360, defaultFov: 360, minFov: 220, maxFov: 360, eyeCount: 8, requiresPanoramic: true, eyeHeight: 1.9, opticalType: '360 deg Spider Multi-Eye Array' }),
     SPECIES_KATHORRI: Object.freeze({ defaultHorizontalFov: 270, minHorizontalFov: 160, maxHorizontalFov: 320, defaultFov: 270, minFov: 160, maxFov: 320, eyeCount: 2, requiresPanoramic: true, eyeHeight: 1.5, opticalType: 'Compound Wide-Arc' }),
     SPECIES_THERIOS: Object.freeze({ defaultHorizontalFov: 110, minHorizontalFov: 75, maxHorizontalFov: 135, defaultFov: 110, minFov: 75, maxFov: 135, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.72, opticalType: 'Predatory Binocular' }),
     SPECIES_DRACO: Object.freeze({ defaultHorizontalFov: 125, minHorizontalFov: 80, maxHorizontalFov: 145, defaultFov: 125, minFov: 80, maxFov: 145, eyeCount: 2, requiresPanoramic: false, eyeHeight: 1.85, opticalType: 'Wide-Aperture Reptilian' }),
@@ -133,6 +132,10 @@ export function resolveSpeciesFovProfile(speciesIdOrObj = 'SPECIES_HUMANS') {
     const rawId = typeof speciesIdOrObj === 'string'
         ? speciesIdOrObj.trim()
         : String(speciesIdOrObj?.id || speciesIdOrObj?.speciesId || speciesIdOrObj?.sourceMetadata?.sourceId || '').trim();
+    // Extinct precursor species do not have a playable optical FOV profile
+    if (rawId === 'SPECIES_FIRST_RELIC') {
+        return null;
+    }
     if (rawId && SPECIES_FOV_PROFILES[rawId]) {
         return { speciesId: rawId, ...SPECIES_FOV_PROFILES[rawId] };
     }

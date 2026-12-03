@@ -193,7 +193,7 @@ export class PanoramicVisionRenderer {
             };
         }
 
-        const isSpider = String(speciesId).includes('ARACHNOID') || String(speciesId).includes('FIRST_RELIC') || eyeCount >= 6 || hFov >= 320;
+        const isSpider = String(speciesId).includes('ARACHNOID') || eyeCount >= 6 || hFov >= 320;
         const eyes = isSpider
             ? SPIDER_EYE_LAYOUT.map(e => ({ ...e, viewport: { ...e.viewport } }))
             : [

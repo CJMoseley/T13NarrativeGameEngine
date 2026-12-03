@@ -317,7 +317,7 @@ export class ShipInteriorController {
         const rawSpeciesId = String(crew.playerProfile?.speciesId || crew.speciesId || '').toUpperCase();
         const inferredPlan = rawSpeciesId.includes('INSECTOID')
             ? 'insectoid'
-            : (rawSpeciesId.includes('ARACHNOID') || rawSpeciesId.includes('FIRST_RELIC'))
+            : rawSpeciesId.includes('ARACHNOID')
                 ? 'spider'
                 : (rawSpeciesId.includes('KATHORRI') ? 'quadruped' : 'humanoid');
         const bodyPlan = String(crew.playerProfile?.speciesDescendant?.bodyPlan || crew.playerProfile?.bodyPlan || inferredPlan).toLowerCase();
