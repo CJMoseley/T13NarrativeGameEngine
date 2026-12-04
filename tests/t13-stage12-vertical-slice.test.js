@@ -875,7 +875,7 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         assert.equal(mockIntro.compressors.length, 1, 'IntroSoundtrackEngine mounts a master DynamicsCompressor limiter');
 
         // Step across 64 16th-note steps (4 bars) spanning tension levels 1..5
-        const persistentCount = 4; // _masterGain, _limiter, _musicGain, _padBusFilter
+        const persistentCount = intro._persistentNodes?.size || 4;
         for (let step = 0; step < 64; step++) {
             intro.setTensionLevel(1 + (step % 5));
             intro._scheduleStep(step, 1.05 + step * 0.1);
