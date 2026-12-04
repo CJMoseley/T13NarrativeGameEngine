@@ -23,6 +23,12 @@ export class GalaxyMapScene extends Scene {
     this.currentSystemMessage = null; // To track the currently open system lore message
     this.isCinematic = false;
     this.galaxyGroup = new THREE.Group();
+    this.coreHaloMesh = null;
+    this.coreBulgeSprite = null;
+    this.nebulaPoints = null;
+    this.h2Points = null;
+    this.dustPoints = null;
+    this.lastCameraHandoff = null;
 
     this.onMouseClick = this.onMouseClick.bind(this);
     this.onMouseMove = this.onMouseMove.bind(this);
@@ -49,12 +55,14 @@ export class GalaxyMapScene extends Scene {
     this.scene.background = new THREE.Color(0x000000);
     this.scene.add(this.galaxyGroup);
 
-    // Use the default camera from the base Scene class
+    // Use the default camera from the base Scene class (60deg FOV matches cinematicCamera & LocalSpaceScene)
+    this.activeCamera.fov = 60;
     this.activeCamera.far = 5000000; // Increased far plane to see distant stars
     this.activeCamera.up.set(0, 0, 1); // Set Z-axis as up so the camera orbits around the galaxy plane (XY)
-    const defaultPos = new THREE.Vector3(0, -2500, 1500);
+    const defaultPos = new THREE.Vector3(0, -2650, 1600);
     this.activeCamera.position.copy(defaultPos);
     this.activeCamera.lookAt(0, 0, 0);
+    this.activeCamera.updateProjectionMatrix();
 
     // Create a separate cinematic camera for transitions
     this.cinematicCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000000);
@@ -100,9 +108,22 @@ export class GalaxyMapScene extends Scene {
 
     // Use shared tools for textures
     this.spriteTextures.glow = SceneTools.createGlowTexture();
-    this.spriteTextures.cloud = SceneTools.createCloudTexture();
+    this.spriteTextures.nebulaWisp = SceneTools.createNebulaWispTexture('galaxy-nebula', 256);
+    this.spriteTextures.dustRift = SceneTools.createDustRiftTexture('galaxy-dust', 256);
 
     Logger.end(funcName);
+  }
+
+  _disposeGalaxyLayers() {
+    for (const key of ['starPoints', 'coreHaloMesh', 'coreBulgeSprite', 'nebulaPoints', 'h2Points', 'dustPoints']) {
+      const obj = this[key];
+      if (obj) {
+        this.galaxyGroup.remove(obj);
+        obj.geometry?.dispose?.();
+        obj.material?.dispose?.();
+        this[key] = null;
+      }
+    }
   }
 
   async generateAndRenderGalaxy() {
@@ -114,10 +135,9 @@ export class GalaxyMapScene extends Scene {
       return;
     }
 
-    const rawStars = this.galaxy.stars;
+    const rawStars = this.galaxy.stars || [];
     Logger.message(`GalaxyMapScene: Rendering ${rawStars.length} stars from Galaxy object.`);
 
-    // Filter stars first to ensure the InstancedMesh count matches the valid data.
     const stars = rawStars.filter((star, index) => {
       if (!star || star.color === undefined || !Number.isFinite(star.x) || !Number.isFinite(star.y) || !Number.isFinite(star.z)) {
         Logger.message(`ERROR: CRITICAL: Corrupted or NaN star data detected at index ${index}. Data: ${JSON.stringify(star)}`);
@@ -127,211 +147,410 @@ export class GalaxyMapScene extends Scene {
     });
     Logger.message(`GalaxyMapView: Rendering ${stars.length} valid stars.`);
 
-    if (this.starPoints) {
-      this.galaxyGroup.remove(this.starPoints);
-      this.starPoints.geometry.dispose();
-      this.starPoints.material.dispose();
+    this._disposeGalaxyLayers();
+
+    // Measure actual starfield extent so gas clouds, dust lanes & core halo hug the real galaxy
+    let maxStarR = 0;
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      const r = Math.hypot(s.x, s.y, s.z);
+      if (r > maxStarR) maxStarR = r;
+    }
+    const actualGalaxyRadius = Math.max(500, maxStarR || 2000);
+    const screenScale = (typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 800) * 0.5;
+    const shaderIdx = this.viewManager?.renderStyleManager?.getPreset?.()?.shaderIndex ?? 0;
+
+    // --- Draw Call 1: Batched Stars with Sub-linear Scaling (prevents blob swell on approach) ---
+    const starCount = stars.length;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const starSizes = new Float32Array(starCount);
+    const starLums = new Float32Array(starCount);
+    const starAlphas = new Float32Array(starCount);
+    const starPrng = ProcGen.create32PRNG(this.galaxy?.seed || 'galaxy-stars');
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < starCount; i++) {
+      const s = stars[i];
+      starPositions[i * 3] = s.x;
+      starPositions[i * 3 + 1] = s.y;
+      starPositions[i * 3 + 2] = s.z;
+      tmpCol.set(s.color);
+      starColors[i * 3] = tmpCol.r;
+      starColors[i * 3 + 1] = tmpCol.g;
+      starColors[i * 3 + 2] = tmpCol.b;
+
+      const rXY = Math.hypot(s.x, s.y);
+      const rNorm = rXY / actualGalaxyRadius;
+      const mag = Math.pow(starPrng.nextDouble(), 3.2);
+      starSizes[i] = s.isYoung ? (2.1 + mag * 2.6) : (1.5 + mag * 2.1);
+      starAlphas[i] = rNorm < 0.25
+        ? (0.26 + mag * 0.34)
+        : Math.min(0.96, (0.45 + mag * 0.48) * (s.isYoung ? 1.15 : 1.0));
+      starLums[i] = 0.25 + mag * 0.75;
     }
 
-    // --- Use THREE.Points for Stars (Cleaner, faster, points of light) ---
     const starGeometry = new THREE.BufferGeometry();
-    const positions = [];
-    const colors = [];
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    starGeometry.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+    starGeometry.setAttribute('aLum', new THREE.BufferAttribute(starLums, 1));
+    starGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(starAlphas, 1));
 
-    stars.forEach(star => {
-      positions.push(star.x, star.y, star.z);
-      const c = new THREE.Color(star.color);
-      colors.push(c.r, c.g, c.b);
-    });
+    const starMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uScale: { value: screenScale },
+        uRefDist: { value: 3000.0 },
+        uTargetPos: { value: new THREE.Vector3() },
+        uHasTarget: { value: 0.0 }
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aLum;
+        attribute float aAlpha;
+        attribute vec3 color;
+        uniform float uScale;
+        uniform float uRefDist;
+        uniform vec3 uTargetPos;
+        uniform float uHasTarget;
+        varying vec3 vColor;
+        varying float vLum;
+        varying float vAlpha;
+        varying float vIsTarget;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          if (mvPosition.z > -0.1) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            vAlpha = 0.0;
+            vIsTarget = 0.0;
+            return;
+          }
+          float dist = -mvPosition.z;
+          bool isTarget = uHasTarget > 0.5 && distance(position, uTargetPos) < 0.5;
+          float distFactor = pow(uRefDist / max(dist, 15.0), 0.22);
+          float nearFade = isTarget ? 1.0 : smoothstep(3.0, 22.0, dist);
 
-    starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+          vColor = color;
+          vLum = aLum;
+          vAlpha = aAlpha * nearFade;
+          vIsTarget = isTarget ? 1.0 : 0.0;
 
-    const starMaterial = new THREE.PointsMaterial({
-      size: 12, // Larger base size to ensure visibility with perspective scaling
-      vertexColors: true,
-      map: this.spriteTextures.glow, // Make sure this is created before rendering
+          float screenAdj = clamp(uScale / 400.0, 0.75, 1.35);
+          float sizePx = isTarget
+            ? clamp(4.2 * pow(uRefDist / max(dist, 15.0), 0.30) * screenAdj, 4.2, 14.0)
+            : clamp(aSize * distFactor * screenAdj, 1.5, 5.2);
+          gl_PointSize = sizePx;
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vLum;
+        varying float vAlpha;
+        varying float vIsTarget;
+        void main() {
+          if (vAlpha <= 0.002) discard;
+          vec2 p = gl_PointCoord - vec2(0.5);
+          float d = length(p) * 2.0;
+          if (d > 1.0) discard;
+
+          float core = exp(-d * d * 22.0);
+          float halo = exp(-d * 4.8) * (0.22 + 0.24 * vLum);
+          float spike = 0.0;
+          if (vIsTarget > 0.5) {
+            spike = (exp(-abs(p.x) * 34.0) * exp(-abs(p.y) * 5.0)
+                   + exp(-abs(p.y) * 34.0) * exp(-abs(p.x) * 5.0)) * 0.35;
+          }
+          vec3 col = mix(vColor, vec3(1.0), core * 0.58);
+          float alpha = clamp((core * 0.96 + halo + spike) * vAlpha, 0.0, 0.98);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
       blending: THREE.AdditiveBlending,
-      depthWrite: false, // Disable depth write for additive blending to prevent dimming/occlusion
-      transparent: true,
-      sizeAttenuation: true, // Restore perspective scaling for depth
-      alphaTest: 0.05 // Softer edges
+      depthWrite: false,
+      transparent: true
     });
 
     this.starPoints = new THREE.Points(starGeometry, starMaterial);
-    this.starPoints.userData.stars = stars; // Store data for raycasting
-    this.starPoints.renderOrder = 1; // Render stars first
+    this.starPoints.userData.stars = stars; // Keep raycasting target array
+    this.starPoints.renderOrder = 2;
     this.galaxyGroup.add(this.starPoints);
 
-    // --- Generate Nebulae and Dust ---
-    await this.generateNebulaeAndDust();
+    // --- Draw Call 2: Smooth Exponential Galactic Core Bulge & Radial Halo ---
+    const coreSize = actualGalaxyRadius * 2.3;
+    const coreGeom = new THREE.PlaneGeometry(coreSize, coreSize);
+    const coreMat = new THREE.ShaderMaterial({
+      uniforms: {
+        u_shaderMode: { value: shaderIdx },
+        uCoreAlpha: { value: 1.0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float u_shaderMode;
+        uniform float uCoreAlpha;
+        varying vec2 vUv;
+        void main() {
+          float d = length(vUv - vec2(0.5)) * 2.0;
+          if (d > 1.0) discard;
+          float inner = exp(-d * d * 30.0) * 0.58;
+          float mid = exp(-d * 4.8) * 0.26;
+          float outer = exp(-d * 2.1) * 0.14;
+          float edgeMask = smoothstep(1.0, 0.52, d);
+          vec3 outerCol = abs(u_shaderMode - 1.0) < 0.5
+            ? vec3(0.28, 0.46, 0.96)
+            : vec3(0.18, 0.36, 0.72);
+          vec3 midCol = abs(u_shaderMode - 1.0) < 0.5
+            ? vec3(0.88, 0.55, 0.68)
+            : vec3(0.92, 0.65, 0.40);
+          vec3 col = (vec3(1.0, 0.92, 0.75) * inner + midCol * mid + outerCol * outer) * edgeMask * uCoreAlpha;
+          float a = clamp((inner + mid + outer) * edgeMask * uCoreAlpha, 0.0, 0.88);
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      side: THREE.DoubleSide
+    });
+    this.coreHaloMesh = new THREE.Mesh(coreGeom, coreMat);
+    this.coreHaloMesh.renderOrder = 0;
+    this.galaxyGroup.add(this.coreHaloMesh);
+
+    this.coreBulgeSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.spriteTextures.glow,
+      color: 0xffdeb0,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    this.coreBulgeSprite.scale.set(actualGalaxyRadius * 0.52, actualGalaxyRadius * 0.52, 1);
+    this.coreBulgeSprite.renderOrder = 0;
+    this.galaxyGroup.add(this.coreBulgeSprite);
+
+    // --- Draw Calls 3, 4 & 5: Batched Wispy Nebulae, H-II Starburst Knots & Dark Dust Rifts ---
+    this.generateNebulaeAndDust(stars, actualGalaxyRadius, screenScale, shaderIdx);
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.4));
     Logger.end(funcName);
   }
 
-  async generateNebulaeAndDust() {
-    // --- Dust Lanes (Dark Matter/Obscuring Dust) ---
-    const dustCount = 60000; // High density for visible lanes
-    const dustGeometry = new THREE.BufferGeometry();
-    const dustVertices = [];
-    const dustColors = [];
+  generateNebulaeAndDust(stars = [], actualGalaxyRadius = 2000, screenScale = 400, shaderIdx = 0) {
+    const genParams = this.gameEngine?.galaxyGenerator?.params || {};
+    const prng = ProcGen.create32PRNG(genParams.seed || this.galaxy?.seed || 'galaxy-visuals');
+    const discStars = stars.filter((s) => {
+      const r = Math.hypot(s.x, s.y);
+      return r > actualGalaxyRadius * 0.08 && Math.abs(s.z) < actualGalaxyRadius * 0.06;
+    });
+    const armPool = discStars.length > 0 ? discStars : stars;
+    if (armPool.length === 0) return;
 
-    // Use safe radius logic here too, as params.galaxyRadius might be unscaled (e.g. 2000)
-    let galaxyRadius = this.gameEngine.galaxyGenerator.params.galaxyRadius;
-    if (!Number.isFinite(galaxyRadius) || galaxyRadius < 100000) galaxyRadius = 2000000;
+    const youngRaw = discStars.filter((s) => s.isYoung);
+    const youngPool = youngRaw.length >= 60 ? youngRaw : armPool;
+    const tmpCol = new THREE.Color();
 
-    // Initialize PRNG for visual consistency
-    const prng = ProcGen.create32PRNG(this.gameEngine.galaxyGenerator.params.seed || 'galaxy-visuals');
-
-    // Retrieve spiral parameters to match star distribution
-    const { armCount, winding } = this.gameEngine.galaxyGenerator.params;
-    const currentArmCount = Math.max(2, armCount);
-    const WINDING_SCALE = 8.0;
-    let safeWinding = Number(winding);
-    if (!Number.isFinite(safeWinding)) safeWinding = 0.35;
-    safeWinding = Math.max(-10, Math.min(10, safeWinding));
-
-    const DUST_COLORS = [
-      new THREE.Color(0x332211), // Dark reddish brown
-      new THREE.Color(0x222233), // Dark bluish
-      new THREE.Color(0x333322), // Dark yellowish
-      new THREE.Color(0x251510)  // Another dark brown
-    ];
-
-    for (let i = 0; i < dustCount; i++) {
-      if (i % 1000 === 0) await new Promise(r => setTimeout(r, 0));
-      const effectiveRadius = galaxyRadius * (0.85 + prng.nextDouble() * 0.3); // Feathered edge
-      const rNorm = Math.pow(prng.nextDouble(), 0.5); // Bias towards center
-      const r = rNorm * effectiveRadius;
-
-      // Spiral Logic: Match the stars so dust sits in the arms
-      const armIndex = Math.floor(prng.nextDouble() * currentArmCount);
-      const armOffset = (Math.PI * 2 / currentArmCount) * armIndex;
-      const A = 100;
-      let theta = -Math.log((r + A) / A) * safeWinding * WINDING_SCALE;
-      theta += armOffset;
-
-      // Scatter: Dust is concentrated in arms
-      theta += (prng.nextDouble() - 0.5) * 0.6; // Increased scatter for softer lanes
-
-      // Very thin vertical spread for the "cut" effect across the bulge
-      const z = (prng.nextDouble() + prng.nextDouble() - 1.0) * galaxyRadius * 0.008;
-
-      const x = r * Math.cos(theta);
-      const y = r * Math.sin(theta);
-
-      dustVertices.push(x, y, z);
-
-      // Add color based on noise
-      const colorNoise = (ProcGen.simplex2D(x * 0.005, y * 0.005) + 1) * 0.5; // Use a different scale for color
-      const color = DUST_COLORS[Math.floor(colorNoise * DUST_COLORS.length)];
-      dustColors.push(color.r, color.g, color.b);
-    }
-    dustGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dustVertices), 3));
-    dustGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(dustColors), 3));
-
-    dustGeometry.computeBoundingSphere();
-    if (isNaN(dustGeometry.boundingSphere.radius) || dustGeometry.boundingSphere.radius === 0) {
-      dustGeometry.boundingSphere.radius = 1;
-    }
-
-    // Custom Shader to handle soft texture and fade-out near camera
-    const dustMaterial = new THREE.ShaderMaterial({
+    const makeRotatedSplatMaterial = ({ map, blending, defaultAlphaScale, maxPointSize, nearFadeStart, nearFadeEnd }) => new THREE.ShaderMaterial({
       uniforms: {
-        map: { value: this.spriteTextures.cloud },
-        size: { value: 80.0 }, // Reduced size to prevent massive overlap/smearing
-        scale: { value: window.innerHeight / 2.0 } // Perspective scale factor
+        map: { value: map },
+        uScale: { value: screenScale },
+        u_shaderMode: { value: shaderIdx },
+        uAlphaScale: { value: defaultAlphaScale },
+        uMaxPointSize: { value: maxPointSize },
+        uNearFadeStart: { value: nearFadeStart },
+        uNearFadeEnd: { value: nearFadeEnd }
       },
       vertexShader: `
-            attribute vec3 color;
-            varying vec3 vColor;
-            varying float vAlpha;
-            uniform float size;
-            uniform float scale;
-            void main() {
-                vColor = color;
-                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                // Scale size by distance (perspective)
-                gl_PointSize = size * (scale / -mvPosition.z);
-                gl_Position = projectionMatrix * mvPosition;
-                
-                // Fade out when close (0 to 400 units)
-                float dist = -mvPosition.z;
-                vAlpha = smoothstep(50.0, 400.0, dist);
-            }
-        `,
+        attribute vec3 color;
+        attribute float aSize;
+        attribute float aRotation;
+        attribute float aAlpha;
+        uniform float uScale;
+        uniform float uMaxPointSize;
+        uniform float uNearFadeStart;
+        uniform float uNearFadeEnd;
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vRot;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          if (mvPosition.z > -0.1) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            vAlpha = 0.0;
+            return;
+          }
+          float dist = -mvPosition.z;
+          float nearFade = smoothstep(uNearFadeStart, uNearFadeEnd, dist);
+          vColor = color;
+          vRot = aRotation;
+          vAlpha = aAlpha * nearFade;
+          gl_PointSize = clamp(aSize * (uScale / max(dist, 120.0)) * (0.4 + 0.6 * nearFade), 2.5, uMaxPointSize);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
       fragmentShader: `
-            uniform sampler2D map;
-            varying vec3 vColor;
-            varying float vAlpha;
-            void main() {
-                vec4 texColor = texture2D(map, gl_PointCoord);
-                if (texColor.a < 0.05) discard;
-                // Combine vertex color, texture alpha, and distance fade
-                gl_FragColor = vec4(vColor, texColor.a * vAlpha * 0.15); // Reduced opacity
-                gl_FragColor = vec4(vColor, texColor.a * vAlpha * 0.3); 
-            }
-        `,
+        uniform sampler2D map;
+        uniform float u_shaderMode;
+        uniform float uAlphaScale;
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vRot;
+        void main() {
+          if (vAlpha <= 0.002) discard;
+          vec2 uv = gl_PointCoord - vec2(0.5);
+          float c = cos(vRot);
+          float s = sin(vRot);
+          vec2 rotUv = vec2(uv.x * c - uv.y * s, uv.x * s + uv.y * c) + vec2(0.5);
+          if (rotUv.x < 0.0 || rotUv.x > 1.0 || rotUv.y < 0.0 || rotUv.y > 1.0) discard;
+          vec4 texColor = texture2D(map, rotUv);
+          float density = texColor.a * vAlpha * uAlphaScale;
+          if (density < 0.003) discard;
+          vec3 col = abs(u_shaderMode - 1.0) < 0.5 ? mix(vColor, vec3(0.35, 0.82, 1.0), 0.16) : vColor;
+          gl_FragColor = vec4(col, clamp(density, 0.0, 0.85));
+        }
+      `,
       transparent: true,
-      blending: THREE.NormalBlending, // Normal blending to simulate obscuring dust lanes
-      depthWrite: false,
+      blending,
+      depthWrite: false
     });
 
-    const dustPoints = new THREE.Points(dustGeometry, dustMaterial);
-    dustPoints.renderOrder = 2; // Render after stars to allow occlusion (controlled by depth buffer)
-    this.galaxyGroup.add(dustPoints);
+    const buildSplatPoints = ({ count, pool, pickSample, map, blending, defaultAlphaScale, maxPointSize, nearFadeStart, nearFadeEnd, renderOrder }) => {
+      const pos = new Float32Array(count * 3);
+      const col = new Float32Array(count * 3);
+      const size = new Float32Array(count);
+      const rot = new Float32Array(count);
+      const alpha = new Float32Array(count);
+      let written = 0;
 
-    // --- Gas Nebulae (Sprites) ---
-    const nebulaCount = 2000; // Significantly increased for better density
-    const NEBULA_COLORS = [0x6699ff, 0xff33cc, 0x33ffcc, 0xffcc33, 0xff3333, 0x9966ff, 0x33ff66];
+      for (let i = 0; i < count * 2 && written < count; i++) {
+        const star = pool[Math.floor(prng.nextDouble() * pool.length)];
+        const sample = pickSample(star);
+        if (!sample) continue;
+        tmpCol.set(sample.colorHex);
+        pos[written * 3] = sample.x;
+        pos[written * 3 + 1] = sample.y;
+        pos[written * 3 + 2] = sample.z;
+        col[written * 3] = tmpCol.r;
+        col[written * 3 + 1] = tmpCol.g;
+        col[written * 3 + 2] = tmpCol.b;
+        size[written] = sample.size;
+        rot[written] = sample.rot;
+        alpha[written] = sample.alpha;
+        written++;
+      }
 
-    for (let i = 0; i < nebulaCount; i++) {
-      if (i % 100 === 0) await new Promise(r => setTimeout(r, 0));
-      const effectiveRadius = galaxyRadius * (0.85 + prng.nextDouble() * 0.3);
-      const rNorm = Math.pow(prng.nextDouble(), 0.5); // Bias towards center
-      const r = rNorm * effectiveRadius;
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, written * 3), 3));
+      geom.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, written * 3), 3));
+      geom.setAttribute('aSize', new THREE.BufferAttribute(size.subarray(0, written), 1));
+      geom.setAttribute('aRotation', new THREE.BufferAttribute(rot.subarray(0, written), 1));
+      geom.setAttribute('aAlpha', new THREE.BufferAttribute(alpha.subarray(0, written), 1));
 
-      // Spiral Logic (matching GalaxyGenerator)
-      const armIndex = Math.floor(prng.nextDouble() * currentArmCount);
-      const armOffset = (Math.PI * 2 / currentArmCount) * armIndex;
-      const A = 100;
-      let theta = -Math.log((r + A) / A) * safeWinding * WINDING_SCALE;
-      theta += armOffset;
+      const pts = new THREE.Points(geom, makeRotatedSplatMaterial({
+        map,
+        blending,
+        defaultAlphaScale,
+        maxPointSize,
+        nearFadeStart,
+        nearFadeEnd
+      }));
+      pts.renderOrder = renderOrder;
+      this.galaxyGroup.add(pts);
+      return pts;
+    };
 
-      // Scatter: Nebulae are more diffuse than stars
-      theta += (prng.nextDouble() - 0.5) * 1.5;
+    const WARM_ARM_COLORS = [0xc48f58, 0xb07446];
+    const OUTER_ARM_COLORS = [0x2c62b8, 0x427cd6, 0x5a4ea8, 0x2f85b8];
+    const H2_COLORS = [0xd4527e, 0xe36c96, 0x44b8cc, 0xb05ad0];
+    const DUST_COLORS = [0x060407, 0x110908, 0x0a0710];
+    const jitter = () => (prng.nextDouble() - 0.5) * 2.0 * actualGalaxyRadius * 0.025;
 
-      // Match new flared galaxy profile
-      const flare = 1.0 + (rNorm * rNorm * 0.25);
-      // Tighter vertical spread for nebulae (thin disk)
-      const z = (prng.nextDouble() + prng.nextDouble() - 1.0) * galaxyRadius * 0.01 * flare;
+    // --- Draw Call 3: Diffuse Spiral Arm Gas Splats ---
+    this.nebulaPoints = buildSplatPoints({
+      count: 540,
+      pool: armPool,
+      map: this.spriteTextures.nebulaWisp,
+      blending: THREE.AdditiveBlending,
+      defaultAlphaScale: 0.95,
+      maxPointSize: 130.0,
+      nearFadeStart: 90.0,
+      nearFadeEnd: 420.0,
+      renderOrder: 1,
+      pickSample: (star) => {
+        const rNorm = Math.hypot(star.x, star.y) / actualGalaxyRadius;
+        const palette = rNorm < 0.30 ? WARM_ARM_COLORS : OUTER_ARM_COLORS;
+        const angle = Math.atan2(star.y, star.x) + Math.PI * 0.5;
+        return {
+          x: star.x + jitter(),
+          y: star.y + jitter(),
+          z: star.z * 0.35,
+          colorHex: palette[Math.floor(prng.nextDouble() * palette.length)],
+          size: actualGalaxyRadius * (0.042 + prng.nextDouble() * 0.060),
+          rot: angle + (prng.nextDouble() - 0.5) * 0.6,
+          alpha: 0.16 + prng.nextDouble() * 0.18
+        };
+      }
+    });
 
-      const x = r * Math.cos(theta);
-      const y = r * Math.sin(theta);
+    // --- Draw Call 4: Compact H-II Starburst Knots along young arms ---
+    this.h2Points = buildSplatPoints({
+      count: 240,
+      pool: youngPool,
+      map: this.spriteTextures.nebulaWisp,
+      blending: THREE.AdditiveBlending,
+      defaultAlphaScale: 0.95,
+      maxPointSize: 58.0,
+      nearFadeStart: 80.0,
+      nearFadeEnd: 360.0,
+      renderOrder: 1,
+      pickSample: (star) => ({
+        x: star.x + jitter() * 0.4,
+        y: star.y + jitter() * 0.4,
+        z: star.z * 0.3,
+        colorHex: H2_COLORS[Math.floor(prng.nextDouble() * H2_COLORS.length)],
+        size: actualGalaxyRadius * (0.020 + prng.nextDouble() * 0.028),
+        rot: Math.atan2(star.y, star.x) + (prng.nextDouble() - 0.5) * 0.8,
+        alpha: 0.28 + prng.nextDouble() * 0.22
+      })
+    });
 
-      const clusterNoise = ProcGen.simplex2D(x * 0.003, y * 0.003);
-      if (clusterNoise < 0.0) continue; // Keep roughly 50% based on noise for clustering
-
-      const color = NEBULA_COLORS[Math.floor(prng.nextDouble() * NEBULA_COLORS.length)];
-
-      const material = new THREE.SpriteMaterial({
-        map: this.spriteTextures.cloud,
-        color: color,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        opacity: 0.1 + prng.nextDouble() * 0.2,
-        rotation: prng.nextDouble() * Math.PI * 2, // Random rotation for variety
-        depthWrite: false
-      });
-
-      const sprite = new THREE.Sprite(material);
-      // Larger, more variable size for volumetric look
-      const spriteSize = (prng.nextDouble() * 300 + 150);
-      sprite.scale.set(spriteSize, spriteSize, 1);
-      sprite.position.set(x, y, z);
-      this.galaxyGroup.add(sprite);
-    }
+    // --- Draw Call 5: Backlit Dark Dust Rifts along inner/trailing edges of arms ---
+    this.dustPoints = buildSplatPoints({
+      count: 900,
+      pool: armPool,
+      map: this.spriteTextures.dustRift,
+      blending: THREE.NormalBlending,
+      defaultAlphaScale: 0.92,
+      maxPointSize: 78.0,
+      nearFadeStart: 100.0,
+      nearFadeEnd: 420.0,
+      renderOrder: 3,
+      pickSample: (star) => {
+        const r = Math.hypot(star.x, star.y);
+        const rNorm = r / actualGalaxyRadius;
+        if (rNorm < 0.08 || rNorm > 0.88) return null;
+        const innerR = r * 0.93;
+        const theta = Math.atan2(star.y, star.x) - 0.08 + (prng.nextDouble() - 0.5) * 0.14;
+        return {
+          x: Math.cos(theta) * innerR,
+          y: Math.sin(theta) * innerR,
+          z: star.z * 0.18,
+          colorHex: DUST_COLORS[Math.floor(prng.nextDouble() * DUST_COLORS.length)],
+          size: actualGalaxyRadius * (0.032 + prng.nextDouble() * 0.044),
+          rot: theta + Math.PI * 0.5 + (prng.nextDouble() - 0.5) * 0.35,
+          alpha: 0.34 + prng.nextDouble() * 0.28
+        };
+      }
+    });
   }
 
 
@@ -342,14 +561,15 @@ export class GalaxyMapScene extends Scene {
 
   onLoad() {
     super.onLoad();
-    this.renderer.domElement.addEventListener('click', this.onMouseClick);
-    this.renderer.domElement.addEventListener('mousemove', this.onMouseMove);
+    this.viewManager?.renderStyleManager?.applyToScene?.(this.scene);
+    this.renderer?.domElement?.addEventListener('click', this.onMouseClick);
+    this.renderer?.domElement?.addEventListener('mousemove', this.onMouseMove);
   }
 
   onUnload() {
     super.onUnload();
-    this.renderer.domElement.removeEventListener('click', this.onMouseClick);
-    this.renderer.domElement.removeEventListener('mousemove', this.onMouseMove);
+    this.renderer?.domElement?.removeEventListener('click', this.onMouseClick);
+    this.renderer?.domElement?.removeEventListener('mousemove', this.onMouseMove);
   }
 
   transitionFromSystem(targetPos) {
@@ -476,14 +696,25 @@ export class GalaxyMapScene extends Scene {
 
     this.activeCamera.aspect = width / height;
     this.activeCamera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    if (this.viewManager?.resizeRenderer) {
+      this.viewManager.resizeRenderer(width, height);
+    } else {
+      this.renderer.setSize(width, height);
+    }
     const controls = this.cameraControls.get('default');
     if (controls) controls.handleResize();
+    const screenScale = height * 0.5;
+    for (const obj of [this.starPoints, this.nebulaPoints, this.h2Points, this.dustPoints]) {
+      if (obj?.material?.uniforms?.uScale) {
+        obj.material.uniforms.uScale.value = screenScale;
+      }
+    }
     Logger.end(funcName);
   }
 
   /**
-   * Moves the camera to focus on a specific star system.
+   * Moves and rotates the camera smoothly to focus on a target star system, recording the
+   * exit heading so LocalSpaceScene enters along the exact same direction.
    * @param {object} system - The star object to focus on.
    */
   focusOnSystem(system) {
@@ -492,7 +723,7 @@ export class GalaxyMapScene extends Scene {
     return new Promise((resolve) => {
       const controls = this.cameraControls.get('default');
       if (!system || !controls) {
-        resolve();
+        resolve(null);
         return;
       }
 
@@ -500,68 +731,77 @@ export class GalaxyMapScene extends Scene {
         cancelAnimationFrame(this.flyToAnimationFrameId);
       }
 
-      // 1. Stop Galaxy Rotation immediately so the target doesn't move
+      // 1. Stop Galaxy Rotation immediately so target & skybox heading stay locked
       this.attractMode = false;
-      this.galaxyGroup.updateMatrixWorld(); // Ensure matrix is current
+      this.galaxyGroup.updateMatrixWorld();
 
-      // Switch to cinematic camera for the flight
       this.isCinematic = true;
       this.cinematicCamera.position.copy(this.activeCamera.position);
       this.cinematicCamera.quaternion.copy(this.activeCamera.quaternion);
-      this.cinematicCamera.up.copy(this.activeCamera.up); // Sync UP vector to prevent flip
+      this.cinematicCamera.up.set(0, 0, 1);
       this.setActiveCamera('cinematic');
 
-      // 2. Calculate World Position of the star
       const localPos = new THREE.Vector3(system.x, system.y, system.z);
+      if (this.starPoints?.material?.uniforms?.uTargetPos && this.starPoints?.material?.uniforms?.uHasTarget) {
+        this.starPoints.material.uniforms.uTargetPos.value.copy(localPos);
+        this.starPoints.material.uniforms.uHasTarget.value = 1.0;
+      }
       const sysWorldPos = localPos.clone().applyMatrix4(this.galaxyGroup.matrixWorld);
-
       const startPosition = this.cinematicCamera.position.clone();
 
       const flightVector = new THREE.Vector3().subVectors(sysWorldPos, startPosition);
-      const distance = flightVector.length();
-      const direction = flightVector.normalize();
+      const direction = flightVector.lengthSq() > 0.0001
+        ? flightVector.clone().normalize()
+        : new THREE.Vector3(0, 1, 0);
 
-      // Stop short of the star (adjust distance based on scale)
-      const stopDistance = 200;
-      const endPosition = sysWorldPos.clone().sub(direction.multiplyScalar(stopDistance));
+      const stopDistance = 45;
+      const endPosition = sysWorldPos.clone().sub(direction.clone().multiplyScalar(stopDistance));
 
-      // Orientation
       const startQuaternion = this.cinematicCamera.quaternion.clone();
+      this.cinematicCamera.position.copy(endPosition);
       this.cinematicCamera.lookAt(sysWorldPos);
       const endQuaternion = this.cinematicCamera.quaternion.clone();
-      this.cinematicCamera.quaternion.copy(startQuaternion); // Reset to animate
+      this.cinematicCamera.position.copy(startPosition);
+      this.cinematicCamera.quaternion.copy(startQuaternion);
 
-      const duration = 4000; // Slower for dramatic effect and to cover generation time
+      const invGalQuat = this.galaxyGroup.quaternion.clone().invert();
+      const localApproachDir = direction.clone().applyQuaternion(invGalQuat).normalize();
+      const handoff = {
+        approachDirGalactic: { x: localApproachDir.x, y: localApproachDir.y, z: localApproachDir.z },
+        starPositionGalactic: { x: system.x, y: system.y, z: system.z },
+        starColor: system.color || 0xffffaa,
+        fov: this.cinematicCamera.fov
+      };
+      this.lastCameraHandoff = handoff;
+
+      const duration = 3600;
       const startTime = performance.now();
 
       controls.enabled = false;
-      this.shouldUpdateControls = false; // Explicitly stop Scene.js from updating controls
+      this.shouldUpdateControls = false;
 
       const animateFlyTo = () => {
         const now = performance.now();
         const progress = Math.min((now - startTime) / duration, 1);
-        const ease = 1 - Math.pow(1 - progress, 3);
+        const ease = progress < 0.5
+          ? 4 * progress * progress * progress
+          : 1 - Math.pow(-2 * progress + 2, 3) / 2;
 
-        // Fly towards star
         this.cinematicCamera.position.lerpVectors(startPosition, endPosition, ease);
+        this.cinematicCamera.quaternion.slerpQuaternions(startQuaternion, endQuaternion, ease);
 
         if (progress < 1) {
           this.flyToAnimationFrameId = requestAnimationFrame(animateFlyTo);
         } else {
-          // Handover back to main camera (optional, or just stay in cinematic until scene switch)
-          // For now, we stay in cinematic as we are about to switch scenes anyway.
-          // Do NOT re-enable controls here, as it causes snapping before the scene transition.
-          // The ViewManager will handle unloading this scene shortly.
           this.flyToAnimationFrameId = null;
-          this.shouldUpdateControls = true; // Re-enable controls update loop
-          if (controls) controls.enabled = true; // Re-enable controls
-          resolve();
+          this.shouldUpdateControls = true;
+          if (controls) controls.enabled = true;
+          resolve(handoff);
         }
       };
 
       this.flyToAnimationFrameId = requestAnimationFrame(animateFlyTo);
     });
-    Logger.end(funcName);
   }
 
   updateParams(params) {
@@ -579,9 +819,21 @@ export class GalaxyMapScene extends Scene {
     if (this.attractMode && this.galaxyGroup) {
       this.galaxyGroup.rotation.z += 0.0005;
     }
+
+    if (this.activeCamera && (this.coreBulgeSprite || this.coreHaloMesh)) {
+      const camDist = this.activeCamera.position.length();
+      const coreFade = THREE.MathUtils.clamp((camDist - 80) / 300, 0.25, 1.0);
+      if (this.coreBulgeSprite?.material) {
+        this.coreBulgeSprite.material.opacity = 0.42 * coreFade;
+      }
+      if (this.coreHaloMesh?.material?.uniforms?.uCoreAlpha) {
+        this.coreHaloMesh.material.uniforms.uCoreAlpha.value = coreFade;
+      }
+    }
   }
 
   dispose() {
+    this._disposeGalaxyLayers();
     super.dispose(); // Call the base class dispose method
 
     if (this.flyToAnimationFrameId) {

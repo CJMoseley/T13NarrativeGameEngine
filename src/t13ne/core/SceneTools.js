@@ -1,5 +1,81 @@
 import * as THREE from 'three';
-import ProcGen from '/src/t13ne/procgen/ProcGen.js';
+import ProcGen from '../procgen/ProcGen.js';
+
+function buildProceduralSplatTexture({
+    seed,
+    size = 256,
+    offsetScale = 47.0,
+    expFalloff = 4.2,
+    smoothEdge = 0.35,
+    warpFreq = 1.4,
+    warpAmp = 0.55,
+    stretchX = 2.1,
+    stretchY = 3.8,
+    baseAmp = 0.52,
+    ampDecay = 0.5,
+    freqMul = 2.08,
+    power = 1.35,
+    peakAlpha = 220,
+    ridged = false
+}) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+
+    const prng = ProcGen.create32PRNG(seed);
+    const ox = prng.nextDouble() * offsetScale;
+    const oy = prng.nextDouble() * offsetScale;
+    const smooth = (edge0, edge1, x) => {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+    };
+
+    for (let py = 0; py < size; py++) {
+        const v = (py / (size - 1)) * 2.0 - 1.0;
+        for (let px = 0; px < size; px++) {
+            const u = (px / (size - 1)) * 2.0 - 1.0;
+            const r2 = u * u + v * v;
+            const idx = (py * size + px) * 4;
+            data[idx] = 255;
+            data[idx + 1] = 255;
+            data[idx + 2] = 255;
+            if (r2 >= 1.0) {
+                data[idx + 3] = 0;
+                continue;
+            }
+            const r = Math.sqrt(r2);
+            const envelope = Math.exp(-r2 * expFalloff) * smooth(1.0, smoothEdge, r);
+
+            const wx = ProcGen.simplex2D(u * warpFreq + ox, v * warpFreq + oy) * warpAmp;
+            const wy = ProcGen.simplex2D(u * warpFreq + ox + 11.3, v * warpFreq + oy + 5.7) * warpAmp;
+            const sx = u * stretchX + wx;
+            const sy = v * stretchY + wy;
+
+            let fbm = 0.0;
+            let amp = baseAmp;
+            let freq = 1.0;
+            let norm = 0.0;
+            for (let oct = 0; oct < 4; oct++) {
+                const sample = ProcGen.simplex2D(sx * freq + ox, sy * freq + oy);
+                const val = ridged ? Math.pow(1.0 - Math.abs(sample), 2) : (sample * 0.5 + 0.5);
+                fbm += val * amp;
+                norm += amp;
+                amp *= ampDecay;
+                freq *= freqMul;
+            }
+            const mask = Math.pow(Math.max(0, Math.min(1, fbm / norm)), power);
+            data[idx + 3] = Math.round(envelope * mask * peakAlpha);
+        }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+}
 
 export const SceneTools = {
     /**
@@ -51,6 +127,7 @@ export const SceneTools = {
         return new THREE.CanvasTexture(canvas);
     },
 
+
     /**
      * Creates a cloud-like texture for nebulae.
      * @param {string} seed - Seed for deterministic generation.
@@ -79,6 +156,56 @@ export const SceneTools = {
         }
         return new THREE.CanvasTexture(canvas);
     },
+
+    /**
+     * Creates an anisotropic, domain-warped FBM wispy gas texture for spiral arm nebulae.
+     * Guarantees zero circular/square hard edges via Gaussian + smoothstep radial falloff.
+     * @param {string} seed - Seed for deterministic noise offset.
+     * @param {number} size - Texture width/height in pixels.
+     * @returns {THREE.CanvasTexture}
+     */
+    createNebulaWispTexture: (seed = 'nebula-wisp', size = 256) => buildProceduralSplatTexture({
+        seed,
+        size,
+        offsetScale: 47.0,
+        expFalloff: 4.2,
+        smoothEdge: 0.35,
+        warpFreq: 1.4,
+        warpAmp: 0.55,
+        stretchX: 2.1,
+        stretchY: 3.8,
+        baseAmp: 0.52,
+        ampDecay: 0.5,
+        freqMul: 2.08,
+        power: 1.35,
+        peakAlpha: 220,
+        ridged: false
+    }),
+
+    /**
+     * Creates a ridged, filamentary texture for obscuring galactic dust lanes.
+     * @param {string} seed - Seed for deterministic noise offset.
+     * @param {number} size - Texture width/height in pixels.
+     * @returns {THREE.CanvasTexture}
+     */
+    createDustRiftTexture: (seed = 'dust-rift', size = 256) => buildProceduralSplatTexture({
+        seed,
+        size,
+        offsetScale: 61.0,
+        expFalloff: 3.8,
+        smoothEdge: 0.3,
+        warpFreq: 1.6,
+        warpAmp: 0.45,
+        stretchX: 2.4,
+        stretchY: 4.2,
+        baseAmp: 0.55,
+        ampDecay: 0.48,
+        freqMul: 2.12,
+        power: 1.25,
+        peakAlpha: 225,
+        ridged: true
+    }),
+
 
     /**
      * Creates a particle system starfield.
@@ -175,6 +302,7 @@ export const SceneTools = {
         }
         return new THREE.CanvasTexture(canvas);
     },
+
 
     /**
      * Calculates normalized mouse coordinates from a mouse event.

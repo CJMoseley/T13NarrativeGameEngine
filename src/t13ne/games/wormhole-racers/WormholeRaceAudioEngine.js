@@ -36,6 +36,7 @@ export class WormholeRaceAudioEngine {
         this._masterGain = null;
         this._musicGain = null;
         this._sfxGain = null;
+        this._limiter = null;
         this._tunnelBedFilter = null;
         this._tunnelRootOsc = null;
         this._tunnelFifthOsc = null;
@@ -44,6 +45,7 @@ export class WormholeRaceAudioEngine {
         this._engineOsc = null;
         this._discordLfo = null;
         this._discordLfoGain = null;
+        this._activeTones = new Set();
 
         this.lastStepIndex = -1;
         this.lastEvent = null;
@@ -81,8 +83,20 @@ export class WormholeRaceAudioEngine {
         this._musicGain = ctx.createGain();
         this._sfxGain = ctx.createGain();
 
-        this._musicGain.connect(this._masterGain);
-        this._sfxGain.connect(this._masterGain);
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+            this._limiter = ctx.createDynamicsCompressor();
+            this._limiter.threshold?.setValueAtTime(-8, now);
+            this._limiter.knee?.setValueAtTime(10, now);
+            this._limiter.ratio?.setValueAtTime(8, now);
+            this._limiter.attack?.setValueAtTime(0.003, now);
+            this._limiter.release?.setValueAtTime(0.12, now);
+            this._musicGain.connect(this._limiter);
+            this._sfxGain.connect(this._limiter);
+            this._limiter.connect(this._masterGain);
+        } else {
+            this._musicGain.connect(this._masterGain);
+            this._sfxGain.connect(this._masterGain);
+        }
         this._masterGain.connect(ctx.destination);
 
         // Wormhole Mode harmonic bed (root + fifth + modal color voice)
@@ -185,24 +199,34 @@ export class WormholeRaceAudioEngine {
         if (this.disposed || !this.initialized || !this.ctx || !this._sfxGain) return;
         if (this.ctx.state === 'suspended') return;
 
-        const now = (this.ctx.currentTime || 0) + delay;
+        const baseNow = this.ctx.currentTime || 0;
+        const startTime = Math.max(baseNow, baseNow + Math.max(0, Number(delay) || 0));
+        const dur = Math.max(0.03, Number(duration) || 0.14);
         const osc = this.ctx.createOscillator();
         const env = this.ctx.createGain();
         osc.type = type;
-        osc.frequency.setValueAtTime(Math.max(40, freq), now);
+        osc.frequency.setValueAtTime(Math.max(40, freq), startTime);
         if (endFreq && endFreq > 0) {
-            osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), startTime + dur);
         }
 
         const safeGain = Math.max(0.001, gain);
-        env.gain.setValueAtTime(0.0001, now);
-        env.gain.exponentialRampToValueAtTime(safeGain, now + 0.012);
-        env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        env.gain.setValueAtTime(0.0001, startTime);
+        env.gain.linearRampToValueAtTime(safeGain, startTime + 0.01);
+        env.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
+
+        const toneEntry = { osc, env };
+        this._activeTones.add(toneEntry);
+        osc.onended = () => {
+            this._activeTones.delete(toneEntry);
+            try { osc.disconnect(); } catch {}
+            try { env.disconnect(); } catch {}
+        };
 
         osc.connect(env);
         env.connect(this._sfxGain);
-        osc.start(now);
-        osc.stop(now + duration + 0.02);
+        osc.start(startTime);
+        osc.stop(startTime + dur + 0.025);
     }
 
     /**
@@ -244,10 +268,10 @@ export class WormholeRaceAudioEngine {
             this._engineOsc.frequency.setTargetAtTime(engineHz * (0.95 + speedRatio * 0.2), now, 0.05);
             this._engineFilter.frequency.setTargetAtTime(280 + speedRatio * 720, now, 0.08);
 
-            // Hear clear beat/detune wobble when discordant, silky lock when harmonious
-            const wobbleCents = inHarmony ? (1 - harmonyScore) * 18 : 65 + (1 - harmonyScore) * 90;
+            // Clean locked pitch when harmonious (zero LFO warble); crisp discordance cue only when out of Mode
+            const wobbleCents = inHarmony ? 0 : Math.min(85, 35 + (1 - harmonyScore) * 50);
             this._discordLfoGain.gain.setTargetAtTime(wobbleCents, now, 0.08);
-            this._discordLfo.frequency.setTargetAtTime(inHarmony ? 3.5 : 8.5, now, 0.08);
+            this._discordLfo.frequency.setTargetAtTime(inHarmony ? 0.5 : 7.5, now, 0.08);
 
             // Subtle rhythmic Mode pulse synced to wormhole 16th steps
             if (musicCue && Number.isInteger(musicCue.step) && musicCue.step !== this.lastStepIndex) {
@@ -340,11 +364,18 @@ export class WormholeRaceAudioEngine {
 
     dispose() {
         this.disposed = true;
+        for (const entry of Array.from(this._activeTones)) {
+            try { entry.osc?.stop?.(); entry.osc?.disconnect?.(); } catch {}
+            try { entry.env?.disconnect?.(); } catch {}
+        }
+        this._activeTones.clear();
         if (this.initialized) {
             for (const osc of [this._tunnelRootOsc, this._tunnelFifthOsc, this._tunnelModeOsc, this._engineOsc, this._discordLfo]) {
                 try { osc?.stop?.(); osc?.disconnect?.(); } catch {}
             }
-            try { this._masterGain?.disconnect?.(); } catch {}
+            for (const node of [this._tunnelBedFilter, this._engineFilter, this._discordLfoGain, this._musicGain, this._sfxGain, this._limiter, this._masterGain]) {
+                try { node?.disconnect?.(); } catch {}
+            }
         }
         this.initialized = false;
     }

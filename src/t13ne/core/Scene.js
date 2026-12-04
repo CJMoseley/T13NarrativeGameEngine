@@ -74,6 +74,8 @@ export class Scene {
         this.animationFrameId = null;
         this.isLoaded = false;
         this.isActive = false;
+        this.renderToScreen = true;
+        this._fadeIns = [];
 
         // Default camera
         const aspect = (typeof window !== 'undefined' && window.innerHeight > 0)
@@ -441,6 +443,7 @@ export class Scene {
     onLoad() {
         this.isActive = true;
         this.isLoaded = true;
+        this.lastTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
         
         if (this.twoDContainer) {
             this.twoDContainer.style.display = 'block';
@@ -463,12 +466,76 @@ export class Scene {
     }
 
     /**
+     * Smoothly fades in an Object3D or array of Object3Ds from opacity 0 to each material's
+     * target opacity using smoothstep easing so dynamic/late-loaded meshes never pop in harshly.
+     */
+    fadeInObject(target, durationMs = 650) {
+        if (!target || typeof target.traverse !== 'function') return target;
+        const entries = [];
+        const seenMats = new Set();
+        target.traverse((obj) => {
+            if (!obj || !obj.material) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+                if (!mat || seenMats.has(mat)) continue;
+                seenMats.add(mat);
+                if (mat.uniforms?.opacity && Number.isFinite(Number(mat.uniforms.opacity.value))) {
+                    const targetOp = Number(mat.uniforms.opacity.value);
+                    if (targetOp <= 0) continue;
+                    mat.uniforms.opacity.value = 0;
+                    entries.push({ mat, targetOpacity: targetOp, wasTransparent: Boolean(mat.transparent), isUniform: true });
+                } else if (typeof mat.opacity === 'number' && Number.isFinite(mat.opacity)) {
+                    const targetOp = mat.opacity;
+                    if (targetOp <= 0) continue;
+                    const wasTransparent = Boolean(mat.transparent);
+                    mat.transparent = true;
+                    mat.opacity = 0;
+                    entries.push({ mat, targetOpacity: targetOp, wasTransparent, isUniform: false });
+                }
+            }
+        });
+        if (entries.length > 0) {
+            this._fadeIns.push({
+                entries,
+                elapsed: 0,
+                duration: Math.max(50, Number(durationMs) || 650)
+            });
+        }
+        return target;
+    }
+
+    _updateFadeIns(deltaMs) {
+        if (!this._fadeIns.length) return;
+        const next = [];
+        for (const item of this._fadeIns) {
+            item.elapsed += deltaMs;
+            const rawT = Math.min(1, item.elapsed / item.duration);
+            const eased = rawT * rawT * (3 - 2 * rawT);
+            for (const e of item.entries) {
+                const op = e.targetOpacity * eased;
+                if (e.isUniform) {
+                    e.mat.uniforms.opacity.value = op;
+                } else {
+                    e.mat.opacity = op;
+                    if (rawT >= 1) {
+                        e.mat.transparent = e.wasTransparent;
+                    }
+                }
+            }
+            if (rawT < 1) next.push(item);
+        }
+        this._fadeIns = next;
+    }
+
+    /**
      * Called by the ViewManager before a new scene is loaded.
      * This is for stopping animations and detaching event listeners.
      */
     onUnload() {
         this.isPlaying = false;
         this.isActive = false;
+        this.renderToScreen = true;
+        this._fadeIns = [];
         if (this.animationFrameId) {
             cancelAnimationFrame(this.animationFrameId);
             this.animationFrameId = null;
@@ -551,8 +618,8 @@ export class Scene {
         if (!this.isActive) return;
 
         // It's better to use a clock for delta time calculation
-        const time = performance.now();
-        const delta = (time - (this.lastTime || time));
+        const time = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const delta = Math.min(50, Math.max(0, time - (this.lastTime || time)));
         this.lastTime = time;
 
         this.animationFrameId = requestAnimationFrame(this.animate.bind(this));
@@ -569,6 +636,7 @@ export class Scene {
         }
 
         this.update(time, delta);
+        this._updateFadeIns(delta);
 
         if (this.gameEngine && typeof this.gameEngine.update === 'function') {
             this.gameEngine.update(time, delta);
@@ -582,6 +650,7 @@ export class Scene {
      * when available so scaled canvas buffers and sub-region viewports work automatically.
      */
     renderFrame() {
+        if (this.renderToScreen === false) return;
         if (!this.activeCamera || !this.renderer) return;
         const vm = this.viewManager;
         if (vm?.viewportManager?.renderComposite) {

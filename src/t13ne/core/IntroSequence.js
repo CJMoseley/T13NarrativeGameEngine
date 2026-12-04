@@ -45,9 +45,9 @@ export class IntroSequence {
                 id: 'galaxy',
                 sceneName: 'GalaxyMapScene',
                 description: "Showing Galaxy. Generating History & System...",
-                minDuration: 2000,
+                minDuration: 3200,
                 tensionLevel: 2,
-                transition: { type: 'fade', duration: 1000 },
+                transition: { type: 'fade', duration: 900 },
                 action: async () => {
                     const referee = this.viewManager.engine.getModule('Referee');
                     // 2. Generate Epic Slice, then request History & System
@@ -88,7 +88,7 @@ export class IntroSequence {
                 description: "Showing System. Generating Planet & Species...",
                 minDuration: 2000,
                 tensionLevel: 3,
-                transition: { type: 'crossDissolve', duration: 2500 },
+                transition: { type: 'crossDissolve', duration: 1100 },
                 sceneData: {
                     introMode: true,
                     showOrrery: true,
@@ -124,7 +124,7 @@ export class IntroSequence {
                 description: "Showing Orbit (Lore). Seeding Ship...",
                 minDuration: 3000, // Time to read lore
                 tensionLevel: 4,
-                transition: { type: 'fade', duration: 1500 },
+                transition: { type: 'crossDissolve', duration: 1100 },
                 action: () => {
                     // 4. Show Orbit, Seed/Generate Ship
                     Logger.message("IntroSequence: Requesting Ship Generation...");
@@ -138,6 +138,7 @@ export class IntroSequence {
                 waitFor: 'ship:generated',
                 saveData: (data) => {
                     this.context.ship = data;
+                    this.viewManager.updateSceneData('WormholePortalScene', this.context);
                     if (this.viewManager.currentScene && typeof this.viewManager.currentScene.updateContext === 'function') {
                         this.viewManager.currentScene.updateContext(this.context);
                     }
@@ -148,9 +149,9 @@ export class IntroSequence {
                 id: 'showcase',
                 sceneName: 'ShipShowcaseScene',
                 description: "Showing Ship Showcase.",
-                minDuration: 8000,
+                minDuration: 4000,
                 tensionLevel: 5,
-                transition: { type: 'wipe', duration: 1200, direction: 'up' },
+                transition: { type: 'crossDissolve', duration: 1100 },
                 action: () => {
                     // 5. Show Ship Showcase
                     Logger.message("IntroSequence: Displaying Ship Showcase.");
@@ -160,12 +161,27 @@ export class IntroSequence {
                 autoComplete: false
             },
             {
+                id: 'portal',
+                sceneName: 'WormholePortalScene',
+                description: "Opening Wormhole Transit Aperture...",
+                minDuration: 4500,
+                tensionLevel: 5,
+                transition: { type: 'crossDissolve', duration: 1100 },
+                sceneData: { startOpen: false },
+                action: () => {
+                    Logger.message("IntroSequence: Opening Starting Wormhole Aperture.");
+                    this.viewManager.updateSceneData('WormholePortalScene', { ...this.context, startOpen: false });
+                    EventBus.emit('tension:update', { level: 5 });
+                },
+                autoComplete: false
+            },
+            {
                 id: 'menu',
                 description: "Main Menu",
                 stop: true,
                 // This is a final action, not a scene transition.
                 action: () => {
-                    this.viewManager.showMainMenu();
+                    this.viewManager.showMainMenu({ keepBackdropScene: true });
                 }
             }
         ];
@@ -203,19 +219,20 @@ export class IntroSequence {
         for (const step of this.steps) {
             if (!step.sceneName) continue; // Skip non-visual steps
 
-            // Merge context with specific step scene data (e.g. introConfig)
-            const sceneData = { ...this.context };
-            if (step.sceneData) {
-                // Pass as introConfig for scenes that expect it (like LocalSpaceScene)
-                sceneData.introConfig = step.sceneData;
-                // Also merge directly for scenes that check properties directly
-                Object.assign(sceneData, step.sceneData);
-            }
+            const buildSceneData = () => {
+                const merged = { ...this.context };
+                if (step.sceneData) {
+                    merged.introConfig = step.sceneData;
+                    Object.assign(merged, step.sceneData);
+                }
+                return merged;
+            };
 
-            this.viewManager.cueScene(step.sceneName, sceneData, {
+            this.viewManager.cueScene(step.sceneName, buildSceneData(), {
                 minDuration: step.minDuration,
                 autoComplete: step.autoComplete,
                 transition: step.transition,
+                getSceneData: buildSceneData,
                 onActive: async (scene) => {
                     // Hide loading UI when the first visual scene starts
                     if (step.id === 'galaxy') {
@@ -243,13 +260,17 @@ export class IntroSequence {
                     if (waiters.length > 0) {
                         await Promise.all(waiters);
 
-                        // After waiting for data, if this is the galaxy step, focus the camera.
+                        // After waiting for data, if this is the galaxy step, focus the camera & capture heading handoff.
                         if (step.id === 'galaxy' && scene && typeof scene.focusOnSystem === 'function') {
                             const startSystem = this.viewManager.gameEngine.playerStartSystem;
                             if (startSystem) {
                                 Logger.message("IntroSequence: Focusing camera on start system.");
-                                // Await this to ensure the camera animation completes before transitioning
-                                await scene.focusOnSystem(startSystem);
+                                const handoff = await scene.focusOnSystem(startSystem);
+                                this.context.star = startSystem;
+                                if (handoff) {
+                                    this.context.cameraHandoff = handoff;
+                                }
+                                this.viewManager.updateSceneData('LocalSpaceScene', this.context);
                             }
                         }
                     }

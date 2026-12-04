@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 import { ViewportRegionManager } from '../src/t13ne/rendering/ViewportRegionManager.js';
 import { RenderStyleManager, RENDER_SHADER_MODE_IDS } from '../src/t13ne/rendering/RenderStyleManager.js';
-import { createWormholeShaderMaterial } from '../src/t13ne/rendering/WormholeShader.js';
+import { WormholeShader, createWormholeShaderMaterial } from '../src/t13ne/rendering/WormholeShader.js';
 import { GameSettingsStore } from '../src/t13ne/core/GameSettingsStore.js';
 import { UnifiedCameraController } from '../src/t13ne/core/UnifiedCameraController.js';
 import { ControlsManager, DEFAULT_CONTROL_ACTIONS } from '../src/t13ne/core/Controls.js';
@@ -16,6 +16,10 @@ import { ShipInteriorController } from '../src/t13ne/games/wormhole-racers/ShipI
 import { MultiplayerCrewRaceSync, SYNC_PACKET_TYPES } from '../src/t13ne/games/wormhole-racers/MultiplayerCrewRaceSync.js';
 import { WormholeRaceScene } from '../src/t13ne/scenes/WormholeRaceScene.js';
 import { WormholeRaceAudioEngine } from '../src/t13ne/games/wormhole-racers/WormholeRaceAudioEngine.js';
+import { IntroSoundtrackEngine } from '../src/t13ne/games/wormhole-racers/IntroSoundtrackEngine.js';
+import { WormholeOpeningRig } from '../src/t13ne/scenes/scenecomponents/WormholeOpeningRig.js';
+import { buildSafeSystemIntroPath, getBodySafeClearanceRadius } from '../src/t13ne/scenes/scenecomponents/SystemIntroPathPlanner.js';
+import { EventBus } from '../src/t13ne/core/EventBus.js';
 import { WormholeEnvironment } from '../src/t13ne/procgen/galaxy/WormholeEnvironment.js';
 import { WormholeFlightController } from '../src/t13ne/games/wormhole-racers/WormholeFlightController.js';
 import { createBasicWormholeRacer } from '../src/t13ne/procgen/ships/T13ShipBlueprint.js';
@@ -592,5 +596,337 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         const rematchRes = app.rematchActiveRace();
         assert.ok(rematchRes.title.includes('Quick Play'));
         assert.equal(app.returnToDock(), true);
+    });
+
+    it('12.9 IntroSoundtrackEngine runs cleanly in headless Node and RenderStyleManager updates custom ShaderMaterials', () => {
+        const introAudio = new IntroSoundtrackEngine();
+        assert.equal(introAudio.start(), true);
+        assert.equal(introAudio.tensionLevel, 1);
+        EventBus.emit('tension:update', { level: 3 });
+        assert.equal(introAudio.tensionLevel, 3);
+        introAudio.applyAudioSettings({ masterVolume: 0.5, musicVolume: 0.4 });
+        assert.equal(introAudio.masterVolume, 0.5);
+        assert.equal(introAudio.musicVolume, 0.4);
+        introAudio.fadeOut(0.5);
+        assert.equal(introAudio.started, false);
+        introAudio.dispose();
+        assert.equal(introAudio.disposed, true);
+
+        // RenderStyleManager updates custom ShaderMaterials with u_shaderMode (without requiring u_consonance)
+        const rsm = new RenderStyleManager({ mode: 'synthwave_glow' });
+        const customScene = new THREE.Scene();
+        const galMat = new THREE.ShaderMaterial({ uniforms: { u_shaderMode: { value: 0 } } });
+        customScene.add(new THREE.Points(new THREE.BufferGeometry(), galMat));
+        const updated = rsm.applyToScene(customScene);
+        assert.equal(updated, 1);
+        assert.equal(galMat.uniforms.u_shaderMode.value, 1);
+    });
+
+    it('12.10 WormholeOpeningRig animates spiral-orbit beams + throat dive, WormholeShader flows toward viewer without ring gaps', () => {
+        const rig = new WormholeOpeningRig({ includeShips: true, shaderModeIndex: 0, radius: 18, shipCount: 4 });
+        assert.equal(rig.ships.length, 4);
+        assert.equal(rig.beams.length, 4);
+        assert.equal(rig.rings.length, 3);
+        assert.equal(rig.openProgress, 0);
+
+        rig.setOpenProgress(0.5);
+        assert.equal(rig.openProgress, 0.5);
+        assert.equal(rig.beams.every(b => b.visible), true);
+        assert.equal(rig.ships.every(s => s.mesh.position.z > 0), true, 'ships spiral outside mouth while opening wormhole');
+        rig.update(0.02, 0.016);
+
+        rig.setOpenProgress(1.0);
+        assert.equal(rig.openProgress, 1.0);
+        assert.equal(rig.beams.every(b => !b.visible), true);
+        assert.equal(
+            rig.ships.every(s => s.mesh.position.z < -rig.radius * 2.5),
+            true,
+            'all formation ships enter deep into the wormhole throat rather than parking at the mouth'
+        );
+        rig.dispose();
+
+        assert.equal(WormholeShader.fragmentShader.includes('ringPhase'), false, 'no segmented ring gaps in wormhole wall');
+        assert.equal(WormholeShader.fragmentShader.includes('+ u_time'), true, 'plasma wall flows toward viewer (+u_time)');
+
+        const race = new WormholeRaceScene({ raceMode: 'wormhole', countdownSeconds: 2.0, opponentCount: 1 });
+        assert.ok(race.openingPortalRig, 'wormhole race mounts openingPortalRig at mouth');
+        const initialOpen = race.openingPortalRig.openProgress;
+        race.step(1.0, {});
+        assert.ok(race.openingPortalRig.openProgress > initialOpen, 'countdown advances openingPortalRig aperture');
+        race.onUnload();
+    });
+
+    it('12.11 SystemIntroPathPlanner routes around suns, binary stars, and intermediate planets without intersections', () => {
+        const assertSplineClear = (plan, bodies, label) => {
+            assert.ok(plan && plan.spline, `${label}: spline returned`);
+            for (let s = 0; s <= 240; s++) {
+                const pt = plan.spline.getPointAt(s / 240);
+                for (const body of bodies) {
+                    const safeR = getBodySafeClearanceRadius(body) * 0.99;
+                    const dist = pt.distanceTo(body.realPosition);
+                    assert.ok(dist >= safeR, `${label}: sample ${s}/240 came within ${dist.toFixed(1)} of ${body.type} ${body.name} (min ${safeR.toFixed(1)})`);
+                }
+            }
+        };
+
+        // Case 1: Injection vector points straight through central sun toward opposite-side homeworld
+        const sun = { name: 'Sol', type: 'star', baseRadius: 3000, realPosition: new THREE.Vector3(0, 0, 0) };
+        const home1 = { name: 'Gaia', type: 'planet', baseRadius: 900, orbitRadius: 18000, realPosition: new THREE.Vector3(18000, 0, 0) };
+        const outer1 = { name: 'Titanos', type: 'planet', baseRadius: 1200, orbitRadius: 32000, realPosition: new THREE.Vector3(-24000, 0, 8000) };
+        const objects1 = [sun, home1, outer1];
+        const plan1 = buildSafeSystemIntroPath({
+            objects: objects1,
+            homeWorldObj: home1,
+            handoffDirGalactic: { x: 1, y: 0, z: 0 },
+            startDist: 120000
+        });
+        assertSplineClear(plan1, objects1, 'direct-through-sun');
+
+        // Case 2: Binary stars + intermediate blocking planet + moon on the chord
+        const starA = { name: 'Alpha', type: 'star', baseRadius: 2400, realPosition: new THREE.Vector3(-4500, 0, 0) };
+        const starB = { name: 'Beta', type: 'star', baseRadius: 2400, realPosition: new THREE.Vector3(4500, 0, 0) };
+        const flyby2 = { name: 'OuterIce', type: 'planet', baseRadius: 1100, orbitRadius: 36000, realPosition: new THREE.Vector3(-32000, 0, 2000) };
+        const blocker2 = { name: 'BlockerRock', type: 'planet', baseRadius: 1500, orbitRadius: 10000, realPosition: new THREE.Vector3(-5000, 0, 1000) };
+        const home2 = { name: 'Cradle', type: 'planet', baseRadius: 850, orbitRadius: 22000, realPosition: new THREE.Vector3(22000, 0, -2000) };
+        const moon2 = { name: 'Luna', type: 'moon', baseRadius: 240, realPosition: new THREE.Vector3(23800, 120, -2000), parent: home2 };
+        const objects2 = [starA, starB, flyby2, blocker2, home2, moon2];
+        const plan2 = buildSafeSystemIntroPath({
+            objects: objects2,
+            homeWorldObj: home2,
+            flybyObj: flyby2,
+            handoffDirGalactic: { x: 1, y: 0, z: 0 },
+            startDist: 120000
+        });
+        assertSplineClear(plan2, objects2, 'binary-star-blocker');
+
+        // Case 3: Outermost homeworld selecting inner planet flyby without cutting the star
+        const sun3 = { name: 'Helios', type: 'star', baseRadius: 2600, realPosition: new THREE.Vector3(0, 0, 0) };
+        const inner3 = { name: 'Ember', type: 'planet', baseRadius: 700, orbitRadius: 11000, realPosition: new THREE.Vector3(-9000, 0, 5000) };
+        const outerHome3 = { name: 'Rimworld', type: 'planet', baseRadius: 1050, orbitRadius: 42000, realPosition: new THREE.Vector3(38000, 0, -14000) };
+        const objects3 = [sun3, inner3, outerHome3];
+        const plan3 = buildSafeSystemIntroPath({
+            objects: objects3,
+            homeWorldObj: outerHome3,
+            flybyObj: inner3,
+            handoffDirGalactic: { x: 0.85, y: 0.4, z: 0.1 },
+            startDist: 120000
+        });
+        assertSplineClear(plan3, objects3, 'outer-homeworld-inner-flyby');
+    });
+
+    it('12.12 PlanetaryOrbitScene normalizes malformed lore cleanly and aligns camera/sun with LocalSpaceScene orbitHandoff', () => {
+        const orbitSrc = fs.readFileSync(path.join(engineRoot, 'src', 't13ne', 'scenes', 'PlanetaryOrbitScene.js'), 'utf8');
+        const startMark = '/* @t13ne-pure-panel-helpers-start */';
+        const endMark = '/* @t13ne-pure-panel-helpers-end */';
+        const sIdx = orbitSrc.indexOf(startMark);
+        const eIdx = orbitSrc.indexOf(endMark);
+        assert.ok(sIdx !== -1 && eIdx > sIdx, 'PlanetaryOrbitScene exports pure panel helpers');
+
+        const rawHelpers = orbitSrc
+            .slice(sIdx + startMark.length, eIdx)
+            .replace(/\bexport function\b/g, 'function');
+        const factory = new Function(
+            'THREE',
+            `${rawHelpers}\nreturn { sanitizeLoreText, cleanLoreString, normalizePlanetPanelData, computeOrbitHandoffState };`
+        );
+        const { normalizePlanetPanelData, computeOrbitHandoffState } = factory(THREE);
+
+        const dirtyPlanet = {
+            name: 'Vespera Prime',
+            type: 'Oceanic',
+            radius: 1.35,
+            gravity: 'null',
+            temperature: NaN,
+            atmosphere: null,
+            biosphere: 'undefined',
+            population: 4800000,
+            society: { name: 'Pelagic Concordat' },
+            description: 'A tidal world (Boon +2) shaped by null relics.',
+            resources: [
+                'Titanium',
+                { name: 'Aether', grade: null },
+                { name: 'null', grade: 'undefined' }
+            ]
+        };
+        const dirtySystem = {
+            name: 'Vesper',
+            species: 'Unknown Species',
+            society: 'Unknown Society',
+            tech: 'Unknown (Chi: 7)',
+            techChi: 7,
+            speciesCore: {
+                commonName: 'Thalassari',
+                classification: 'ARCHETYPE_BIOLOGICAL_CARBON'
+            }
+        };
+
+        const clean = normalizePlanetPanelData(dirtyPlanet, dirtySystem, dirtySystem.speciesCore);
+        const combined = JSON.stringify(clean);
+        for (const forbidden of ['Unknown', 'null', 'undefined', 'NaN', '[object Object]', 'Boon', 'Success Level', 'Chi:', 'ARCHETYPE_']) {
+            assert.equal(combined.includes(forbidden), false, `normalized panel data must omit "${forbidden}"`);
+        }
+        assert.equal(clean.species, 'Thalassari');
+        assert.ok(clean.society.includes('Pelagic Concordat'));
+        assert.equal(clean.techInfo, 'Orbital Foundations Era');
+        assert.ok(clean.speciesLoreHtml.includes('Biological Carbon'));
+        assert.ok(clean.resourcesHtml.includes('Titanium') && clean.resourcesHtml.includes('Aether'));
+
+        const camDir = new THREE.Vector3(0.8, 0.2, -0.6).normalize();
+        const sunDir = new THREE.Vector3(-0.5, 0.1, 0.85).normalize();
+        const handoff = computeOrbitHandoffState({
+            cameraDirFromPlanet: { x: camDir.x, y: camDir.y, z: camDir.z },
+            sunDirFromPlanet: { x: sunDir.x, y: sunDir.y, z: sunDir.z },
+            cameraFov: 35
+        }, 100, 35);
+
+        assert.ok(handoff.cameraPosition.clone().normalize().distanceTo(camDir) < 1e-4, 'orbit camera direction matches LocalSpaceScene exit vector');
+        assert.ok(handoff.sunPosition.clone().normalize().distanceTo(sunDir) < 1e-4, 'orbit sun direction matches LocalSpaceScene star vector');
+    });
+
+    it('12.13 IntroSoundtrackEngine (144 BPM) and WormholeRaceAudioEngine disconnect all transient nodes, mount limiters, and prevent frame-hitch bursts', () => {
+        const createMockAudioContext = () => {
+            const allNodes = [];
+            const sources = [];
+            const compressors = [];
+            const makeParam = (initial = 0) => ({
+                value: initial,
+                calls: [],
+                setValueAtTime(v, t) { this.value = v; this.calls.push({ op: 'setValueAtTime', v, t }); },
+                linearRampToValueAtTime(v, t) { this.value = v; this.calls.push({ op: 'linearRamp', v, t }); },
+                exponentialRampToValueAtTime(v, t) {
+                    assert.ok(v > 0, `exponentialRamp target must be > 0 (got ${v})`);
+                    this.value = v;
+                    this.calls.push({ op: 'expRamp', v, t });
+                },
+                setTargetAtTime(v, t, tc) { this.value = v; this.calls.push({ op: 'setTarget', v, t, tc }); }
+            });
+            const makeNode = (kind) => {
+                const node = {
+                    kind,
+                    connectedTo: [],
+                    disconnected: false,
+                    startedAt: null,
+                    stoppedAt: null,
+                    onended: null,
+                    connect(dest) { this.connectedTo.push(dest); return dest; },
+                    disconnect() { this.disconnected = true; }
+                };
+                allNodes.push(node);
+                return node;
+            };
+            const ctx = {
+                state: 'running',
+                currentTime: 1.0,
+                sampleRate: 44100,
+                destination: { kind: 'destination' },
+                createGain() {
+                    const g = makeNode('gain');
+                    g.gain = makeParam(1);
+                    return g;
+                },
+                createBiquadFilter() {
+                    const f = makeNode('filter');
+                    f.type = 'lowpass';
+                    f.frequency = makeParam(350);
+                    f.Q = makeParam(1);
+                    return f;
+                },
+                createDynamicsCompressor() {
+                    const c = makeNode('compressor');
+                    c.threshold = makeParam(-24);
+                    c.knee = makeParam(30);
+                    c.ratio = makeParam(12);
+                    c.attack = makeParam(0.003);
+                    c.release = makeParam(0.25);
+                    compressors.push(c);
+                    return c;
+                },
+                createOscillator() {
+                    const o = makeNode('osc');
+                    o.type = 'sine';
+                    o.frequency = makeParam(440);
+                    o.detune = makeParam(0);
+                    o.start = (t = 0) => { o.startedAt = t; };
+                    o.stop = (t = 0) => { o.stoppedAt = t; };
+                    sources.push(o);
+                    return o;
+                },
+                createBuffer(channels, length, sampleRate) {
+                    const ch = new Float32Array(length);
+                    return { channels, length, sampleRate, getChannelData: () => ch };
+                },
+                createBufferSource() {
+                    const b = makeNode('bufferSource');
+                    b.buffer = null;
+                    b.start = (t = 0) => { b.startedAt = t; };
+                    b.stop = (t = 0) => { b.stoppedAt = t; };
+                    sources.push(b);
+                    return b;
+                }
+            };
+            return { ctx, allNodes, sources, compressors };
+        };
+
+        // 1. IntroSoundtrackEngine: energetic racing BPM, limiter, zero vibrato LFOs, zero node leaks, hitch-safe scheduling
+        const mockIntro = createMockAudioContext();
+        const intro = new IntroSoundtrackEngine({ audioContext: mockIntro.ctx });
+        intro.start();
+        assert.ok(intro.bpm >= 140, `Intro racing theme BPM should be >= 140 (got ${intro.bpm})`);
+        assert.equal(mockIntro.compressors.length, 1, 'IntroSoundtrackEngine mounts a master DynamicsCompressor limiter');
+
+        // Step across 64 16th-note steps (4 bars) spanning tension levels 1..5
+        const persistentCount = 4; // _masterGain, _limiter, _musicGain, _padBusFilter
+        for (let step = 0; step < 64; step++) {
+            intro.setTensionLevel(1 + (step % 5));
+            intro._scheduleStep(step, 1.05 + step * 0.1);
+        }
+        assert.ok(intro.activeVoiceCount > 0);
+        // Zero vibrato detune modulation targets on any oscillator
+        const vibratoModulated = mockIntro.sources.some(s => (s.detune?.calls?.length || 0) > 0);
+        assert.equal(vibratoModulated, false, 'lead/pad oscillators must not be modulated by vibrato detune warble');
+
+        // Trigger all ended callbacks and confirm zero leaked temporary nodes
+        for (const src of mockIntro.sources) {
+            if (typeof src.onended === 'function') src.onended();
+        }
+        assert.equal(intro.activeVoiceCount, 0, 'all scheduled voices clean up once ended');
+        const tempNodes = mockIntro.allNodes.slice(persistentCount);
+        assert.ok(tempNodes.length > 50);
+        assert.equal(tempNodes.every(n => n.disconnected === true), true, 'zero leaked gain/filter/osc/noise nodes remain connected');
+
+        // Simulate a 0.45s frame hitch and verify scheduler NEVER schedules timestamps in the past
+        const sourcesBeforeHitch = mockIntro.sources.length;
+        mockIntro.ctx.currentTime += 0.45;
+        intro._scheduleAhead();
+        const postHitchSources = mockIntro.sources.slice(sourcesBeforeHitch);
+        assert.ok(postHitchSources.length > 0);
+        assert.equal(
+            postHitchSources.every(s => s.startedAt >= mockIntro.ctx.currentTime),
+            true,
+            'frame hitch must snap forward without scheduling past timestamps'
+        );
+        intro.dispose();
+
+        // 2. WormholeRaceAudioEngine: master limiter, zero transient tone node leaks, zero warble when inHarmony === true
+        const mockRace = createMockAudioContext();
+        const raceAudio = new WormholeRaceAudioEngine({ audioContext: mockRace.ctx });
+        raceAudio.unlock();
+        assert.equal(mockRace.compressors.length, 1, 'WormholeRaceAudioEngine mounts a master DynamicsCompressor limiter');
+
+        raceAudio.update({
+            musicCue: { tuningHz: 440, mode: 'Ionian', step: 0, activeHits: {} },
+            telemetry: { engineTuning: [1, 1], harmonyScore: 0.9, inHarmony: true, forwardSpeed: 280 }
+        });
+        assert.equal(raceAudio._discordLfoGain.gain.value, 0, 'zero LFO detune warble when flying in harmony');
+
+        const nodesBeforeTone = mockRace.allNodes.length;
+        raceAudio.playRetuneStep([3, 2], true);
+        const createdForTone = mockRace.allNodes.slice(nodesBeforeTone);
+        assert.equal(createdForTone.length, 2); // osc + env
+        const toneOsc = createdForTone.find(n => n.kind === 'osc');
+        assert.ok(typeof toneOsc?.onended === 'function');
+        toneOsc.onended();
+        assert.equal(createdForTone.every(n => n.disconnected === true), true, 'both osc and env disconnect after transient SFX completes');
+        raceAudio.dispose();
     });
 });

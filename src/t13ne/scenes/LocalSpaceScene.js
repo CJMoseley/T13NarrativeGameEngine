@@ -12,6 +12,7 @@ import { Asteroid } from '/src/t13ne/scenes/scenecomponents/Asteroid.js';
 import { SceneTools } from '/src/t13ne/core/SceneTools.js';
 import CodexLoader from '/src/t13ne/modules/codex/CodexLoader.js';
 import { systemHudText } from './SystemHud.js';
+import { buildSafeSystemIntroPath, selectApproachFlybyBody } from './scenecomponents/SystemIntroPathPlanner.js';
 
 export class LocalSpaceScene extends Scene {
     constructor(viewManager, sceneData) {
@@ -19,6 +20,7 @@ export class LocalSpaceScene extends Scene {
         this.systemData = sceneData.systemDetails || {};
         this.planets = sceneData.planets || [];
         this.starData = sceneData.star || {};
+        this.cameraHandoff = sceneData.cameraHandoff || null;
         this.planetGenerator = new PlanetGenerator(null);
 
         this.objects = [];
@@ -92,6 +94,7 @@ export class LocalSpaceScene extends Scene {
         if (data.systemDetails) this.systemData = data.systemDetails;
         if (data.planets) this.planets = data.planets;
         if (data.star) this.starData = data.star;
+        if (data.cameraHandoff) this.cameraHandoff = data.cameraHandoff;
         if (data.introConfig) {
             this.introConfig = data.introConfig;
             this.introActive = true;
@@ -197,6 +200,10 @@ export class LocalSpaceScene extends Scene {
              this.orreryScene.setIntroPath(this.introPath, this.scales.orbit);
         }
 
+        if (this.isActive) {
+            this.fadeInObject?.(this.scene, 650);
+        }
+
         Logger.end(funcName);
     }
 
@@ -224,154 +231,70 @@ export class LocalSpaceScene extends Scene {
     generateIntroPath() {
         if (!this.homeWorldObj) return;
 
-        const waypoints = [];
         const allPlanets = this.objects.filter(o => o.type === 'planet').sort((a, b) => a.orbitRadius - b.orbitRadius);
-        const outermostPlanet = allPlanets.length > 0 ? allPlanets[allPlanets.length - 1] : null;
-        const isHomeworldOutermost = this.homeWorldObj === outermostPlanet || (this.homeWorldObj.type === 'moon' && this.homeWorldObj.parent === outermostPlanet);
-
         const systemRadius = allPlanets.length > 0 ? allPlanets[allPlanets.length - 1].orbitRadius : 20000;
-        const startDist = Math.max(systemRadius * 2.5, 120000); // Start MUCH further out
-
+        const startDist = Math.max(systemRadius * 2.5, 120000);
         const prng = ProcGen.createPRNG(ProcGen.deriveSeed(this.systemData.name || 'default', 'intro-path'));
 
-        // 1. Start Point: Outer Edge
-        let flybyWaypointRef = null;
-        let angle;
-        if (isHomeworldOutermost && this.flybyObj && this.flybyObj.realPosition) {
-            // "opposite side of the system" for inner planet flyby
-            const flybyDir = this.flybyObj.realPosition.clone().normalize();
-            angle = Math.atan2(flybyDir.z, flybyDir.x) + Math.PI;
-        } else {
-            angle = prng.nextDouble() * Math.PI * 2;
-        }
-
-        this.introStartPos.set(
-            Math.cos(angle) * startDist,
-            startDist * 0.4, // Higher elev
-            Math.sin(angle) * startDist
-        );
-        waypoints.push(this.introStartPos.clone());
-
-        // 2. Flyby Waypoint
-        if (this.flybyObj && this.flybyObj.realPosition) {
-            const flybyPos = this.flybyObj.realPosition.clone();
-            const flybyRadius = (this.flybyObj.baseRadius || 100) * (this.flybyObj.type === 'star' ? 40.0 : 2.0);
-
-            // Calculate a safe flyby offset: Outward (away from star) and Up
-            // This prevents the "side" calculation from accidentally pointing into the path or the star
-            const fromStar = flybyPos.clone().normalize();
-            if (fromStar.lengthSq() === 0) fromStar.set(1, 0, 0); // Handle star itself (0,0,0)
-            const safeDir = new THREE.Vector3().addVectors(fromStar, new THREE.Vector3(0, 1, 0)).normalize();
-            
-            const flybyWaypoint = flybyPos.clone().add(safeDir.multiplyScalar(flybyRadius));
-            waypoints.push(flybyWaypoint);
-            flybyWaypointRef = flybyWaypoint;
-        }
-
-        // 3. Final approach point to homeworld
-        const homePos = this.homeWorldObj.realPosition.clone();
-        const homeRadius = this.homeWorldObj.baseRadius || 1000;
-
-        const prevPoint = waypoints[waypoints.length - 1];
-        let approachDir = new THREE.Vector3().subVectors(homePos, prevPoint).normalize();
-
-        // If it's a moon, adjust approach to try and keep the parent in view
-        if (this.homeWorldObj.type === 'moon' && this.homeWorldObj.parent) {
-            const parentPos = this.homeWorldObj.parent.realPosition;
-            const parentToMoon = new THREE.Vector3().subVectors(homePos, parentPos).normalize();
-
-            // Cross product to find a "side" approach that sees both
-            const sideDir = new THREE.Vector3().crossVectors(parentToMoon, new THREE.Vector3(0, 1, 0)).normalize();
-            if (sideDir.lengthSq() > 0.1) {
-                // Bias the approach to be slightly from the side of the parent-moon axis
-                approachDir.lerp(sideDir, 0.4).normalize();
-            }
-        }
-
-        const finalWaypoint = homePos.clone().sub(approachDir.multiplyScalar(homeRadius * 5.0));
-        finalWaypoint.y += homeRadius * 1.5;
-
-        waypoints.push(finalWaypoint);
-
-        // --- SAFETY CHECK: Avoid Star Collision ---
-        // Ensure the camera never flies through the star (at 0,0,0)
-        let maxStarRadius = (this.scales.starSize || 500);
-        this.objects.forEach(o => {
-            if (o.type === 'star' && o.baseRadius > maxStarRadius) {
-                maxStarRadius = o.baseRadius;
-            }
+        const plan = buildSafeSystemIntroPath({
+            objects: this.objects,
+            homeWorldObj: this.homeWorldObj,
+            flybyObj: this.flybyObj,
+            handoffDirGalactic: this.cameraHandoff?.approachDirGalactic || null,
+            startDist,
+            prng
         });
-        // Fix: Reduced buffer to prevent enveloping inner planets (e.g. at 2000 units)
-        const starSafeRadius = maxStarRadius * 1.2; 
-        const origin = new THREE.Vector3(0, 0, 0);
 
-        let safetyIterations = 0;
-        const MAX_SAFETY_ITERATIONS = 50;
-
-        for (let i = 0; i < waypoints.length - 1; i++) {
-            if (safetyIterations++ > MAX_SAFETY_ITERATIONS) {
-                Logger.warn("LocalSpaceScene: Safety path generation hit iteration limit. Stopping checks.");
-                break;
-            }
-
-            const p1 = waypoints[i];
-            const p2 = waypoints[i + 1];
-
-            const line = new THREE.Line3(p1, p2);
-            const closest = new THREE.Vector3();
-            line.closestPointToPoint(origin, true, closest);
-
-            if (closest.distanceTo(origin) < starSafeRadius) {
-                // Path cuts too close to the star. Insert a diversion point.
-                const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
-
-                // Lift the path "up" (Y+) to fly over the star
-                const divertHeight = starSafeRadius * 1.5;
-                if (mid.y < divertHeight) mid.y = divertHeight;
-
-                // Also push out horizontally if it's still too close (e.g. vertical dive)
-                if (mid.distanceTo(origin) < starSafeRadius) {
-                    const pushDir = mid.clone().setY(0).normalize();
-                    if (pushDir.lengthSq() === 0) pushDir.set(1, 0, 0);
-                    mid.add(pushDir.multiplyScalar(starSafeRadius));
-                }
-
-                waypoints.splice(i + 1, 0, mid);
-                // in the next iteration to ensure it is also safe.
-                Logger.message("LocalSpaceScene: Inserted safety waypoint to avoid star collision.");
-            }
-        }
-
-        if (waypoints.length > 1) {
-            this.introPathSpline = new THREE.CatmullRomCurve3(waypoints);
-            this.introPath = this.introPathSpline.getPoints(200);
-            this.introPathLength = null; // Reset length cache
-            this.orreryScene.setIntroPath(this.introPath, this.scales.orbit);
-
-            // Calculate actual progress point of the flyby
-            if (flybyWaypointRef) {
-                let currentLen = 0;
-                let totalLen = 0;
-                let found = false;
-                for (let i = 0; i < waypoints.length - 1; i++) {
-                    const dist = waypoints[i].distanceTo(waypoints[i+1]);
-                    if (!found) {
-                        currentLen += dist;
-                        if (waypoints[i+1] === flybyWaypointRef) found = true;
-                    }
-                    totalLen += dist;
-                }
-                this.flybyProgress = totalLen > 0 ? currentLen / totalLen : 0.5;
-            }
+        if (plan && plan.spline) {
+            this.introStartPos.copy(plan.introStartPos);
+            this.flybyObj = plan.flybyObj;
+            this.introPathSpline = plan.spline;
+            this.introPath = plan.points;
+            this.introPathLength = null;
+            this.flybyProgress = plan.flybyProgress;
+            this.orreryScene?.setIntroPath(this.introPath, this.scales.orbit);
         } else {
             Logger.warn("LocalSpaceScene: Failed to generate valid intro path.");
             this.introActive = false;
         }
 
-        // Set initial camera position if intro is active
         if (this.introActive) {
             this.virtualCameraPosition.copy(this.introStartPos);
         }
+        this._pushOrbitHandoffToPlanetaryScene(false);
+    }
+
+    _pushOrbitHandoffToPlanetaryScene(useLiveCameraPos = false) {
+        if (!this.homeWorldObj || !this.homeWorldObj.realPosition || !this.viewManager?.updateSceneData) return;
+        const homePos = this.homeWorldObj.realPosition;
+        const primaryStar = this.objects.find(o => o.type === 'star' && o.realPosition);
+        const starPos = primaryStar ? primaryStar.realPosition : new THREE.Vector3(0, 0, 0);
+
+        let camPos = this.virtualCameraPosition;
+        if (!useLiveCameraPos && this.introPathSpline) {
+            camPos = this.introPathSpline.getPointAt(1.0);
+        }
+
+        const camDir = new THREE.Vector3().subVectors(camPos, homePos);
+        if (camDir.lengthSq() < 1e-6) camDir.set(0, 0.25, 1.0);
+        camDir.normalize();
+
+        const sunDir = new THREE.Vector3().subVectors(starPos, homePos);
+        if (sunDir.lengthSq() < 1e-6) sunDir.set(0.6, 0.35, 0.7);
+        sunDir.normalize();
+
+        this.viewManager.updateSceneData('PlanetaryOrbitScene', {
+            star: this.starData,
+            systemDetails: this.systemData,
+            planet: this.homeWorldObj.data,
+            species: this.systemData?.speciesCore || null,
+            orbitHandoff: {
+                cameraDirFromPlanet: { x: camDir.x, y: camDir.y, z: camDir.z },
+                sunDirFromPlanet: { x: sunDir.x, y: sunDir.y, z: sunDir.z },
+                starColor: primaryStar?.data?.color || this.starData?.color || this.systemData?.starColor || 0xffffee,
+                cameraFov: this.activeCamera?.fov || 35
+            }
+        });
     }
 
     setupInteraction() {
@@ -389,8 +312,10 @@ export class LocalSpaceScene extends Scene {
         if (this.viewManager) this.viewManager.setHUD(null);
 
         if (this.renderer) {
-            this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-            this.renderer.setScissor(0, 0, window.innerWidth, window.innerHeight);
+            const rSize = new THREE.Vector2(window.innerWidth, window.innerHeight);
+            if (typeof this.renderer.getSize === 'function') this.renderer.getSize(rSize);
+            this.renderer.setViewport(0, 0, rSize.x, rSize.y);
+            this.renderer.setScissor(0, 0, rSize.x, rSize.y);
             this.renderer.setScissorTest(false);
         }
     }
@@ -446,6 +371,8 @@ export class LocalSpaceScene extends Scene {
             }
 
             const starMesh = new Star(starData, radius);
+            // Stars only become 3D spheres up close; distant view renders glowing corona sprite
+            starMesh.visible = false;
 
             const starObj = {
                 mesh: starMesh,
@@ -515,31 +442,27 @@ export class LocalSpaceScene extends Scene {
 
             if (planetData.moons) {
                 planetData.moons.forEach(moonData => {
-                    const moonLOD = new THREE.LOD();
-                    this.scene.add(moonLOD);
+                    const moonRadius = Math.min(
+                        planetRadius * 0.26,
+                        Math.max(2, (moonData.radius || 0.16) * (this.scales.planetSize || 1) * 0.55)
+                    );
+                    const moonColor = moonData.color ?? 0x9aa4b2;
 
-                    const moonRadius = (moonData.radius || 0.2) * (this.scales.planetSize || 1);
-                    const moonMeshScale = moonRadius / 2;
-
-                    let detailedMoonMesh;
+                    let moonMesh;
                     try {
-                        detailedMoonMesh = this.planetGenerator.generateAsteroidMesh(prng.nextDouble(), 2, moonData.color);
-                        detailedMoonMesh.scale.setScalar(moonMeshScale);
+                        moonMesh = this.planetGenerator.generateAsteroidMesh(prng.nextDouble(), 2, moonColor);
+                        moonMesh.scale.setScalar(moonRadius / 2);
                     } catch (e) {
-                        detailedMoonMesh = new THREE.Mesh(new THREE.SphereGeometry(moonRadius, 8, 8), new THREE.MeshStandardMaterial({ color: 0x888888 }));
+                        moonMesh = new THREE.Mesh(
+                            new THREE.SphereGeometry(moonRadius, 12, 12),
+                            new THREE.MeshStandardMaterial({ color: moonColor })
+                        );
                     }
-                    moonLOD.addLevel(detailedMoonMesh, 0);
-
-                    let simpleMoonMesh;
-                    try {
-                        simpleMoonMesh = new THREE.Mesh(new THREE.SphereGeometry(moonRadius, 8, 8), new THREE.MeshBasicMaterial({ color: 0xaaaaaa }));
-                    } catch (e) {
-                        simpleMoonMesh = new THREE.Mesh(new THREE.SphereGeometry(moonRadius, 4, 4), new THREE.MeshBasicMaterial({ color: 0x888888 }));
-                    }
-                    moonLOD.addLevel(simpleMoonMesh, 1000);
+                    moonMesh.visible = false;
+                    this.scene.add(moonMesh);
 
                     const moonObj = {
-                        mesh: moonLOD,
+                        mesh: moonMesh,
                         data: moonData,
                         orbitRadius: (moonData.orbitalDistance || 0.002) * (this.scales.moonOrbit || 1) + (planetRadius * 3),
                         orbitSpeed: (moonData.orbitSpeed || 0.01),
@@ -550,7 +473,7 @@ export class LocalSpaceScene extends Scene {
                         type: 'moon'
                     };
 
-                    this.createDistantSprite(moonObj, moonData.color);
+                    this.createDistantSprite(moonObj, moonColor);
                     planetObj.moons.push(moonObj);
                     this.objects.push(moonObj);
                 });
@@ -647,6 +570,7 @@ export class LocalSpaceScene extends Scene {
             map: this.glowTexture,
             color: color,
             transparent: true,
+            blending: obj.type === 'star' ? THREE.AdditiveBlending : THREE.NormalBlending,
             depthTest: true, // Allow depth testing so it doesn't shine through planets
             depthWrite: false
         });
@@ -698,6 +622,7 @@ export class LocalSpaceScene extends Scene {
             // Transition condition
             if (finished && !this.isComplete) {
                 Logger.message("LocalSpaceScene: Intro complete.");
+                this._pushOrbitHandoffToPlanetaryScene(true);
                 if (!this.viewManager?.isSequencing) {
                     this.introActive = false;
                     this.shouldUpdateControls = true;
@@ -760,28 +685,39 @@ export class LocalSpaceScene extends Scene {
                     }
 
                     if (obj.type === 'star' || obj.type === 'planet' || obj.type === 'moon') {
-                        const minAngularSize = 0.005;
+                        const minAngularSize = obj.type === 'moon'
+                            ? 0.0012
+                            : (obj.type === 'planet' ? 0.004 : 0.0055);
                         const minScale = (visualDist * minAngularSize) / (obj.baseRadius || 1);
                         if (scale < minScale) scale = minScale;
                     }
 
                     obj.mesh.scale.setScalar(scale);
 
-                    // LOD / Sprite Switching
+                    // Sprite <-> Colored Mesh smooth cross-fade (no sudden pop-in)
                     if (obj.sprite) {
                         const physicalScale = (obj.baseRadius || 100) * scale;
-                        const minPixelScale = visualDist * 0.005;
+                        const minPixelScale = visualDist * (obj.type === 'moon' ? 0.0018 : 0.005);
 
                         obj.sprite.scale.setScalar(Math.max(physicalScale * 2.0, minPixelScale));
                         obj.sprite.position.copy(visualPos);
 
                         const isFinalPhase = this.introActive && this.introPhase === 1;
                         const isTarget = (obj === this.flybyObj && this.introPhase === 0) || (obj === this.homeWorldObj && this.introPhase === 1);
-                        const canShowMesh = scale > 0.005 || (obj === this.homeWorldObj && isFinalPhase) || (obj.type === 'star') || (this.introActive && isTarget && scale > 0.001);
+                        const canShowMesh = obj.type === 'star'
+                            ? (realDist <= (obj.baseRadius || 500) * 14 || scale >= 0.08)
+                            : obj.type === 'moon'
+                                ? (scale > 0.025 || (this.introActive && isTarget && scale > 0.008))
+                                : (scale > 0.005 || (obj === this.homeWorldObj && isFinalPhase) || (this.introActive && isTarget && scale > 0.001));
 
                         if (canShowMesh) {
-                            obj.mesh.visible = true;
-                            obj.sprite.material.opacity = Math.max(0, 1.0 - (scale * 100));
+                            if (!obj.mesh.visible) {
+                                obj.mesh.visible = true;
+                                this.fadeInObject?.(obj.mesh, 550);
+                            }
+                            obj.sprite.material.opacity = obj.type === 'star'
+                                ? Math.max(0.15, 1.0 - (scale * 12))
+                                : Math.max(0, 1.0 - (scale * 100));
                             obj.sprite.visible = obj.sprite.material.opacity > 0.01;
                         } else {
                             obj.mesh.visible = false;
@@ -841,14 +777,14 @@ export class LocalSpaceScene extends Scene {
         // --- 4. Update Camera LookAt ---
         if (this.introActive) {
             // Smoothly look at the subject (the "eye reaction")
-            // We use a virtual target that lerps between the flyby and the homeworld
-            // Use Quaternion Slerp for smooth rotation instead of vector lerp to avoid snapping
+            // Tighten centering during final 20% approach so PlanetaryOrbitScene cross-dissolves dead-center
             const targetRotation = new THREE.Quaternion();
             const m = new THREE.Matrix4();
             m.lookAt(new THREE.Vector3(0, 0, 0), CameraSubject, this.activeCamera.up);
             targetRotation.setFromRotationMatrix(m);
 
-            this.activeCamera.quaternion.slerp(targetRotation, 1.0 * dt);
+            const slerpRate = (this.introProgress || 0) > 0.78 ? 3.8 : 1.35;
+            this.activeCamera.quaternion.slerp(targetRotation, Math.min(1.0, slerpRate * dt));
         } else if (this.lockedTarget && this.lockedTarget.mesh) {
             // Target Lock Logic: Smoothly rotate camera to face the target
             const targetPos = this.lockedTarget.mesh.position;
@@ -894,8 +830,8 @@ export class LocalSpaceScene extends Scene {
     animate() {
         if (!this.isActive) return;
 
-        const time = performance.now();
-        const delta = (time - (this.lastTime || time));
+        const time = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const delta = Math.min(50, Math.max(0, time - (this.lastTime || time)));
         this.lastTime = time;
 
         this.animationFrameId = requestAnimationFrame(this.animate.bind(this));
@@ -910,19 +846,22 @@ export class LocalSpaceScene extends Scene {
         }
 
         this.update(time, delta);
+        this._updateFadeIns?.(delta);
 
         if (this.gameEngine && typeof this.gameEngine.update === 'function') {
             this.gameEngine.update(time, delta);
         }
 
-        if (this.activeCamera && this.renderer) {
-            this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-            this.renderer.setScissor(0, 0, window.innerWidth, window.innerHeight);
+        if (this.renderToScreen !== false && this.activeCamera && this.renderer) {
+            const rSize = new THREE.Vector2(window.innerWidth, window.innerHeight);
+            if (typeof this.renderer.getSize === 'function') this.renderer.getSize(rSize);
+            this.renderer.setViewport(0, 0, rSize.x, rSize.y);
+            this.renderer.setScissor(0, 0, rSize.x, rSize.y);
             this.renderer.setScissorTest(false);
             this.renderer.render(this.scene, this.activeCamera);
 
             if (this.introActive && this.orreryScene) {
-                const pipSize = Math.min(window.innerWidth, window.innerHeight) * 0.25;
+                const pipSize = Math.min(rSize.x, rSize.y) * 0.25;
                 this.renderer.setViewport(20, 20, pipSize, pipSize);
                 this.renderer.setScissor(20, 20, pipSize, pipSize);
                 this.renderer.setScissorTest(true);
@@ -945,24 +884,18 @@ export class LocalSpaceScene extends Scene {
         if (this.homeWorldObj) {
             Logger.message(`LocalSpaceScene: Homeworld identified as ${this.homeWorldObj.data.name || 'Body ' + (this.homeWorldObj.index || '')} (${this.homeWorldObj.type})`);
 
-            const allPlanets = this.objects.filter(o => o.type === 'planet').sort((a, b) => a.orbitRadius - b.orbitRadius);
-            const outermostPlanet = allPlanets.length > 0 ? allPlanets[allPlanets.length - 1] : null;
-            const isHomeworldOutermost = this.homeWorldObj === outermostPlanet || (this.homeWorldObj.type === 'moon' && this.homeWorldObj.parent === outermostPlanet);
-
-            const getDistFromStar = (obj) => obj.type === 'moon' ? (obj.parent?.orbitRadius || 0) : (obj.orbitRadius || 0);
-            const hwDist = getDistFromStar(this.homeWorldObj);
-
             const prng = ProcGen.createPRNG(ProcGen.deriveSeed(this.systemData.name || 'default', 'intro-selection'));
-
-            if (isHomeworldOutermost) {
-                // Select an inner planet for flyby
-                const innerPlanets = allPlanets.filter(p => p !== outermostPlanet && p.mesh);
-                this.flybyObj = innerPlanets.length > 0 ? innerPlanets[Math.floor(prng.nextDouble() * innerPlanets.length)] : this.objects.find(o => o.type === 'star');
-            } else {
-                // Select an outer planet/body for flyby
-                const outerBodies = this.objects.filter(o => (o.type === 'planet' || o.type === 'moon') && o !== this.homeWorldObj && getDistFromStar(o) > hwDist && o.mesh);
-                this.flybyObj = outerBodies.length > 0 ? outerBodies[Math.floor(prng.nextDouble() * outerBodies.length)] : allPlanets.filter(p => p.mesh).pop() || allPlanets[allPlanets.length - 1];
+            const handoffDir = this.cameraHandoff?.approachDirGalactic;
+            let prelimStart = null;
+            if (handoffDir && Number.isFinite(handoffDir.x) && Number.isFinite(handoffDir.y) && Number.isFinite(handoffDir.z)) {
+                prelimStart = new THREE.Vector3(-handoffDir.x, -handoffDir.z, handoffDir.y);
             }
+            this.flybyObj = selectApproachFlybyBody({
+                objects: this.objects,
+                homeWorldObj: this.homeWorldObj,
+                introStartPos: prelimStart,
+                prng
+            });
 
             Logger.message(`LocalSpaceScene: Fly-by object identified as ${this.flybyObj?.data?.name || this.flybyObj?.type || 'the star'}`);
 

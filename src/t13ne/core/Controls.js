@@ -533,7 +533,9 @@ export class ControlsManager {
             this.mouseState.wheelDelta += e.deltaY || 0;
         });
         window.addEventListener('contextmenu', (e) => {
-            e.preventDefault();
+            if (this.lockingEnabled || e.target?.tagName === 'CANVAS') {
+                e.preventDefault();
+            }
         });
     }
 

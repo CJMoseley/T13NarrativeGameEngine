@@ -90,10 +90,13 @@ export class RenderStyleManager {
                 material.uniforms.u_audioOnlyHarmonics.value = this.audioOnlyHarmonics ? 1.0 : 0.0;
             }
         }
-        if ('wireframe' in material) {
-            material.wireframe = Boolean(preset.wireframe);
+        if ('wireframe' in material && typeof material.isPointsMaterial !== 'boolean') {
+            const nextWire = Boolean(preset.wireframe);
+            if (material.wireframe !== nextWire) {
+                material.wireframe = nextWire;
+                material.needsUpdate = true;
+            }
         }
-        material.needsUpdate = true;
         return true;
     }
 

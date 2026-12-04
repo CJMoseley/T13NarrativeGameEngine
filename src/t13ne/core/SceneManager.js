@@ -18,13 +18,16 @@ const withTimeout = (promise, ms, label) => {
 export class SceneManager {
     constructor(viewManager) {
         this.viewManager = viewManager; // Keep reference for scene constructors
-        // Automatically assess available scenes using Vite's import.meta.glob
-        const sceneModules = import.meta.glob('/src/t13ne/scenes/*.js');
+        // Automatically assess available scenes relative to this module so any Vite root resolves them
+        const sceneModules = import.meta.glob('../scenes/*.js');
         this.sceneRegistry = {};
 
         for (const path in sceneModules) {
             const sceneName = path.split('/').pop().replace('.js', '');
             this.sceneRegistry[sceneName] = sceneModules[path];
+        }
+        if (!this.sceneRegistry.WormholePortalScene) {
+            this.sceneRegistry.WormholePortalScene = () => import('../scenes/WormholePortalScene.js');
         }
         this.preparedScenes = new Map(); // Cache for preloaded scenes
         

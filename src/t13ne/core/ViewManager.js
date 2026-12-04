@@ -105,6 +105,8 @@ export class ViewManager {
         // Sequencing and Timing
         this.sceneQueue = [];
         this.isSequencing = false;
+        this._transitionToken = 0;
+        this._crossfade = null;
         this.systemLatency = 100; // Default fallback latency in ms
         this.safetyMarginFactor = 1.4; // 40% safety margin
 
@@ -171,6 +173,7 @@ export class ViewManager {
                 zIndex: this.Z_LAYERS.TRANSITION,
                 opacity: '0',
                 display: 'none',
+                willChange: 'opacity, transform, clip-path',
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
                 backgroundColor: 'black'
@@ -459,6 +462,129 @@ export class ViewManager {
     }
 
     /**
+     * Lazily creates or resizes the dual-RenderTarget GPU cross-dissolve compositor.
+     */
+    _ensureCrossfadePipeline() {
+        if (!this.renderer || typeof THREE.WebGLRenderTarget !== 'function') return null;
+        const sizeVec = new THREE.Vector2(1280, 720);
+        if (typeof this.renderer.getDrawingBufferSize === 'function') {
+            this.renderer.getDrawingBufferSize(sizeVec);
+        }
+        const w = Math.max(2, Math.floor(sizeVec.x || 1280));
+        const h = Math.max(2, Math.floor(sizeVec.y || 720));
+
+        if (!this._crossfade) {
+            const rtOpts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+            const rtA = new THREE.WebGLRenderTarget(w, h, rtOpts);
+            const rtB = new THREE.WebGLRenderTarget(w, h, rtOpts);
+            if (this.renderer.outputColorSpace) {
+                rtA.texture.colorSpace = this.renderer.outputColorSpace;
+                rtB.texture.colorSpace = this.renderer.outputColorSpace;
+            }
+            const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+            const quadScene = new THREE.Scene();
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTexA: { value: rtA.texture },
+                    uTexB: { value: rtB.texture },
+                    uMix: { value: 0.0 }
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    void main() {
+                        vUv = uv;
+                        gl_Position = vec4(position.xy, 0.0, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D uTexA;
+                    uniform sampler2D uTexB;
+                    uniform float uMix;
+                    varying vec2 vUv;
+                    void main() {
+                        vec4 a = texture2D(uTexA, vUv);
+                        vec4 b = texture2D(uTexB, vUv);
+                        gl_FragColor = mix(a, b, clamp(uMix, 0.0, 1.0));
+                    }
+                `,
+                depthTest: false,
+                depthWrite: false
+            });
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+            quadScene.add(mesh);
+            this._crossfade = { rtA, rtB, cam, quadScene, material, mesh, width: w, height: h };
+        } else if (this._crossfade.width !== w || this._crossfade.height !== h) {
+            this._crossfade.rtA.setSize(w, h);
+            this._crossfade.rtB.setSize(w, h);
+            this._crossfade.width = w;
+            this._crossfade.height = h;
+        }
+        return this._crossfade;
+    }
+
+    /**
+     * Composites both live scenes simultaneously via offscreen render targets while fading
+     * smoothly from `oldScene` to `newScene` without dropping frames or flashing.
+     */
+    async _runLiveCrossfade(oldScene, newScene, durationMs = 1000, token = this._transitionToken) {
+        if (typeof requestAnimationFrame !== 'function' || !this.renderer?.setRenderTarget) {
+            return true;
+        }
+        const pipe = this._ensureCrossfadePipeline();
+        if (!pipe) return true;
+
+        const oldCam = oldScene?.activeCamera || oldScene?.camera;
+        const newCam = newScene?.activeCamera || newScene?.camera;
+        if (!oldScene?.scene || !newScene?.scene || !oldCam || !newCam) return true;
+
+        const dur = Math.max(250, Number(durationMs) || 1000);
+        const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const prevRt = typeof this.renderer.getRenderTarget === 'function' ? this.renderer.getRenderTarget() : null;
+
+        return new Promise((resolve) => {
+            const stepBlend = () => {
+                if (token !== this._transitionToken) {
+                    this.renderer.setRenderTarget(prevRt || null);
+                    resolve(false);
+                    return;
+                }
+                const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                const rawT = Math.min(1, Math.max(0, (now - start) / dur));
+                const smooth = rawT * rawT * (3 - 2 * rawT);
+
+                const curPipe = this._ensureCrossfadePipeline();
+                if (!curPipe) {
+                    this.renderer.setRenderTarget(prevRt || null);
+                    resolve(true);
+                    return;
+                }
+
+                this.renderer.setScissorTest(false);
+                this.renderer.setRenderTarget(curPipe.rtA);
+                this.renderer.clear?.();
+                this.renderer.render(oldScene.scene, oldCam);
+
+                this.renderer.setRenderTarget(curPipe.rtB);
+                this.renderer.clear?.();
+                this.renderer.render(newScene.scene, newCam);
+
+                curPipe.material.uniforms.uMix.value = smooth;
+                this.renderer.setRenderTarget(null);
+                this.renderer.setViewport(0, 0, curPipe.width, curPipe.height);
+                this.renderer.clear?.();
+                this.renderer.render(curPipe.quadScene, curPipe.cam);
+
+                if (rawT < 1) {
+                    requestAnimationFrame(stepBlend);
+                } else {
+                    resolve(true);
+                }
+            };
+            stepBlend();
+        });
+    }
+
+    /**
      * Starts playing the cued scene sequence.
      */
     async playSequence() {
@@ -466,25 +592,24 @@ export class ViewManager {
         this.isSequencing = true;
         Logger.message("ViewManager: Starting scene sequence...");
 
-        while (this.sceneQueue.length > 0) {
+        while (this.sceneQueue.length > 0 && this.isSequencing) {
             const item = this.sceneQueue.shift();
             const startTime = performance.now();
+            if (typeof item.options?.getSceneData === 'function') {
+                item.data = item.options.getSceneData();
+            }
 
-            // Notify UI of upcoming transition
             if (this.uiManager && typeof this.uiManager.onSceneTransitionStart === 'function') {
                 this.uiManager.onSceneTransitionStart(item.name);
             }
 
-            // Verify preparation before transition to avoid crashing the sequence
+            // Verify preparation before starting live transition
             if (!this.preparedScenes.has(item.name)) {
-                Logger.message(`ViewManager: Sequence item '${item.name}' not cached. Attempting just-in-time preparation.`);
-
-                const scene = await this.sceneManager.prepareScene(item.name, item.data, (p) => {
-                    // During sequencing, we avoid showing a blocking loader unless absolutely necessary
-                    // (we could add a delay here if desired, but for now we'll keep it silent)
-                });
-
-                if (!scene) {
+                Logger.message(`ViewManager: Sequence item '${item.name}' not cached. Preparing before live switch.`);
+                const scene = await this.sceneManager.prepareScene(item.name, item.data, () => {});
+                if (!scene || !this.isSequencing) {
+                    if (scene?.isActive) scene.onUnload();
+                    if (!this.isSequencing) break;
                     Logger.error(`ViewManager: Failed to prepare '${item.name}'. Skipping to next sequence item.`);
                     continue;
                 }
@@ -492,31 +617,12 @@ export class ViewManager {
                 if (scene.isActive) scene.onUnload();
             }
 
-            // 1. Transition to the scene
+            // 1. Start the new scene live BEFORE switching, cross-dissolving seamlessly from old -> new
             const success = await this.transitionToScene(item.name, item.data, item.options.transition);
+            if (!this.isSequencing) break;
 
             if (success) {
-                // 2. Start preparing the NEXT scene in the background (Pre-load)
-                const nextItem = this.sceneQueue.length > 0 ? this.sceneQueue[0] : null;
-                let nextScenePromise = null;
-
-                if (nextItem) {
-                    if (!this.preparedScenes.has(nextItem.name)) {
-                        Logger.message(`ViewManager: Pre-loading next scene '${nextItem.name}'...`);
-                        nextScenePromise = this.sceneManager.prepareScene(nextItem.name, nextItem.data, (progress) => {
-                            // Background loading progress - usually ignored during sequence
-                        }).then(scene => {
-                            if (scene) {
-                                this.addSceneToCache(nextItem.name, scene);
-                                // Ensure it is paused (not running) until explicitly loaded
-                                if (scene.isActive) scene.onUnload();
-                            }
-                            return scene;
-                        });
-                    }
-                }
-
-                // 3. Run any specific logic for this scene while it's active
+                // 2. Run any data-generation / scene logic while active BEFORE preparing the next scene
                 if (item.options.onActive) {
                     try {
                         await item.options.onActive(this.currentScene);
@@ -524,43 +630,69 @@ export class ViewManager {
                         Logger.error(`ViewManager: Error in scene onActive callback for ${item.name}`, e);
                     }
                 }
+                if (!this.isSequencing) break;
 
-                // 4. Wait for the minimum duration, accounting for safety margin
+                // 3. Pre-load next scene AFTER this step's data generation completed so it builds fully populated
+                const nextItem = this.sceneQueue.length > 0 ? this.sceneQueue[0] : null;
+                let nextScenePromise = null;
+                if (nextItem) {
+                    if (typeof nextItem.options?.getSceneData === 'function') {
+                        nextItem.data = nextItem.options.getSceneData();
+                    }
+                    if (!this.preparedScenes.has(nextItem.name)) {
+                        Logger.message(`ViewManager: Preparing next scene '${nextItem.name}' with complete data...`);
+                        nextScenePromise = this.sceneManager.prepareScene(nextItem.name, nextItem.data, () => {}).then(scene => {
+                            if (scene) {
+                                this.addSceneToCache(nextItem.name, scene);
+                                if (scene.isActive) scene.onUnload();
+                            }
+                            return scene;
+                        });
+                    }
+                }
+
+                // 4. Wait for minimum scene duration
                 const elapsed = performance.now() - startTime;
                 const safetyBuffer = this.systemLatency * this.safetyMarginFactor;
                 const remainingTime = Math.max(0, (item.options.minDuration ?? item.options.duration) - elapsed);
-
                 if (remainingTime > 0) {
                     await new Promise(resolve => setTimeout(resolve, remainingTime));
                 }
+                if (!this.isSequencing) break;
 
-                // NEW: Wait for scene completion if not auto-completing
+                // 5. Wait for scene completion if not auto-completing (cancellable via sequence:cancelled)
                 if (item.options.autoComplete === false) {
                     if (this.currentScene && this.currentScene.isComplete) {
                         Logger.message(`ViewManager: Scene '${item.name}' already complete.`);
                     } else {
                         Logger.message(`ViewManager: Waiting for scene '${item.name}' to complete...`);
                         await new Promise(resolve => {
+                            const cleanup = () => {
+                                EventBus.off('scene:complete', onComplete);
+                                EventBus.off('sequence:cancelled', onCancel);
+                            };
                             const onComplete = (scene) => {
-                                // Check if the completing scene is the one we are waiting for
-                                // (Comparing constructor name or instance)
                                 if (scene.constructor.name === item.name) {
-                                    EventBus.off('scene:complete', onComplete);
+                                    cleanup();
                                     resolve();
                                 }
                             };
+                            const onCancel = () => {
+                                cleanup();
+                                resolve();
+                            };
                             EventBus.on('scene:complete', onComplete);
+                            EventBus.on('sequence:cancelled', onCancel);
                         });
                     }
                 }
+                if (!this.isSequencing) break;
 
-                // Ensure we don't switch faster than the safety buffer allows for stability
                 const totalTime = performance.now() - startTime;
                 if (totalTime < safetyBuffer) {
                     await new Promise(resolve => setTimeout(resolve, safetyBuffer - totalTime));
                 }
 
-                // 5. Ensure next scene is ready before we loop to transition
                 if (nextScenePromise) {
                     await nextScenePromise;
                 }
@@ -576,26 +708,22 @@ export class ViewManager {
     }
 
     /**
-     * The main scene transition function. It ensures a scene is prepared before displaying it.
-     * @param {string} sceneName The name of the scene to transition to.
-     * @param {object} sceneData Optional data for the scene.
-     * @param {object} transitionOptions Optional transition effects (type, duration, etc).
+     * Switches cleanly by starting the new scene live BEFORE switching off the previous scene,
+     * keeping the canvas visible at all times and cross-dissolving live on the GPU when supported.
      */
     async transitionToScene(sceneName, sceneData = {}, transitionOptions = null) {
         const funcName = 'ViewManager.transitionToScene';
         Logger.start(funcName, { sceneName });
+        const token = ++this._transitionToken;
 
-        // 1. Prepare the new scene (or retrieve from cache)
-        // We do this first to ensure we don't unload the current scene if the new one fails.
+        // 1. Prepare the new scene (or retrieve from cache) while currentScene stays live
         let newScene = this.preparedScenes.get(sceneName);
         if (!newScene) {
-            Logger.message(`Scene '' not in cache. Preparing...`);
-            EventBus.emit('scene:loading', sceneName); // For UIManager to show loading screen
+            Logger.message(`Scene '${sceneName}' not in cache. Preparing...`);
+            EventBus.emit('scene:loading', sceneName);
 
             const onProgress = (progress) => {
                 EventBus.emit('scene:loading_progress', { sceneName, ...progress });
-
-                // Only show the message UI if we are NOT in a cinematic sequence and preparation is taking a while
                 if (!this.isSequencing) {
                     this.uiMessage.showMessage({
                         key: 'scene_loader',
@@ -620,55 +748,107 @@ export class ViewManager {
             }
             this.addSceneToCache(sceneName, newScene);
         } else {
-            Logger.message(`Scene '' found in cache.`);
-            // Inject updated data if the scene supports it (fixes pre-loading race conditions)
+            Logger.message(`Scene '${sceneName}' found in cache.`);
             if (sceneData && typeof newScene.updateSceneData === 'function') {
                 newScene.updateSceneData(sceneData);
             }
         }
 
-        // 2. Handle Transition Start (Capture old scene)
-        if (transitionOptions && this.currentScene) {
-            await this.performTransitionStart(transitionOptions);
-        }
+        if (token !== this._transitionToken) return false;
 
-        // 3. Unload current scene if there is one
-        if (this.currentScene) {
-            Logger.message(`Unloading previous scene: ${this.currentScene.constructor.name}`);
-            this.currentScene.onUnload();
-            EventBus.emit('scene:unload', this.currentScene.constructor.name);
-            this.currentScene = null;
-        }
-        this.hideCanvas();
-        this.resetView();
-
-        // 4. Load the new scene into the view
-        this.currentScene = newScene;
-
-        // Ensure the renderer's DOM element is in the container
-        if (this.renderer.domElement.parentNode !== this.canvasContainer) {
+        const oldScene = this.currentScene;
+        if (this.renderer && this.canvasContainer && this.renderer.domElement.parentNode !== this.canvasContainer) {
             this.canvasContainer.appendChild(this.renderer.domElement);
         }
-
         this.showCanvas();
-        this.currentScene.onLoad(); // This starts the animation loop
+
+        const useLiveCrossfade = Boolean(
+            oldScene &&
+            oldScene !== newScene &&
+            transitionOptions &&
+            this.renderer &&
+            typeof this.renderer.setRenderTarget === 'function' &&
+            typeof requestAnimationFrame === 'function'
+        );
+
+        // If entering the very first visual scene with a transition, hold a clean black curtain until frame 1 is warm
+        if (!oldScene && transitionOptions && this.transitionOverlay) {
+            this.transitionOverlay.style.backgroundImage = 'none';
+            this.transitionOverlay.style.backgroundColor = transitionOptions.color || '#000000';
+            this.transitionOverlay.style.transition = 'none';
+            this.transitionOverlay.style.opacity = '1';
+            this.transitionOverlay.style.display = 'block';
+        }
+
+        // 2. Start the new scene LIVE before switching / tearing down oldScene
+        newScene.renderToScreen = false;
+        await newScene.onLoad();
+
+        if (token !== this._transitionToken) {
+            if (newScene !== this.currentScene && newScene.isActive) {
+                newScene.onUnload();
+            }
+            return false;
+        }
+
+        if (useLiveCrossfade) {
+            oldScene.renderToScreen = false;
+            const completed = await this._runLiveCrossfade(
+                oldScene,
+                newScene,
+                transitionOptions.duration || 1000,
+                token
+            );
+
+            if (!completed || token !== this._transitionToken) {
+                if (newScene !== this.currentScene && newScene.isActive) {
+                    newScene.onUnload();
+                }
+                return false;
+            }
+
+            // 3. Hand over primary display cleanly to the live newScene, then retire oldScene
+            this.resetView();
+            newScene.renderToScreen = true;
+            this.currentScene = newScene;
+            oldScene.onUnload();
+            EventBus.emit('scene:unload', oldScene.constructor.name);
+            if (this.transitionOverlay) {
+                this.transitionOverlay.style.display = 'none';
+            }
+        } else {
+            if (oldScene && oldScene !== newScene) {
+                if (transitionOptions) {
+                    await this.performTransitionStart(transitionOptions);
+                }
+                Logger.message(`Unloading previous scene: ${oldScene.constructor.name}`);
+                oldScene.onUnload();
+                EventBus.emit('scene:unload', oldScene.constructor.name);
+            }
+            this.resetView();
+            newScene.renderToScreen = true;
+            this.currentScene = newScene;
+
+            if (typeof requestAnimationFrame === 'function') {
+                newScene.renderFrame?.();
+                await new Promise(r => requestAnimationFrame(r));
+            }
+            if (transitionOptions) {
+                await this.performTransitionEnd({
+                    type: 'fade',
+                    duration: transitionOptions.duration || 900
+                });
+            } else if (this.transitionOverlay) {
+                this.transitionOverlay.style.display = 'none';
+            }
+        }
 
         EventBus.emit('scene:load', sceneName, this.currentScene);
-
-        // Explicitly notify UIManager if it has the method
         if (this.uiManager && typeof this.uiManager.onSceneLoaded === 'function') {
             this.uiManager.onSceneLoaded(sceneName);
         }
 
-        Logger.message(`Successfully transitioned to scene: `);
-
-        // 5. Handle Transition End (Reveal new scene)
-        if (transitionOptions) {
-            await this.performTransitionEnd(transitionOptions);
-        } else {
-            this.transitionOverlay.style.display = 'none';
-        }
-
+        Logger.message(`Successfully transitioned to scene: ${sceneName}`);
         return true;
     }
 
@@ -966,13 +1146,30 @@ export class ViewManager {
      * Transitions the view to the Main Menu.
      * Called by LoaderManager when loading is complete.
      */
-    showMainMenu() {
+    showMainMenu(options = {}) {
         Logger.message("ViewManager: Showing Main Menu.");
-        if (this.currentScene) {
-            this.currentScene.onUnload();
-            this.currentScene = null;
+        this._transitionToken++;
+        this.isSequencing = false;
+        this.sceneQueue.length = 0;
+        EventBus.emit('sequence:cancelled');
+        if (this.transitionOverlay) {
+            this.transitionOverlay.style.display = 'none';
+            this.transitionOverlay.style.opacity = '0';
         }
-        this.hideCanvas();
+        const keepBackdrop = Boolean(
+            options?.keepBackdropScene &&
+            this.currentScene &&
+            this.currentScene.constructor?.name === 'WormholePortalScene'
+        );
+        if (keepBackdrop) {
+            this.showCanvas();
+        } else {
+            if (this.currentScene) {
+                this.currentScene.onUnload();
+                this.currentScene = null;
+            }
+            this.hideCanvas();
+        }
         IntroSequenceUI.hide();
         try {
             if (this.uiManager && typeof this.uiManager.showMainMenu === 'function') {

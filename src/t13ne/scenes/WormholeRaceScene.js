@@ -24,6 +24,7 @@ import { UnifiedLODManager } from '../procgen/lod/UnifiedLODManager.js';
 import { CommsWindowController } from '../core/CommsWindowController.js';
 import { WormholeRacerAIController } from '../games/wormhole-racers/WormholeRacingAI.js';
 import { resolveSpeciesFovProfile } from '../games/wormhole-racers/WormholeSpeciesAdapter.js';
+import { WormholeOpeningRig } from './scenecomponents/WormholeOpeningRig.js';
 import {
     SHIPS_ROSTER_NAMES_DEFAULT,
     PLAYER_DEFAULT_CREW_ROSTER
@@ -164,6 +165,9 @@ export class WormholeRaceScene extends Scene {
         this.lastCombatCue = null;
         this._prevBrowserActions = {};
         this._lastCountdownBucket = Math.ceil(this.countdownRemaining);
+        this._initialCountdown = Math.max(0.001, this.countdownRemaining);
+        this._portalAnimTime = 0;
+        this.openingPortalRig = null;
         this._lastJumpCount = 0;
         this._lastJumpCancelCount = 0;
 
@@ -378,6 +382,9 @@ export class WormholeRaceScene extends Scene {
             beam.mesh?.material?.dispose?.();
         }
         this._activeBeams = [];
+        this.openingPortalRig?.dispose?.();
+        this.openingPortalRig?.group?.parent?.remove?.(this.openingPortalRig.group);
+        this.openingPortalRig = null;
         this.raceAudio?.dispose?.();
         super.onUnload();
     }
@@ -713,6 +720,7 @@ export class WormholeRaceScene extends Scene {
         const dt = Math.min(0.05, Math.max(0.001, (Number(deltaMs) || 16.67) / 1000));
         const liveControls = this._sampleBrowserControls(dt);
         const hud = this.step(dt, liveControls);
+        this._updateFadeIns?.(dt * 1000);
         if (this.onHudUpdate) {
             this.onHudUpdate(hud);
         }
@@ -720,6 +728,7 @@ export class WormholeRaceScene extends Scene {
     }
 
     renderFrame() {
+        if (this.renderToScreen === false) return;
         const renderer = this.renderer || this.viewManager?.renderer;
         if (!renderer) return;
         const vm = this.viewManager;
@@ -833,6 +842,30 @@ export class WormholeRaceScene extends Scene {
             this.scene.add(ringMesh);
             this._trackMarkers.push(ringMesh);
         }
+
+        if (this.raceMode !== 'ground' && this.wormholeEnv?.getFrameAt) {
+            // Place the opening aperture gate directly ahead of the starting grid (startU = 0.02)
+            // so the countdown camera looks straight into the throat opening before launch.
+            const gateU = 0.045;
+            const startFrame = this.wormholeEnv.getFrameAt(gateU, 48, 0);
+            const startRadius = Math.max(10, (this.wormholeEnv.getProfileRadiusAt?.(gateU) || 14) * 1.05);
+            const shaderIdx = this.viewManager?.renderStyleManager?.getPreset?.()?.shaderIndex ?? 0;
+            this.openingPortalRig = new WormholeOpeningRig({
+                includeShips: false,
+                shaderModeIndex: shaderIdx,
+                radius: startRadius
+            });
+            this.openingPortalRig.group.position.copy(startFrame.position);
+            // Lathe throat extends down -Z; aligning local +Z to -tangent points the funnel down +tangent ahead
+            const negTangent = startFrame.tangent.clone().negate();
+            const negNormal = startFrame.normal.clone().negate();
+            _markerMat.makeBasis(negNormal, startFrame.binormal, negTangent);
+            _markerQuat.setFromRotationMatrix(_markerMat).normalize();
+            this.openingPortalRig.group.quaternion.copy(_markerQuat);
+            this.openingPortalRig.setOpenProgress(0.28);
+            this.scene.add(this.openingPortalRig.group);
+        }
+
         this._syncObstacleMeshes();
     }
 
@@ -868,6 +901,7 @@ export class WormholeRaceScene extends Scene {
                 mesh.name = `obstacle-${id}`;
                 this.scene.add(mesh);
                 this._obstacleMeshes.set(id, mesh);
+                this.fadeInObject?.(mesh, 450);
             }
             mesh.position.copy(frame.position)
                 .addScaledVector(frame.normal, Math.cos(theta) * offset)
@@ -1014,6 +1048,7 @@ export class WormholeRaceScene extends Scene {
         }
 
         this._weaponFireCooldown = Math.max(0, this._weaponFireCooldown - stepDt);
+        this._portalAnimTime = (this._portalAnimTime || 0) + stepDt;
         this._updateBeams(stepDt);
 
         if (this.phase === 'loading') {
@@ -1022,6 +1057,11 @@ export class WormholeRaceScene extends Scene {
 
         if (this.phase === 'countdown') {
             this.countdownRemaining = Math.max(0, this.countdownRemaining - stepDt);
+            if (this.openingPortalRig) {
+                const openFrac = 1 - clamp01(this.countdownRemaining / this._initialCountdown);
+                this.openingPortalRig.setOpenProgress(0.28 + 0.72 * openFrac);
+                this.openingPortalRig.update(this._portalAnimTime, stepDt);
+            }
             const nextBucket = Math.ceil(this.countdownRemaining);
             if (nextBucket < this._lastCountdownBucket && nextBucket >= 1) {
                 this._lastCountdownBucket = nextBucket;
@@ -1067,6 +1107,16 @@ export class WormholeRaceScene extends Scene {
         }
 
         this.elapsedRaceTime += stepDt;
+
+        if (this.openingPortalRig) {
+            if (this.playerFlight.u > 0.12) {
+                this.openingPortalRig.group.visible = false;
+            } else {
+                this.openingPortalRig.group.visible = true;
+                this.openingPortalRig.setOpenProgress(1.0);
+                this.openingPortalRig.update(this._portalAnimTime, stepDt);
+            }
+        }
 
         // Accept unified control objects cleanly in both 1st and 3rd person perspectives
         const mappedControls = playerControls && (

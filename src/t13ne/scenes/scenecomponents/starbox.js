@@ -8,9 +8,12 @@ export class Starbox {
         this.starMaterial = null;
     }
 
-    async generate(scene, starData, radius = 50000) {
-        this._createStars(scene, new THREE.Vector3(0,0,0), radius, false);
-        await this._createNebulae(scene, new THREE.Vector3(0,0,0), radius);
+    async generate(scene, starData = {}, radius = 50000) {
+        const origin = (starData && Number.isFinite(starData.x) && Number.isFinite(starData.y) && Number.isFinite(starData.z))
+            ? new THREE.Vector3(starData.x, starData.y, starData.z)
+            : new THREE.Vector3(0, 0, 0);
+        this._createStars(scene, origin, radius, false);
+        await this._createNebulae(scene, origin, radius);
     }
 
     _createStars(scene, currentPos, radius, twinkling = false) {
@@ -18,22 +21,32 @@ export class Starbox {
         const starsVertices = [];
         const starsColors = [];
         const starsSizes = [];
-        
+        const starsAlphas = [];
+
         const galaxy = this.gameEngine?.galaxyGenerator?.galaxy;
+        const starPrng = ProcGen.create32PRNG('skybox-star-mag');
+        const pushStar = (vx, vy, vz, hexColor, proximityBoost = 1.0) => {
+            starsVertices.push(vx, vy, vz);
+            const c = new THREE.Color(hexColor);
+            starsColors.push(c.r, c.g, c.b);
+            const mag = Math.pow(starPrng.nextDouble(), 3.0);
+            const sizePx = Math.min(4.4, (1.6 + mag * 2.5) * proximityBoost);
+            starsSizes.push(sizePx);
+            starsAlphas.push(Math.min(0.98, 0.35 + mag * 0.62));
+        };
 
         if (galaxy && galaxy.stars && galaxy.stars.length > 0) {
             galaxy.stars.forEach(star => {
                 const dx = star.x - currentPos.x;
                 const dy = star.y - currentPos.y;
                 const dz = star.z - currentPos.z;
-                const distSq = dx*dx + dy*dy + dz*dz;
-                if (distSq < 100) return; 
+                const distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq < 100) return;
                 const dist = Math.sqrt(distSq);
                 const scale = radius / dist;
-                starsVertices.push(dx * scale, dy * scale, dz * scale);
-                const c = new THREE.Color(star.color);
-                starsColors.push(c.r, c.g, c.b);
-                starsSizes.push(Math.random() * 2.0 + 1.0);
+                const proximityBoost = dist < 400 ? 1.15 : 1.0;
+                // Rotate Galactic Z-up (X, Y, Z) -> Local Space Y-up (X, Z, -Y)
+                pushStar(dx * scale, dz * scale, -dy * scale, star.color, proximityBoost);
             });
         } else {
             // Fallback
@@ -44,61 +57,61 @@ export class Starbox {
                     (prng.nextDouble() - 0.5) * 2,
                     (prng.nextDouble() - 0.5) * 2
                 ).normalize().multiplyScalar(radius);
-                starsVertices.push(v.x, v.y, v.z);
-                starsColors.push(1, 1, 1);
-                starsSizes.push(Math.random() * 2.0 + 1.0);
+                pushStar(v.x, v.y, v.z, 0xffffff, 1.0);
             }
         }
-        
+
         starsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starsVertices, 3));
         starsGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starsColors, 3));
-        starsGeometry.setAttribute('size', new THREE.Float32BufferAttribute(starsSizes, 1));
-        
-        let material;
-        if (twinkling) {
-            material = new THREE.ShaderMaterial({
-                uniforms: {
-                    time: { value: 0.0 }
-                },
-                vertexShader: `
-                    attribute float size;
-                    attribute vec3 color;
-                    varying vec3 vColor;
-                    uniform float time;
-                    void main() {
-                        vColor = color;
-                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                        
-                        // Twinkle effect based on position and time
-                        float twinkle = sin(time * 3.0 + position.x * 0.01 + position.y * 0.02) * 0.5 + 0.5;
-                        float finalSize = size * (0.7 + 0.6 * twinkle);
-                        
-                        gl_PointSize = finalSize * (500.0 / -mvPosition.z);
-                        gl_Position = projectionMatrix * mvPosition;
+        starsGeometry.setAttribute('aSize', new THREE.Float32BufferAttribute(starsSizes, 1));
+        starsGeometry.setAttribute('aAlpha', new THREE.Float32BufferAttribute(starsAlphas, 1));
+
+        const material = new THREE.ShaderMaterial({
+            uniforms: {
+                time: { value: 0.0 },
+                uTwinkle: { value: twinkling ? 1.0 : 0.0 }
+            },
+            vertexShader: `
+                attribute float aSize;
+                attribute float aAlpha;
+                attribute vec3 color;
+                uniform float time;
+                uniform float uTwinkle;
+                varying vec3 vColor;
+                varying float vAlpha;
+                void main() {
+                    vColor = color;
+                    vAlpha = aAlpha;
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    float twinkleFactor = 1.0;
+                    if (uTwinkle > 0.5) {
+                        twinkleFactor = 0.78 + 0.44 * sin(time * 3.0 + position.x * 0.01 + position.y * 0.02);
                     }
-                `,
-                fragmentShader: `
-                    varying vec3 vColor;
-                    void main() {
-                        vec2 coord = gl_PointCoord - vec2(0.5);
-                        if(length(coord) > 0.5) discard;
-                        gl_FragColor = vec4(vColor, 1.0);
-                    }
-                `,
-                transparent: true,
-                depthWrite: false,
-                blending: THREE.AdditiveBlending
-            });
-            this.starMaterial = material;
-        } else {
-            material = new THREE.PointsMaterial({ 
-                vertexColors: true, 
-                size: 2.5, 
-                sizeAttenuation: false,
-                transparent: true
-            });
-        }
-        
+                    gl_PointSize = clamp(aSize * twinkleFactor, 1.3, 4.8);
+                    gl_Position = projectionMatrix * mvPosition;
+                }
+            `,
+            fragmentShader: `
+                varying vec3 vColor;
+                varying float vAlpha;
+                void main() {
+                    vec2 p = gl_PointCoord - vec2(0.5);
+                    float d = length(p) * 2.0;
+                    if (d > 1.0) discard;
+                    float core = exp(-d * d * 22.0);
+                    float halo = exp(-d * 4.8) * 0.30;
+                    vec3 col = mix(vColor, vec3(1.0), core * 0.58);
+                    float alpha = clamp((core * 0.96 + halo) * vAlpha, 0.0, 0.98);
+                    if (alpha < 0.004) discard;
+                    gl_FragColor = vec4(col, alpha);
+                }
+            `,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+        this.starMaterial = material;
+
         const starField = new THREE.Points(starsGeometry, material);
         starField.name = "SkyboxStars";
         starField.renderOrder = -2; // Furthest back
@@ -106,80 +119,101 @@ export class Starbox {
     }
 
     async _createNebulae(scene, currentPos, radius) {
-        if (!this.gameEngine?.galaxyGenerator || !SceneTools || !SceneTools.createCloudTexture) return;
+        if (!this.gameEngine?.galaxyGenerator || !SceneTools) return;
 
-        const galaxyParams = this.gameEngine.galaxyGenerator.params;
+        const galaxyParams = this.gameEngine.galaxyGenerator.params || {};
         const galaxySeed = galaxyParams.seed || 'galaxy-visuals';
-        const galPrng = ProcGen.create32PRNG(galaxySeed); 
+        const galPrng = ProcGen.create32PRNG(galaxySeed);
 
-        let galaxyRadius = galaxyParams.galaxyRadius;
-        if (!Number.isFinite(galaxyRadius) || galaxyRadius < 100000) galaxyRadius = 2000000;
-        
-        const armCount = Math.max(2, galaxyParams.armCount);
-        const winding = galaxyParams.winding;
-        const WINDING_SCALE = 8.0;
-        let safeWinding = Number(winding);
-        if (!Number.isFinite(safeWinding)) safeWinding = 0.35;
+        const galaxy = this.gameEngine.galaxyGenerator.galaxy;
+        const rawStars = galaxy?.stars || [];
+        if (rawStars.length === 0) return;
 
-        const nebulaCount = 1000; 
-        const NEBULA_COLORS = [0x6699ff, 0xff33cc, 0x33ffcc, 0xffcc33, 0xff3333, 0x9966ff, 0x33ff66];
-        
-        const nebulaGroup = new THREE.Group();
-        nebulaGroup.name = "SkyboxNebulae";
-        const cloudTex = SceneTools.createCloudTexture();
-
-        for (let i = 0; i < nebulaCount; i++) {
-            if (i % 100 === 0) await new Promise(r => setTimeout(r, 0));
-            const effectiveRadius = galaxyRadius * (0.85 + galPrng.nextDouble() * 0.3);
-            const rNorm = Math.pow(galPrng.nextDouble(), 0.5); 
-            const rad = rNorm * effectiveRadius;
-
-            const armIndex = Math.floor(galPrng.nextDouble() * armCount);
-            const armOffset = (Math.PI * 2 / armCount) * armIndex;
-            const A = 100;
-            let theta = -Math.log((rad + A) / A) * safeWinding * WINDING_SCALE;
-            theta += armOffset;
-            theta += (galPrng.nextDouble() - 0.5) * 1.5;
-
-            const flare = 1.0 + (rNorm * rNorm * 0.25);
-            const z = (galPrng.nextDouble() + galPrng.nextDouble() - 1.0) * galaxyRadius * 0.01 * flare;
-            const x = rad * Math.cos(theta);
-            const y = rad * Math.sin(theta);
-
-            const clusterNoise = ProcGen.simplex2D(x * 0.003, y * 0.003);
-            if (clusterNoise < 0.0) continue;
-
-            const nebulaPos = new THREE.Vector3(x, y, z);
-            const dist = nebulaPos.distanceTo(currentPos);
-            const dir = new THREE.Vector3().subVectors(nebulaPos, currentPos).normalize();
-            
-            const realSize = (galPrng.nextDouble() * 300 + 150);
-            const safeDist = Math.max(dist, 50); 
-            
-            let spriteScale = (realSize / safeDist) * radius * 1.5; 
-            if (spriteScale < 20) continue;
-            spriteScale = Math.min(spriteScale, radius * 1.5);
-
-            const colorInt = NEBULA_COLORS[Math.floor(galPrng.nextDouble() * NEBULA_COLORS.length)];
-            const color = new THREE.Color(colorInt);
-            const opacity = (0.1 + galPrng.nextDouble() * 0.2) * Math.min(1.0, 50000 / safeDist);
-
-            const spriteMat = new THREE.SpriteMaterial({
-                map: cloudTex,
-                color: color,
-                transparent: true,
-                opacity: opacity,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-                rotation: galPrng.nextDouble() * Math.PI * 2
-            });
-
-            const sprite = new THREE.Sprite(spriteMat);
-            sprite.position.copy(dir.multiplyScalar(radius * 0.95)); 
-            sprite.scale.set(spriteScale, spriteScale, 1);
-            nebulaGroup.add(sprite);
+        let galaxyRadius = 0;
+        for (const s of rawStars) {
+            const r = Math.hypot(s.x, s.y, s.z);
+            if (r > galaxyRadius) galaxyRadius = r;
         }
-        scene.add(nebulaGroup);
+        galaxyRadius = Math.max(500, galaxyRadius || 2000);
+
+        const discStars = rawStars.filter((s) => {
+            const r = Math.hypot(s.x, s.y);
+            return r > galaxyRadius * 0.08 && Math.abs(s.z) < galaxyRadius * 0.06;
+        });
+        const pool = discStars.length > 0 ? discStars : rawStars;
+
+        const nebCount = 460;
+        const WARM_COLORS = [0xc48f58, 0xb07446];
+        const ARM_COLORS = [0x2c62b8, 0x427cd6, 0x5a4ea8, 0x2f85b8];
+        const H2_COLORS = [0xd4527e, 0xe36c96];
+        const posArr = [];
+        const colArr = [];
+        const tmpCol = new THREE.Color();
+
+        for (let i = 0; i < nebCount; i++) {
+            const star = pool[Math.floor(galPrng.nextDouble() * pool.length)];
+            const dx = star.x - currentPos.x;
+            const dy = star.y - currentPos.y;
+            const dz = star.z - currentPos.z;
+            const dist = Math.hypot(dx, dy, dz);
+            if (dist < 10) continue;
+            const s = (radius * 0.94) / dist;
+
+            // Galactic Z-up -> System Y-up
+            posArr.push(dx * s, dz * s, -dy * s);
+
+            const rNorm = Math.hypot(star.x, star.y) / galaxyRadius;
+            let palette = rNorm < 0.30 ? WARM_COLORS : ARM_COLORS;
+            if (star.isYoung && galPrng.nextDouble() < 0.25) {
+                palette = H2_COLORS;
+            }
+            tmpCol.set(palette[Math.floor(galPrng.nextDouble() * palette.length)]);
+            colArr.push(tmpCol.r, tmpCol.g, tmpCol.b);
+        }
+
+        const tex = SceneTools.createNebulaWispTexture
+            ? SceneTools.createNebulaWispTexture('skybox-wisp', 256)
+            : SceneTools.createCloudTexture();
+
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+        geom.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+        const mat = new THREE.PointsMaterial({
+            size: Math.max(1200, radius * 0.095),
+            map: tex,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.26,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            sizeAttenuation: true
+        });
+        const skyNebulae = new THREE.Points(geom, mat);
+        skyNebulae.name = 'SkyboxNebulae';
+        skyNebulae.renderOrder = -1;
+        scene.add(skyNebulae);
+
+        // Soft distant Galactic Core Glow Sprite in true galactic center direction
+        const coreDx = -currentPos.x;
+        const coreDy = -currentPos.y;
+        const coreDz = -currentPos.z;
+        const coreDist = Math.hypot(coreDx, coreDy, coreDz);
+        if (coreDist > 10 && SceneTools.createGlowTexture) {
+            const coreScale = (radius * 0.96) / coreDist;
+            const coreSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: SceneTools.createGlowTexture(),
+                color: 0xffdca8,
+                transparent: true,
+                opacity: 0.26,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            }));
+            coreSprite.position.set(coreDx * coreScale, coreDz * coreScale, -coreDy * coreScale);
+            coreSprite.scale.set(radius * 0.42, radius * 0.42, 1);
+            coreSprite.name = 'SkyboxGalacticCore';
+            coreSprite.renderOrder = -1;
+            scene.add(coreSprite);
+        }
     }
 
     update(time) {

@@ -193,12 +193,20 @@ export class ViewportRegionManager {
     }
 
     renderComposite(renderer, primaryScene, primaryCamera, {
-        renderW = this.internalWidth,
-        renderH = this.internalHeight
+        renderW = null,
+        renderH = null
     } = {}) {
         if (!renderer || !primaryScene || !primaryCamera) return false;
-        const w = Math.max(1, Math.trunc(renderW));
-        const h = Math.max(1, Math.trunc(renderH));
+        let w = renderW ?? this.internalWidth;
+        let h = renderH ?? this.internalHeight;
+        if ((renderW === null || renderH === null) && typeof renderer.getSize === 'function') {
+            const actual = { x: w, y: h, set(nx, ny) { this.x = nx; this.y = ny; return this; } };
+            renderer.getSize(actual);
+            if (renderW === null && Number.isFinite(actual.x) && actual.x > 0) w = actual.x;
+            if (renderH === null && Number.isFinite(actual.y) && actual.y > 0) h = actual.y;
+        }
+        w = Math.max(1, Math.trunc(w));
+        h = Math.max(1, Math.trunc(h));
 
         renderer.setScissorTest?.(false);
         renderer.setViewport?.(0, 0, w, h);
