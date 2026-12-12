@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "description": "Generic sci-fi species, worlds, and technologies deliberately excluded from the Wormhole Racers setting package so they can be authored into a future T13 Core Codex release.",
+  "entries": [
+    {
+      "category": "species",
+      "slug": "arachnoid-species",
+      "name": "Arachnoids",
+      "relatedCoreIds": [
+        "1868",
+        "2486"
+      ],
+      "reason": "Generic sci-fi arthropod body-plan preset; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "insectoid-species",
+      "name": "Insectoids",
+      "relatedCoreIds": [
+        "1868",
+        "2486"
+      ],
+      "reason": "Generic sci-fi arthropod body-plan preset; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "crustacean-species",
+      "name": "Crustaceans / Decapods",
+      "relatedCoreIds": [
+        "1868",
+        "2486"
+      ],
+      "reason": "Generic sci-fi arthropod body-plan preset; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "myriapod-species",
+      "name": "Myriapods",
+      "relatedCoreIds": [
+        "1868",
+        "2486"
+      ],
+      "reason": "Generic sci-fi arthropod body-plan preset; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "plasma-based-life",
+      "name": "Plasma-based Life",
+      "relatedCoreIds": [
+        "1331",
+        "1868"
+      ],
+      "reason": "Generic sci-fi exotic archetype; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "energetic-life",
+      "name": "Energetic / Photonic Life",
+      "relatedCoreIds": [
+        "2184",
+        "2945"
+      ],
+      "reason": "Generic sci-fi exotic archetype; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "silicon-based-life",
+      "name": "Silicon-based Life",
+      "relatedCoreIds": [
+        "1868",
+        "2486"
+      ],
+      "reason": "Generic sci-fi exotic archetype; belongs in T13 Core."
+    },
+    {
+      "category": "species",
+      "slug": "gaseous-life",
+      "name": "Gaseous Life",
+      "relatedCoreIds": [
+        "2948",
+        "3296"
+      ],
+      "reason": "Generic sci-fi exotic archetype; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "shattered-worlds-ringworlds",
+      "name": "Shattered Worlds & Ringworld Fragments",
+      "relatedCoreIds": [
+        "1889",
+        "1869"
+      ],
+      "reason": "Generic sci-fi megastructure/world trope; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "extinct-biosphere-archives",
+      "name": "Extinct Biosphere Archives",
+      "relatedCoreIds": [
+        "3867",
+        "1869"
+      ],
+      "reason": "Generic sci-fi world trope; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "micro-g-asteroid-ports",
+      "name": "Micro-G Asteroid Ports",
+      "relatedCoreIds": [
+        "1889",
+        "3047"
+      ],
+      "reason": "Generic sci-fi space habitat trope; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "high-g-super-earths",
+      "name": "High-G Super-Earth Worlds",
+      "relatedCoreIds": [
+        "1889",
+        "2421"
+      ],
+      "reason": "Generic sci-fi planet trope; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "cryo-crystalline-worlds",
+      "name": "Cryo-Crystalline Worlds",
+      "relatedCoreIds": [
+        "1869",
+        "2404"
+      ],
+      "reason": "Generic sci-fi planet trope; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "psychoactive-fungal-worlds",
+      "name": "Psychoactive Fungal Worlds",
+      "relatedCoreIds": [
+        "1869",
+        "3890"
+      ],
+      "reason": "Generic sci-fi planet trope; belongs in T13 Core."
+    },
+    {
+      "category": "world",
+      "slug": "nebula-refineries",
+      "name": "Nebula Refineries",
+      "relatedCoreIds": [
+        "1889",
+        "2421"
+      ],
+      "reason": "Generic sci-fi space station trope; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "bio-neural-conduits",
+      "name": "Bio-Neural Conduits",
+      "relatedCoreIds": [
+        "3326",
+        "3885"
+      ],
+      "reason": "Generic sci-fi organic circuitry; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "plasma-electrical-conversion",
+      "name": "Plasma-to-Electrical Conversion",
+      "relatedCoreIds": [
+        "1331",
+        "2245"
+      ],
+      "reason": "Generic sci-fi power conversion; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "dark-matter-scooping",
+      "name": "Generic Dark Matter Scooping",
+      "relatedCoreIds": [
+        "2184"
+      ],
+      "reason": "Generic sci-fi fuel harvesting; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "lasers-coherence",
+      "name": "Coherence Lasers",
+      "relatedCoreIds": [
+        "1748",
+        "2261"
+      ],
+      "reason": "Standard sci-fi directed energy; belongs in T13 Core (Chi 14)."
+    },
+    {
+      "category": "technology",
+      "slug": "railguns-electromagnetic",
+      "name": "Electromagnetic Railguns",
+      "relatedCoreIds": [
+        "3873",
+        "3905"
+      ],
+      "reason": "Standard sci-fi kinetic ordnance; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "fusion-reactors",
+      "name": "Fusion Reactors",
+      "relatedCoreIds": [
+        "2251",
+        "2184"
+      ],
+      "reason": "Standard sci-fi power plant; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "fission-reactors",
+      "name": "Fission Reactors",
+      "relatedCoreIds": [
+        "2251"
+      ],
+      "reason": "Standard sci-fi nuclear power; belongs in T13 Core (Chi 13)."
+    },
+    {
+      "category": "technology",
+      "slug": "chemical-thrusters",
+      "name": "Chemical Thrusters",
+      "relatedCoreIds": [
+        "3180",
+        "3804"
+      ],
+      "reason": "Standard aerospace propulsion; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "emp-missiles",
+      "name": "EMP & Concussion Missiles",
+      "relatedCoreIds": [
+        "2746",
+        "3905"
+      ],
+      "reason": "Standard sci-fi warheads; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "artificial-gravity",
+      "name": "Artificial Gravity",
+      "relatedCoreIds": [
+        "3858"
+      ],
+      "reason": "Standard sci-fi deck gravity; belongs in T13 Core (Chi 40)."
+    },
+    {
+      "category": "technology",
+      "slug": "force-fields",
+      "name": "Standard Force-Fields",
+      "relatedCoreIds": [
+        "3613",
+        "3899"
+      ],
+      "reason": "Standard sci-fi deflector shields; belongs in T13 Core (Chi 32)."
+    },
+    {
+      "category": "technology",
+      "slug": "robotics-cybernetics",
+      "name": "Robotics & Cybernetics",
+      "relatedCoreIds": [
+        "2139",
+        "3884"
+      ],
+      "reason": "Standard sci-fi automation; belongs in T13 Core (Chi 21/26)."
+    },
+    {
+      "category": "technology",
+      "slug": "orbital-mechanics",
+      "name": "Orbital Mechanics",
+      "relatedCoreIds": [
+        "3047",
+        "3874"
+      ],
+      "reason": "Standard astrodynamics; belongs in T13 Core (Chi 12)."
+    },
+    {
+      "category": "technology",
+      "slug": "alcubierre-warp-drives",
+      "name": "Alcubierre Warp Drives",
+      "relatedCoreIds": [
+        "1960",
+        "3765"
+      ],
+      "reason": "Standard FTL warp drive trope; belongs in T13 Core (Chi 66)."
+    },
+    {
+      "category": "technology",
+      "slug": "eva-space-suits",
+      "name": "EVA Space Suits",
+      "relatedCoreIds": [
+        "1889"
+      ],
+      "reason": "Standard vacuum gear; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "nanotechnology",
+      "name": "Nano-Electronics & Bio-Nanotech",
+      "relatedCoreIds": [
+        "3880",
+        "3885"
+      ],
+      "reason": "Standard sci-fi nanotech; belongs in T13 Core (Chi 15/22)."
+    },
+    {
+      "category": "technology",
+      "slug": "antimatter-torpedoes",
+      "name": "Antimatter Warheads",
+      "relatedCoreIds": [
+        "2746"
+      ],
+      "reason": "Standard sci-fi antimatter weaponry; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "cryogenics-stasis",
+      "name": "Cryogenics & Stasis",
+      "relatedCoreIds": [
+        "3860"
+      ],
+      "reason": "Standard sci-fi sleeper tech; belongs in T13 Core."
+    },
+    {
+      "category": "technology",
+      "slug": "telepathy-psionics",
+      "name": "Generic Psionics & Telepathy",
+      "relatedCoreIds": [
+        "2880",
+        "2823",
+        "3573"
+      ],
+      "reason": "Already represented in Core; Wormhole Racers only adds T34 Psionic Interface Tech."
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 import T13Dice from '../mechanics/t13ne-dice.js';
 import T13NE_Facets from "../mechanics/t13ne-facets.js";
 import T13Boons from '../mechanics/t13ne-boon.js';
+import { computeMonsterFacetBoon } from '../mechanics/T13MonsterSystem.js';
 import Logger from "../../core/Logger.js";
 import FacetWeb from '../systems/t13ne-facet-web.js';
 import T13NE_PRNG from "../systems/t13ne-prng.js";
@@ -326,7 +327,7 @@ class T13Tapestry extends FacetWeb {
      */
     static randomiseStats(type = 0, alt = 0, scale = 0, statno = 12) {
         const stats = [];
-        for (let i = 0; i <= statno; i++) {
+        for (let i = 0; i < statno; i++) {
             const typer = (type === 0) ? T13Dice.RNG(1, 7, 0) : type;
             switch (String(typer)) {
                 case '1': stats.push(T13Dice.RNG(1, 25, 0)); break;
@@ -364,29 +365,7 @@ class T13Tapestry extends FacetWeb {
      * @returns {number} The calculated effective boon.
      */
     static calculateMonsterBoon(monsterType, baseBoon, monsterFacetCount, twists = 0) {
-        let value;
-        switch (monsterType) {
-            case 'Banal':
-                // Increased by count (Scale effect)
-                return baseBoon + monsterFacetCount;
-            case 'Intrepid':
-                // Value(Boon + Count) + Value(Boon) -> converted to Boon
-                const val1 = T13Boons.getBoonValue(baseBoon + monsterFacetCount);
-                const val2 = T13Boons.getBoonValue(baseBoon);
-                return T13Boons.getBoonReduced(val1 + val2);
-            case 'Bold':
-                // Value multiplied by 1 + Count
-                value = T13Boons.getBoonValue(baseBoon) * (1 + monsterFacetCount);
-                return T13Boons.getBoonReduced(value);
-            case 'Monstrous':
-                // Value(Boon + Count) / 2 -> Boon
-                return Math.floor(T13Boons.getBoonValue(baseBoon + monsterFacetCount) / 2);
-            case 'Twisted':
-                // Boon * (1 + Count + Twists)
-                return baseBoon * (1 + monsterFacetCount + twists);
-            default:
-                return baseBoon;
-        }
+        return computeMonsterFacetBoon(baseBoon, monsterFacetCount, monsterType, twists);
     }
 
     /**

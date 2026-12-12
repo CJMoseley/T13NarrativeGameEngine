@@ -23,6 +23,66 @@ export class Descendant extends SuperKnot {
         // Ownership and State
         this.equipped = data.equipped || false;
         this.wielder = data.wielder || null; // The Character or Entity wielding this
+
+        // Composite / Nested Descendant State
+        this.parentDescendantId = data.parentDescendantId ?? null;
+        this.mountedSlotId = data.mountedSlotId ?? null;
+        this.mountedZone = data.mountedZone ?? null;
+        this.mountSlots = Array.isArray(data.mountSlots) ? data.mountSlots.map(s => ({ ...s })) : [];
+    }
+
+    mountDescendant(child, { slotId = null, zone = null } = {}) {
+        if (!child) throw new Error('Descendant.mountDescendant: child is required.');
+        if (child === this || (child.id && this.id && String(child.id) === String(this.id))) {
+            throw new Error('Descendant.mountDescendant: cannot mount a Descendant into itself.');
+        }
+        if (slotId !== null && slotId !== undefined) {
+            const occupied = this.descendants.find(d => String(d.mountedSlotId) === String(slotId));
+            if (occupied) {
+                throw new Error(`Descendant.mountDescendant: slot '${slotId}' is already occupied.`);
+            }
+            child.mountedSlotId = String(slotId);
+        }
+        if (zone !== null && zone !== undefined) {
+            child.mountedZone = String(zone);
+        }
+        this.addDescendant(child);
+        return child;
+    }
+
+    unmountDescendant(childIdOrSlotId) {
+        return this.removeDescendant(childIdOrSlotId);
+    }
+
+    replaceDescendant(slotId, newChild, options = {}) {
+        const previousChild = this.removeDescendant(slotId);
+        const mountedChild = this.mountDescendant(newChild, { ...options, slotId });
+        return { previousChild, mountedChild };
+    }
+
+    getMountedDescendants() {
+        return [...this.descendants];
+    }
+
+    serialize() {
+        return {
+            id: this.id || null,
+            name: this.name,
+            description: this.description,
+            descendantType: this.descendantType,
+            incarna: this.incarna,
+            locationType: this.locationType,
+            parentDescendantId: this.parentDescendantId,
+            mountedSlotId: this.mountedSlotId,
+            mountedZone: this.mountedZone,
+            mountSlots: this.mountSlots.map(s => ({ ...s })),
+            wounds: Array.isArray(this.wounds) ? [...this.wounds] : [],
+            traumas: Array.isArray(this.traumas) ? [...this.traumas] : [],
+            hitches: Array.isArray(this.hitches) ? [...this.hitches] : [],
+            equipped: this.equipped,
+            wielder: this.wielder,
+            descendants: this.descendants.map(d => (typeof d?.serialize === 'function' ? d.serialize() : d))
+        };
     }
 
     /**

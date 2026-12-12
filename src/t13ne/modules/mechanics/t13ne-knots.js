@@ -812,9 +812,32 @@ export class SuperKnot extends KnotWork {
     addDescendant(descendant) {
         if (descendant instanceof SuperKnot) {
             descendant.creator = this; // Set the creator to the current SuperKnot instance
+            if (this.id && 'parentDescendantId' in descendant) {
+                descendant.parentDescendantId = this.id;
+            }
             this.descendants.push(descendant);
-            // Logic to tie proficiency ID would go here if saving immediately
+            if (descendant.proficiencyId) {
+                this.knot.assign(descendant.proficiencyId, TIE.LINK);
+            }
         }
+    }
+
+    removeDescendant(descendantOrId) {
+        const idx = this.descendants.findIndex(
+            d => d === descendantOrId || String(d?.id) === String(descendantOrId) || String(d?.mountedSlotId) === String(descendantOrId)
+        );
+        if (idx === -1) return null;
+        const [removed] = this.descendants.splice(idx, 1);
+        if (removed?.proficiencyId) {
+            this.knot.untie(removed.proficiencyId, TIE.LINK);
+        }
+        if (removed) {
+            removed.creator = null;
+            if ('parentDescendantId' in removed) removed.parentDescendantId = null;
+            if ('mountedSlotId' in removed) removed.mountedSlotId = null;
+            if ('mountedZone' in removed) removed.mountedZone = null;
+        }
+        return removed;
     }
 
     /**
@@ -841,6 +864,22 @@ export class SuperKnot extends KnotWork {
             this.knot.assign(hitch.proficiencyId, TIE.HITCH);
         }
 
+        // Save nested Descendants
+        for (const desc of this.descendants) {
+            if (desc && typeof desc.saveAsProficiency === 'function') {
+                if (!desc.proficiencyId) await desc.saveAsProficiency();
+                this.knot.assign(desc.proficiencyId, TIE.LINK);
+            }
+        }
+
+        const serializedDescendants = this.descendants.map(d => ({
+            id: d?.id || null,
+            name: d?.name || null,
+            proficiencyId: d?.proficiencyId || null,
+            mountedSlotId: d?.mountedSlotId || null,
+            mountedZone: d?.mountedZone || null
+        }));
+
         const profs = await this.getProficiencyDetails();
         const facetIds = [...new Set([...(this.tags.facets || this.tags.Facets || []), ...profs.flatMap(proficiencyFacets)])];
 
@@ -854,7 +893,8 @@ export class SuperKnot extends KnotWork {
             sourceSuperKnot: {
                 name: this.name,
                 type: this.constructor.name,
-                proficiencies: this.knot.serialize()
+                proficiencies: this.knot.serialize(),
+                descendants: serializedDescendants
             }
         };
 
@@ -869,7 +909,8 @@ export class SuperKnot extends KnotWork {
                 sourceSuperKnot: {
                     name: this.name,
                     type: this.constructor.name,
-                    proficiencies: this.knot.serialize()
+                    proficiencies: this.knot.serialize(),
+                    descendants: serializedDescendants
                 }
             });
         }

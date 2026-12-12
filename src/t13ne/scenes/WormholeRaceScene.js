@@ -128,7 +128,7 @@ export class WormholeRaceScene extends Scene {
             this.topology === 'orbital' ? 'Orbital' : 'Straight Line',
             {
                 topology: this.raceMode === 'wormhole' ? this.topology : 'straight',
-                length: Number.isFinite(options.length) ? options.length : 1800,
+                length: Number.isFinite(options.length) ? options.length : 18000,
                 engineMode: options.engineMode || 'Ionian',
                 tuning: options.tuning || [1, 1],
                 isOfficialRace: options.isOfficialRace !== undefined ? Boolean(options.isOfficialRace) : true,
@@ -198,6 +198,8 @@ export class WormholeRaceScene extends Scene {
             };
 
         this.playerShip = options.playerShip || createBasicWormholeRacer({ id: 'player-sparrow', name: `${this.pilotName}'s Sparrow Mk-I` });
+        const matchedStartMode = options.engineMode || this.wormholeEnv.song?.modeName || 'Ionian';
+        this.playerShip.engineMode = matchedStartMode;
         if (this.playerShip.crew) {
             for (const [roleId, mate] of Object.entries(resolvedPlayerRoster)) {
                 if (this.playerShip.crew[roleId]) {
@@ -208,6 +210,7 @@ export class WormholeRaceScene extends Scene {
         }
         this.playerFlight = new WormholeFlightController(this.playerShip, this.wormholeEnv, {
             startU: 0.02,
+            engineMode: matchedStartMode,
             startSpeed: options.startSpeed ?? 220
         });
         this.playerCrew = new CrewStationsController(this.playerFlight, {
@@ -257,7 +260,8 @@ export class WormholeRaceScene extends Scene {
         for (let i = 0; i < oppCount; i++) {
             const rosterEntry = customProfiles[i] || SHIPS_ROSTER_NAMES_DEFAULT[i % SHIPS_ROSTER_NAMES_DEFAULT.length];
             const pilotName = rosterEntry.name || `Rival Racer ${i + 1}`;
-            const startTheta = ((i + 1) * Math.PI * 2) / (oppCount + 1);
+            const startTheta = ((i + 1) * 0.9) - 1.35;
+            const startU = 0.023 + i * 0.0025;
             const rawRoster = rosterEntry.crewRoster || {
                 pilot: { name: pilotName, species: rosterEntry.species || 'SPECIES_HUMANS', role: 'pilot' }
             };
@@ -282,7 +286,7 @@ export class WormholeRaceScene extends Scene {
             });
             aiShip.livery = RIVAL_LIVERY_PALETTES[i % RIVAL_LIVERY_PALETTES.length];
             const aiFlight = new WormholeFlightController(aiShip, this.wormholeEnv, {
-                startU: 0.02,
+                startU,
                 startTheta,
                 startSpeed: 195 + i * 12
             });
@@ -359,9 +363,39 @@ export class WormholeRaceScene extends Scene {
             window.addEventListener('pointerdown', this._unlockAudioHandler);
             window.addEventListener('keydown', this._unlockAudioHandler);
         }
-        Controls.setLockingEnabled?.(
-            this.cameraController.perspective === 'first_person' || this.cameraController.context === 'interior'
-        );
+        const domEl = this.renderer?.domElement || this.viewManager?.renderer?.domElement;
+        if (domEl && typeof domEl.addEventListener === 'function') {
+            this._dragLookActive = false;
+            this._dragLookLast = { x: 0, y: 0 };
+            this._onPointerDownLook = (e) => {
+                if (e.button === 0 || e.button === 2) {
+                    this._dragLookActive = true;
+                    this._dragLookLast = { x: e.clientX, y: e.clientY };
+                }
+            };
+            this._onPointerUpLook = () => {
+                this._dragLookActive = false;
+            };
+            this._onPointerMoveLook = (e) => {
+                if (!this._dragLookActive) return;
+                const dx = e.clientX - this._dragLookLast.x;
+                const dy = e.clientY - this._dragLookLast.y;
+                this._dragLookLast = { x: e.clientX, y: e.clientY };
+                this.cameraController.lookYawOffset = Math.max(-1.4, Math.min(1.4, (this.cameraController.lookYawOffset || 0) - dx * 0.0045));
+                this.cameraController.lookPitchOffset = Math.max(-0.8, Math.min(0.8, (this.cameraController.lookPitchOffset || 0) - dy * 0.0045));
+            };
+            domEl.addEventListener('pointerdown', this._onPointerDownLook);
+            window.addEventListener('pointerup', this._onPointerUpLook);
+            window.addEventListener('pointermove', this._onPointerMoveLook);
+            this._onWheelZoom = (e) => {
+                if (this.cameraController.perspective !== 'third_person' || this.cameraController.context !== 'flight') return;
+                const offset = this.cameraController.offsets?.flight?.third_person;
+                if (!offset) return;
+                offset.z = Math.max(-26, Math.min(-9, offset.z - Math.sign(e.deltaY) * 1.25));
+            };
+            domEl.addEventListener('wheel', this._onWheelZoom, { passive: true });
+        }
+        Controls.setLockingEnabled?.(true);
         if (typeof requestAnimationFrame === 'function' && this.renderer) {
             this.animate();
         }
@@ -375,6 +409,21 @@ export class WormholeRaceScene extends Scene {
             window.removeEventListener('pointerdown', this._unlockAudioHandler);
             window.removeEventListener('keydown', this._unlockAudioHandler);
             this._unlockAudioHandler = null;
+        }
+        const domEl = this.renderer?.domElement || this.viewManager?.renderer?.domElement;
+        if (domEl && this._onPointerDownLook) {
+            domEl.removeEventListener('pointerdown', this._onPointerDownLook);
+            this._onPointerDownLook = null;
+        }
+        if (domEl && this._onWheelZoom) {
+            domEl.removeEventListener('wheel', this._onWheelZoom);
+            this._onWheelZoom = null;
+        }
+        if (typeof window !== 'undefined' && this._onPointerUpLook) {
+            window.removeEventListener('pointerup', this._onPointerUpLook);
+            window.removeEventListener('pointermove', this._onPointerMoveLook);
+            this._onPointerUpLook = null;
+            this._onPointerMoveLook = null;
         }
         for (const beam of this._activeBeams) {
             beam.mesh?.parent?.remove?.(beam.mesh);
@@ -687,6 +736,16 @@ export class WormholeRaceScene extends Scene {
             if (this.cameraController.perspective === 'first_person') {
                 this.cameraController.lookYawOffset = Math.max(-1.2, Math.min(1.2, (this.cameraController.lookYawOffset || 0) + (unified.yaw || 0) * 0.035));
                 this.cameraController.lookPitchOffset = Math.max(-0.9, Math.min(0.9, (this.cameraController.lookPitchOffset || 0) + (unified.pitch || 0) * 0.035));
+            } else {
+                const yawDelta = (unified.yaw || 0) * 0.035;
+                const pitchDelta = (unified.pitch || 0) * 0.035;
+                if (Math.abs(yawDelta) > 0.0001 || Math.abs(pitchDelta) > 0.0001) {
+                    this.cameraController.lookYawOffset = Math.max(-1.4, Math.min(1.4, (this.cameraController.lookYawOffset || 0) - yawDelta));
+                    this.cameraController.lookPitchOffset = Math.max(-0.8, Math.min(0.8, (this.cameraController.lookPitchOffset || 0) - pitchDelta));
+                } else if (!this._dragLookActive) {
+                    this.cameraController.lookYawOffset *= Math.max(0, 1 - dt * 2.5);
+                    this.cameraController.lookPitchOffset *= Math.max(0, 1 - dt * 2.5);
+                }
             }
         }
 
@@ -789,6 +848,11 @@ export class WormholeRaceScene extends Scene {
         const lightB = new THREE.DirectionalLight(0xd8b236, 1.1);
         lightB.position.set(100, 180, 120);
         this.scene.add(lightA, lightB);
+        if (this.camera && typeof this.camera.add === 'function') {
+            const camKeyLight = new THREE.PointLight(0xffffff, 1.4, 260);
+            this.camera.add(camKeyLight);
+            this.scene.add(this.camera);
+        }
 
         if (this.raceMode === 'wormhole') {
             const geom = this.wormholeEnv.buildTunnelGeometry({ axialSegments: 64, radialSegments: 16 });
@@ -862,7 +926,7 @@ export class WormholeRaceScene extends Scene {
             _markerMat.makeBasis(negNormal, startFrame.binormal, negTangent);
             _markerQuat.setFromRotationMatrix(_markerMat).normalize();
             this.openingPortalRig.group.quaternion.copy(_markerQuat);
-            this.openingPortalRig.setOpenProgress(0.28);
+            this.openingPortalRig.setOpenProgress(0.02);
             this.scene.add(this.openingPortalRig.group);
         }
 
@@ -1059,7 +1123,7 @@ export class WormholeRaceScene extends Scene {
             this.countdownRemaining = Math.max(0, this.countdownRemaining - stepDt);
             if (this.openingPortalRig) {
                 const openFrac = 1 - clamp01(this.countdownRemaining / this._initialCountdown);
-                this.openingPortalRig.setOpenProgress(0.28 + 0.72 * openFrac);
+                this.openingPortalRig.setOpenProgress(0.02 + 0.98 * openFrac);
                 this.openingPortalRig.update(this._portalAnimTime, stepDt);
             }
             const nextBucket = Math.ceil(this.countdownRemaining);

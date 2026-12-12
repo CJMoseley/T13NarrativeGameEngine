@@ -79,6 +79,10 @@ const copyTargets = [
     {
         src: normalizePath(t13neDataDir),
         dest: 'plugins/t13ne'
+    },
+    {
+        src: normalizePath(path.resolve(__dirname, 'data/*.json')),
+        dest: 'data/wormhole-racers'
     }
 ];
 if (fs.existsSync(mediaManifestPath)) {

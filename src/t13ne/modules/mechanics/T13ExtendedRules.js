@@ -8,7 +8,7 @@
  */
 
 import { isRuleEnabled } from './T13RuleSettings.js';
-import { boonToValue } from './T13MonsterSystem.js';
+import T13Boons from './t13ne-boon.js';
 
 export const T13_GAME_AXES = Object.freeze({
     narrative: Object.freeze(['Not at all', 'Weak Narratives', 'Strong Narratives', 'Completely Narrative']),
@@ -216,7 +216,7 @@ export class TrophyProgressionSystem {
         const subMax = Math.max(0, Number(descendant.subAnnexMaxRoll || 0));
         const edgeTierCost = Math.max(1, Math.round(masterMax + subMax));
         // Canonical rule: Glow Tier Cost is the Boon Value of Edge Tier Cost (Boons.md: e.g. Boon 27 -> Value 216)
-        const glowTierCost = boonToValue(edgeTierCost);
+        const glowTierCost = Number(T13Boons.getBoonValue(edgeTierCost)) || 0;
         return { edgeTierCost, glowTierCost };
     }
 

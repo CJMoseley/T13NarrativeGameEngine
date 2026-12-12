@@ -30,17 +30,20 @@ export class WormholeOpeningRig {
         includeShips = true,
         shaderModeIndex = 0,
         radius = 18,
-        shipCount = 4
+        shipCount = 4,
+        leadShipMesh = null
     } = {}) {
         this.radius = Math.max(4, Number(radius) || 18);
         this.includeShips = Boolean(includeShips);
         this.shipCount = this.includeShips ? Math.max(1, Math.min(6, Number(shipCount) || 4)) : 0;
+        this.leadShipMesh = leadShipMesh || null;
         this.openProgress = 0;
 
         this.group = new THREE.Group();
         this.group.name = 'WormholeOpeningRig';
 
         this.throatMesh = null;
+        this.throatCapMesh = null;
         this.throatMaterial = null;
         this.apertureMesh = null;
         this.apertureMaterial = null;
@@ -89,6 +92,17 @@ export class WormholeOpeningRig {
         this.throatMesh = new THREE.Mesh(geom, this.throatMaterial);
         this.throatMesh.name = 'WormholeThroatFunnel';
         this.group.add(this.throatMesh);
+
+        // Seal far end of the wormhole throat with a luminous deep-interior cap (never a black star-hole)
+        const capGeom = new THREE.CircleGeometry(R * 0.30, 32);
+        const capMat = new THREE.MeshBasicMaterial({
+            color: 0x1e4d9b,
+            side: THREE.DoubleSide
+        });
+        this.throatCapMesh = new THREE.Mesh(capGeom, capMat);
+        this.throatCapMesh.name = 'WormholeThroatInteriorCap';
+        this.throatCapMesh.position.set(0, 0, -length + 0.2);
+        this.group.add(this.throatCapMesh);
     }
 
     _buildAperture(shaderModeIndex) {
@@ -217,13 +231,40 @@ export class WormholeOpeningRig {
                 name: i === 0 ? 'Vanguard Sparrow' : `Escort Racer ${i}`
             });
             ship.livery = livery;
-            const mesh = buildBasicRacerMesh(ship);
-            mesh.scale.setScalar(1.18);
-            if (mesh.userData?.shieldMesh) {
-                mesh.userData.shieldMesh.visible = false;
-            }
-            if (mesh.userData?.shieldMaterial) {
-                mesh.userData.shieldMaterial.opacity = 0.0;
+            let mesh;
+            if (i === 0 && this.leadShipMesh && typeof this.leadShipMesh.clone === 'function') {
+                mesh = new THREE.Group();
+                mesh.name = 'IntroLeadShip';
+                const hullClone = this.leadShipMesh.clone(true);
+                const box = new THREE.Box3().setFromObject(hullClone);
+                const size = box.getSize(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z);
+                if (maxDim > 0.01) {
+                    hullClone.scale.multiplyScalar(3.6 / maxDim);
+                }
+                mesh.add(hullClone);
+                const shieldSphere = new THREE.Mesh(
+                    new THREE.SphereGeometry(2.35, 18, 14),
+                    new THREE.MeshBasicMaterial({
+                        color: livery.shieldColor,
+                        transparent: true,
+                        opacity: 0.22,
+                        depthWrite: false
+                    })
+                );
+                mesh.add(shieldSphere);
+                mesh.userData.shieldMesh = shieldSphere;
+            } else {
+                mesh = buildBasicRacerMesh(ship);
+                mesh.scale.setScalar(1.18);
+                if (mesh.userData?.shieldMesh) {
+                    mesh.userData.shieldMesh.visible = true;
+                }
+                if (mesh.userData?.shieldMaterial) {
+                    mesh.userData.shieldMaterial.wireframe = false;
+                    mesh.userData.shieldMaterial.opacity = 0.22;
+                    mesh.userData.shieldMaterial.depthWrite = false;
+                }
             }
 
             // Elongated glowing thruster plume trailing behind tail (-Z; ship nose is +Z)
@@ -337,6 +378,10 @@ export class WormholeOpeningRig {
             const xy = Math.max(0.001, ease);
             const zScale = Math.max(0.001, 0.14 + 0.86 * ease);
             this.throatMesh.scale.set(xy, xy, zScale);
+            if (this.throatCapMesh) {
+                this.throatCapMesh.scale.set(xy, xy, 1);
+                this.throatCapMesh.position.z = -(R * 7.8 * zScale) + 0.2;
+            }
         }
         if (this.apertureMaterial?.uniforms?.u_open) {
             this.apertureMaterial.uniforms.u_open.value = ease;
@@ -411,21 +456,14 @@ export class WormholeOpeningRig {
             this.singularity.material.opacity = 0.62 + Math.sin(t * 2.6) * 0.1;
         }
 
-        // Once fully open (Home Menu backdrop), run a staggered continuous parade of ships banking and plunging INTO the throat
+        // Once the opening squad has entered the wormhole (openProgress >= 0.99), hide them so
+        // no later arrivals bounce off the vortex edge on the menu.
         if (this.includeShips && this.openProgress >= 0.99 && t > 0.05) {
             for (let i = 0; i < this.ships.length; i++) {
-                const entry = this.ships[i];
-                const beam = this.beams[i];
-                if (beam) {
-                    beam.visible = false;
-                    beam.material.opacity = 0;
-                }
-                const cycle = ((t * 0.16) + i * 0.25) % 1.0;
-                const pLoop = 0.34 + cycle * 0.68;
-                const visible = cycle > 0.03 && cycle < 0.95;
-                entry.mesh.visible = visible;
-                if (visible) {
-                    this._poseShipAtProgress(entry, pLoop);
+                this.ships[i].mesh.visible = false;
+                if (this.beams[i]) {
+                    this.beams[i].visible = false;
+                    this.beams[i].material.opacity = 0;
                 }
             }
         }

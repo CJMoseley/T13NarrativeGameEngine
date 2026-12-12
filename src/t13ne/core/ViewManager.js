@@ -1057,7 +1057,10 @@ export class ViewManager {
     async showWormholeRace(raceData = {}) {
         Logger.message(`ViewManager: Launching WormholeRaceScene (${raceData.raceSpec?.name || 'League Race'})`);
         try {
+            // Evict any prior finished/disposed race scene so Quick Play & Rematch always start fresh
+            this.preparedScenes.delete('WormholeRaceScene');
             const success = await this.transitionToScene('WormholeRaceScene', raceData);
+            this.preparedScenes.delete('WormholeRaceScene');
             if (!success) this.handleSceneLoadFailure('WormholeRaceScene');
         } catch (error) {
             Logger.error(`ViewManager: Error loading WormholeRaceScene:`, error);

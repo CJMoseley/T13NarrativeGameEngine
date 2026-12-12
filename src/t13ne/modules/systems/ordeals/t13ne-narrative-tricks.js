@@ -114,8 +114,7 @@ class T13NE_NarrativeTricks {
                 narrativeTrickType: primaryNarrativeEffect,
                 alternateNarrativeTrickType: cards.length === 2 ? 'Karmic Shift' : null,
                 narrativeEffectDescription: unlock.description,
-                description: `A ${type} of ${rank}s (${primaryNarrativeEffect}). ${meaning}`,
-                modifier: cards.length >= 3 ? cards.length + 2 : 2
+                description: `A ${type} of ${rank}s (${primaryNarrativeEffect}). ${meaning}`
             });
         }
 

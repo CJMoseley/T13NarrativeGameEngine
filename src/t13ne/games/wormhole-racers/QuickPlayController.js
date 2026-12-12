@@ -52,7 +52,7 @@ export class QuickPlayController {
         requiresPipedGravity = undefined,
         allowWeapons = undefined,
         countdownSeconds = 3.0,
-        length = 1600,
+        length = 18000,
         onHudUpdate = null,
         onPauseToggle = null,
         onRaceFinished = null

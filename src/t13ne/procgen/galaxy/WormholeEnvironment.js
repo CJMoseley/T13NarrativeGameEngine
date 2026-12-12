@@ -207,6 +207,14 @@ export class WormholeEnvironment {
 
         // Complex 3D topology configuration
         this.topology = options.topology || (this.raceType === 'Orbital' ? 'orbital' : 'compound');
+        this.frameResolution = Number.isInteger(options.frameResolution) && options.frameResolution >= 24
+            ? options.frameResolution
+            : 192;
+        this.selfRepulsionClearanceFactor = Number.isFinite(options.selfRepulsionClearanceFactor)
+            ? options.selfRepulsionClearanceFactor
+            : 2.25;
+        this.lastMinNonAdjacentClearance = Infinity;
+        this.shipKnotTwist = 0;
         this.helixTurns = Number.isFinite(options.helixTurns) ? options.helixTurns : 2.5;
         this.helixRadius = Number.isFinite(options.helixRadius) ? options.helixRadius : this.length * 0.04;
         this.loopCount = Number.isFinite(options.loopCount) ? options.loopCount : 1;
@@ -523,7 +531,8 @@ export class WormholeEnvironment {
             theta: Number.isFinite(patch.theta) ? patch.theta : existing.theta,
             wallContactPressure: patch.wallContactPressure !== undefined ? Math.max(0, patch.wallContactPressure) : existing.wallContactPressure,
             vortexPower: patch.vortexPower !== undefined ? Math.max(0, patch.vortexPower) : existing.vortexPower,
-            componentFrequencies: Array.isArray(patch.componentFrequencies) ? patch.componentFrequencies : existing.componentFrequencies
+            componentFrequencies: Array.isArray(patch.componentFrequencies) ? patch.componentFrequencies : existing.componentFrequencies,
+            smoothOverdrive: (existing.smoothOverdrive ?? 0) + (((patch.overdriveActive ?? existing.overdriveActive) ? 1 : 0) - (existing.smoothOverdrive ?? 0)) * 0.08
         };
         this.ships.set(id, updated);
         return updated;
@@ -846,22 +855,57 @@ export class WormholeEnvironment {
             pos.addScaledVector(up, ky * envelope);
             pos.addScaledVector(forward, kz * 0.35 * envelope);
         } else {
-            // 'compound': track topology evolves with course twistsPerSection, key changes, and instability
+            // 'compound': dramatic multi-turn helix + 360-deg vertical loop + torus-knot coil
             const linearLen = chordLen || this.length;
             pos.copy(start).addScaledVector(forward, linearLen * t);
             const sec = this.getSectionAt(t);
-            const twistWeight = 1 + (sec?.twistsPerSection || 1) * 0.45;
-            const instabilityAmp = 0.6 + (sec?.instability || 0.2) * 1.1;
-            const phi = t * Math.PI * 2 * (1.5 + twistWeight * 0.5);
-            const r = (this.helixRadius * 0.75) * envelope * instabilityAmp;
+            const twistWeight = 1 + (sec?.twistsPerSection || 1) * 0.55;
+            const instabilityAmp = 0.85 + (sec?.instability || 0.25) * 1.15 + Math.min(0.45, Math.abs(this.shipKnotTwist) * 0.15);
+            const phi = t * Math.PI * 2 * (3.2 + twistWeight * 0.65) + this.shipKnotTwist * 0.25;
+            const r = Math.max(this.baseRadius * 2.4, this.helixRadius * 1.15) * envelope * instabilityAmp;
             pos.addScaledVector(right, Math.cos(phi) * r);
-            pos.addScaledVector(up, (Math.sin(phi) + 0.5 * Math.sin(phi * 2)) * r);
-            if (t > 0.35 && t < 0.65) {
-                const lt = (t - 0.35) / 0.3;
+            pos.addScaledVector(up, (Math.sin(phi) + 0.45 * Math.sin(phi * 2)) * r);
+
+            // 360-degree vertical rollercoaster loop in the first half
+            if (t > 0.20 && t < 0.44) {
+                const lt = (t - 0.20) / 0.24;
                 const theta = lt * Math.PI * 2;
-                const blend = Math.sin(Math.PI * lt);
-                pos.addScaledVector(up, (1 - Math.cos(theta)) * (this.loopRadius * 0.55) * blend);
+                const blend = smoothstep01(lt < 0.5 ? lt * 3.5 : (1 - lt) * 3.5);
+                const loopR = Math.max(this.baseRadius * 3.2, this.loopRadius * 0.72);
+                pos.addScaledVector(forward, -Math.sin(theta) * loopR * 0.85 * blend);
+                pos.addScaledVector(up, (1 - Math.cos(theta)) * loopR * blend);
             }
+
+            // Torus-knot coil in the second half
+            if (t > 0.54 && t < 0.84) {
+                const kt = (t - 0.54) / 0.30;
+                const kPhi = kt * Math.PI * 2;
+                const kBlend = Math.sin(Math.PI * kt);
+                const kScale = Math.max(this.baseRadius * 2.8, this.knotScale * 0.85) * kBlend;
+                pos.addScaledVector(right, Math.cos(2 * kPhi) * kScale * 0.65);
+                pos.addScaledVector(up, Math.sin(3 * kPhi) * kScale * 0.65);
+                pos.addScaledVector(forward, Math.sin(2 * kPhi) * kScale * 0.25);
+            }
+        }
+
+        if (time > 0 && this.ships.size > 0 && this.topology !== 'straight') {
+            let lissX = 0;
+            let lissY = 0;
+            let sIdx = 0;
+            for (const ship of this.ships.values()) {
+                const fHz = Number(ship.componentFrequencies?.[0]?.frequency) || 220;
+                const freqNorm = Math.max(0.5, Math.min(2.5, fHz / 220));
+                const ovWeight = Number.isFinite(ship.smoothOverdrive) ? ship.smoothOverdrive : (ship.overdriveActive ? 1 : 0);
+                const powerScale = Math.min(1.8, (Number(ship.vortexPower) || 2.0) * 0.45) * (1.0 + 0.45 * ovWeight);
+                const modeA = 3 + (sIdx % 3) * 2;
+                const modeB = 4 + (sIdx % 3) * 2;
+                lissX += Math.sin(t * Math.PI * modeA - time * (0.85 * freqNorm) + sIdx * 1.3) * 7.5 * powerScale;
+                lissY += Math.cos(t * Math.PI * modeB - time * (1.05 * freqNorm) + sIdx * 0.9) * 7.5 * powerScale;
+                sIdx++;
+            }
+            const clampLiss = (v) => Math.max(-28, Math.min(28, v));
+            pos.addScaledVector(right, clampLiss(lissX) * envelope);
+            pos.addScaledVector(up, clampLiss(lissY) * envelope);
         }
 
         const grav = this.getGravitationalInfluenceAt(t, pos, time);
@@ -869,8 +913,44 @@ export class WormholeEnvironment {
         return { position: pos, gravity: grav };
     }
 
+    _enforceNonSelfIntersection(points, minClearance) {
+        const n = points.length;
+        if (n < 12 || minClearance <= 0) return;
+
+        let totalSegLen = 0;
+        for (let i = 1; i < n; i++) {
+            totalSegLen += points[i].distanceTo(points[i - 1]);
+        }
+        const avgSegLen = totalSegLen / Math.max(1, n - 1);
+        const minIndexGap = Math.max(4, Math.ceil((minClearance * 1.35) / Math.max(1, avgSegLen)));
+        const minDistSq = minClearance * minClearance;
+        const delta = new THREE.Vector3();
+
+        for (let pass = 0; pass < 3; pass++) {
+            for (let i = 1; i < n - 1; i++) {
+                const pi = points[i];
+                for (let j = i + minIndexGap; j < n - 1; j++) {
+                    const pj = points[j];
+                    delta.subVectors(pj, pi);
+                    const dSq = delta.lengthSq();
+                    if (dSq < minDistSq) {
+                        const dist = Math.sqrt(dSq);
+                        if (dist > 1e-4) {
+                            delta.divideScalar(dist);
+                        } else {
+                            delta.set(0, 1, 0);
+                        }
+                        const push = 0.5 * (minClearance - dist) * 1.05;
+                        pi.addScaledVector(delta, -push);
+                        pj.addScaledVector(delta, push);
+                    }
+                }
+            }
+        }
+    }
+
     /**
-     * Builds or queries Parallel-Transport (Bishop) orthonormal frames { position, tangent, normal, binormal }
+     * Builds or queries Parallel-Transport (Bishop) orthonormal frames { position, tangent, normal, binormal, curvature, curvatureNormal }
      * along `samples` points so loops, knots, and vertical bends never suffer gimbal flips.
      */
     _computeFrames(segments = 64, time = this.globalTime) {
@@ -883,19 +963,43 @@ export class WormholeEnvironment {
             this._cachedFrameKey = cacheKey;
         }
 
+        const rawPoints = new Array(segments + 1);
+        const gravities = new Array(segments + 1);
+        for (let i = 0; i <= segments; i++) {
+            const u = i / segments;
+            const { position, gravity } = this.getBaseCenterlinePointAt(u, time);
+            rawPoints[i] = position;
+            gravities[i] = gravity;
+        }
+
+        if (this.topology !== 'straight' && segments >= 24 && this.selfRepulsionClearanceFactor > 0) {
+            const minClearance = Math.max(this.baseRadius * this.selfRepulsionClearanceFactor, 60);
+            this._enforceNonSelfIntersection(rawPoints, minClearance);
+            // Smooth any sharp kinks introduced by self-repulsion while keeping endpoints pinned
+            for (let pass = 0; pass < 4; pass++) {
+                const smoothed = rawPoints.map(p => p.clone());
+                for (let i = 1; i < segments; i++) {
+                    smoothed[i].set(0, 0, 0)
+                        .addScaledVector(rawPoints[i - 1], 0.2)
+                        .addScaledVector(rawPoints[i], 0.6)
+                        .addScaledVector(rawPoints[i + 1], 0.2);
+                }
+                for (let i = 1; i < segments; i++) {
+                    rawPoints[i].copy(smoothed[i]);
+                }
+            }
+        }
+
         const frames = new Array(segments + 1);
-        const eps = 1 / Math.max(64, segments * 4);
         const qRot = new THREE.Quaternion();
         const refVec = new THREE.Vector3();
 
         for (let i = 0; i <= segments; i++) {
             const u = i / segments;
-            const { position, gravity } = this.getBaseCenterlinePointAt(u, time);
-            const uPrev = Math.max(0, u - eps);
-            const uNext = Math.min(1, u + eps);
-            const pPrev = this.getBaseCenterlinePointAt(uPrev, time).position;
-            const pNext = this.getBaseCenterlinePointAt(uNext, time).position;
-            const tangent = pNext.sub(pPrev);
+            const position = rawPoints[i];
+            const pPrev = rawPoints[Math.max(0, i - 1)];
+            const pNext = rawPoints[Math.min(segments, i + 1)];
+            const tangent = new THREE.Vector3().subVectors(pNext, pPrev);
             if (tangent.lengthSq() < 1e-8) tangent.set(0, 0, 1);
             tangent.normalize();
 
@@ -913,7 +1017,28 @@ export class WormholeEnvironment {
                 binormal = new THREE.Vector3().crossVectors(tangent, normal).normalize();
             }
 
-            frames[i] = { u, position, tangent, normal, binormal, gravity };
+            frames[i] = {
+                u,
+                position,
+                tangent,
+                normal,
+                binormal,
+                gravity: gravities[i],
+                curvature: 0,
+                curvatureNormal: normal.clone()
+            };
+        }
+
+        for (let i = 0; i <= segments; i++) {
+            const fPrev = frames[Math.max(0, i - 1)];
+            const fNext = frames[Math.min(segments, i + 1)];
+            const ds = Math.max(1e-3, fNext.position.distanceTo(fPrev.position));
+            const dT = new THREE.Vector3().subVectors(fNext.tangent, fPrev.tangent);
+            const dTLen = dT.length();
+            frames[i].curvature = dTLen / ds;
+            if (dTLen > 1e-5) {
+                frames[i].curvatureNormal = dT.divideScalar(dTLen);
+            }
         }
 
         if (this._cachedFrameMap) {
@@ -925,8 +1050,39 @@ export class WormholeEnvironment {
     getFrameAt(u, segments = 64, time = this.globalTime) {
         const frames = this._computeFrames(segments, time);
         const t = clamp01(u) * segments;
-        const idx = Math.min(segments, Math.round(t));
-        return frames[idx];
+        const idx0 = Math.min(segments, Math.floor(t));
+        const idx1 = Math.min(segments, idx0 + 1);
+        const alpha = t - idx0;
+        if (idx0 === idx1 || alpha <= 1e-5) {
+            return frames[idx0];
+        }
+        const f0 = frames[idx0];
+        const f1 = frames[idx1];
+        const fPrev = frames[Math.max(0, idx0 - 1)];
+        const fNext = frames[Math.min(segments, idx1 + 1)];
+        const t2 = alpha * alpha;
+        const t3 = t2 * alpha;
+        const pos = new THREE.Vector3(
+            0.5 * ((2 * f0.position.x) + (-fPrev.position.x + f1.position.x) * alpha + (2 * fPrev.position.x - 5 * f0.position.x + 4 * f1.position.x - fNext.position.x) * t2 + (-fPrev.position.x + 3 * f0.position.x - 3 * f1.position.x + fNext.position.x) * t3),
+            0.5 * ((2 * f0.position.y) + (-fPrev.position.y + f1.position.y) * alpha + (2 * fPrev.position.y - 5 * f0.position.y + 4 * f1.position.y - fNext.position.y) * t2 + (-fPrev.position.y + 3 * f0.position.y - 3 * f1.position.y + fNext.position.y) * t3),
+            0.5 * ((2 * f0.position.z) + (-fPrev.position.z + f1.position.z) * alpha + (2 * fPrev.position.z - 5 * f0.position.z + 4 * f1.position.z - fNext.position.z) * t2 + (-fPrev.position.z + 3 * f0.position.z - 3 * f1.position.z + fNext.position.z) * t3)
+        );
+        const ease = alpha * alpha * (3 - 2 * alpha);
+        const tangent = f0.tangent.clone().lerp(f1.tangent, ease).normalize();
+        const normal = f0.normal.clone().lerp(f1.normal, ease).normalize();
+        const binormal = new THREE.Vector3().crossVectors(tangent, normal).normalize();
+        const curvatureNormal = f0.curvatureNormal.clone().lerp(f1.curvatureNormal, ease);
+        if (curvatureNormal.lengthSq() > 1e-6) curvatureNormal.normalize();
+        return {
+            u: clamp01(u),
+            position: pos,
+            tangent,
+            normal,
+            binormal,
+            gravity: f0.gravity,
+            curvature: f0.curvature * (1 - ease) + f1.curvature * ease,
+            curvatureNormal
+        };
     }
 
     /**
@@ -1019,13 +1175,13 @@ export class WormholeEnvironment {
                 const freqHz = Number(c.frequency) || 220;
                 const amp = Number.isFinite(c.amplitude) ? c.amplitude : 0.5;
                 const modeN = Number.isInteger(c.harmonicOrder) && c.harmonicOrder > 0 ? c.harmonicOrder : ((k % 4) + 1);
-                const omega = (freqHz / 80) * Math.PI * 2;
+                const omega = (freqHz / 440) * 1.35;
                 const axialEnvelope = Math.sin(modeN * Math.PI * t);
                 const spatialHarmonic = Math.cos(omega * time + modeN * theta);
                 sum += amp * axialEnvelope * spatialHarmonic;
             }
         }
-        return sum * 2.2;
+        return sum * 2.8;
     }
 
     /**
@@ -1087,6 +1243,13 @@ export class WormholeEnvironment {
             const dist = Math.abs(t - uc);
             const cosAng = Math.cos(theta - tc);
 
+            if (dist < 0.045) {
+                const ovWeight = Number.isFinite(ship.smoothOverdrive) ? ship.smoothOverdrive : (ship.overdriveActive ? 1 : 0);
+                const overdriveBoost = 1.0 + 0.6 * ovWeight;
+                const tightBulge = Math.exp(-(dist * dist) / (2 * 0.006 * 0.006)) * 5.2 * overdriveBoost;
+                const wakeRipple = Math.sin(dist * 340 - (this.globalTime || 0) * 9.0) * Math.exp(-dist * 55) * 2.8 * overdriveBoost;
+                total += p * (tightBulge + wakeRipple) * (0.35 + 0.65 * Math.max(0, cosAng));
+            }
             if (dist < nodeSpacing * 0.45) {
                 // Local push outward in the direction of the ship on the wall
                 const localBell = Math.exp(-(dist * dist) / (2 * Math.pow(nodeSpacing * 0.22, 2)));
@@ -1196,6 +1359,51 @@ export class WormholeEnvironment {
         return offset;
     }
 
+    getRunningWaveAt(u, time = this.globalTime) {
+        if (!(time > 0)) return 0;
+        const waveCenter = 0.5 + 0.42 * Math.sin(time * 0.22);
+        const du = clamp01(u) - waveCenter;
+        const env = Math.exp(-(du * du) / (2 * 0.028 * 0.028));
+        return Math.sin(du * 220 - time * 5.0) * 6.5 * env;
+    }
+
+    getPinchThroatModAt(u, time = this.globalTime) {
+        if (!(time > 0)) return 0;
+        if (!this.pinchThroats) {
+            const sections = Array.isArray(this.course?.sections) ? this.course.sections : [];
+            this.pinchThroats = [];
+            for (let i = 0; i < sections.length; i++) {
+                const sec = sections[i];
+                const isDramatic = sec?.name === 'Bridge'
+                    || sec?.name === 'Solo'
+                    || sec?.ordealStage === 'Fork'
+                    || sec?.ordealStage === 'Cross'
+                    || (Number(sec?.instability) || 0) >= 0.45;
+                if (isDramatic && Number.isFinite(sec.startU) && Number.isFinite(sec.endU)) {
+                    this.pinchThroats.push({
+                        u: (sec.startU + sec.endU) * 0.5,
+                        freq: 0.95 + (Number(sec.instability) || 0.4) * 0.9,
+                        phase: i * 1.4
+                    });
+                }
+            }
+        }
+        const throats = this.pinchThroats;
+        if (!throats.length) return 0;
+        const t = clamp01(u);
+        let mod = 0;
+        for (let i = 0; i < throats.length; i++) {
+            const th = throats[i];
+            const du = t - th.u;
+            if (Math.abs(du) < 0.035) {
+                const bell = Math.exp(-(du * du) / (2 * 0.012 * 0.012));
+                const cycle = 0.5 + 0.5 * Math.sin(time * th.freq + th.phase);
+                mod -= 14 * cycle * bell;
+            }
+        }
+        return mod;
+    }
+
     /**
      * Zero-allocation scalar radius sample matching `sampleWallDisplacement(...).totalRadius`.
      */
@@ -1205,7 +1413,8 @@ export class WormholeEnvironment {
         const contact = this.getWallContactDisplacementAt(u, theta);
         const noise = this.getRealspaceNoiseRadialOffset(u, theta, this.tick, cosTheta, sinTheta);
         const hack = this.getVortexHackDisplacementAt(u, theta, time);
-        return Math.max(4, profile + wave + contact + noise + hack);
+        const soliton = this.getRunningWaveAt(u, time) + this.getPinchThroatModAt(u, time);
+        return Math.max(4, profile + wave + contact + noise + hack + soliton);
     }
 
     /**
@@ -1279,9 +1488,18 @@ export class WormholeEnvironment {
         const uvAttr = geometry?.getAttribute?.('uv');
 
         if (posAttr && uvAttr) {
-            const frames = this._computeFrames(ax, this.globalTime);
+            const baseSplineRes = Math.min(ax, this.frameResolution || 192);
+            this._computeFrames(baseSplineRes, this.globalTime);
             const { cosTable, sinTable, thetaTable, vTable } = this._getRadialTrigTables(rad);
-            const posArr = posAttr.array;
+            const writeTarget = Boolean(options.interpolateTarget);
+            let targetArr = posAttr.array;
+            if (writeTarget) {
+                if (!geometry.userData.targetPositions || geometry.userData.targetPositions.length !== posAttr.array.length) {
+                    geometry.userData.targetPositions = new Float32Array(posAttr.array);
+                }
+                targetArr = geometry.userData.targetPositions;
+            }
+            const posArr = targetArr;
             const uvArr = uvAttr.array;
             const writeUVs = !geometry.userData.uvInitialized;
 
@@ -1289,7 +1507,7 @@ export class WormholeEnvironment {
             let uvIdx = 0;
             for (let j = 0; j <= ax; j++) {
                 const u = j / ax;
-                const frame = frames[j];
+                const frame = this.getFrameAt(u, baseSplineRes, this.globalTime);
                 const { tidalAmplitude, tidalAngle } = frame.gravity;
                 const fnx = frame.normal.x;
                 const fny = frame.normal.y;
@@ -1322,7 +1540,9 @@ export class WormholeEnvironment {
                     }
                 }
             }
-            posAttr.needsUpdate = true;
+            if (!writeTarget) {
+                posAttr.needsUpdate = true;
+            }
             if (writeUVs) {
                 uvAttr.needsUpdate = true;
                 geometry.userData.uvInitialized = true;
@@ -1330,6 +1550,23 @@ export class WormholeEnvironment {
             const normalStride = Math.max(1, Math.trunc(Number(options.normalRecomputeStride) || 1));
             if (normalStride === 1 || (this.tick % normalStride) === 0 || !geometry.userData.normalsInitialized) {
                 geometry.computeVertexNormals();
+                // Weld radial seam normals at i = 0 and i = rad so no black seam line appears
+                const normAttr = geometry.getAttribute?.('normal');
+                if (normAttr && normAttr.array) {
+                    const nArr = normAttr.array;
+                    for (let j = 0; j <= ax; j++) {
+                        const i0 = (j * (rad + 1)) * 3;
+                        const iLast = (j * (rad + 1) + rad) * 3;
+                        const nx = nArr[i0] + nArr[iLast];
+                        const ny = nArr[i0 + 1] + nArr[iLast + 1];
+                        const nz = nArr[i0 + 2] + nArr[iLast + 2];
+                        const len = Math.hypot(nx, ny, nz) || 1;
+                        nArr[i0] = nArr[iLast] = nx / len;
+                        nArr[i0 + 1] = nArr[iLast + 1] = ny / len;
+                        nArr[i0 + 2] = nArr[iLast + 2] = nz / len;
+                    }
+                    normAttr.needsUpdate = true;
+                }
                 geometry.userData.normalsInitialized = true;
             }
             if (!geometry.userData.boundingSphereInitialized || (this.tick % 12) === 0) {
@@ -1347,6 +1584,19 @@ export class WormholeEnvironment {
             turbulence: midState.turbulence,
             beatPulse: midState.musicCue?.beatPulse || 0
         };
+    }
+
+    interpolateTunnelGeometry(geometry, alpha = 0.25) {
+        const posAttr = geometry?.getAttribute?.('position');
+        const targetArr = geometry?.userData?.targetPositions;
+        if (!posAttr || !targetArr || targetArr.length !== posAttr.array.length) return false;
+        const posArr = posAttr.array;
+        const a = Math.max(0, Math.min(1, Number(alpha) || 0.25));
+        for (let i = 0; i < posArr.length; i++) {
+            posArr[i] += (targetArr[i] - posArr[i]) * a;
+        }
+        posAttr.needsUpdate = true;
+        return true;
     }
 
     update(deltaTime = 0) {

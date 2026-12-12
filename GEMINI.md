@@ -43,7 +43,7 @@ The game has a rich, procedurally generated lore.
 
 *   **Tech Tree**: Technology is unlocked through a "fog of a war" tech tree, with progression gated by story events.
 *   **Bitwise IDs**: Components are defined by a bitwise ID that encodes their material properties and function.
-*   **T13 System**: The game's design documents frequently mention a "T13" system (T13-NE, T13 Facets, T13 Sway table). This seems to be a core system for defining technology, crafting, and their interactions. It appears to be a PHP-based system, with its data being converted to JSON for use in the game. I need to be mindful of this system when working with technology and crafting.
+*   **T13 System**: The game's design documents frequently mention a "T13" system (T13-NE, T13 Facets, T13 Sway table). The canonical T13 engine is implemented in JavaScript under `src/t13ne/modules/` (with historical PHP origin reference under `wordpress_legacy/includes/` and canonical rules under `docs/rules/`). Always use the canonical JS modules in Section 11 rather than inventing new helpers.
 
 ## 5. Species
 
@@ -117,6 +117,49 @@ Based on the file list, I have not yet examined the following systems in detail:
 *   **UI**: `js/ui/`, `css/ui-styles.css`. This includes the `UIManager`, `EngineersConsole`, and other UI components.
 *   **Networking**: `js/net/`. This includes `WebRTCManager`, `signaling.js`, and `computeWorker.js`. This is likely for the multiplayer aspect of the game.
 *   **Sound**: `js/sounds/`, `js/core/SoundEngine.js`. This includes generators for engine sounds and wormhole ambiance.
-*   **The T13NE plugin**: I have seen references to it, but I have not examined the PHP code in the `t13ne/` directory as it is not relevant to the javascript.
+*   **The T13NE plugin**: The canonical T13 engine lives in `src/t13ne/modules/`, `src/t13ne/data/json/`, and `docs/rules/*.md`. `wordpress_legacy/includes/` is the historical PHP origin reference alongside `docs/rules/*.md` and `src/t13ne/modules/` (note: PHP is older, and some systems were intentionally modernized in JS + updated rules).
 
 My understanding of the system is now more complete. I will use this knowledge to make better decisions about where to place new code and how to integrate with existing systems.
+
+
+## 10. Mandatory T13-First Development Rule (Never Hardwire or Random-Roll)
+- **Never** invent cliché sci-fi names or hardcode NPC rosters (`T13NameGenerator` + `T13Name` must be used).
+- **Never** use `Math.random()` or arbitrary `i % N` modulo arithmetic for pilot personalities, skills, thermal tolerances, launch speeds, ship archetypes, or obstacle placements.
+- **Always** feed gameplay parameters from canonical T13 systems:
+  - **Name Geometry** (`T13GeometryRuntime.js` / `t13ne-names.js`)
+  - **I-Ching Hexagrams** (`T13IChingRuntime.js`)
+  - **Facets & Species** (`WormholeSpeciesAdapter.js` / `WormholePilotIdentity.js`)
+  - **Yarn Card Draws / Significators** (`SilentOrdealPool`)
+  - **Race Ordeal Stages** (`env.course.sections` / `env.getActiveObstacles()`)
+  - **Gravitational Sources & Song/Wiring Subharmonics** (`env.gravitationalSources`, `env.song.bpm`).
+- **Galactic Geography First**: Physical/spatial geography (stars, planets, black holes, and the real appearance of any system a wormhole passes through) is formed by the game's actual galactic geography and informed by T13—never inverted or overridden by T13. If a system looks a certain way and the wormhole passes through it, that exact system is what appears there.
+
+## 11. Canonical T13 Module Registry (Single Source of Truth — Do Not Duplicate)
+Before writing any new mechanic, calculator, enum, table, or factory, check this registry and extend or delegate to the canonical module:
+
+| Subsystem | Canonical Module(s) |
+| --- | --- |
+| **Boons & Reduction (`getBoonValue`, `getBoonReduced`, `getBoonDraw`)** | `src/t13ne/modules/mechanics/t13ne-boon.js` (`T13Boons`) |
+| **Codex JSON, Facets, Cards, Sway, Geometry, Tagging** | `src/t13ne/modules/codex/CodexData.js`, `src/t13ne/modules/codex/T13TagTaxonomy.js` |
+| **Tests, Stakes & Facet Metadata** | `src/t13ne/modules/mechanics/T13TestRules.js` |
+| **Annexes, Pattern Hierarchy, Size Shift, Descendant/Location Rules** | `src/t13ne/modules/mechanics/T13AnnexRules.js`, `src/t13ne/modules/mechanics/t13ne-knots.js`, `src/t13ne/modules/characters/t13ne-descendants.js`, `src/t13ne/modules/world/t13ne-locations.js` |
+| **Composite / Nested Descendants & Thresholds** | `src/t13ne/modules/mechanics/T13CompositeDescendant.js`, `src/t13ne/modules/mechanics/T13Thresholds.js` |
+| **Drama, Wyrd Tarot, Yarn, Suit Defense, Ordeal Tricks** | `src/t13ne/modules/mechanics/T13CardPlayRules.js`, `src/t13ne/modules/systems/T13SessionDramaCards.js` |
+| **Name Geometry & Zeroth Impressions** | `src/t13ne/modules/world/t13ne-gematria.js`, `src/t13ne/modules/mechanics/T13GeometryRuntime.js` |
+| **I-Ching & Quest Spreads** | `src/t13ne/modules/mechanics/T13IChingRuntime.js`, `src/t13ne/modules/systems/QuestSpread.js` |
+| **Ordeals, Wounds, Healing, Stress/Shock, Stakes & Session State** | `src/t13ne/modules/systems/T13Session.js`, `src/t13ne/modules/systems/T13SessionRules.js`, `src/t13ne/modules/systems/T13SessionGains.js`, `src/t13ne/modules/systems/ordeals/t13ne-ordeal-rules.js`, `src/t13ne/modules/mechanics/t13ne-wounds.js`, `src/t13ne/modules/mechanics/T13HealingRules.js`, `src/t13ne/modules/mechanics/t13ne-stress.js` |
+| **Monsters & Monster Facets** | `src/t13ne/modules/mechanics/T13MonsterSystem.js` |
+| **Hitches & Facet Rules** | `src/t13ne/modules/mechanics/HitchRules.js`, `src/t13ne/modules/mechanics/FacetRuleRegistry.js` |
+| **Sway Costing & Purses** | `src/t13ne/procgen/sway/SwayCosting.js`, `src/t13ne/modules/mechanics/T13SwayPurse.js`, `src/t13ne/modules/mechanics/t13ne-sway.js` |
+| **Psychosocial Spaces** | `src/t13ne/modules/systems/ordeals/T13PsychosocialStateMachine.js`, `src/t13ne/modules/systems/ordeals/t13ne-psychosocial-spaces.js` |
+| **Atmospherics Author Bridge** | `src/t13ne/modules/systems/T13AtmosphericBridge.js` |
+| **Content Packaging** | `src/t13ne/modules/workbench/T13PackageManager.js` |
+
+## 12. Anti-Duplication & T13 Purity Guardrails for Agents
+- **Search Before Creating**: Before writing any calculator, enum, table, factory, or helper, search `src/t13ne/modules/` and consult Section 11. Extend or delegate to the canonical module; **never** create a parallel helper (e.g., never re-implement Boon lookup/extrapolation, Zeroth Impression, or Sway costing).
+- **Zero Generic RPG Tropes**: **Never** introduce `hp`/`maxHp`, `XP`/character levels, linear currency exchange rates, invented numeric modifiers on Narrative Tricks, or unbounded `stressState` mutations bypassing Boon Die limits. Use canonical T13 `WOUND_LEVELS` (1–6) + Freshness states, `T13Boons`, Sway Tables, and Boon-Die-bound Stress/Shock.
+- **Name-Based Skills & Dual-Parent-Facet Proficiencies**: Skills, Talents, Powers, and Super-Powers are identified by canonical `name` (**never** synthetic IDs like `wr-skill-*`). Combining two Proficiencies into a Skill **must** mint a named Proficiency in **both** parent Facets (Root + Channel) to feed higher-tier Annexes recursively.
+- **Composite / Nested Descendants**: Vehicles/Ships are `Zeal` (`Vehicle`) `Location` Descendants (`locationType: 'Vehicle'`, `locationFacet: 'Zeal'`, `SizeAnnex`, `Yonder` Incarna; motion is relative to parent Location containment, never an invented `isMobile` flag), and Locations contain nested sub-Locations using canonical Facet Location Types (`Burden` → `Material`, `Craft` → `Working`, `Dominion` → `Urban`, `Orthodox` → `Study`, `Phoenix` → `Warm`, `Quiet` → `Placid`, `Rook` → `Secure`, `Yonder` → `Connection`, etc. from `facets.json`) which contain both mounted (`mountedDescendants`) and loose (`contents`) child `Descendant`s unified by canonical Thresholds (`T13Thresholds.js`: `holds`, `structural`, `way`, `window`, `difficulty`, `cartesian`, `relative`) (**never** `hp`/`maxHp` bars).
+- **Authoritative Sources Hierarchy**: Compare `docs/rules/*.md`, audited `src/t13ne/modules/` JS, and `wordpress_legacy/includes/*.php`. Remember PHP is older—some systems were intentionally modernized in JS + updated rules (e.g., modern Knot-schema Hitches vs. legacy flat PHP "Handicaps"); `class-t13-ne-wordchains.php` was never completed and is excluded.
+- **Core vs. Game Isolation & Immutability**: Keep `src/t13ne/modules/` game-agnostic; put game-specific catalogs, AI weights, and asset packs under `src/t13ne/games/<game-id>/` and `games/<game-id>/data/`. **Never** mutate `src/t13ne/data/json/proficiencies/Profs/*`.
+- **Terminology**: Always use **"Mode"** for musical key-sets; **"Scale"** is strictly T13 Scale.

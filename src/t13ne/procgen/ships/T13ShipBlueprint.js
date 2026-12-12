@@ -251,6 +251,14 @@ export function createBasicWormholeRacer(options = {}) {
             tasksBits: ComponentDefs.TASKS.PHYSICAL_STABILIZATION,
             position: { x: 0, y: 0, z: 0 }
         }),
+        {
+            id: 'comp-heatsink',
+            name: 'Cryo-Radiator Heat Sink',
+            usage: 'heat-sink',
+            coolingRate: 18,
+            thermalCapacity: 100,
+            position: { x: 0, y: -0.2, z: -0.9 }
+        },
         createShipComponentDescendant({
             id: 'sparrow_cockpit',
             name: 'Single-Pod Canopy Cockpit',
@@ -337,6 +345,14 @@ export function createBasicWormholeRacer(options = {}) {
             ],
             position: { x: 0, y: 0, z: 0 }
         }),
+        {
+            id: 'comp-heatsink',
+            name: 'Cryo-Radiator Heat Sink',
+            usage: 'heat-sink',
+            coolingRate: 18,
+            thermalCapacity: 100,
+            position: { x: 0, y: -0.2, z: -0.9 }
+        },
         createShipComponentDescendant({
             id: 'sparrow_fusion_cell',
             name: 'Micro Fusion Core',
@@ -449,6 +465,8 @@ export function createBasicWormholeRacer(options = {}) {
         descendantType: 'Vehicle',
         shipClass: 'light-wormhole-racer',
         radius: Number.isFinite(options.radius) ? options.radius : 2.2,
+        thermalCapacity: Number.isFinite(options.thermalCapacity) ? options.thermalCapacity : 100,
+        coolingRate: Number.isFinite(options.coolingRate) ? options.coolingRate : 18,
         engineMode,
         currentTuning: { frequency: driveFreq, ratio: tuning },
         components,
@@ -543,25 +561,109 @@ export function buildBasicRacerMesh(ship) {
     const hullMat = new THREE.MeshLambertMaterial({ color: livery.hullColor ?? 0xd8b236 });
     const trimMat = new THREE.MeshLambertMaterial({ color: livery.trimColor ?? 0x26296b });
     const canopyMat = new THREE.MeshLambertMaterial({ color: livery.canopyColor ?? 0x38e8ff });
-    const shieldMat = new THREE.MeshBasicMaterial({
-        color: livery.shieldColor ?? 0x38e8ff,
-        wireframe: true,
+    const shieldColor = new THREE.Color(livery.shieldColor ?? 0xffd166);
+    const shieldMat = new THREE.ShaderMaterial({
+        uniforms: {
+            u_color: { value: shieldColor },
+            u_rimColor: { value: new THREE.Color(0xfff8d6) },
+            u_opacity: { value: 0.72 },
+            u_time: { value: 0.0 }
+        },
+        vertexShader: `
+            varying vec3 v_viewNormal;
+            varying vec3 v_viewPos;
+            varying vec3 v_localPos;
+            void main() {
+                v_localPos = position;
+                vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+                v_viewPos = mvPos.xyz;
+                v_viewNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mvPos;
+            }
+        `,
+        fragmentShader: `
+            uniform vec3 u_color;
+            uniform vec3 u_rimColor;
+            uniform float u_opacity;
+            uniform float u_time;
+            varying vec3 v_viewNormal;
+            varying vec3 v_viewPos;
+            varying vec3 v_localPos;
+            void main() {
+                vec3 N = normalize(v_viewNormal);
+                vec3 V = normalize(-v_viewPos);
+                float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.3);
+                float shimmer = 0.85 + 0.15 * sin(v_localPos.x * 4.0 + v_localPos.y * 4.0 + u_time * 3.0);
+                vec3 col = mix(u_color, u_rimColor, fresnel * 0.75) * shimmer;
+                float alpha = clamp((0.08 + fresnel * 0.88) * u_opacity, 0.0, 0.95);
+                gl_FragColor = vec4(col, alpha);
+            }
+        `,
         transparent: true,
-        opacity: 0.28
+        depthWrite: false,
+        side: THREE.FrontSide
     });
+    shieldMat.color = shieldColor;
 
-    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 3.8, 8), hullMat);
-    fuselage.rotation.x = Math.PI / 2;
-    const wings = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 1.3), trimMat);
-    wings.position.set(0, -0.05, -0.35);
-    const canopy = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), canopyMat);
-    canopy.scale.set(0.85, 0.55, 1.4);
-    canopy.position.set(0, 0.42, 0.55);
-    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.75, 0.9), trimMat);
-    tailFin.position.set(0, 0.48, -1.2);
-    const shieldSphere = new THREE.Mesh(new THREE.SphereGeometry(ship?.radius || 2.2, 12, 10), shieldMat);
+    const archetype = ship?.archetype || 'needle';
+    if (archetype === 'delta') {
+        const fuselage = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.8, 6), hullMat);
+        fuselage.rotation.x = Math.PI / 2;
+        const deltaWing = new THREE.Mesh(new THREE.ConeGeometry(2.3, 3.2, 3), trimMat);
+        deltaWing.rotation.x = Math.PI / 2;
+        deltaWing.scale.set(1.2, 1.0, 0.12);
+        deltaWing.position.set(0, -0.05, -0.35);
+        const canopy = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), canopyMat);
+        canopy.scale.set(0.85, 0.5, 1.4);
+        canopy.position.set(0, 0.36, 0.55);
+        const finL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.75, 1.0), trimMat);
+        finL.position.set(-1.1, 0.32, -1.2);
+        finL.rotation.z = 0.25;
+        const finR = finL.clone();
+        finR.position.x = 1.1;
+        finR.rotation.z = -0.25;
+        group.add(fuselage, deltaWing, canopy, finL, finR);
+    } else if (archetype === 'twin-boom') {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.48, 2.6, 8), hullMat);
+        pod.rotation.x = Math.PI / 2;
+        const boomL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 4.0, 8), trimMat);
+        boomL.rotation.x = Math.PI / 2;
+        boomL.position.set(-1.15, -0.05, -0.1);
+        const boomR = boomL.clone();
+        boomR.position.x = 1.15;
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.7), hullMat);
+        bridge.position.set(0, 0.45, -1.4);
+        const canopy = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), canopyMat);
+        canopy.scale.set(0.8, 0.55, 1.3);
+        canopy.position.set(0, 0.35, 0.35);
+        group.add(pod, boomL, boomR, bridge, canopy);
+    } else if (archetype === 'catamaran') {
+        const core = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 2.8), hullMat);
+        const prongL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.36, 3.8), trimMat);
+        prongL.position.set(-0.95, 0, 0.2);
+        const prongR = prongL.clone();
+        prongR.position.x = 0.95;
+        const canopy = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), canopyMat);
+        canopy.scale.set(0.95, 0.5, 1.35);
+        canopy.position.set(0, 0.42, 0.3);
+        group.add(core, prongL, prongR, canopy);
+    } else {
+        const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 3.8, 8), hullMat);
+        fuselage.rotation.x = Math.PI / 2;
+        const wings = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 1.3), trimMat);
+        wings.position.set(0, -0.05, -0.35);
+        const canopy = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), canopyMat);
+        canopy.scale.set(0.85, 0.55, 1.4);
+        canopy.position.set(0, 0.42, 0.55);
+        const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.75, 0.9), trimMat);
+        tailFin.position.set(0, 0.48, -1.2);
+        group.add(fuselage, wings, canopy, tailFin);
+    }
+    const shieldSphere = new THREE.Mesh(new THREE.SphereGeometry(ship?.radius || 2.35, 28, 22), shieldMat);
+    shieldSphere.renderOrder = 10;
+    shieldSphere.frustumCulled = false;
 
-    group.add(fuselage, wings, canopy, tailFin, shieldSphere);
+    group.add(shieldSphere);
     group.userData.ship = ship;
     group.userData.shieldMesh = shieldSphere;
     group.userData.shieldMaterial = shieldMat;

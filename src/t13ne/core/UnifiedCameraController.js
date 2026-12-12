@@ -16,6 +16,9 @@ const _targetWorldPos = new THREE.Vector3();
 const _targetWorldQuat = new THREE.Quaternion();
 const _eulerOffset = new THREE.Euler(0, 0, 0, 'YXZ');
 const _lookQuat = new THREE.Quaternion();
+const _forwardQuat = new THREE.Quaternion();
+const _chaseTiltQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.07);
+const _FLIP_Y_180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
@@ -69,7 +72,7 @@ export class UnifiedCameraController {
         this.offsets = {
             flight: {
                 first_person: new THREE.Vector3(0, 0.85, 1.35),
-                third_person: new THREE.Vector3(0, 3.2, -16.0)
+                third_person: new THREE.Vector3(0, 4.2, -14.5)
             },
             interior: {
                 first_person: new THREE.Vector3(0, 1.65, 0.08),
@@ -255,8 +258,23 @@ export class UnifiedCameraController {
         }
 
         const offsetTemplate = this.offsets[this.context][this.perspective];
-        _offsetVec.copy(offsetTemplate).applyQuaternion(_targetWorldQuat);
-        _desiredPos.copy(_targetWorldPos).add(_offsetVec);
+        _eulerOffset.set(this.lookPitchOffset, this.lookYawOffset, 0, 'YXZ');
+        _lookQuat.setFromEuler(_eulerOffset);
+
+        if (this.context === 'flight') {
+            // Ship local forward is +Z while Three.js PerspectiveCamera looks down -Z
+            _forwardQuat.copy(_targetWorldQuat).multiply(_FLIP_Y_180);
+            if (this.perspective === 'first_person') {
+                _offsetVec.copy(offsetTemplate).applyQuaternion(_targetWorldQuat);
+                _desiredPos.copy(_targetWorldPos).add(_offsetVec);
+            } else {
+                _offsetVec.copy(offsetTemplate).applyQuaternion(_lookQuat).applyQuaternion(_targetWorldQuat);
+                _desiredPos.copy(_targetWorldPos).add(_offsetVec);
+            }
+        } else {
+            _offsetVec.copy(offsetTemplate).applyQuaternion(_targetWorldQuat);
+            _desiredPos.copy(_targetWorldPos).add(_offsetVec);
+        }
 
         // Micro-shake proportional to instability when above 30 FPS
         const lowFps = budget?.tier === 'base_ops_only' || budget?.tier === 'emergency_survival';
@@ -270,14 +288,24 @@ export class UnifiedCameraController {
         if (this.perspective === 'first_person') {
             // Rigid zero-lag cockpit / eye lock
             camera.position.copy(_desiredPos);
-            _eulerOffset.set(this.lookPitchOffset, this.lookYawOffset, 0, 'YXZ');
-            _lookQuat.setFromEuler(_eulerOffset);
-            camera.quaternion.copy(_targetWorldQuat).multiply(_lookQuat);
+            if (this.context === 'flight') {
+                camera.quaternion.copy(_forwardQuat).multiply(_lookQuat);
+            } else {
+                camera.quaternion.copy(_targetWorldQuat).multiply(_lookQuat);
+            }
         } else {
             const posAlpha = 1 - Math.exp(-16 * safeDt);
             const rotAlpha = 1 - Math.exp(-14 * safeDt);
             camera.position.lerp(_desiredPos, posAlpha);
-            camera.quaternion.slerp(_targetWorldQuat, rotAlpha);
+            if (this.context === 'flight') {
+                _forwardQuat.multiply(_lookQuat);
+                if (Math.abs(this.lookPitchOffset) < 0.01) {
+                    _forwardQuat.multiply(_chaseTiltQuat);
+                }
+                camera.quaternion.slerp(_forwardQuat, rotAlpha);
+            } else {
+                camera.quaternion.slerp(_targetWorldQuat, rotAlpha);
+            }
         }
 
         const effectiveBaseH = this.getEffectiveBaseFov();

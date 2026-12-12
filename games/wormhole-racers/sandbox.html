@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wormhole Racers — Physics &amp; Track Tuning Lab</title>
+    <style>
+        :root {
+            --bg: #070a14;
+            --panel: rgba(12, 18, 34, 0.94);
+            --panel-border: rgba(88, 214, 255, 0.24);
+            --accent: #38e8ff;
+            --accent-2: #ffb703;
+            --danger: #ff4b6e;
+            --text: #e8f1ff;
+            --muted: #8ea4c8;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            font-size: 13px;
+        }
+        #app {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #viewport-wrap {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #0e1630 0%, #05070e 100%);
+        }
+        #lab-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        #top-bar {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            pointer-events: none;
+        }
+        #top-bar > * {
+            pointer-events: auto;
+        }
+        .pill-btn {
+            background: rgba(11, 17, 32, 0.85);
+            color: var(--text);
+            border: 1px solid var(--panel-border);
+            border-radius: 6px;
+            padding: 6px 11px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .pill-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+        .pill-btn.active {
+            background: rgba(56, 232, 255, 0.18);
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+        .pill-btn.overdrive.active {
+            background: rgba(255, 75, 110, 0.25);
+            border-color: var(--danger);
+            color: #ff8da3;
+        }
+        #hud-bottom {
+            position: absolute;
+            left: 12px;
+            bottom: 10px;
+            right: 12px;
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            align-items: flex-end;
+            pointer-events: none;
+        }
+        #scope-card {
+            background: rgba(8, 12, 24, 0.72);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            padding: 6px;
+            width: 196px;
+            pointer-events: auto;
+        }
+        #scope-card .title {
+            font-size: 10px;
+            color: var(--muted);
+            margin-bottom: 3px;
+            display: flex;
+            justify-content: space-between;
+        }
+        #lab-oscilloscope {
+            width: 100%;
+            height: 54px;
+            display: block;
+            background: rgba(3, 6, 14, 0.85);
+            border-radius: 4px;
+        }
+        #telemetry-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 12px;
+            background: rgba(8, 12, 24, 0.72);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            padding: 6px 10px;
+            max-width: 560px;
+        }
+        .tel-item {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .tel-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--muted);
+        }
+        .tel-val {
+            font-family: var(--mono);
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text);
+        }
+        #sidebar {
+            position: fixed;
+            inset: 0;
+            background: rgba(6, 10, 22, 0.92);
+            backdrop-filter: blur(8px);
+            z-index: 40;
+            overflow-y: auto;
+            padding: 20px 28px 36px;
+            display: none;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 14px;
+            align-content: start;
+        }
+        #sidebar.open {
+            display: grid;
+        }
+        .lab-header {
+            grid-column: 1 / -1;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--panel-border);
+            padding-bottom: 10px;
+        }
+        .lab-header h1 {
+            margin: 0;
+            font-size: 15px;
+            letter-spacing: 0.04em;
+            color: var(--accent);
+        }
+        .section {
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 8px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.02);
+        }
+        .section h2 {
+            margin: 0 0 8px;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--accent-2);
+        }
+        .preset-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+        .ctrl-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 4px 8px;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .ctrl-row label {
+            font-size: 12px;
+            color: var(--text);
+        }
+        .ctrl-row .val {
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--accent);
+        }
+        .ctrl-row input[type="range"] {
+            grid-column: 1 / -1;
+            width: 100%;
+            accent-color: var(--accent);
+            margin: 0;
+        }
+        .ctrl-row select {
+            background: #0c1324;
+            color: var(--text);
+            border: 1px solid var(--panel-border);
+            border-radius: 4px;
+            padding: 4px 6px;
+            font-size: 12px;
+        }
+        .check-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+        #json-preview {
+            width: 100%;
+            height: 78px;
+            background: #050811;
+            color: #9be7ff;
+            border: 1px solid var(--panel-border);
+            border-radius: 4px;
+            font-family: var(--mono);
+            font-size: 11px;
+            padding: 6px;
+            resize: vertical;
+        }
+        .hint {
+            font-size: 11px;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <div id="viewport-wrap">
+        <canvas id="lab-canvas"></canvas>
+        <div id="top-bar">
+            <button id="btn-cam-mode" class="pill-btn active">Cam: Chase Flight</button>
+            <button id="btn-autopilot" class="pill-btn active">Auto-Pilot: ON</button>
+            <button id="btn-pause" class="pill-btn">Pause</button>
+            <button id="btn-reset-ship" class="pill-btn">Reset Ship</button>
+            <button id="btn-audio" class="pill-btn">Audio: OFF</button>
+            <button id="btn-overdrive" class="pill-btn overdrive">Distortion [Z / \]: OFF</button>
+            <button id="btn-slide" class="pill-btn">Hold Slide [Space]</button>
+            <button id="btn-tuning-menu" class="pill-btn active">Tuning Menu [Esc]</button>
+            <a href="./index.html" class="pill-btn" style="text-decoration:none;">Back to Game</a>
+            <div id="pos-badge" style="margin-left:auto; background:rgba(8,12,24,0.85); border:1px solid var(--accent); border-radius:8px; padding:5px 12px; font-family:var(--mono); font-size:18px; font-weight:800; color:var(--accent);">1st / 8</div>
+        </div>
+        <div id="comms-toast" style="display:none; position:absolute; top:56px; left:50%; transform:translateX(-50%); background:rgba(8,14,28,0.88); border:1px solid var(--accent-2); border-radius:8px; padding:6px 14px; font-family:var(--mono); font-size:12px; color:#fff4d6; pointer-events:none; z-index:25; max-width:440px; text-align:center;"></div>
+
+        <div id="finish-overlay" style="display:none; position:fixed; inset:0; z-index:35; background:rgba(5,8,20,0.78); backdrop-filter:blur(6px); align-items:center; justify-content:center;">
+            <div style="background:var(--panel); border:1px solid var(--accent); border-radius:12px; padding:24px 32px; min-width:320px; text-align:center; box-shadow:0 18px 48px rgba(0,0,0,0.6);">
+                <h2 style="margin:0 0 8px; color:var(--accent); font-size:20px; letter-spacing:0.06em;">WORMHOLE CLEARED</h2>
+                <div id="finish-stats" style="font-family:var(--mono); font-size:13px; line-height:1.8; margin-bottom:16px; color:var(--text);"></div>
+                <div style="display:flex; gap:10px; justify-content:center;">
+                    <button id="btn-race-again" class="pill-btn active">Race Again</button>
+                    <button id="btn-finish-tuning" class="pill-btn">Open Tuning Menu</button>
+                </div>
+            </div>
+        </div>
+        <div id="hud-bottom">
+            <div id="scope-card">
+                <div class="title">
+                    <span>SHIELD WAVEFORM</span>
+                    <span id="scope-mode-label">SINE</span>
+                </div>
+                <canvas id="lab-oscilloscope" width="244" height="76"></canvas>
+            </div>
+            <div id="gauge-cluster" style="background: rgba(8, 12, 24, 0.72); border: 1px solid var(--panel-border); border-radius: 8px; padding: 6px 10px; pointer-events: none;">
+                <canvas id="hud-gauges" width="520" height="96" style="display:block;"></canvas>
+            </div>
+            <div id="radar-card" style="background: rgba(8, 12, 24, 0.72); border: 1px solid var(--panel-border); border-radius: 8px; padding: 6px; pointer-events: none;">
+                <canvas id="hud-radar" width="148" height="104" style="display:block;"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <aside id="sidebar">
+        <div class="lab-header">
+            <h1>TUNING SETTINGS MENU</h1>
+            <span class="hint">WASD Roll · Q/E Semitone · Shift/Ctrl +5th/-5th · Z/\ Distortion · Space Slide/Jump · LMB Thrusters · RMB Shoot · R Center Cam</span>
+            <button id="btn-close-tuning" class="pill-btn active">Fly / Test Race [Esc]</button>
+        </div>
+
+        <div class="section">
+            <h2>Presets &amp; Export</h2>
+            <div class="preset-row">
+                <button class="pill-btn" data-preset="balanced">Balanced</button>
+                <button class="pill-btn" data-preset="rollercoaster">Tight Loop</button>
+                <button class="pill-btn" data-preset="knot">Extreme Knot</button>
+                <button class="pill-btn" data-preset="overdrive">Overdrive Metal</button>
+                <button class="pill-btn" data-preset="lowg">Low-G Jump</button>
+            </div>
+            <div class="preset-row">
+                <button id="btn-copy-json" class="pill-btn active">Copy Tuning JSON</button>
+                <button id="btn-reset-defaults" class="pill-btn">Reset Defaults</button>
+            </div>
+            <textarea id="json-preview" readonly></textarea>
+        </div>
+
+        <div class="section">
+            <h2>Track &amp; Geometry (Live Rebuild)</h2>
+            <div class="ctrl-row">
+                <label for="s-topology">Topology</label>
+                <select id="s-topology">
+                    <option value="compound" selected>Compound (Helix + Loop + Knot)</option>
+                    <option value="helix">Helix</option>
+                    <option value="loop">Loop</option>
+                    <option value="knot">Torus Knot</option>
+                    <option value="orbital">Orbital</option>
+                    <option value="straight">Straight</option>
+                </select>
+            </div>
+            <div class="ctrl-row"><label>Race Length</label><span class="val" id="v-length">24000</span><input id="s-length" type="range" min="4000" max="45000" step="1000" value="24000"></div>
+            <div class="ctrl-row"><label>Base Tube Radius</label><span class="val" id="v-baseRadius">40</span><input id="s-baseRadius" type="range" min="22" max="80" step="1" value="40"></div>
+            <div class="ctrl-row"><label>Helix Turns</label><span class="val" id="v-helixTurns">3.5</span><input id="s-helixTurns" type="range" min="0.5" max="10" step="0.25" value="3.5"></div>
+            <div class="ctrl-row"><label>Helix Radius</label><span class="val" id="v-helixRadius">950</span><input id="s-helixRadius" type="range" min="100" max="2500" step="50" value="950"></div>
+            <div class="ctrl-row"><label>Loop Count</label><span class="val" id="v-loopCount">1</span><input id="s-loopCount" type="range" min="0" max="4" step="1" value="1"></div>
+            <div class="ctrl-row"><label>Loop Radius</label><span class="val" id="v-loopRadius">1600</span><input id="s-loopRadius" type="range" min="150" max="3000" step="50" value="1600"></div>
+            <div class="ctrl-row"><label>Knot Scale</label><span class="val" id="v-knotScale">1100</span><input id="s-knotScale" type="range" min="100" max="2500" step="50" value="1100"></div>
+            <div class="ctrl-row"><label>Knot P</label><span class="val" id="v-knotP">2</span><input id="s-knotP" type="range" min="1" max="5" step="1" value="2"></div>
+            <div class="ctrl-row"><label>Knot Q</label><span class="val" id="v-knotQ">3</span><input id="s-knotQ" type="range" min="2" max="7" step="1" value="3"></div>
+            <div class="ctrl-row"><label>Wall Self-Repulsion (×R)</label><span class="val" id="v-selfRepulsion">2.25</span><input id="s-selfRepulsion" type="range" min="0" max="4" step="0.05" value="2.25"></div>
+            <div class="ctrl-row"><label>Gravity Wells Strength</label><span class="val" id="v-gravStrength">80000</span><input id="s-gravStrength" type="range" min="0" max="250000" step="5000" value="80000"></div>
+            <div class="ctrl-row"><label>Axial Segments</label><span class="val" id="v-axialSegments">240</span><input id="s-axialSegments" type="range" min="128" max="480" step="16" value="240"></div>
+            <div class="ctrl-row"><label>Music Volume</label><span class="val" id="v-musicVolume">0.55</span><input id="s-musicVolume" type="range" min="0" max="1" step="0.05" value="0.55"></div>
+            <div class="ctrl-row"><label>Rival Ships</label><span class="val" id="v-opponentCount">7</span><input id="s-opponentCount" type="range" min="0" max="24" step="1" value="7"></div>
+            <div class="ctrl-row"><label>Race Style (0=Free-Form · 1=Ordeal Plotted)</label><span class="val" id="v-raceCuration">0.65</span><input id="s-raceCuration" type="range" min="0" max="1" step="0.05" value="0.65"></div>
+            <div class="ctrl-row">
+                <label for="s-shaderMode">Shader Style</label>
+                <select id="s-shaderMode">
+                    <option value="2" selected>Reflective Sci-Fi</option>
+                    <option value="1">Synthwave Grid</option>
+                    <option value="0">Cel-Shaded</option>
+                    <option value="4">Wireframe</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>Speed, Resonance &amp; Overdrive</h2>
+            <div class="ctrl-row"><label>Base Cruise Speed</label><span class="val" id="v-baseCruiseSpeed">360</span><input id="s-baseCruiseSpeed" type="range" min="120" max="900" step="10" value="360"></div>
+            <div class="ctrl-row"><label>Min Discord Multiplier</label><span class="val" id="v-minSpeedMultiplier">0.40</span><input id="s-minSpeedMultiplier" type="range" min="0.20" max="0.90" step="0.05" value="0.40"></div>
+            <div class="ctrl-row"><label>Max Clean Resonance Mult</label><span class="val" id="v-maxCleanMultiplier">2.15</span><input id="s-maxCleanMultiplier" type="range" min="1.10" max="3.00" step="0.05" value="2.15"></div>
+            <div class="ctrl-row"><label>Max Overdrive Mult</label><span class="val" id="v-maxOverdriveMultiplier">2.60</span><input id="s-maxOverdriveMultiplier" type="range" min="1.40" max="3.50" step="0.05" value="2.60"></div>
+            <div class="ctrl-row"><label>Heat Sink Cooling</label><span class="val" id="v-coolingRate">18</span><input id="s-coolingRate" type="range" min="4" max="40" step="1" value="18"></div>
+            <div class="ctrl-row"><label>Wall Update Cadence (frames)</label><span class="val" id="v-wallUpdateFrames">6</span><input id="s-wallUpdateFrames" type="range" min="3" max="24" step="1" value="6"></div>
+            <div class="ctrl-row"><label>Overdrive Mag Pull</label><span class="val" id="v-magneticPullGain">2.40</span><input id="s-magneticPullGain" type="range" min="0" max="6" step="0.1" value="2.4"></div>
+            <div class="check-row">
+                <input id="c-engineerAutoTune" type="checkbox" />
+                <label for="c-engineerAutoTune">Engineer Auto-Tune</label>
+            </div>
+            <div class="check-row">
+                <input id="c-consonanceOverride" type="checkbox" />
+                <label for="c-consonanceOverride">Override Track Consonance</label>
+            </div>
+            <div class="ctrl-row"><label>Consonance (0=Discord, 1=Pure)</label><span class="val" id="v-consonanceValue">0.75</span><input id="s-consonanceValue" type="range" min="0" max="1" step="0.01" value="0.75"></div>
+            <div class="ctrl-row"><label>Wiring Subharmonic</label><span class="val" id="v-wiringSubharmonicFactor">1.00</span><input id="s-wiringSubharmonicFactor" type="range" min="0.50" max="1.75" step="0.01" value="1.00"></div>
+        </div>
+
+        <div class="section">
+            <h2>Shield Waveform &amp; Launch Physics</h2>
+            <div class="preset-row" id="wave-btns">
+                <button class="pill-btn active" data-wave="sine">Sine</button>
+                <button class="pill-btn" data-wave="triangle">Triangle</button>
+                <button class="pill-btn" data-wave="sawtooth">Sawtooth</button>
+                <button class="pill-btn" data-wave="square">Square</button>
+            </div>
+            <div class="check-row">
+                <input id="c-overrideShieldStats" type="checkbox" />
+                <label for="c-overrideShieldStats">Override Waveform Stats Manually</label>
+            </div>
+            <div class="ctrl-row"><label>Traction (Stickiness)</label><span class="val" id="v-traction">0.92</span><input id="s-traction" type="range" min="0.1" max="1.5" step="0.02" value="0.92"></div>
+            <div class="ctrl-row"><label>Bounciness</label><span class="val" id="v-bounciness">0.78</span><input id="s-bounciness" type="range" min="0.05" max="1.5" step="0.02" value="0.78"></div>
+            <div class="ctrl-row"><label>Hardness</label><span class="val" id="v-hardness">0.45</span><input id="s-hardness" type="range" min="0.1" max="1.5" step="0.02" value="0.45"></div>
+            <div class="ctrl-row"><label>Rotation Speed</label><span class="val" id="v-rotationSpeed">0.95</span><input id="s-rotationSpeed" type="range" min="0.3" max="2.0" step="0.02" value="0.95"></div>
+            <div class="ctrl-row"><label>Attack Spikes</label><span class="val" id="v-attackSpikes">0.15</span><input id="s-attackSpikes" type="range" min="0.05" max="1.5" step="0.02" value="0.15"></div>
+            <div class="ctrl-row"><label>Slide Speed</label><span class="val" id="v-slideSpeed">0.88</span><input id="s-slideSpeed" type="range" min="0.3" max="2.0" step="0.02" value="0.88"></div>
+            <div class="ctrl-row"><label>Outward Gravity</label><span class="val" id="v-outwardGravity">42</span><input id="s-outwardGravity" type="range" min="8" max="80" step="1" value="42"></div>
+            <div class="ctrl-row"><label>Centrifugal Launch Scale</label><span class="val" id="v-centrifugalScale">0.48</span><input id="s-centrifugalScale" type="range" min="0" max="1.2" step="0.02" value="0.48"></div>
+            <div class="ctrl-row"><label>Inside-Line Bonus Max</label><span class="val" id="v-insideLineBonusMax">0.35</span><input id="s-insideLineBonusMax" type="range" min="0" max="0.80" step="0.05" value="0.35"></div>
+        </div>
+    </aside>
+</div>
+<script type="module" src="./sandbox.js"></script>
+</body>
+</html>

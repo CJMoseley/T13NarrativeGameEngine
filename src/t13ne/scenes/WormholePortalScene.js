@@ -105,7 +105,8 @@ export class WormholePortalScene extends Scene {
             includeShips: true,
             shaderModeIndex: shaderIdx,
             radius: 18,
-            shipCount: 4
+            shipCount: 4,
+            leadShipMesh: this.sceneData?.ship?.mesh || this.gameEngine?.playerShip?.mesh || null
         });
         this.portalRig.group.position.copy(PORTAL_ANCHOR);
         this.scene.add(this.portalRig.group);
@@ -113,6 +114,7 @@ export class WormholePortalScene extends Scene {
         if (this.startOpen) {
             this.openProgress = 1.0;
             this.portalRig.setOpenProgress(1.0);
+            this.portalRig.update(0.1, 0.016);
             this.activeCamera.position.copy(HERO_CAM_POS);
             this.activeCamera.lookAt(HERO_CAM_LOOK);
             this._completionTriggered = true;

@@ -1,0 +1,1446 @@
+{
+  "format": "wormhole-racers-tech-tree",
+  "version": 2,
+  "packageChecksum": "8af2c8b35be0a59b4734cecda8740d52",
+  "branches": [
+    {
+      "id": "vortex-propulsion",
+      "name": "Vortex & Harmonic Propulsion"
+    },
+    {
+      "id": "shields-f1-warfare",
+      "name": "Shield Waveforms & F1 Melee"
+    },
+    {
+      "id": "conduits-power",
+      "name": "Conduit Wiring & Exotic Power"
+    },
+    {
+      "id": "astrogation-corridors",
+      "name": "Astrogation, Leagues & Corridor Survival"
+    },
+    {
+      "id": "chrono-precursor",
+      "name": "Chrono, Dark-Matter & Precursor Tech"
+    },
+    {
+      "id": "species-craft",
+      "name": "Species Craft & Bio-Synthetic Engineering"
+    },
+    {
+      "id": "crew-politics",
+      "name": "Crew Dynamics, Scrutineering & Pit Politics"
+    }
+  ],
+  "nodes": [
+    {
+      "name": "Harmonic Vortex Ignition",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Harmonic Vortex Ignition",
+        "facets": [
+          "Zeal",
+          "Craft"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Zeal",
+        "Craft"
+      ],
+      "requiresProficiencies": [
+        "Engine",
+        "Subspace Vortex Drives"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Breakbeat Throttle Lock",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Breakbeat Throttle Lock",
+        "facets": [
+          "Zeal",
+          "Key"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Zeal",
+        "Key"
+      ],
+      "requiresProficiencies": [
+        "Pilot",
+        "Generator Relay Rhythm Boosting"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Pitch-Bend Frequency Glide",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Pitch-Bend Frequency Glide",
+        "facets": [
+          "Zeal",
+          "Liberty"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Zeal",
+        "Liberty"
+      ],
+      "requiresProficiencies": [
+        "Drive",
+        "Slide-Guitar Pitch-Bend Overdrive"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Harpoon Aperture Slingshot",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Harpoon Aperture Slingshot",
+        "facets": [
+          "Zeal",
+          "Inertia"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Zeal",
+        "Inertia"
+      ],
+      "requiresProficiencies": [
+        "Thrust",
+        "Harpoon Spin-Up Aperture Launchers"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Orbital Loop Shortcut Breach",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Orbital Loop Shortcut Breach",
+        "facets": [
+          "Inertia",
+          "Fury"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 1,
+      "techLevel": "T20",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Inertia",
+        "Fury"
+      ],
+      "requiresProficiencies": [
+        "Orbit",
+        "Orbital Loop Shortcut Breaching"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "20-Mode Acoustic Piloting",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "20-Mode Acoustic Piloting",
+        "facets": [
+          "Inertia",
+          "Awe"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Inertia",
+        "Awe"
+      ],
+      "requiresProficiencies": [
+        "Rhythmic",
+        "20-Mode Acoustic Breakbeat Piloting"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Resonant Apex Flight",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Resonant Apex Flight",
+        "facets": [
+          "Zeal",
+          "Key"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 2,
+      "techLevel": "T21",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Zeal",
+        "Key"
+      ],
+      "requiresProficiencies": [
+        "Harmonic Vortex Ignition",
+        "Breakbeat Throttle Lock",
+        "20-Mode Acoustic Piloting",
+        "Pitch-Bend Frequency Glide",
+        "Harmonious"
+      ],
+      "requiresAnnexes": [
+        "Harmonic Vortex Ignition",
+        "Breakbeat Throttle Lock",
+        "20-Mode Acoustic Piloting",
+        "Pitch-Bend Frequency Glide"
+      ]
+    },
+    {
+      "name": "Aperture Breach Mastery",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Aperture Breach Mastery",
+        "facets": [
+          "Zeal",
+          "Fury"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 2,
+      "techLevel": "T22",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Zeal",
+        "Fury"
+      ],
+      "requiresProficiencies": [
+        "Harpoon Aperture Slingshot",
+        "Orbital Loop Shortcut Breach",
+        "Orbit",
+        "Fly",
+        "Brake"
+      ],
+      "requiresAnnexes": [
+        "Harpoon Aperture Slingshot",
+        "Orbital Loop Shortcut Breach"
+      ]
+    },
+    {
+      "name": "Galactic Formula Apex Ace",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Galactic Formula Apex Ace",
+        "facets": [
+          "Zeal",
+          "Fury"
+        ]
+      },
+      "branch": "vortex-propulsion",
+      "tier": 3,
+      "techLevel": "T25",
+      "chiBenchmark": 142,
+      "parentFacets": [
+        "Zeal",
+        "Fury"
+      ],
+      "requiresProficiencies": [
+        "Resonant Apex Flight",
+        "Aperture Breach Mastery",
+        "Galactic Formula Championship",
+        "Bonded Ship Signatures",
+        "Galactic Core Premier Circuits",
+        "Pilot"
+      ],
+      "requiresAnnexes": [
+        "Resonant Apex Flight",
+        "Aperture Breach Mastery"
+      ]
+    },
+    {
+      "name": "Magnetic Wall-Roll",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Magnetic Wall-Roll",
+        "facets": [
+          "Rook",
+          "Inertia"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Rook",
+        "Inertia"
+      ],
+      "requiresProficiencies": [
+        "Shield",
+        "Rolling Magnetic Shield Spheres"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Slide & Jump-Cancel",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Slide & Jump-Cancel",
+        "facets": [
+          "Inertia",
+          "Zeal"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Inertia",
+        "Zeal"
+      ],
+      "requiresProficiencies": [
+        "Slide",
+        "Slide-and-Jump Shield Mechanics"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Waveform Envelope Shift",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Waveform Envelope Shift",
+        "facets": [
+          "Rook",
+          "Key"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Rook",
+        "Key"
+      ],
+      "requiresProficiencies": [
+        "Shield",
+        "Shield Waveform Modulation"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Overdrive Dissonance Surge",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Overdrive Dissonance Surge",
+        "facets": [
+          "Phoenix",
+          "Fury"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 1,
+      "techLevel": "T21",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Phoenix",
+        "Fury"
+      ],
+      "requiresProficiencies": [
+        "Heat",
+        "Overdrive Dissonance Inversion"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Mutual Frequency Duel",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Mutual Frequency Duel",
+        "facets": [
+          "Rook",
+          "Trial"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 1,
+      "techLevel": "T20",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Rook",
+        "Trial"
+      ],
+      "requiresProficiencies": [
+        "Defend",
+        "Mutual Shield Frequency Warfare"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "F1 Shield Melee",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "F1 Shield Melee",
+        "facets": [
+          "Fury",
+          "Burden"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 1,
+      "techLevel": "T20",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Fury",
+        "Burden"
+      ],
+      "requiresProficiencies": [
+        "Legal F1 Shield Melee",
+        "Pounding Vortex-Deforming Shields"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Harmonic Shield Dancer",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Harmonic Shield Dancer",
+        "facets": [
+          "Rook",
+          "Zeal"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 2,
+      "techLevel": "T21",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Rook",
+        "Zeal"
+      ],
+      "requiresProficiencies": [
+        "Magnetic Wall-Roll",
+        "Slide & Jump-Cancel",
+        "Waveform Envelope Shift",
+        "Jump",
+        "Roll"
+      ],
+      "requiresAnnexes": [
+        "Magnetic Wall-Roll",
+        "Slide & Jump-Cancel",
+        "Waveform Envelope Shift"
+      ]
+    },
+    {
+      "name": "Vortex Shield Brawler",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Vortex Shield Brawler",
+        "facets": [
+          "Fury",
+          "Rook"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 2,
+      "techLevel": "T22",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Fury",
+        "Rook"
+      ],
+      "requiresProficiencies": [
+        "F1 Shield Melee",
+        "Mutual Frequency Duel",
+        "Radial Shield Pulse Discharges",
+        "Pounding Vortex-Deforming Shields",
+        "Dodge"
+      ],
+      "requiresAnnexes": [
+        "Mutual Frequency Duel",
+        "F1 Shield Melee"
+      ]
+    },
+    {
+      "name": "Dissonant Shield Juggernaut",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Dissonant Shield Juggernaut",
+        "facets": [
+          "Fury",
+          "Rook"
+        ]
+      },
+      "branch": "shields-f1-warfare",
+      "tier": 3,
+      "techLevel": "T24",
+      "chiBenchmark": 142,
+      "parentFacets": [
+        "Fury",
+        "Rook"
+      ],
+      "requiresProficiencies": [
+        "Overdrive Dissonance Surge",
+        "Vortex Shield Brawler",
+        "Harmonic Shearing Beams",
+        "Phase Shield Destabilisers",
+        "Radial Shield Pulse Discharges",
+        "Shield"
+      ],
+      "requiresAnnexes": [
+        "Vortex Shield Brawler",
+        "Overdrive Dissonance Surge"
+      ]
+    },
+    {
+      "name": "Subharmonic Loom Routing",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Subharmonic Loom Routing",
+        "facets": [
+          "Craft",
+          "Key"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Craft",
+        "Key"
+      ],
+      "requiresProficiencies": [
+        "Circuits",
+        "Harmonic Subharmonic Wiring"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Plasma Waveguide Regulation",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Plasma Waveguide Regulation",
+        "facets": [
+          "Phoenix",
+          "Virtue"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 1,
+      "techLevel": "T20",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Phoenix",
+        "Virtue"
+      ],
+      "requiresProficiencies": [
+        "Plasma Waveguide Looms",
+        "Energy"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Orichalcum Conduit Forging",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Orichalcum Conduit Forging",
+        "facets": [
+          "Craft",
+          "Orthodox"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 1,
+      "techLevel": "T25",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Craft",
+        "Orthodox"
+      ],
+      "requiresProficiencies": [
+        "Resonant Alloys & Orichalcum Conduits",
+        "Metallurgy"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Piped Gravity Rigging",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Piped Gravity Rigging",
+        "facets": [
+          "Craft",
+          "Burden"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 1,
+      "techLevel": "T20",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Craft",
+        "Burden"
+      ],
+      "requiresProficiencies": [
+        "Repair",
+        "Piped Gravity Plating & Vortex Dampening"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Molecular Wall Scooping",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Molecular Wall Scooping",
+        "facets": [
+          "Phoenix",
+          "Craft"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 1,
+      "techLevel": "T18",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Phoenix",
+        "Craft"
+      ],
+      "requiresProficiencies": [
+        "Fuel",
+        "Molecular Wall Scoops"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Harmonic Chief Engineer",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Harmonic Chief Engineer",
+        "facets": [
+          "Craft",
+          "Phoenix"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 2,
+      "techLevel": "T22",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Craft",
+        "Phoenix"
+      ],
+      "requiresProficiencies": [
+        "Subharmonic Loom Routing",
+        "Plasma Waveguide Regulation",
+        "Piped Gravity Rigging",
+        "Jury-Rig",
+        "Engineering"
+      ],
+      "requiresAnnexes": [
+        "Subharmonic Loom Routing",
+        "Plasma Waveguide Regulation",
+        "Piped Gravity Rigging"
+      ]
+    },
+    {
+      "name": "Orichalcum Artificer",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Orichalcum Artificer",
+        "facets": [
+          "Craft",
+          "Key"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 2,
+      "techLevel": "T25",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Craft",
+        "Key"
+      ],
+      "requiresProficiencies": [
+        "Orichalcum Conduit Forging",
+        "Subharmonic Loom Routing",
+        "Bonded Ship Signatures",
+        "Metallurgy",
+        "Energy"
+      ],
+      "requiresAnnexes": [
+        "Orichalcum Conduit Forging",
+        "Subharmonic Loom Routing"
+      ]
+    },
+    {
+      "name": "Vortex Conduit Hacker",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Vortex Conduit Hacker",
+        "facets": [
+          "Trial",
+          "Craft"
+        ]
+      },
+      "branch": "conduits-power",
+      "tier": 3,
+      "techLevel": "T26",
+      "chiBenchmark": 142,
+      "parentFacets": [
+        "Trial",
+        "Craft"
+      ],
+      "requiresProficiencies": [
+        "Vortex Manipulator Conduit Hacks",
+        "Harmonic Chief Engineer",
+        "Hack",
+        "Resonance-Fouling Micro-Chaff",
+        "Circuits",
+        "Cryptography"
+      ],
+      "requiresAnnexes": [
+        "Harmonic Chief Engineer"
+      ]
+    },
+    {
+      "name": "IR-UV Corridor Reading",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "IR-UV Corridor Reading",
+        "facets": [
+          "Key",
+          "Virtue"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Key",
+        "Virtue"
+      ],
+      "requiresProficiencies": [
+        "Sensor",
+        "Tone-to-Color IR-UV Scanners"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Ghost Track Astrogation",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Ghost Track Astrogation",
+        "facets": [
+          "Orthodox",
+          "Yonder"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 1,
+      "techLevel": "T22",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Orthodox",
+        "Yonder"
+      ],
+      "requiresProficiencies": [
+        "Astrogation",
+        "Ghost Tracks Cartography"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Mega-Vessel Slipstream",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Mega-Vessel Slipstream",
+        "facets": [
+          "Zeal",
+          "Yonder"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Zeal",
+        "Yonder"
+      ],
+      "requiresProficiencies": [
+        "Mega-Vessel Slipstream Hitching",
+        "Harmonic Wormhole Corridors"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Allied Aperture Sync",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Allied Aperture Sync",
+        "facets": [
+          "Dominion",
+          "Yonder"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 1,
+      "techLevel": "T21",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Dominion",
+        "Yonder"
+      ],
+      "requiresProficiencies": [
+        "Allied Multi-Ship Wormhole Opening",
+        "Outer Rim Quadrants"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Corridor Monster Evasion",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Corridor Monster Evasion",
+        "facets": [
+          "Miasma",
+          "Enigma"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 1,
+      "techLevel": "T24",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Miasma",
+        "Enigma"
+      ],
+      "requiresProficiencies": [
+        "Vortex Leviathans",
+        "Phantom Corridor Echoes"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Hyper-Corridor Navigator",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Hyper-Corridor Navigator",
+        "facets": [
+          "Key",
+          "Yonder"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 2,
+      "techLevel": "T23",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Key",
+        "Yonder"
+      ],
+      "requiresProficiencies": [
+        "IR-UV Corridor Reading",
+        "Ghost Track Astrogation",
+        "Mega-Vessel Slipstream",
+        "Hyperspace Undulating Planes",
+        "Coordinates"
+      ],
+      "requiresAnnexes": [
+        "IR-UV Corridor Reading",
+        "Ghost Track Astrogation",
+        "Mega-Vessel Slipstream"
+      ]
+    },
+    {
+      "name": "Blockade & Bounty Runner",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Blockade & Bounty Runner",
+        "facets": [
+          "Fury",
+          "Trial"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 2,
+      "techLevel": "T24",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Fury",
+        "Trial"
+      ],
+      "requiresProficiencies": [
+        "Blockade Siege Dreadnoughts",
+        "Syndicate Bailiff Interceptors",
+        "Corridor Monster Evasion",
+        "Scrutineering Transponder Spoofers",
+        "Tactical"
+      ],
+      "requiresAnnexes": [
+        "Corridor Monster Evasion",
+        "Allied Aperture Sync"
+      ]
+    },
+    {
+      "name": "Void & Leviathan Pathfinder",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Void & Leviathan Pathfinder",
+        "facets": [
+          "Key",
+          "Fury"
+        ]
+      },
+      "branch": "astrogation-corridors",
+      "tier": 3,
+      "techLevel": "T36",
+      "chiBenchmark": 153,
+      "parentFacets": [
+        "Key",
+        "Fury"
+      ],
+      "requiresProficiencies": [
+        "Hyper-Corridor Navigator",
+        "Blockade & Bounty Runner",
+        "Gravitic Waveguide Nexuses",
+        "Anomalous Rift-Echo Stabilizers",
+        "Astrogation",
+        "Sensor"
+      ],
+      "requiresAnnexes": [
+        "Hyper-Corridor Navigator",
+        "Blockade & Bounty Runner"
+      ]
+    },
+    {
+      "name": "Dark Matter Vortex Pinching",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Dark Matter Vortex Pinching",
+        "facets": [
+          "Inertia",
+          "Enigma"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 1,
+      "techLevel": "T30",
+      "chiBenchmark": 153,
+      "parentFacets": [
+        "Inertia",
+        "Enigma"
+      ],
+      "requiresProficiencies": [
+        "Dark Matter Mass Projectors",
+        "Dark Energy Core Containment"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Slip-Phase Anchoring",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Slip-Phase Anchoring",
+        "facets": [
+          "Inertia",
+          "Wyrd"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 1,
+      "techLevel": "T29",
+      "chiBenchmark": 101,
+      "parentFacets": [
+        "Inertia",
+        "Wyrd"
+      ],
+      "requiresProficiencies": [
+        "Temporal",
+        "Micro-Chrono Slip-Phase Anchors"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Rabbithole Anomaly Reading",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Rabbithole Anomaly Reading",
+        "facets": [
+          "Enigma",
+          "Rook"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 1,
+      "techLevel": "T26",
+      "chiBenchmark": 142,
+      "parentFacets": [
+        "Enigma",
+        "Rook"
+      ],
+      "requiresProficiencies": [
+        "The Rabbithole Signal Anomalies",
+        "Anomalous Rift-Echo Stabilizers"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Chronolith Attunement",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Chronolith Attunement",
+        "facets": [
+          "Enigma",
+          "Wyrd"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 1,
+      "techLevel": "T40",
+      "chiBenchmark": 230,
+      "parentFacets": [
+        "Enigma",
+        "Wyrd"
+      ],
+      "requiresProficiencies": [
+        "Precursor Chronolith Shards",
+        "Chrono-Charge Reserves"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Chroniton & Dark Matter Combatant",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Chroniton & Dark Matter Combatant",
+        "facets": [
+          "Inertia",
+          "Wyrd"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 2,
+      "techLevel": "T39",
+      "chiBenchmark": 153,
+      "parentFacets": [
+        "Inertia",
+        "Wyrd"
+      ],
+      "requiresProficiencies": [
+        "Dark Matter Vortex Pinching",
+        "Slip-Phase Anchoring",
+        "Chroniton Cadence Cannons",
+        "Chrono-Charge Reserves",
+        "Physics"
+      ],
+      "requiresAnnexes": [
+        "Dark Matter Vortex Pinching",
+        "Slip-Phase Anchoring"
+      ]
+    },
+    {
+      "name": "Protomatter & Precursor Architect",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Protomatter & Precursor Architect",
+        "facets": [
+          "Wyrd",
+          "Enigma"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 3,
+      "techLevel": "T40",
+      "chiBenchmark": 230,
+      "parentFacets": [
+        "Wyrd",
+        "Enigma"
+      ],
+      "requiresProficiencies": [
+        "Chroniton & Dark Matter Combatant",
+        "Chronolith Attunement",
+        "Rabbithole Anomaly Reading",
+        "Protomatter Extraction & Containment",
+        "The First",
+        "Weird"
+      ],
+      "requiresAnnexes": [
+        "Chroniton & Dark Matter Combatant",
+        "Chronolith Attunement",
+        "Rabbithole Anomaly Reading"
+      ]
+    },
+    {
+      "name": "First-Tier Harmonic Ascendant",
+      "annexType": "Super-Power",
+      "generatesProficiency": {
+        "name": "First-Tier Harmonic Ascendant",
+        "facets": [
+          "Enigma",
+          "Yonder"
+        ]
+      },
+      "branch": "chrono-precursor",
+      "tier": 4,
+      "techLevel": "T40",
+      "chiBenchmark": 289,
+      "parentFacets": [
+        "Enigma",
+        "Yonder"
+      ],
+      "requiresProficiencies": [
+        "Protomatter & Precursor Architect",
+        "Void & Leviathan Pathfinder",
+        "Gravitic Waveguide Nexuses",
+        "Precursor Chronolith Shards",
+        "Protomatter Extraction & Containment",
+        "Psionic Interface Tech",
+        "Temporal",
+        "Physics"
+      ],
+      "requiresAnnexes": [
+        "Protomatter & Precursor Architect",
+        "Void & Leviathan Pathfinder"
+      ]
+    },
+    {
+      "name": "Kathorri-Thf EM Symbiosis",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Kathorri-Thf EM Symbiosis",
+        "facets": [
+          "Burden",
+          "Gossamer"
+        ]
+      },
+      "branch": "species-craft",
+      "tier": 1,
+      "techLevel": "T22",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Burden",
+        "Gossamer"
+      ],
+      "requiresProficiencies": [
+        "Kathorri",
+        "Thf-Thf"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Synthetic Lineage Synthesis",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Synthetic Lineage Synthesis",
+        "facets": [
+          "Trial",
+          "Orthodox"
+        ]
+      },
+      "branch": "species-craft",
+      "tier": 1,
+      "techLevel": "T25",
+      "chiBenchmark": 26,
+      "parentFacets": [
+        "Trial",
+        "Orthodox"
+      ],
+      "requiresProficiencies": [
+        "Drones",
+        "The Convergent"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Grenk Servitor Memory-Rigging",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Grenk Servitor Memory-Rigging",
+        "facets": [
+          "Craft"
+        ]
+      },
+      "branch": "species-craft",
+      "tier": 1,
+      "techLevel": "T18",
+      "chiBenchmark": 40,
+      "parentFacets": [
+        "Craft"
+      ],
+      "requiresProficiencies": [
+        "Grenk",
+        "Repair"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "High-G Uplift Conditioning",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "High-G Uplift Conditioning",
+        "facets": [
+          "Nature",
+          "Fury"
+        ]
+      },
+      "branch": "species-craft",
+      "tier": 1,
+      "techLevel": "T18",
+      "chiBenchmark": 40,
+      "parentFacets": [
+        "Nature",
+        "Fury"
+      ],
+      "requiresProficiencies": [
+        "Draco",
+        "Theriocephalics"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Psionic Bio-Harmonist",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Psionic Bio-Harmonist",
+        "facets": [
+          "Awe",
+          "Gossamer"
+        ]
+      },
+      "branch": "species-craft",
+      "tier": 2,
+      "techLevel": "T34",
+      "chiBenchmark": 153,
+      "parentFacets": [
+        "Awe",
+        "Gossamer"
+      ],
+      "requiresProficiencies": [
+        "Psionic Interface Tech",
+        "Kathorri-Thf EM Symbiosis",
+        "Thf-Thf",
+        "Psionic",
+        "Kathorri"
+      ],
+      "requiresAnnexes": [
+        "Kathorri-Thf EM Symbiosis"
+      ]
+    },
+    {
+      "name": "Omnispecies Crew Architect",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Omnispecies Crew Architect",
+        "facets": [
+          "Orthodox",
+          "Awe"
+        ]
+      },
+      "branch": "species-craft",
+      "tier": 3,
+      "techLevel": "T28",
+      "chiBenchmark": 142,
+      "parentFacets": [
+        "Orthodox",
+        "Awe"
+      ],
+      "requiresProficiencies": [
+        "Synthetic Lineage Synthesis",
+        "Psionic Bio-Harmonist",
+        "High-G Uplift Conditioning",
+        "Multi-Role Bridge Chemistry",
+        "Colony-Kin Humans",
+        "Grenk Servitor Memory-Rigging"
+      ],
+      "requiresAnnexes": [
+        "Psionic Bio-Harmonist",
+        "Synthetic Lineage Synthesis",
+        "High-G Uplift Conditioning",
+        "Grenk Servitor Memory-Rigging"
+      ]
+    },
+    {
+      "name": "Scrutineering Bluff & Spoof",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Scrutineering Bluff & Spoof",
+        "facets": [
+          "Orthodox",
+          "Sin"
+        ]
+      },
+      "branch": "crew-politics",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Orthodox",
+        "Sin"
+      ],
+      "requiresProficiencies": [
+        "Dockside Scrutineering",
+        "Scrutineering Transponder Spoofers"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Paddock Union Negotiation",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Paddock Union Negotiation",
+        "facets": [
+          "Dominion",
+          "Jeer"
+        ]
+      },
+      "branch": "crew-politics",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Dominion",
+        "Jeer"
+      ],
+      "requiresProficiencies": [
+        "Politics",
+        "Pit Politics & Union Charters"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Bridge Station Handoff",
+      "annexType": "Skill",
+      "generatesProficiency": {
+        "name": "Bridge Station Handoff",
+        "facets": [
+          "Dominion",
+          "Virtue"
+        ]
+      },
+      "branch": "crew-politics",
+      "tier": 1,
+      "techLevel": "T19",
+      "chiBenchmark": 120,
+      "parentFacets": [
+        "Dominion",
+        "Virtue"
+      ],
+      "requiresProficiencies": [
+        "Command",
+        "Multi-Role Bridge Chemistry"
+      ],
+      "requiresAnnexes": []
+    },
+    {
+      "name": "Corporate & Syndicate Broker",
+      "annexType": "Talent",
+      "generatesProficiency": {
+        "name": "Corporate & Syndicate Broker",
+        "facets": [
+          "Sin",
+          "Dominion"
+        ]
+      },
+      "branch": "crew-politics",
+      "tier": 2,
+      "techLevel": "T24",
+      "chiBenchmark": 131,
+      "parentFacets": [
+        "Sin",
+        "Dominion"
+      ],
+      "requiresProficiencies": [
+        "Scrutineering Bluff & Spoof",
+        "Paddock Union Negotiation",
+        "Aetherion Dynamics Engineering",
+        "Finance",
+        "Wormhole Grandstands"
+      ],
+      "requiresAnnexes": [
+        "Scrutineering Bluff & Spoof",
+        "Paddock Union Negotiation"
+      ]
+    },
+    {
+      "name": "Founder Cup Team Principal",
+      "annexType": "Power",
+      "generatesProficiency": {
+        "name": "Founder Cup Team Principal",
+        "facets": [
+          "Dominion",
+          "Virtue"
+        ]
+      },
+      "branch": "crew-politics",
+      "tier": 3,
+      "techLevel": "T25",
+      "chiBenchmark": 142,
+      "parentFacets": [
+        "Dominion",
+        "Virtue"
+      ],
+      "requiresProficiencies": [
+        "Corporate & Syndicate Broker",
+        "Bridge Station Handoff",
+        "Veridian Guild Shieldcraft",
+        "Lyra Harmonics Wiring",
+        "Galactic Formula Championship",
+        "Corporate Orbital Shipyards"
+      ],
+      "requiresAnnexes": [
+        "Corporate & Syndicate Broker",
+        "Bridge Station Handoff"
+      ]
+    },
+    {
+      "name": "Galactic Formula Sovereign",
+      "annexType": "Super-Power",
+      "generatesProficiency": {
+        "name": "Galactic Formula Sovereign",
+        "facets": [
+          "Zeal",
+          "Dominion"
+        ]
+      },
+      "branch": "crew-politics",
+      "tier": 4,
+      "techLevel": "T25",
+      "chiBenchmark": 153,
+      "parentFacets": [
+        "Zeal",
+        "Dominion"
+      ],
+      "requiresProficiencies": [
+        "Galactic Formula Apex Ace",
+        "Founder Cup Team Principal",
+        "Bonded Ship Signatures",
+        "Resonant Alloys & Orichalcum Conduits",
+        "Overdrive Dissonance Surge",
+        "Pilot",
+        "Shield",
+        "Command"
+      ],
+      "requiresAnnexes": [
+        "Galactic Formula Apex Ace",
+        "Founder Cup Team Principal"
+      ]
+    }
+  ]
+}

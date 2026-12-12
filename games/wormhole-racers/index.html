@@ -274,6 +274,108 @@
       display: none;
       padding: 14px;
     }
+    .wr-hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .wr-hud-rank-card {
+      pointer-events: auto;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 232, 255, 0.45);
+      background: rgba(6, 12, 28, 0.78);
+      backdrop-filter: blur(8px);
+      min-width: 190px;
+    }
+    .wr-hud-rank-num {
+      font-size: 1.65rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #ffd166;
+      line-height: 1.05;
+    }
+    .wr-hud-speed-num {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #38e8ff;
+      margin-top: 2px;
+    }
+    .wr-hud-progress-track {
+      height: 5px;
+      margin-top: 7px;
+      border-radius: 999px;
+      background: rgba(56, 232, 255, 0.16);
+      overflow: hidden;
+    }
+    .wr-hud-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38e8ff, #ffd166);
+      transition: width 0.08s linear;
+    }
+    .wr-hud-actions {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      justify-content: flex-end;
+      max-width: 620px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(60, 111, 181, 0.45);
+      background: rgba(6, 12, 28, 0.72);
+      backdrop-filter: blur(8px);
+    }
+    #hud-countdown-banner {
+      position: fixed;
+      top: 18%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 2.2rem;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      color: #ffd166;
+      text-shadow: 0 0 24px rgba(255, 209, 102, 0.75), 0 4px 14px rgba(0, 0, 0, 0.9);
+      display: none;
+      pointer-events: none;
+    }
+    #hud-ship-ring {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 260px;
+      height: 260px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #hud-target-reticle {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border: 1.5px solid rgba(56, 232, 255, 0.55);
+      border-radius: 50%;
+      pointer-events: none;
+      box-shadow: 0 0 12px rgba(56, 232, 255, 0.25);
+    }
+    #hud-target-reticle.locked {
+      border-color: #ffd166;
+      box-shadow: 0 0 16px rgba(255, 209, 102, 0.65);
+    }
+    .wr-hud-osc-card {
+      pointer-events: auto;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 232, 255, 0.4);
+      background: rgba(5, 11, 25, 0.82);
+      backdrop-filter: blur(8px);
+      text-align: center;
+    }
     .wr-hud-bar {
       pointer-events: auto;
       display: flex;
@@ -343,24 +445,45 @@
   <div id="intro-curtain" style="position:fixed; inset:0; background:#000000; z-index:210; opacity:1; transition:opacity 1.4s ease-out; pointer-events:none; display:block;"></div>
 
   <div id="race-hud-overlay">
-    <div class="wr-hud-bar">
-      <div>
-        <div id="race-hud-telemetry" class="wr-status" style="font-size:0.85rem;">Station Active | Mode: Ionian</div>
-        <div id="race-hud-subsystems" style="margin-top:6px;"></div>
+    <div id="hud-countdown-banner">3</div>
+
+    <svg id="hud-ship-ring" viewBox="0 0 260 260" aria-hidden="true">
+      <!-- Track backgrounds -->
+      <circle cx="130" cy="130" r="106" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="5" />
+      <!-- Left Cyan Speed Arc -->
+      <circle id="hud-arc-speed" cx="130" cy="130" r="106" fill="none" stroke="#38e8ff" stroke-width="6"
+        stroke-linecap="round" stroke-dasharray="190 666" stroke-dashoffset="190" transform="rotate(145 130 130)" />
+      <!-- Right Gold/Magenta Shield Arc -->
+      <circle id="hud-arc-shield" cx="130" cy="130" r="106" fill="none" stroke="#ffd166" stroke-width="6"
+        stroke-linecap="round" stroke-dasharray="190 666" stroke-dashoffset="190" transform="rotate(-35 130 130)" />
+      <!-- Bottom Emerald Fuel / Scoop Arc -->
+      <circle id="hud-arc-fuel" cx="130" cy="130" r="96" fill="none" stroke="#2ec4b6" stroke-width="4"
+        stroke-linecap="round" stroke-dasharray="120 604" stroke-dashoffset="0" transform="rotate(60 130 130)" />
+    </svg>
+    <div id="hud-target-reticle"></div>
+
+    <div class="wr-hud-top">
+      <div class="wr-hud-rank-card">
+        <div id="hud-place-big" class="wr-hud-rank-num">1st / 4</div>
+        <div id="hud-speed-big" class="wr-hud-speed-num">0 m/s</div>
+        <div class="wr-hud-progress-track"><div id="hud-progress-fill" class="wr-hud-progress-fill"></div></div>
+        <div id="race-hud-telemetry" class="wr-status" style="font-size:0.72rem; margin-top:6px; opacity:0.85;">Station Active | Mode: Ionian</div>
+        <div id="race-hud-subsystems" style="margin-top:5px;"></div>
       </div>
-      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-        <button class="wr-btn" id="btn-hud-retune-down" style="padding:6px 10px;">Mode -</button>
-        <button class="wr-btn" id="btn-hud-retune-up" style="padding:6px 10px;">Mode +</button>
-        <button class="wr-btn" id="btn-hud-target-ship" style="padding:6px 10px;">Target Rival</button>
-        <button class="wr-btn" id="btn-hud-target-sys" style="padding:6px 10px;">Aim: Auto</button>
-        <button class="wr-btn" id="btn-hud-fire" style="padding:6px 10px;">Fire (Click/X)</button>
-        <button class="wr-btn" id="btn-hud-perspective" style="padding:6px 10px;">Cam 1st/3rd (V)</button>
-        <button class="wr-btn" id="btn-hud-cycle-role" style="padding:6px 10px;">Station (Tab)</button>
-        <button class="wr-btn" id="btn-hud-magboots" style="padding:6px 10px;">Mag Gear (M)</button>
-        <button class="wr-btn" id="btn-hud-leaveseat" style="padding:6px 10px;">Walk Ship</button>
-        <button class="wr-btn" id="btn-hud-repair" style="padding:6px 10px;">Repair (E)</button>
-        <button class="wr-btn" id="btn-hud-pause" style="padding:6px 10px;">Pause (Esc)</button>
-        <button class="wr-btn" id="btn-hud-return-dock" style="padding:6px 10px;">Dock</button>
+
+      <div class="wr-hud-actions">
+        <button class="wr-btn" id="btn-hud-retune-down" style="padding:5px 9px; font-size:0.78rem;">Mode -</button>
+        <button class="wr-btn" id="btn-hud-retune-up" style="padding:5px 9px; font-size:0.78rem;">Mode +</button>
+        <button class="wr-btn" id="btn-hud-target-ship" style="padding:5px 9px; font-size:0.78rem;">Target Rival</button>
+        <button class="wr-btn" id="btn-hud-target-sys" style="padding:5px 9px; font-size:0.78rem;">Aim: Auto</button>
+        <button class="wr-btn" id="btn-hud-fire" style="padding:5px 9px; font-size:0.78rem;">Fire (Click/X)</button>
+        <button class="wr-btn" id="btn-hud-perspective" style="padding:5px 9px; font-size:0.78rem;">Cam 1st/3rd (V)</button>
+        <button class="wr-btn" id="btn-hud-cycle-role" style="padding:5px 9px; font-size:0.78rem;">Station (Tab)</button>
+        <button class="wr-btn" id="btn-hud-magboots" style="padding:5px 9px; font-size:0.78rem;">Mag Gear (M)</button>
+        <button class="wr-btn" id="btn-hud-leaveseat" style="padding:5px 9px; font-size:0.78rem;">Walk Ship</button>
+        <button class="wr-btn" id="btn-hud-repair" style="padding:5px 9px; font-size:0.78rem;">Repair (E)</button>
+        <button class="wr-btn" id="btn-hud-pause" style="padding:5px 9px; font-size:0.78rem;">Pause (Esc)</button>
+        <button class="wr-btn" id="btn-hud-return-dock" style="padding:5px 9px; font-size:0.78rem;">Dock</button>
       </div>
     </div>
 
@@ -369,6 +492,12 @@
         <div style="font-size:0.74rem; color:#7ee8fa; text-transform:uppercase; margin-bottom:4px;">Crew &amp; Comms</div>
         <div id="race-hud-comms" class="wr-status" style="font-size:0.8rem;">Channel Clear</div>
       </div>
+
+      <div class="wr-hud-osc-card">
+        <div id="hud-osc-label" style="font-size:0.72rem; letter-spacing:0.06em; color:#7ee8fa; text-transform:uppercase; margin-bottom:3px;">Harmonic Scope • Ionian (1/1)</div>
+        <canvas id="hud-oscilloscope" width="240" height="58" style="display:block; border-radius:6px; background:#030816;"></canvas>
+      </div>
+
       <div class="wr-hud-card" style="text-align:right;">
         <div id="race-hud-target-lock" style="font-size:0.82rem; color:#ffd166;">No Target Lock</div>
         <div id="race-hud-combat" class="wr-status" style="font-size:0.78rem; color:#aac0e4; margin-top:4px;">Weapons Standing By</div>

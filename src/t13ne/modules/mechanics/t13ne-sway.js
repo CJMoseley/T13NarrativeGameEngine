@@ -130,9 +130,12 @@ function convert(fromType, toType, amount) {
     const swayTable = T13NE_SwayData.getSwayTable();
     if (!swayTable) return 0;
 
-    let closestRow = swayTable.reduce((prev, curr) => {
-        return (Math.abs(curr[fromType] - amount) < Math.abs(prev[fromType] - amount) ? curr : prev);
-    });
+    let closestRow = swayTable[0];
+    for (const row of swayTable) {
+        if ((row[fromType] ?? Infinity) <= amount) {
+            closestRow = row;
+        }
+    }
 
     return Math.floor(closestRow[toType]);
 }
@@ -147,7 +150,7 @@ function convert(fromType, toType, amount) {
 function convertPool(fromType, toType, amount) {
     if (toType === 'Chi') {
         if (fromType === 'Banal') {
-            return T13Boons.getBoonFromValue(amount);
+            return T13Boons.getBoonReduced(amount);
         }
         if (fromType === 'Intrepid') {
             return Math.floor(amount / 2);
@@ -240,55 +243,12 @@ function calculatePopulation(carryingCapacity, successRate, biomassPercent) {
 }
 
 /**
- * Grades a resource amount using Sway Chi levels.
- * @param {number} amount - The raw amount/abundance (0-100 scale).
- * @returns {object} { grade: string, chi: number, description: string }
- */
-function gradeResource(amount) {
-    // Map amount (0-100) to Chi (1-32)
-    let chi = Math.ceil(amount / 3.5);
-    if (chi < 1) chi = 1;
-    if (chi > 32) chi = 32;
-
-    let grade = 'Trace';
-    if (chi > 5) grade = 'Minor';
-    if (chi > 12) grade = 'Major';
-    if (chi > 20) grade = 'Abundant';
-    if (chi > 26) grade = 'Rich';
-
-    const potency = getPotencyForBoon(chi);
-    return { grade, chi, description: `${grade} (${potency} - Chi ${chi})` };
-}
-
-/**
  * Gets the Area of Effect description for a given Chi cost.
  * @param {number} chi - The Chi cost/power of the field or weapon.
  * @returns {string} The Location Size description.
  */
 function getAoE(chi) {
     return getSizeDescription(chi, 'Chi', 'Location');
-}
-
-/**
- * Calculates the cost for Magical Technology.
- * Adds a "Sway Tax" to the base tech cost.
- * @param {number} baseChi - The base Chi cost of the tech.
- * @param {boolean} isAlien - If true, adds alien complexity cost.
- * @returns {object} { totalChi: number, swayCost: number, description: string }
- */
-function getMagicalTechCost(baseChi, isAlien = false) {
-    // Magical tech uses Bold Sway rules (Chi) plus an Intrepid Sway tax (Half Chi)
-    let swayTax = Math.ceil(baseChi / 2);
-    if (isAlien) {
-        // Alien tech adds a "Mystery" tax
-        swayTax += Math.ceil(baseChi / 4);
-    }
-    const totalChi = baseChi + swayTax;
-    return {
-        totalChi,
-        swayCost: swayTax,
-        description: `Base: ${baseChi} Chi + ${swayTax} Sway Tax`
-    };
 }
 
 /**
@@ -305,9 +265,7 @@ const T13NE_Sway = {
     getSizeDescription,
     calculateCarryingCapacity,
     calculatePopulation,
-    gradeResource,
     getAoE,
-    getMagicalTechCost,
     getSwayName,
     getFacetFromSway,
     FACET_SWAY_NAMES

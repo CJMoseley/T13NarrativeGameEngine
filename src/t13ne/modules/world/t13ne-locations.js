@@ -28,6 +28,7 @@ export class T13Location extends Descendant {
 
         this.size = size;
         this.locationFacet = data.locationFacet || data.logicalDefinition?.type || 'Urban';
+        this.locationType = data.locationType || (this.locationFacet === 'Zeal' ? 'Vehicle' : null);
         this.formationIncarna = data.formationIncarna || data.materialFacet || 'Burden';
         this.locationTier = data.locationTier || 'Location';
         this.terrainType = VALID_TERRAIN_TYPES.includes(data.terrainType)
@@ -73,9 +74,12 @@ export class T13Location extends Descendant {
             size: this.size,
             sizeLabel: lookupLocationSizeLabel(this.size),
             locationFacet: this.locationFacet,
+            locationType: this.locationType,
             formationIncarna: this.formationIncarna,
             locationTier: this.locationTier,
             terrainType: this.terrainType,
+            mountSlots: this.mountSlots.map(s => ({ ...s })),
+            descendants: this.descendants.map(d => (typeof d?.serialize === 'function' ? d.serialize() : d)),
             edges: this.edges,
             connections: this.connections,
             wounds: this.wounds,

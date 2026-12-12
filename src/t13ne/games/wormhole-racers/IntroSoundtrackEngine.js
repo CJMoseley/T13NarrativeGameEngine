@@ -19,7 +19,7 @@ const STEPS_PER_BAR = 16;
 const BAR_COUNT = 8;
 const TOTAL_STEPS = STEPS_PER_BAR * BAR_COUNT;
 const STEP_SEC = (60 / INTRO_BPM) / 4; // 0.09375s per 16th
-const LOOKAHEAD_SEC = 0.3;
+const LOOKAHEAD_SEC = 0.5;
 const SCHEDULER_MS = 30;
 const MAX_ACTIVE_VOICES = 64;
 
@@ -54,6 +54,7 @@ const BASS_RIFF = Object.freeze({
 });
 
 const STAB_STEPS = Object.freeze(new Set([6, 14]));
+const SECTIONS = Object.freeze(['build', 'drop', 'breakdown', 'peak']);
 
 export class IntroSoundtrackEngine {
     constructor({ audioContext = null, settingsStore = null } = {}) {
@@ -64,6 +65,8 @@ export class IntroSoundtrackEngine {
         this.started = false;
         this.disposed = false;
         this.tensionLevel = 1;
+        this.menuMode = false;
+        this.activeMenuDrawer = null;
         this.droppedLateSteps = 0;
 
         this._stepIndex = 0;
@@ -83,7 +86,7 @@ export class IntroSoundtrackEngine {
         this._noiseBuffer = null;
         this._unsubTension = null;
 
-        this.masterVolume = 0.75;
+        this.masterVolume = 0.55;
         this.musicVolume = 0.8;
         if (settingsStore?.getSettings) {
             this.applyAudioSettings(settingsStore.getSettings().audio);
@@ -117,9 +120,9 @@ export class IntroSoundtrackEngine {
         this._masterGain.gain.setValueAtTime(0.0001, now);
         if (typeof ctx.createDynamicsCompressor === 'function') {
             this._limiter = keep(ctx.createDynamicsCompressor());
-            this._limiter.threshold?.setValueAtTime(-9, now);
+            this._limiter.threshold?.setValueAtTime(-6, now);
             this._limiter.knee?.setValueAtTime(8, now);
-            this._limiter.ratio?.setValueAtTime(10, now);
+            this._limiter.ratio?.setValueAtTime(6, now);
             this._limiter.attack?.setValueAtTime(0.002, now);
             this._limiter.release?.setValueAtTime(0.1, now);
             this._musicGain.connect(this._limiter);
@@ -131,7 +134,7 @@ export class IntroSoundtrackEngine {
 
         // Drum bus with the tension "build" filter sweep
         this._drumBus = keep(ctx.createGain());
-        this._drumBus.gain.setValueAtTime(1.0, now);
+        this._drumBus.gain.setValueAtTime(0.72, now);
         this._drumFilter = keep(ctx.createBiquadFilter());
         this._drumFilter.type = 'lowpass';
         this._drumFilter.Q.setValueAtTime(0.9, now);
@@ -141,7 +144,7 @@ export class IntroSoundtrackEngine {
 
         // Shared bass drive (soft-clip waveshaper) — one node, not per note
         this._bassPost = keep(ctx.createGain());
-        this._bassPost.gain.setValueAtTime(0.55, now);
+        this._bassPost.gain.setValueAtTime(0.42, now);
         this._bassPost.connect(this._musicGain);
         if (typeof ctx.createWaveShaper === 'function') {
             this._bassDrive = keep(ctx.createWaveShaper());
@@ -159,7 +162,7 @@ export class IntroSoundtrackEngine {
         }
 
         this._stabBus = keep(ctx.createGain());
-        this._stabBus.gain.setValueAtTime(1.0, now);
+        this._stabBus.gain.setValueAtTime(0.48, now);
         this._stabBus.connect(this._musicGain);
 
         // One pre-baked noise buffer (1.5s) reused for snare, hats and crash
@@ -287,42 +290,46 @@ export class IntroSoundtrackEngine {
 
     _scheduleStep(stepIdx, time) {
         const barIdx = Math.floor(stepIdx / STEPS_PER_BAR) % BAR_COUNT;
+        const sectionIdx = Math.floor(stepIdx / (STEPS_PER_BAR * BAR_COUNT)) % SECTIONS.length;
+        const section = this.menuMode ? 'breakdown' : SECTIONS[sectionIdx];
         const step = stepIdx % STEPS_PER_BAR;
         const chord = CHORDS[PROGRESSION[barIdx]];
         const brk = BREAK[barIdx % 2];
         const t = this.tensionLevel;
+        const mixScale = this.menuMode ? 0.65 : 1.0;
 
         // --- Break ---
-        if (brk.kick.has(step)) {
-            this._triggerKick(time, step === 0 ? 0.95 : 0.8);
+        if (brk.kick.has(step) && (section !== 'breakdown' || step === 0 || step === 10)) {
+            this._triggerKick(time, (step === 0 ? 0.95 : 0.8) * mixScale);
         }
         if (brk.snare.has(step)) {
-            this._triggerSnare(time, 0.62);
-        } else if (brk.ghost.has(step)) {
-            this._triggerSnare(time, 0.17);
+            this._triggerSnare(time, 0.62 * mixScale);
+        } else if (brk.ghost.has(step) && section !== 'breakdown') {
+            this._triggerSnare(time, 0.17 * mixScale);
         }
-        if (brk.openHat.has(step)) {
-            this._triggerHat(time, 0.13, true);
+        if (brk.openHat.has(step) && section !== 'build') {
+            this._triggerHat(time, 0.13 * mixScale, true);
         } else if (step % 2 === 0) {
-            this._triggerHat(time, step % 4 === 0 ? 0.09 : 0.12, false);
-        } else if (t >= 4) {
-            this._triggerHat(time, 0.045, false);
+            this._triggerHat(time, (step % 4 === 0 ? 0.09 : 0.12) * mixScale, false);
+        } else if (t >= 4 && (section === 'drop' || section === 'peak')) {
+            this._triggerHat(time, 0.045 * mixScale, false);
         }
-        if (t >= 3 && barIdx === 0 && step === 0) {
+        if (t >= 3 && barIdx === 0 && step === 0 && !this.menuMode) {
             this._triggerCrash(time, 0.16);
         }
 
         // --- Bass ---
         const riff = BASS_RIFF[step];
-        if (riff) {
-            this._triggerBass(chord.bass + riff[0], time, riff[1] * STEP_SEC, step === 0 ? 1.0 : 0.85);
+        if (riff && (section !== 'breakdown' || step === 0 || step === 10)) {
+            const octaveShift = (section === 'peak' && step === 14) ? 12 : 0;
+            this._triggerBass(chord.bass + riff[0] + octaveShift, time, riff[1] * STEP_SEC, (step === 0 ? 1.0 : 0.85) * mixScale);
         }
 
         // --- Rave stabs ---
-        if (t >= 3 && STAB_STEPS.has(step)) {
-            this._triggerStab(chord.stab, time, STEP_SEC * 1.6, 0.85);
-        } else if (t >= 4 && step === 0 && barIdx % 2 === 0) {
-            this._triggerStab(chord.stab, time, STEP_SEC * 2.2, 1.0);
+        if (t >= 3 && STAB_STEPS.has(step) && section !== 'breakdown') {
+            this._triggerStab(chord.stab, time, STEP_SEC * 1.6, 0.85 * mixScale);
+        } else if ((t >= 4 || this.menuMode) && step === 0 && barIdx % 2 === 0) {
+            this._triggerStab(chord.stab, time, STEP_SEC * 2.2, (this.menuMode ? 0.52 : 1.0) * mixScale);
         }
     }
 
@@ -520,11 +527,47 @@ export class IntroSoundtrackEngine {
 
     setTensionLevel(level = 1) {
         this.tensionLevel = clamp(Math.round(level), 1, 5);
-        if (this.initialized && this.ctx && !this.disposed && this._drumFilter) {
+        if (this.initialized && this.ctx && !this.disposed && this._drumFilter && !this.menuMode) {
             const now = this.ctx.currentTime || 0;
             this._drumFilter.frequency.setTargetAtTime(this._drumCutoffForTension(this.tensionLevel), now, 0.6);
         }
         return this.tensionLevel;
+    }
+
+    setMenuMode(active, drawerId = null) {
+        this.menuMode = Boolean(active);
+        this.activeMenuDrawer = drawerId || null;
+        if (this.initialized && this.ctx && !this.disposed) {
+            const now = this.ctx.currentTime || 0;
+            const targetMusic = this.menuMode ? this.musicVolume * 0.62 : this.musicVolume;
+            const targetCutoff = this.menuMode
+                ? (this.activeMenuDrawer ? 2400 : 1500)
+                : this._drumCutoffForTension(this.tensionLevel);
+            this._musicGain?.gain?.setTargetAtTime(targetMusic, now, 0.35);
+            this._drumFilter?.frequency?.setTargetAtTime(targetCutoff, now, 0.35);
+        }
+        return { menuMode: this.menuMode, activeMenuDrawer: this.activeMenuDrawer };
+    }
+
+    playMenuCue(kind = 'select') {
+        if (this.disposed || !this.initialized || !this.ctx || !this._musicGain) return false;
+        if (this.ctx.state === 'suspended') return false;
+        const now = this.ctx.currentTime || 0;
+        const osc = this.ctx.createOscillator();
+        const env = this.ctx.createGain();
+        osc.type = 'triangle';
+        const f0 = kind === 'drawer' ? 520 : 660;
+        const f1 = kind === 'drawer' ? 780 : 990;
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + 0.055);
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(0.08, now + 0.005);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+        osc.connect(env);
+        env.connect(this._musicGain);
+        osc.start(now);
+        this._registerVoice([osc], [osc, env], now + 0.08);
+        return true;
     }
 
     applyAudioSettings(audioConfig = {}) {

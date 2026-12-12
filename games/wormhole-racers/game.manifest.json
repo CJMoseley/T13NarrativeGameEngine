@@ -4,6 +4,11 @@
   "version": "1.0.0",
   "description": "High-speed acoustic-harmonic wormhole racing across Galactic Leagues, featuring dual Pilot + Engineer ship systems, wireframe League Simulators, modular Story Packs, and P2P Co-op / Vs. multiplayer.",
   "entry": "./index.html",
+  "catalog": {
+    "package": "./data/wormhole-racers/wormhole-racers-catalog.package.json",
+    "techTree": "./data/wormhole-racers/wormhole-racers-tech-tree.json",
+    "coreSciFiBacklog": "./data/wormhole-racers/core-scifi-tropes-backlog.json"
+  },
   "features": {
     "titlePage": true,
     "skippableIntro": true,

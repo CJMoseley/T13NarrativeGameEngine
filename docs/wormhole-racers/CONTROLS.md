@@ -42,8 +42,13 @@ Inside a wormhole tunnel, outward centrifugal gravity pins your shield sphere ag
 | **Shield Slide / Jump Up** | `Space` | — | Button 0 (A/Cross) | **Hold** to slide; **release** to jump up away from tunnel wall |
 | **Pitch Up / Ascend** | `R` | — | Right Stick Up | Air pitch up / vertical look |
 | **Pitch Down / Descend** | `F` | — | Right Stick Down | Air pitch down / vertical look |
-| **Sprint / Drive Surge** | `ShiftLeft` | `ShiftRight` | Button 1 (B/Circle) | Interior sprint or temporary drive surge |
-| **Interact / Station Console** | `E` | `Enter` | Button 2 (X/Square) | Operate dockyard kiosks, simulator bays, or ship consoles |
+| **Circle of Fifths Up (+5th)** | `ShiftLeft` | `ShiftRight` | D-Pad Right / RB | Step tuning up a fifth |
+| **Circle of Fifths Down (-5th)** | `ControlLeft` | `ControlRight` | D-Pad Left / LB | Step tuning down a fifth |
+| **Semitone Up / Down** | `E` / `Q` | — | D-Pad Up / Down | Step tuning by semitone |
+| **Shield Distortion** | `Z` | `\` (`Backslash`) | Button 1 (B) / L3 | Hold for high-gain distortion boost (builds Heat) |
+| **Thrusters** | `Mouse Left` | `F` | Left Trigger (LT) | Fire reaction thrusters (grounded or airborne) |
+| **Fire Primary Weapon** | `Mouse Right` | `X` | Right Trigger (RT) | Fire equipped directed-energy, kinetic, or ordnance weapon |
+| **Re-Center Chase Camera** | `R` | — | — | Snap chase camera behind ship |
 
 ### Harmonics, Shields & Weapons
 | Action | Primary Key | Secondary | Gamepad | Behavior |

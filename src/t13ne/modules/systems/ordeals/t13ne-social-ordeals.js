@@ -1,6 +1,7 @@
 ﻿import CodexLoader from "../../codex/CodexLoader.js";
 import Logger from "../../../core/Logger.js";
 import T13NE from '../../../T13NE.js';
+import { calculateCanonicalImpression } from '../../mechanics/T13GeometryRuntime.js';
 
 /**
  * Module for handling T13NE Social Ordeals.
@@ -45,20 +46,8 @@ class T13NE_SocialOrdeals {
             const harmonics = observer.geometry.GeoHarmonics;
 
             if (subGeoNum && harmonics) {
-                // Check Harmonics
-                if (harmonics.Harmonic && harmonics.Harmonic.includes(subGeoNum)) {
-                    impressionLevel += 1;
-                }
-                // Check Dissonants
-                if (harmonics.Dissonant && harmonics.Dissonant.includes(subGeoNum)) {
-                    impressionLevel -= 1;
-                }
-
-                // Special Harmonics
-                if (harmonics.Perfect === subGeoNum) impressionLevel += 2;
-                if (harmonics.Wolf === subGeoNum) impressionLevel += 1;
-                if (harmonics.Sustained === subGeoNum) impressionLevel -= 1;
-                if (harmonics.Nemesis === subGeoNum) impressionLevel -= 2;
+                const canon = calculateCanonicalImpression(harmonics, subGeoNum);
+                impressionLevel += canon.impression;
             }
         }
 

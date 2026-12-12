@@ -629,6 +629,8 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         assert.equal(rig.rings.length, 3);
         assert.equal(rig.openProgress, 0);
 
+        assert.ok(rig.throatCapMesh, 'wormhole throat far end is sealed with luminous cap');
+        assert.equal(rig.ships.every(s => s.mesh.userData?.shieldMesh?.visible !== false), true, 'opening ships display shields');
         rig.setOpenProgress(0.5);
         assert.equal(rig.openProgress, 0.5);
         assert.equal(rig.beams.every(b => b.visible), true);
@@ -905,6 +907,9 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
             true,
             'frame hitch must snap forward without scheduling past timestamps'
         );
+        const clipped = intro.setMenuMode(true, 'race-setup-drawer');
+        assert.equal(clipped.menuMode, true);
+        assert.equal(intro.playMenuCue('select'), true);
         intro.dispose();
 
         // 2. WormholeRaceAudioEngine: master limiter, zero transient tone node leaks, zero warble when inHarmony === true
@@ -928,5 +933,15 @@ describe('Stage 12: Playable Multi-Role 3D Vertical Slice', () => {
         toneOsc.onended();
         assert.equal(createdForTone.every(n => n.disconnected === true), true, 'both osc and env disconnect after transient SFX completes');
         raceAudio.dispose();
+
+        // 3. UnifiedCameraController faces forward (+Z) in flight mode
+        const camCtrl = new UnifiedCameraController({ perspective: 'third_person', context: 'flight' });
+        const testCam = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 1000);
+        const targetShip = { position: new THREE.Vector3(0, 0, 0), quaternion: new THREE.Quaternion() };
+        for (let k = 0; k < 30; k++) {
+            camCtrl.update(testCam, targetShip, 1 / 60, { speedRatio: 0.5 });
+        }
+        const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(testCam.quaternion).normalize();
+        assert.ok(camForward.z > 0.95, `flight camera must face forward (+Z), got z=${camForward.z.toFixed(3)}`);
     });
 });

@@ -6,6 +6,7 @@
  */
 
 import { isRuleEnabled } from './T13RuleSettings.js';
+import T13Boons from './t13ne-boon.js';
 
 /**
  * Canonical Boon Table from docs/rules/Boons.md (Boon 1..40, index = Boon).
@@ -58,39 +59,33 @@ export const CANONICAL_BOON_TABLE = Object.freeze([
 export function boonToValue(boon) {
     const b = Math.max(0, Math.round(Number(boon) || 0));
     if (b === 0) return 0;
-    if (b < CANONICAL_BOON_TABLE.length) return CANONICAL_BOON_TABLE[b].value;
-    // Smooth quadratic extrapolation above Boon 41 matching Value ~= round(b^1.7 / 1.15)
-    return Math.round(448 + ((b - 41) * 20) + Math.pow(b - 41, 1.55));
+    const val = T13Boons.getBoonValue(b);
+    return typeof val === 'number' ? val : 0;
 }
 
 export function valueToBoon(value) {
     const v = Math.max(0, Number(value) || 0);
     if (v <= 0) return 0;
-    let best = 1;
-    for (let b = 1; b <= 120; b++) {
-        const tableVal = boonToValue(b);
-        if (tableVal <= v) best = b;
-        else {
-            const prevDiff = Math.abs(v - boonToValue(best));
-            const nextDiff = Math.abs(tableVal - v);
-            return nextDiff < prevDiff ? b : best;
-        }
-    }
-    return best;
+    const lower = Math.max(1, Number(T13Boons.getBoonReduced(v, false)) || 1);
+    const upper = lower + 1;
+    const diffLower = Math.abs(v - boonToValue(lower));
+    const diffUpper = Math.abs(boonToValue(upper) - v);
+    return diffUpper < diffLower ? upper : lower;
 }
 
 export function boonToScore(boon) {
     const b = Math.max(0, Math.round(Number(boon) || 0));
     if (b === 0) return 0;
-    if (b < CANONICAL_BOON_TABLE.length) return CANONICAL_BOON_TABLE[b].score;
-    return Math.round(Math.sqrt(boonToValue(b) * 0.22));
+    if (b === 1) return 0.5;
+    return Number(T13Boons.getBoonReduced(b, false)) || 0;
 }
 
 export function boonToDraw(boon) {
     const b = Math.max(0, Math.round(Number(boon) || 0));
     if (b === 0) return 0;
-    if (b < CANONICAL_BOON_TABLE.length) return CANONICAL_BOON_TABLE[b].draw;
-    return Math.max(3, Math.floor(boonToScore(b) / 3));
+    if (b === 1) return 0.25;
+    if (b <= 4) return 0.5;
+    return Number(T13Boons.getBoonDraw(b)) || 0;
 }
 
 export const MONSTER_TIERS = Object.freeze(['Banal', 'Intrepid', 'Bold', 'Monstrous', 'Twisted']);

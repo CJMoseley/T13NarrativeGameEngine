@@ -190,6 +190,82 @@ export class WormholeRacersTitleApp {
             ? `LAUNCH IN ${Math.ceil(snapshot.countdownRemaining || 0)} | `
             : '';
 
+        const placeBigEl = document.getElementById('hud-place-big');
+        if (placeBigEl) placeBigEl.textContent = `${formatOrdinal(place)} / ${Math.max(1, standings.length)}`;
+        const speedBigEl = document.getElementById('hud-speed-big');
+        if (speedBigEl) speedBigEl.textContent = `${speed} m/s`;
+        const progFillEl = document.getElementById('hud-progress-fill');
+        if (progFillEl) progFillEl.style.width = `${pct}%`;
+
+        const countdownBanner = document.getElementById('hud-countdown-banner');
+        if (countdownBanner) {
+            if (snapshot.phase === 'countdown') {
+                countdownBanner.style.display = 'block';
+                countdownBanner.textContent = String(Math.max(1, Math.ceil(snapshot.countdownRemaining || 1)));
+            } else {
+                countdownBanner.style.display = 'none';
+            }
+        }
+
+        const speedArc = document.getElementById('hud-arc-speed');
+        if (speedArc) {
+            const frac = Math.min(1, Math.max(0, speed / 420));
+            speedArc.setAttribute('stroke-dashoffset', String((1 - frac) * 190));
+        }
+        const shieldArc = document.getElementById('hud-arc-shield');
+        if (shieldArc) {
+            const shieldFrac = tel.shieldCompressed ? Math.min(1, (tel.slideCharge || 0.25)) : Math.min(1, tel.harmonyScore ?? 1);
+            shieldArc.setAttribute('stroke-dashoffset', String((1 - shieldFrac) * 190));
+            shieldArc.setAttribute('stroke', tel.inHarmony === false ? '#ff595e' : (tel.shieldCompressed ? '#ffbe0b' : '#38e8ff'));
+        }
+        const fuelArc = document.getElementById('hud-arc-fuel');
+        if (fuelArc) {
+            fuelArc.setAttribute('stroke-dashoffset', String((1 - Math.min(1, Math.max(0, fuelPct / 100))) * 120));
+        }
+        const reticleEl = document.getElementById('hud-target-reticle');
+        if (reticleEl) {
+            reticleEl.classList.toggle('locked', Boolean(snapshot.targetLock));
+        }
+
+        const oscLabel = document.getElementById('hud-osc-label');
+        if (oscLabel) {
+            const wMode = snapshot.musicCue?.mode || tel.engineMode || 'Ionian';
+            oscLabel.textContent = `Harmonic Scope • ${wMode} (${tuning})`;
+        }
+        const oscCanvas = document.getElementById('hud-oscilloscope');
+        if (oscCanvas && typeof oscCanvas.getContext === 'function') {
+            const ctx2d = oscCanvas.getContext('2d');
+            if (ctx2d) {
+                const w = oscCanvas.width;
+                const h = oscCanvas.height;
+                ctx2d.clearRect(0, 0, w, h);
+                const phaseT = (snapshot.elapsedRaceTime || 0) * 6.0;
+                const engRatio = Array.isArray(tel.engineTuning) && tel.engineTuning[1] > 0
+                    ? tel.engineTuning[0] / tel.engineTuning[1]
+                    : 1.0;
+
+                // Wormhole wave (cyan)
+                ctx2d.strokeStyle = '#38e8ff';
+                ctx2d.lineWidth = 1.8;
+                ctx2d.beginPath();
+                for (let x = 0; x <= w; x += 3) {
+                    const y = h * 0.5 + Math.sin((x / w) * Math.PI * 4 + phaseT) * (h * 0.32);
+                    if (x === 0) ctx2d.moveTo(x, y); else ctx2d.lineTo(x, y);
+                }
+                ctx2d.stroke();
+
+                // Ship Engine wave (gold when harmonious, red when discordant)
+                ctx2d.strokeStyle = tel.inHarmony === false ? '#ff595e' : '#ffd166';
+                ctx2d.lineWidth = 1.6;
+                ctx2d.beginPath();
+                for (let x = 0; x <= w; x += 3) {
+                    const y = h * 0.5 + Math.sin((x / w) * Math.PI * 4 * engRatio + phaseT) * (h * 0.28);
+                    if (x === 0) ctx2d.moveTo(x, y); else ctx2d.lineTo(x, y);
+                }
+                ctx2d.stroke();
+            }
+        }
+
         const telemetryEl = document.getElementById('race-hud-telemetry');
         if (telemetryEl) {
             telemetryEl.textContent =
@@ -257,6 +333,8 @@ export class WormholeRacersTitleApp {
         document.getElementById('btn-race-setup')?.classList.toggle('active', nextId === 'race-setup-drawer');
         document.getElementById('btn-new-game')?.classList.toggle('active', nextId === 'character-generator-panel');
         document.getElementById('btn-settings')?.classList.toggle('active', nextId === 'display-settings-drawer');
+        this.introAudio?.setMenuMode?.(true, nextId);
+        if (nextId) this.introAudio?.playMenuCue?.('drawer');
         return this._activeDrawerId;
     }
 
@@ -701,6 +779,7 @@ export class WormholeRacersTitleApp {
             this._menuActive = false;
             this._openMenuDrawer(null);
             this.introAudio?.fadeOut?.(0.8);
+            this.introAudio?.setMenuMode?.(false);
             this._setPauseOverlayVisible(false);
             this._setFinishOverlayVisible(false);
             this._setShellVisible(false);
@@ -737,6 +816,7 @@ export class WormholeRacersTitleApp {
                     playerSpeciesId: options.playerSpeciesId || this.playerProfile?.speciesId || 'SPECIES_HUMANS',
                     fovPercent: options.fovPercent ?? s.camera?.fovPercent ?? 100,
                     allowWeapons,
+                    length: options.length ?? 18000,
                     countdownSeconds: options.countdownSeconds ?? 3.0,
                     ...hudCallbacks
                 });

@@ -160,18 +160,30 @@ class T13NE_Stress {
         const results = [];
         const CardsAPI = this.t13ne.getModule('CardsAPI');
 
+        let clearShocks = true;
         for (let i = 0; i < state.shocks; i++) {
             const roll = T13Dice.RNG(1, 6);
-            const resultDef = this.shockResults.find(r => r.Roll == roll) || { Result: 'Stunned' };
+            let rollCategory = (roll % 2 === 1) ? 'Odd' : 'Even';
+            if (roll > (state.stress || 0)) rollCategory = 'Over Stress';
+            else if (roll === 1) rollCategory = 'Minimum';
+            else if (roll === 6) rollCategory = 'Maximum';
+
+            const resultDef = this.shockResults.find(r => r.Roll === rollCategory)
+                || this.shockResults.find(r => r.Roll === ((roll % 2 === 1) ? 'Odd' : 'Even'))
+                || { Type: 'Stun', Description: 'Stunned (+1 GRT).' };
+
+            const resultType = resultDef.Type || resultDef.Result || 'Stun';
+            if (rollCategory === 'Maximum') clearShocks = false;
 
             let outcome = {
                 roll,
-                result: resultDef.Result,
-                description: resultDef.Description || resultDef.Result
+                rollCategory,
+                result: resultType,
+                description: resultDef.Description || resultType
             };
 
             // Handle Distress and Trauma results by drawing a card
-            if ((resultDef.Result === 'Distress' || resultDef.Result === 'Trauma') && CardsAPI) {
+            if (/distress|trauma/i.test(resultType) && CardsAPI) {
                 const drawn = CardsAPI.deck.draw(1);
                 if (drawn && drawn.length > 0) {
                     outcome.card = drawn[0];
@@ -182,8 +194,8 @@ class T13NE_Stress {
             results.push(outcome);
         }
 
-        // Shocks are negated by being rolled
-        state.shocks = 0;
+        // Shocks are negated by being rolled, except on Maximum (Overwhelmed offers no relief)
+        if (clearShocks) state.shocks = 0;
 
         Logger.message(`T13NE_Stress: ${character.name} rolled Shock Pool.`, results);
         return { success: true, results };
@@ -199,12 +211,13 @@ class T13NE_Stress {
 
         // Logic to check for available slots (Annexes/Incarna) could go here.
         // For now, we append to the list.
+        const traumaData = card?.data?.Trauma || card?.Trauma || {};
         const trauma = {
             id: `trauma_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
             card: card,
-            name: card.Trauma?.Type || 'Trauma',
-            description: card.Trauma?.Description || 'A severe trauma.',
-            rules: card.Trauma?.Rules || '',
+            name: traumaData.Type || 'Trauma',
+            description: traumaData.Description || 'A severe trauma.',
+            rules: traumaData.Rules || '',
             date: Date.now()
         };
 
@@ -222,9 +235,10 @@ class T13NE_Stress {
         // Distress cards fill a Trauma slot unless replaced by actual Trauma.
         // They act as temporary Traumas.
         const distress = this.applyTrauma(character, card);
+        const stressData = card?.data?.Stress || card?.Stress || {};
         distress.type = 'Distress'; // Mark as Distress specifically
-        distress.name = card.Stress?.Type || 'Distress';
-        distress.description = card.Stress?.Description || 'A distress effect.';
+        distress.name = stressData.Type || 'Distress';
+        distress.description = stressData.Description || 'A distress effect.';
         return distress;
     }
 

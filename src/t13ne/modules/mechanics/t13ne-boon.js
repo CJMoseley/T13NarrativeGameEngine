@@ -187,26 +187,20 @@ class T13Boons {
                 mul = -1;
             }
             
-            // Safety cap to prevent infinite loops with large values
-            if (boon > 1000000) {
-                 return Math.floor(3 * Math.log2(boon)) * mul;
-            }
-
             if (boon > 1 && boon < 9223372036854775807) {
-                let retval;
-                for (let i = 0; i <= boon; i++) {
-                    const b = this.getBoonValue(i / 2);
-                    if (b <= boon) {
-                        if (score) {
-                            retval = i / 2;
-                        } else {
-                            retval = Math.floor(i / 2);
-                        }
-                    }
-                    if (b >= boon) {
-                        return retval * mul;
+                // Exact O(log N) binary search over k = 0..200000 (k/2) matching PHP T13Boons::getBoonReduced
+                let lo = 0;
+                let hi = 200000;
+                while (lo < hi) {
+                    const mid = Math.ceil((lo + hi) / 2);
+                    const val = this.getBoonValue(mid / 2);
+                    if (typeof val === 'number' && val <= boon) {
+                        lo = mid;
+                    } else {
+                        hi = mid - 1;
                     }
                 }
+                const retval = score ? (lo / 2) : Math.floor(lo / 2);
                 return retval * mul;
             }
             if (boon <= 2) {

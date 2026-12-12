@@ -139,6 +139,56 @@ export const DEFAULT_CONTROL_ACTIONS = Object.freeze({
         gamepad: 'gamepad_button_4',
         legacySchemes: Object.freeze([['rolling_mode', 'RETUNE_DOWN']])
     }),
+    RETUNE_SEMITONE_UP: Object.freeze({
+        id: 'RETUNE_SEMITONE_UP',
+        category: 'Harmonics & Combat',
+        label: 'Retune Semitone Up',
+        diegeticLabel: 'Step Semitone Up',
+        primary: 'KeyE',
+        secondary: null,
+        gamepad: 'gamepad_button_16',
+        legacySchemes: Object.freeze([['rolling_mode', 'RETUNE_SEMITONE_UP']])
+    }),
+    RETUNE_SEMITONE_DOWN: Object.freeze({
+        id: 'RETUNE_SEMITONE_DOWN',
+        category: 'Harmonics & Combat',
+        label: 'Retune Semitone Down',
+        diegeticLabel: 'Step Semitone Down',
+        primary: 'KeyQ',
+        secondary: null,
+        gamepad: 'gamepad_button_17',
+        legacySchemes: Object.freeze([['rolling_mode', 'RETUNE_SEMITONE_DOWN']])
+    }),
+    RETUNE_FIFTH_UP: Object.freeze({
+        id: 'RETUNE_FIFTH_UP',
+        category: 'Harmonics & Combat',
+        label: 'Retune Circle of Fifths Up',
+        diegeticLabel: 'Step Fifth Up (+5th)',
+        primary: 'ShiftLeft',
+        secondary: 'ShiftRight',
+        gamepad: 'gamepad_button_18',
+        legacySchemes: Object.freeze([['rolling_mode', 'RETUNE_FIFTH_UP']])
+    }),
+    RETUNE_FIFTH_DOWN: Object.freeze({
+        id: 'RETUNE_FIFTH_DOWN',
+        category: 'Harmonics & Combat',
+        label: 'Retune Circle of Fifths Down',
+        diegeticLabel: 'Step Fifth Down (-5th)',
+        primary: 'ControlLeft',
+        secondary: 'ControlRight',
+        gamepad: 'gamepad_button_19',
+        legacySchemes: Object.freeze([['rolling_mode', 'RETUNE_FIFTH_DOWN']])
+    }),
+    SHIELD_DISTORTION: Object.freeze({
+        id: 'SHIELD_DISTORTION',
+        category: 'Harmonics & Combat',
+        label: 'Shield Distortion',
+        diegeticLabel: 'Shield Distortion',
+        primary: 'KeyZ',
+        secondary: 'Backslash',
+        gamepad: 'gamepad_button_20',
+        legacySchemes: Object.freeze([['rolling_mode', 'DISTORTION']])
+    }),
     SHIELD_TUNE_CYCLE: Object.freeze({
         id: 'SHIELD_TUNE_CYCLE',
         category: 'Harmonics & Combat',

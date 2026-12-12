@@ -595,7 +595,7 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
                 const facetName = String(payload.facet || 'Awe');
                 const meta = getFacetMeta(facetName);
                 const boon = char.facetweb?.Stats?.[meta?.FacetName || facetName]?.Boon ?? 13;
-                relief = Math.max(1, rollDiceSpec(defaultDiceForBoon(boon), (min, max) => s.nextInt(min, max)).total);
+                relief = Math.max(1, rollDiceSpec(defaultDiceForBoon(boon), (min, max) => s.nextInt(min, max)).score);
             } else {
                 relief = 2;
             }
@@ -882,15 +882,7 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
                     yarnSpent = costInfo.yarnCost;
                 }
 
-                if (costInfo.extraChi > 0) {
-                    sway.Chi = (sway.Chi || 0) + costInfo.extraChi;
-                }
-                if (costInfo.extraYin > 0) {
-                    sway['Tao:Yin'] = (sway['Tao:Yin'] || 0) + costInfo.extraYin;
-                }
-                if (costInfo.extraYang > 0) {
-                    sway['Tao:Yang'] = (sway['Tao:Yang'] || 0) + costInfo.extraYang;
-                }
+                // Færy Yarn infuses extra Chi and Tao into the manipulation cost rather than minting free currency
             }
 
             if (!Array.isArray(state.yarnWeaves)) state.yarnWeaves = [];
