@@ -55,7 +55,13 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: mode === 'player' ? 'dist-build/player' : mode === 'referee' ? 'dist-build/referee' : 'dist-build',
-      emptyOutDir: true
+      emptyOutDir: true,
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          engine: path.resolve(__dirname, 'engine.html')
+        }
+      }
     }
   };
 });
