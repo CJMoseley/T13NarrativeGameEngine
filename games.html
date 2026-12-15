@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Running Games — T13 Virtual Tabletop Lobby</title>
+    <link rel="icon" type="image/png" href="./branding/t13-icon.png">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Jura:wght@400;600;700&display=swap');
+
+        :root {
+            --bg: #070a12;
+            --surface: rgba(14, 20, 36, 0.9);
+            --surface-hover: rgba(22, 32, 56, 0.96);
+            --border: rgba(102, 170, 255, 0.24);
+            --accent: #66aaff;
+            --accent-2: #5eead4;
+            --gold: #e6b86a;
+            --warn: #f59e0b;
+            --danger: #f87171;
+            --text: #e2eaf8;
+            --muted: #98a9c7;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background-color: var(--bg);
+            background-image: radial-gradient(circle at 20% 10%, #101935 0%, var(--bg) 60%);
+            color: var(--text);
+            font-family: 'Jura', system-ui, -apple-system, sans-serif;
+            line-height: 1.55;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .wyrd-watermark {
+            position: fixed;
+            right: -120px;
+            top: -80px;
+            width: 520px;
+            height: 520px;
+            opacity: 0.05;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 1080px;
+            margin: 0 auto;
+            padding: 32px 24px 64px;
+        }
+
+        .topbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            margin-bottom: 24px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+            color: #ffffff;
+        }
+
+        .brand img { height: 44px; width: auto; }
+
+        h1 {
+            margin: 0 0 6px;
+            font-family: 'Cinzel', 'Jura', serif;
+            font-size: clamp(1.6rem, 3vw, 2.2rem);
+            color: #ffffff;
+        }
+
+        .subtitle {
+            margin: 0 0 24px;
+            color: var(--muted);
+        }
+
+        .panel {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .server-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+
+        input, select {
+            background: #090e1a;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: #ffffff;
+            padding: 9px 12px;
+            font-family: inherit;
+            font-size: 0.94rem;
+        }
+
+        .server-bar input { flex: 1 1 260px; }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 9px 16px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            font-family: inherit;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .btn-primary { background: linear-gradient(135deg, #3b82f6, #06b6d4); color: #050811; }
+        .btn-secondary { background: rgba(102, 170, 255, 0.14); border-color: var(--border); color: #ffffff; }
+
+        .status-pill {
+            font-size: 0.82rem;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            color: var(--muted);
+        }
+        .status-pill.online { color: var(--accent-2); border-color: rgba(94, 234, 212, 0.45); }
+        .status-pill.offline { color: var(--warn); border-color: rgba(245, 158, 11, 0.45); }
+
+        .filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .filter-btn {
+            background: rgba(14, 20, 36, 0.7);
+            border: 1px solid var(--border);
+            color: var(--muted);
+            padding: 6px 14px;
+            border-radius: 999px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.86rem;
+            font-weight: 600;
+        }
+
+        .filter-btn.active {
+            background: rgba(102, 170, 255, 0.22);
+            color: #ffffff;
+            border-color: var(--accent);
+        }
+
+        .games-list {
+            display: grid;
+            gap: 12px;
+        }
+
+        .game-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            background: rgba(9, 14, 26, 0.85);
+            border: 1px solid rgba(102, 170, 255, 0.18);
+            border-radius: 10px;
+            padding: 16px;
+        }
+
+        .game-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            margin-top: 6px;
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+
+        .vis-badge {
+            font-size: 0.76rem;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-weight: 700;
+        }
+        .vis-public { background: rgba(94, 234, 212, 0.15); color: var(--accent-2); }
+        .vis-private { background: rgba(245, 158, 11, 0.18); color: var(--warn); }
+        .vis-invite { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+
+        .direct-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 10px;
+            margin-top: 12px;
+        }
+    </style>
+</head>
+<body>
+    <img class="wyrd-watermark" src="./branding/webofwyrd.svg" alt="" aria-hidden="true">
+
+    <main class="container">
+        <div class="topbar">
+            <a class="brand" href="./">
+                <img src="./branding/t13-logo.png" alt="T13 Logo">
+                <span><strong>T13</strong> &bull; Running Games</span>
+            </a>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <a class="btn btn-secondary" href="./">&larr; Storefront</a>
+                <a class="btn btn-secondary" href="./vtt-referee/">Host a Game (Referee)</a>
+            </div>
+        </div>
+
+        <h1>Running T13 Games</h1>
+        <p class="subtitle">Browse active Virtual Tabletop sessions — Public, Private (Passworded), or Invite-Only — before entering the VTT Player.</p>
+
+        <section class="panel">
+            <div class="server-bar">
+                <label for="server-url" style="font-weight:600;">Referee Server:</label>
+                <input id="server-url" type="url" placeholder="http://localhost:5713">
+                <button id="refresh-btn" class="btn btn-primary" type="button">Refresh</button>
+                <span id="server-status" class="status-pill">Checking...</span>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="filters">
+                <button class="filter-btn active" data-filter="all" type="button">All</button>
+                <button class="filter-btn" data-filter="public" type="button">Public</button>
+                <button class="filter-btn" data-filter="private" type="button">Private (Passworded)</button>
+                <button class="filter-btn" data-filter="invite-only" type="button">Invite Only</button>
+            </div>
+            <div id="games-list" class="games-list"></div>
+        </section>
+
+        <section class="panel">
+            <h2 style="margin:0 0 6px; font-size:1.05rem; color:var(--gold);">Direct Room / Invite Join</h2>
+            <p style="margin:0; font-size:0.9rem; color:var(--muted);">Have a Room ID, password, or invite code for a hidden or invite-only table?</p>
+            <form id="direct-join-form" class="direct-grid">
+                <input id="direct-room" type="text" placeholder="Room ID (e.g. wyrd-table-1)" required>
+                <select id="direct-access">
+                    <option value="public">Public</option>
+                    <option value="private">Private (Passworded)</option>
+                    <option value="invite-only">Invite Only</option>
+                </select>
+                <input id="direct-secret" type="password" placeholder="Password or Invite Code (optional)">
+                <button class="btn btn-primary" type="submit">Enter VTT Player &rarr;</button>
+            </form>
+        </section>
+    </main>
+
+    <script>
+        const serverInput = document.getElementById('server-url');
+        const refreshBtn = document.getElementById('refresh-btn');
+        const statusEl = document.getElementById('server-status');
+        const listEl = document.getElementById('games-list');
+        const filterBtns = Array.from(document.querySelectorAll('.filter-btn'));
+        const directForm = document.getElementById('direct-join-form');
+
+        let currentFilter = 'all';
+        let cachedSessions = [];
+
+        const defaultServer = localStorage.getItem('T13_REFEREE_SERVER') || 'http://localhost:5713';
+        serverInput.value = defaultServer;
+
+        function buildVttUrl(room, server, extra = {}) {
+            const params = new URLSearchParams({ room, server, ...extra });
+            return `./vtt/?${params.toString()}`;
+        }
+
+        function renderSessions() {
+            const filtered = cachedSessions.filter((s) => currentFilter === 'all' || s.visibility === currentFilter);
+            if (!filtered.length) {
+                listEl.innerHTML = `<div class="game-row"><div><strong>No matching running games found.</strong><div class="game-meta">Start a session in <a href="./vtt-referee/" style="color:var(--accent);">Author &amp; Referee Mode</a> or run the <a href="./server/referee-server.zip" style="color:var(--accent);">Referee Server</a> locally, then click Refresh.</div></div></div>`;
+                return;
+            }
+            listEl.innerHTML = '';
+            for (const s of filtered) {
+                const row = document.createElement('div');
+                row.className = 'game-row';
+                const visClass = s.visibility === 'private' ? 'vis-private' : s.visibility === 'invite-only' ? 'vis-invite' : 'vis-public';
+                const visLabel = s.visibility === 'private' ? 'Private (Passworded)' : s.visibility === 'invite-only' ? 'Invite Only' : 'Public';
+
+                const info = document.createElement('div');
+                info.innerHTML = `<strong>${s.title || s.sessionId}</strong><div class="game-meta"><span class="vis-badge ${visClass}">${visLabel}</span><span>${s.gameSystem || 'T13'}</span><span>Players: ${s.playerCount ?? 0}/${s.maxPlayers ?? 6}</span></div>`;
+
+                const actionBtn = document.createElement('button');
+                actionBtn.type = 'button';
+                actionBtn.className = 'btn btn-primary';
+                actionBtn.textContent = s.visibility === 'private' ? 'Enter Password & Join' : s.visibility === 'invite-only' ? 'Enter Invite Code' : 'Join Table →';
+                actionBtn.addEventListener('click', () => {
+                    const server = serverInput.value.trim().replace(/\/+$/, '');
+                    if (s.visibility === 'private') {
+                        const pw = window.prompt(`Enter password for "${s.title || s.sessionId}":`);
+                        if (!pw) return;
+                        window.location.href = buildVttUrl(s.sessionId, server, { auth: 'password' });
+                    } else if (s.visibility === 'invite-only') {
+                        const code = window.prompt(`Enter invite code for "${s.title || s.sessionId}":`);
+                        if (!code) return;
+                        window.location.href = buildVttUrl(s.sessionId, server, { invite: code });
+                    } else {
+                        window.location.href = buildVttUrl(s.sessionId, server);
+                    }
+                });
+
+                row.appendChild(info);
+                row.appendChild(actionBtn);
+                listEl.appendChild(row);
+            }
+        }
+
+        async function loadSessions() {
+            const base = serverInput.value.trim().replace(/\/+$/, '');
+            localStorage.setItem('T13_REFEREE_SERVER', base);
+            statusEl.textContent = 'Connecting...';
+            statusEl.className = 'status-pill';
+            try {
+                const res = await fetch(`${base}/api/v1/sessions`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                cachedSessions = Array.isArray(data.sessions) ? data.sessions : [];
+                statusEl.textContent = `Connected (${cachedSessions.length} active)`;
+                statusEl.className = 'status-pill online';
+            } catch {
+                cachedSessions = [];
+                statusEl.textContent = 'Server Offline / Static Preview';
+                statusEl.className = 'status-pill offline';
+            }
+            renderSessions();
+        }
+
+        filterBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                filterBtns.forEach((b) => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentFilter = btn.dataset.filter;
+                renderSessions();
+            });
+        });
+
+        refreshBtn.addEventListener('click', loadSessions);
+
+        directForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const room = document.getElementById('direct-room').value.trim();
+            const access = document.getElementById('direct-access').value;
+            const secret = document.getElementById('direct-secret').value.trim();
+            const server = serverInput.value.trim().replace(/\/+$/, '');
+            if (!room) return;
+            const extra = {};
+            if (access === 'private') extra.auth = 'password';
+            if (access === 'invite-only' && secret) extra.invite = secret;
+            window.location.href = buildVttUrl(room, server, extra);
+        });
+
+        loadSessions();
+    </script>
+</body>
+</html>

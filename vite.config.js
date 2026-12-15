@@ -59,7 +59,8 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           main: path.resolve(__dirname, 'index.html'),
-          engine: path.resolve(__dirname, 'engine.html')
+          engine: path.resolve(__dirname, 'engine.html'),
+          games: path.resolve(__dirname, 'games.html')
         }
       }
     }

@@ -723,6 +723,25 @@ app.post('/assign', (req, res) => {
   res.json({ assignedTo: recipients, taskId: task.taskId });
 });
 
+app.get('/api/v1/sessions', (req, res) => {
+  const list = [];
+  for (const [id, session] of sessions.entries()) {
+    const meta = session.metadata || {};
+    const visibility = meta.visibility || (meta.passwordHash || meta.requiresPassword ? 'private' : meta.inviteOnly ? 'invite-only' : 'public');
+    list.push({
+      sessionId: id,
+      title: meta.title || id,
+      gameSystem: meta.gameSystem || 'T13 (Terminal Thirteen)',
+      visibility,
+      requiresPassword: visibility === 'private' || Boolean(meta.requiresPassword || meta.passwordHash),
+      playerCount: typeof session.clients?.size === 'number' ? session.clients.size : (meta.playerCount || 0),
+      maxPlayers: meta.maxPlayers || 6,
+      createdAt: meta.createdAt || null
+    });
+  }
+  res.json({ ok: true, sessions: list });
+});
+
 app.get('/health', (req, res) => res.json({ ok: true, clients: clients.size, sessions: sessions.size }));
 
 if (require.main === module) {
