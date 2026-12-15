@@ -18,7 +18,12 @@ class LoreDataManager {
         Logger.start(funcName);
         if (this._isLoaded) return;
 
-        const MANIFEST_PATH = '/data/lore-manifest.json';
+        const MANIFEST_CANDIDATES = [
+            './data/lore-manifest.json',
+            './plugins/t13ne/data/lore-manifest.json',
+            '../data/lore-manifest.json',
+            '/data/lore-manifest.json'
+        ];
 
         const loadJSON = async (url) => {
             Logger.message(`LoreDataManager: Attempting to load JSON from: ${url}`);
@@ -64,10 +69,20 @@ class LoreDataManager {
         return new Promise(async (resolve, reject) => {
             try {
                 // 1. Load the manifest file first.
-                const manifest = await loadJSON(MANIFEST_PATH);
-                
+                let manifest = null;
+                let manifestUrl = MANIFEST_CANDIDATES[0];
+                let lastManifestErr = null;
+                for (const candidate of MANIFEST_CANDIDATES) {
+                    try {
+                        manifest = await loadJSON(candidate);
+                        manifestUrl = candidate;
+                        break;
+                    } catch (err) {
+                        lastManifestErr = err;
+                    }
+                }
                 if (!manifest || !Array.isArray(manifest.files)) {
-                    throw new Error(`Manifest at ${MANIFEST_PATH} is invalid or missing 'files' array.`);
+                    throw lastManifestErr || new Error(`Manifest at ${manifestUrl} is invalid or missing 'files' array.`);
                 }
                 this.dataFiles = manifest.files;
 

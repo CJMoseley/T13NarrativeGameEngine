@@ -3,81 +3,182 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>T13 Narrative Game Engine — Hub &amp; Documentation</title>
+    <title>T13 System &amp; Narrative Game Engine</title>
+    <link rel="icon" type="image/png" href="./branding/t13-icon.png">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Jura:wght@400;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Jura:wght@400;600;700&display=swap');
 
         :root {
             --bg: #070a12;
-            --surface: #0e1424;
-            --surface-hover: #141d33;
-            --border: rgba(102, 170, 255, 0.22);
+            --surface: rgba(14, 20, 36, 0.88);
+            --surface-hover: rgba(22, 32, 56, 0.96);
+            --border: rgba(102, 170, 255, 0.24);
             --accent: #66aaff;
             --accent-2: #5eead4;
-            --text: #dce6f7;
-            --muted: #93a4c3;
+            --gold: #e6b86a;
+            --text: #e2eaf8;
+            --muted: #98a9c7;
         }
 
         * { box-sizing: border-box; }
 
         body {
             margin: 0;
-            background: radial-gradient(circle at 20% 10%, #101935 0%, var(--bg) 55%);
+            background-color: var(--bg);
+            background-image:
+                linear-gradient(180deg, rgba(7, 10, 18, 0.82) 0%, rgba(7, 10, 18, 0.94) 55%, rgba(7, 10, 18, 0.98) 100%),
+                url('./branding/eveningcloud.svg');
+            background-size: cover;
+            background-position: center top;
+            background-attachment: fixed;
             color: var(--text);
             font-family: 'Jura', system-ui, -apple-system, sans-serif;
             line-height: 1.6;
             min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .wyrd-watermark {
+            position: fixed;
+            right: -120px;
+            top: -80px;
+            width: 520px;
+            height: 520px;
+            opacity: 0.06;
+            pointer-events: none;
+            z-index: 0;
         }
 
         .container {
-            max-width: 1120px;
+            position: relative;
+            z-index: 1;
+            max-width: 1160px;
             margin: 0 auto;
-            padding: 48px 24px 72px;
+            padding: 36px 24px 72px;
         }
 
-        header {
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 28px;
-            margin-bottom: 36px;
+        .hero {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr;
+            gap: 28px;
+            align-items: center;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 32px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+
+        @media (max-width: 860px) {
+            .hero { grid-template-columns: 1fr; }
+        }
+
+        .brand-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+
+        .brand-logo {
+            height: 64px;
+            width: auto;
+            object-fit: contain;
+            filter: drop-shadow(0 0 14px rgba(102, 170, 255, 0.35));
         }
 
         .badge {
             display: inline-block;
             font-size: 0.78rem;
-            letter-spacing: 1.5px;
+            letter-spacing: 1.4px;
             text-transform: uppercase;
             color: var(--accent-2);
             border: 1px solid rgba(94, 234, 212, 0.35);
-            padding: 4px 10px;
+            padding: 4px 12px;
             border-radius: 999px;
-            margin-bottom: 12px;
         }
 
         h1 {
             margin: 0 0 12px;
-            font-size: clamp(1.9rem, 4vw, 2.8rem);
+            font-family: 'Cinzel', 'Jura', serif;
+            font-size: clamp(1.85rem, 3.6vw, 2.75rem);
             color: #ffffff;
             letter-spacing: 1px;
         }
 
         .lead {
-            margin: 0;
-            max-width: 780px;
+            margin: 0 0 22px;
             color: var(--muted);
-            font-size: 1.08rem;
+            font-size: 1.05rem;
+        }
+
+        .cta-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 11px 18px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.94rem;
+            text-decoration: none;
+            transition: transform 0.15s ease, filter 0.15s ease;
+        }
+
+        .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #3b82f6, #06b6d4);
+            color: #050811;
+        }
+
+        .btn-secondary {
+            background: rgba(102, 170, 255, 0.14);
+            border: 1px solid var(--border);
+            color: #ffffff;
+        }
+
+        .hero-art {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .hero-art img {
+            width: 100%;
+            max-width: 380px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .hero-art-caption {
+            font-size: 0.84rem;
+            color: var(--muted);
+            text-align: center;
         }
 
         h2 {
-            margin: 40px 0 16px;
-            font-size: 1.2rem;
+            margin: 44px 0 16px;
+            font-size: 1.15rem;
             text-transform: uppercase;
-            letter-spacing: 1.5px;
-            color: var(--accent);
+            letter-spacing: 1.8px;
+            color: var(--gold);
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
         .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
             gap: 18px;
         }
 
@@ -91,6 +192,7 @@
             padding: 20px;
             text-decoration: none;
             color: inherit;
+            backdrop-filter: blur(8px);
             transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
         }
 
@@ -101,21 +203,21 @@
         }
 
         .card-title {
-            font-size: 1.15rem;
+            font-size: 1.12rem;
             font-weight: 700;
             color: #ffffff;
             margin: 0 0 8px;
         }
 
         .card-desc {
-            font-size: 0.95rem;
+            font-size: 0.94rem;
             color: var(--muted);
             margin: 0 0 16px;
         }
 
         .card-link {
-            font-size: 0.88rem;
-            font-weight: 600;
+            font-size: 0.85rem;
+            font-weight: 700;
             color: var(--accent-2);
             text-transform: uppercase;
             letter-spacing: 1px;
@@ -123,14 +225,13 @@
 
         .pillars {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
             gap: 14px;
-            margin-top: 12px;
         }
 
         .pillar {
-            background: rgba(14, 20, 36, 0.65);
-            border: 1px solid rgba(147, 164, 195, 0.15);
+            background: var(--surface);
+            border: 1px solid rgba(147, 164, 195, 0.18);
             border-radius: 10px;
             padding: 16px;
         }
@@ -166,25 +267,42 @@
     </style>
 </head>
 <body>
-    <main class="container">
-        <header>
-            <span class="badge">T13 System &bull; Narrative &amp; 3D Simulation Engine</span>
-            <h1>T13 Narrative Game Engine</h1>
-            <p class="lead">
-                A browser-first, game-agnostic narrative, tabletop, and 3D simulation engine built around the canonical T13 ruleset:
-                24-Facet character &amp; species generation, I-Ching &amp; Geometry mechanics, Ordeals, Knots, 3D Virtual Tabletop (VTT),
-                Authoring Workbench, and procedural world, ship, and avatar pipelines.
-            </p>
-        </header>
+    <img class="wyrd-watermark" src="./branding/webofwyrd.svg" alt="" aria-hidden="true">
 
-        <h2>Core Applications</h2>
-        <section class="grid">
-            <a class="card" href="./engine.html">
-                <div>
-                    <div class="card-title">T13 Engine Runtime</div>
-                    <p class="card-desc">Launch the full 3D T13 Narrative Game Engine runtime with procedural galaxy, ship, and avatar systems.</p>
+    <main class="container">
+        <section class="hero">
+            <div>
+                <div class="brand-row">
+                    <img class="brand-logo" src="./branding/t13-logo.png" alt="T13 System Logo">
+                    <span class="badge">T13 System &bull; Narrative &amp; 3D Engine</span>
                 </div>
-                <span class="card-link">Open Engine &rarr;</span>
+                <h1>T13 Narrative Game Engine</h1>
+                <p class="lead">
+                    A browser-first tabletop, narrative, and 3D simulation engine powered by the canonical T13 ruleset:
+                    24-Facet characters &amp; species, I-Ching &amp; Geometry mechanics, Ordeals, Knots, 3D Virtual Tabletop,
+                    Authoring Workbench, and procedural world, ship, and avatar pipelines.
+                </p>
+                <div class="cta-row">
+                    <a class="btn btn-primary" href="./vtt/rulebook/index.html">Read Tabletop Rules</a>
+                    <a class="btn btn-secondary" href="./vtt/">Launch 3D VTT</a>
+                    <a class="btn btn-secondary" href="./vtt-referee/">Author &amp; Referee Mode</a>
+                    <a class="btn btn-secondary" href="./wormhole-racers/">Play Wormhole Racers</a>
+                </div>
+            </div>
+            <div class="hero-art">
+                <img src="./branding/wormhole-racers-cover.png" alt="Wormhole Racers Example Game">
+                <div class="hero-art-caption">Featured Example Game: <strong>Wormhole Racers</strong></div>
+            </div>
+        </section>
+
+        <h2>Core Platform &amp; Tools</h2>
+        <section class="grid">
+            <a class="card" href="./vtt/rulebook/index.html">
+                <div>
+                    <div class="card-title">Tabletop Rules HTML Handbook</div>
+                    <p class="card-desc">Complete browsable HTML rulebook covering Core Mechanics, Facets, Ordeals, Hitches, Spinners, Bulmas, and The Lea.</p>
+                </div>
+                <span class="card-link">Read Rules &rarr;</span>
             </a>
 
             <a class="card" href="./vtt/">
@@ -203,12 +321,12 @@
                 <span class="card-link">Open Author / Referee &rarr;</span>
             </a>
 
-            <a class="card" href="./vtt/rulebook/index.html">
+            <a class="card" href="./engine.html">
                 <div>
-                    <div class="card-title">Tabletop Rules HTML Handbook</div>
-                    <p class="card-desc">Complete browsable HTML rulebook covering Core Mechanics, Facets, Ordeals, Hitches, Spinners, Bulmas, and The Lea.</p>
+                    <div class="card-title">Raw T13 Engine Runtime</div>
+                    <p class="card-desc">Boot the full 3D T13 Narrative Game Engine runtime directly with procedural galaxy, ship, and avatar systems.</p>
                 </div>
-                <span class="card-link">Read Rules &rarr;</span>
+                <span class="card-link">Boot Engine &rarr;</span>
             </a>
         </section>
 
@@ -225,7 +343,7 @@
             <a class="card" href="./wormhole-racers/sandbox.html">
                 <div>
                     <div class="card-title">Wormhole Racers Sandbox</div>
-                    <p class="card-desc">Direct-entry 3D flight &amp; physics sandbox for testing wall-contact rolling, jump/landing shield compression, and audio synthesis.</p>
+                    <p class="card-desc">Direct-entry 3D flight &amp; physics tuning lab for testing wall-contact rolling, jump/landing shield compression, and audio synthesis.</p>
                 </div>
                 <span class="card-link">Open Sandbox &rarr;</span>
             </a>
@@ -250,15 +368,23 @@
                 <p>WASM-accelerated PRNG, PhysX/Three.js scenes, 2D/3D species avatars, and WebAudio synthesis.</p>
             </div>
             <div class="pillar">
-                <h3>Documentation</h3>
+                <h3>Documentation &amp; Server</h3>
                 <p><a href="./docs/README.md" style="color: var(--accent);">Repository Docs &amp; Guides</a> &bull; <a href="./server/referee-server.zip" style="color: var(--accent);">Referee Server ZIP</a></p>
             </div>
         </section>
 
         <footer>
-            <span>T13 Narrative Game Engine</span>
+            <span>T13 System &bull; Narrative Game Engine</span>
             <span><a href="https://github.com/CJMoseley/T13NarrativeGameEngine" target="_blank" rel="noopener">GitHub Repository</a></span>
         </footer>
     </main>
+
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
+        });
+      }
+    </script>
 </body>
 </html>

@@ -440,26 +440,38 @@ class T13NECardsAPI {
      * @returns {Promise<boolean>} True if successful, false otherwise.
      * @async
      */
-    async loadSpreadDefinitions(path = '/plugins/t13ne/data/cardspreads.json') {
-        try {
-            const response = await fetch(path);
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
+    async loadSpreadDefinitions(path = './plugins/t13ne/data/cardspreads.json') {
+        const candidates = [...new Set([
+            path,
+            './plugins/t13ne/data/cardspreads.json',
+            './data/cardspreads.json',
+            '../plugins/t13ne/data/cardspreads.json',
+            '/plugins/t13ne/data/cardspreads.json'
+        ])];
+        let lastError = null;
+        for (const candidate of candidates) {
+            try {
+                const response = await fetch(candidate);
+                if (!response.ok) {
+                    lastError = new Error(`HTTP error! status: ${response.status}`);
+                    continue;
+                }
+                const data = await response.json();
+                if (data && Array.isArray(data.spreads)) {
+                    data.spreads.forEach(spread => {
+                        this.spreadDefinitions[spread.id] = spread;
+                    });
+                    Logger.message(`T13NECardsAPI: Loaded ${data.spreads.length} spread definitions.`);
+                } else {
+                    Logger.warn('T13NECardsAPI: No "spreads" array found in cardspreads.json.');
+                }
+                return true;
+            } catch (error) {
+                lastError = error;
             }
-            const data = await response.json();
-            if (data && Array.isArray(data.spreads)) {
-                data.spreads.forEach(spread => {
-                    this.spreadDefinitions[spread.id] = spread;
-                });
-                Logger.message(`T13NECardsAPI: Loaded ${data.spreads.length} spread definitions.`);
-            } else {
-                Logger.warn('T13NECardsAPI: No "spreads" array found in cardspreads.json.');
-            }
-            return true;
-        } catch (error) {
-            Logger.error(`T13NECardsAPI: Error loading cardspreads.json: ${error}`);
-            return false;
         }
+        Logger.error(`T13NECardsAPI: Error loading cardspreads.json: ${lastError}`);
+        return false;
     }
 
     /**
