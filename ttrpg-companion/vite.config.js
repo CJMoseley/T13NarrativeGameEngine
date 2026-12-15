@@ -50,6 +50,10 @@ export default defineConfig(({ mode }) => {
             // Copy the T13NE engine data directory so that the companion dev server can load the library codex
             src: normalizePath(path.resolve(__dirname, '../src/t13ne/data')),
             dest: 'plugins/t13ne'
+          },
+          {
+            src: normalizePath(path.resolve(__dirname, 'rulebook')),
+            dest: '.'
           }
         ]
       })

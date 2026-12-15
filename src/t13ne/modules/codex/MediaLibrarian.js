@@ -12,17 +12,32 @@ export class MediaLibrarian {
     }
 
     async load() {
-        try {
-            const response = await fetch('/media/media_manifest.json');
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
+        const candidates = [
+            './media/media_manifest.json',
+            '../media/media_manifest.json',
+            '/media/media_manifest.json'
+        ];
+        let lastError = null;
+        for (const url of candidates) {
+            try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                    lastError = new Error(`HTTP error! status: ${response.status} (${url})`);
+                    continue;
+                }
+                const parsed = await response.json();
+                this.manifest = {
+                    models: Array.isArray(parsed?.models) ? parsed.models : [],
+                    images: Array.isArray(parsed?.images) ? parsed.images : []
+                };
+                this.isLoaded = true;
+                console.log(`MediaLibrarian: Loaded manifest with ${this.manifest.models.length} models and ${this.manifest.images.length} images.`);
+                return;
+            } catch (error) {
+                lastError = error;
             }
-            this.manifest = await response.json();
-            this.isLoaded = true;
-            console.log(`MediaLibrarian: Loaded manifest with ${this.manifest.models.length} models and ${this.manifest.images.length} images.`);
-        } catch (error) {
-            console.error('MediaLibrarian: Failed to load media manifest.', error);
         }
+        console.error('MediaLibrarian: Failed to load media manifest.', lastError);
     }
 
     /**

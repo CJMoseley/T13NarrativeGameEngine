@@ -281,8 +281,8 @@ export class ShipFactory {
     setPerformanceMode(mode) {
         if (this.hullGenerator) this.hullGenerator.setPerformanceMode(mode);
         if (this.useWorker && this.workerPool) {
-            this.workerPool.broadcast('setPerformanceMode', mode).catch(err => {
-                console.error("ShipFactory: Error broadcasting performance mode.", err);
+            this.workerPool.broadcast('setPerformanceMode', mode).catch(() => {
+                // Worker pool may be terminated or inactive; ignore quietly
             });
         }
     }

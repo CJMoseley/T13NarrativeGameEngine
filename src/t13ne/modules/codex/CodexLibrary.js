@@ -22,7 +22,8 @@ export class CodexLibrary {
             base: './'
         };
         this.baseRoot = './';
-        this.basePath = `${this.baseRoot}data/json/`;
+        this.dataRoot = `${this.baseRoot}data/`;
+        this.basePath = `${this.dataRoot}json/`;
         this.allCards = null;
         this._initPromise = null;
     }
@@ -33,26 +34,53 @@ export class CodexLibrary {
 
         this._initPromise = (async () => {
             await CodexDB.open();
+            const rawCandidates = [
+                { basePath: this.basePath, dataRoot: this.dataRoot },
+                { basePath: `${this.baseRoot}plugins/t13ne/data/json/`, dataRoot: `${this.baseRoot}plugins/t13ne/data/` },
+                { basePath: `${this.baseRoot}data/json/`, dataRoot: `${this.baseRoot}data/` }
+            ];
+            const candidates = [];
+            const seen = new Set();
+            for (const c of rawCandidates) {
+                if (!seen.has(c.basePath)) {
+                    seen.add(c.basePath);
+                    candidates.push(c);
+                }
+            }
+
             let attempt = 0;
             while (attempt <= retries) {
-                try {
-                    const response = await fetch(`${this.basePath}library-codex.json`);
-                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                let lastError = null;
+                for (const candidate of candidates) {
+                    try {
+                        const response = await fetch(`${candidate.basePath}library-codex.json`);
+                        if (!response.ok) {
+                            lastError = new Error(`HTTP error! status: ${response.status}`);
+                            if (response.status === 404) {
+                                continue;
+                            }
+                            throw lastError;
+                        }
 
-                    this.codex = await response.json();
-                    Logger.message('CodexLibrary: Library codex loaded successfully.');
-                    this._buildFileIndex();
-                    return;
-                } catch (error) {
-                    attempt++;
-                    if (attempt > retries) {
-                        Logger.error(`CodexLibrary: Failed to load library-codex.json after ${attempt} attempts: ${error}`);
-                        this.codex = null;
-                        throw error;
+                        this.basePath = candidate.basePath;
+                        this.dataRoot = candidate.dataRoot;
+                        this.codex = await response.json();
+                        Logger.message('CodexLibrary: Library codex loaded successfully.');
+                        this._buildFileIndex();
+                        return;
+                    } catch (error) {
+                        lastError = error;
+                        break;
                     }
-                    Logger.warn(`CodexLibrary: Failed to load library-codex.json (Attempt ${attempt}/${retries + 1}). Retrying...`);
-                    await new Promise(resolve => setTimeout(resolve, delay));
                 }
+                attempt++;
+                if (attempt > retries) {
+                    Logger.error(`CodexLibrary: Failed to load library-codex.json after ${attempt} attempts: ${lastError}`);
+                    this.codex = null;
+                    throw lastError;
+                }
+                Logger.warn(`CodexLibrary: Failed to load library-codex.json (Attempt ${attempt}/${retries + 1}). Retrying...`);
+                await new Promise(resolve => setTimeout(resolve, delay));
             }
         })();
 
@@ -241,8 +269,9 @@ export class CodexLibrary {
 
     async getAllCardData() {
         if (this.allCards) return this.allCards;
-        const manifestPath = `${this.baseRoot}data/cards/cards-manifest.json`;
-        const individualBasePath = `${this.baseRoot}data/cards/individual/`;
+        const root = this.dataRoot || `${this.baseRoot}data/`;
+        const manifestPath = `${root}cards/cards-manifest.json`;
+        const individualBasePath = `${root}cards/individual/`;
 
         try {
             const manifestResponse = await fetch(manifestPath);

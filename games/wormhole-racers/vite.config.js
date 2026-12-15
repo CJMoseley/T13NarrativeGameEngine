@@ -120,6 +120,12 @@ export default defineConfig({
     },
     build: {
         outDir: path.resolve(engineRoot, 'dist-games/wormhole-racers'),
-        emptyOutDir: true
+        emptyOutDir: true,
+        rollupOptions: {
+            input: {
+                main: path.resolve(__dirname, 'index.html'),
+                sandbox: path.resolve(__dirname, 'sandbox.html')
+            }
+        }
     }
 });
