@@ -5,6 +5,8 @@
  * potency levels, and descriptive naming of facets.
  */
 
+import swayDurationsData from '../../data/json/sway/sway_durations.json' with { type: 'json' };
+import swaySizesData from '../../data/json/sway/sway_sizes.json' with { type: 'json' };
 import T13NE_SwayData from './t13ne-sway-data.js';
 import Logger from "../../core/Logger.js";
 import T13Tapestry from "../world/T13Tapestry.js";
@@ -166,17 +168,23 @@ function convertPool(fromType, toType, amount) {
  * @param {string} [context='Location'] - The context for the description ('Location', 'Group', 'Small', 'Limit', 'Extend').
  * @returns {string} The size description (e.g., "Tiny", "Huge").
  */
+let _swaySizesData = null;
+let _swayDurationsData = null;
+
+function loadSwayJson(filename, cacheRef) {
+    if (cacheRef) return cacheRef;
+    if (filename === 'sway_durations.json') {
+        return Array.isArray(swayDurationsData) ? swayDurationsData : [];
+    }
+    if (filename === 'sway_sizes.json') {
+        return Array.isArray(swaySizesData) ? swaySizesData : [];
+    }
+    return [];
+}
+
 function getSizeDescription(value, valueType = 'Chi', context = 'Location') {
-    const swayTable = T13NE_SwayData.getSwayTable();
-    if (!swayTable || swayTable.length === 0) return "Unknown Size";
-
-    let closestRow = swayTable.reduce((prev, curr) => {
-        const currVal = Number(curr[valueType]) || 0;
-        const prevVal = Number(prev[valueType]) || 0;
-        return (Math.abs(currVal - value) < Math.abs(prevVal - value) ? curr : prev);
-    });
-
     let column = 'Location_Size';
+    let isDuration = false;
     switch (context) {
         case 'Pact':
         case 'Group':
@@ -190,17 +198,31 @@ function getSizeDescription(value, valueType = 'Chi', context = 'Location') {
         case 'Limit':
         case 'Limit_Duration':
             column = 'Limit_Duration';
+            isDuration = true;
             break;
         case 'Duration':
         case 'Extend':
         case 'Extend_Duration':
             column = 'Extend_Duration';
+            isDuration = true;
             break;
         case 'Location':
         default:
             column = 'Location_Size';
             break;
     }
+
+    const table = isDuration
+        ? (_swayDurationsData = loadSwayJson('sway_durations.json', _swayDurationsData))
+        : (_swaySizesData = loadSwayJson('sway_sizes.json', _swaySizesData));
+    if (!table || table.length === 0) return "Unknown Size";
+
+    const numericValue = Number(value) || 0;
+    const closestRow = table.reduce((prev, curr) => {
+        const currVal = Number(curr[valueType] ?? curr.Chi) || 0;
+        const prevVal = Number(prev[valueType] ?? prev.Chi) || 0;
+        return (Math.abs(currVal - numericValue) < Math.abs(prevVal - numericValue) ? curr : prev);
+    });
 
     return closestRow[column] || closestRow['Size'] || closestRow['Location_Size'] || "Unknown Size";
 }

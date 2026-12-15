@@ -9,6 +9,7 @@ import { validateProficiency } from '../codex/ProficiencyValidation.js';
 import { getRuleComponentSourceStatus } from '../mechanics/RuleComponent.js';
 import { calculateAnnexBoon, validatePatternSubAnnexes } from '../mechanics/T13AnnexRules.js';
 import { validateSpeciesDescendant } from '../characters/T13SpeciesDescendant.js';
+import { validateSpinnerDefinition } from '../mechanics/T13Spinners.js';
 import { T13Session } from '../systems/T13Session.js';
 
 export const T13_PACKAGE_FORMAT = 't13-content-package';
@@ -111,6 +112,7 @@ export function createContentPackage(meta = {}, contents = {}) {
             locations: clone(contents.locations || []),
             annexes: clone(contents.annexes || []),
             plots: clone(contents.plots || []),
+            spinners: clone(contents.spinners || []),
             assetRefs: clone(contents.assetRefs || [])
         }
     };
@@ -222,6 +224,15 @@ export function validateContentPackage(pkg, context = {}) {
         }
     }
 
+    // 3b. Authorable Spinners
+    const spinnersList = Array.isArray(c.spinners) ? c.spinners : [];
+    for (const spDef of spinnersList) {
+        const check = validateSpinnerDefinition(spDef);
+        if (!check.valid) {
+            errors.push(`Spinner '${spDef?.name || spDef?.id || 'unnamed'}': ${check.errors.join('; ')}`);
+        }
+    }
+
     // 4. Annexes
     const annexes = Array.isArray(c.annexes) ? c.annexes : [];
     for (const ax of annexes) {
@@ -295,6 +306,7 @@ export function validateContentPackage(pkg, context = {}) {
             descendants: descendants.length,
             locations: locations.length,
             plots: plots.length,
+            spinners: spinnersList.length,
             assetRefs: assetRefs.length
         }
     };
@@ -321,6 +333,12 @@ export function importContentPackageJSON(rawJson, context = {}) {
         parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : clone(rawJson);
     } catch (err) {
         return { ok: false, package: null, errors: [`Invalid JSON: ${err.message}`], warnings: [] };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, package: null, errors: ['Package must be a plain object.'], warnings: [] };
+    }
+    if (typeof parsed.checksum !== 'string' || !parsed.checksum.trim()) {
+        return { ok: false, package: null, errors: ['Imported package requires a checksum.'], warnings: [] };
     }
     const validation = validateContentPackage(parsed, context);
     if (!validation.valid) {
@@ -357,7 +375,16 @@ export function previewPackageInIsolatedSession(pkg, options = {}) {
     const c = pkg.contents || {};
     let cmdSeq = 0;
     const errors = [];
-    const loadedCounts = { species: 0, characters: 0, descendants: 0, locations: 0 };
+    const loadedCounts = {
+        species: 0,
+        characters: 0,
+        descendants: 0,
+        locations: 0,
+        proficiencies: 0,
+        ruleComponents: 0,
+        annexes: 0,
+        plots: 0
+    };
 
     const run = (type, payload) => {
         const res = session.dispatch({
@@ -392,6 +419,18 @@ export function previewPackageInIsolatedSession(pkg, options = {}) {
         run('Location:SetActive', { locationId: firstLocationId });
     }
 
+    const previewContent = {
+        proficiencies: clone(c.proficiencies || []),
+        ruleComponents: clone(c.ruleComponents || []),
+        annexes: clone(c.annexes || []),
+        plots: clone(c.plots || [])
+    };
+    session.previewContent = previewContent;
+    loadedCounts.proficiencies = previewContent.proficiencies.length;
+    loadedCounts.ruleComponents = previewContent.ruleComponents.length;
+    loadedCounts.annexes = previewContent.annexes.length;
+    loadedCounts.plots = previewContent.plots.length;
+
     return {
         ok: errors.length === 0,
         session,
@@ -407,6 +446,10 @@ export function previewPackageInIsolatedSession(pkg, options = {}) {
  */
 export async function savePackageToCodex(pkg, codexDB, context = {}) {
     if (!codexDB?.saveFile) throw new Error('CodexDB.saveFile is required.');
+    const preValidation = validateContentPackage(pkg, context);
+    if (!preValidation.valid) {
+        throw new Error(`Invalid package: ${preValidation.errors.join(' | ')}`);
+    }
     const normalized = createContentPackage(pkg, pkg?.contents || {});
     const validation = validateContentPackage(normalized, context);
     if (!validation.valid) {
@@ -414,4 +457,44 @@ export async function savePackageToCodex(pkg, codexDB, context = {}) {
     }
     await codexDB.saveFile(`packages/${normalized.packageId}`, normalized);
     return normalized;
+}
+
+/**
+ * Loads and validates a package from CodexDB (`packages/<packageId>`).
+ */
+export async function loadPackageFromCodex(packageId, codexDB, context = {}) {
+    if (!codexDB?.getFile) throw new Error('CodexDB.getFile is required.');
+    if (!isSafeProficiencyId(packageId)) {
+        throw new Error(`Invalid or unsafe packageId '${packageId}'.`);
+    }
+    const pkg = await codexDB.getFile(`packages/${packageId}`);
+    if (!pkg) return null;
+    const validation = validateContentPackage(pkg, context);
+    if (!validation.valid) {
+        throw new Error(`Invalid stored package '${packageId}': ${validation.errors.join(' | ')}`);
+    }
+    return pkg;
+}
+
+/**
+ * Lists packages stored in CodexDB under `packages/`.
+ */
+export async function listPackagesFromCodex(codexDB) {
+    if (!codexDB) throw new Error('CodexDB is required.');
+    if (typeof codexDB.listFiles === 'function') {
+        const files = await codexDB.listFiles('packages/');
+        return Array.isArray(files) ? files : [];
+    }
+    if (typeof codexDB.getAllFiles === 'function') {
+        const all = await codexDB.getAllFiles();
+        if (Array.isArray(all)) {
+            return all.filter(f => String(f?.path || '').startsWith('packages/')).map(f => f.data ?? f);
+        }
+        if (all && typeof all === 'object') {
+            return Object.entries(all)
+                .filter(([k]) => k.startsWith('packages/'))
+                .map(([, v]) => v);
+        }
+    }
+    return [];
 }

@@ -184,6 +184,8 @@ export class WormholeRaceScene extends Scene {
 
         // Setup Player Ship + Full Multi-Station Crew AI Assist + AI Opponent Crews
         this.leagueTier = options.leagueTier || 'orbital';
+        this.competencyTier = options.competencyTier || null;
+        this.aiBrain = options.aiBrain || null;
         this.allowWeapons = Boolean(options.allowWeapons);
         this.psychosocialAdapter = options.psychosocialAdapter || null;
         this.pilotName = String(options.pilotName || options.playerCrewRoster?.pilot?.name || 'Rookie Pilot');
@@ -305,7 +307,9 @@ export class WormholeRaceScene extends Scene {
                 psychosocialAdapter: this.psychosocialAdapter,
                 characterId: rosterEntry.id || `rival-${i + 1}`,
                 customModifiers: rosterEntry.modifiers || null,
-                preferredTheta: startTheta
+                preferredTheta: startTheta,
+                competencyTier: rosterEntry.competencyTier || this.competencyTier || undefined,
+                aiBrain: rosterEntry.aiBrain || this.aiBrain || undefined
             });
             this.scene.add(aiFlight.mesh);
             this.lodManager.register(aiFlight.mesh, {

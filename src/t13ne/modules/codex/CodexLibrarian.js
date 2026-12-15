@@ -9,6 +9,12 @@ const KNOT_MANIFEST_VERSION = '1.0.0';
 const KNOT_MANIFEST_KEY = 'T13NE_KNOT_MANIFEST';
 const KNOT_MANIFEST_VERSION_KEY = 'T13NE_KNOT_MANIFEST_VERSION';
 
+const FACET_NAMES = [
+    'awe', 'burden', 'craft', 'dominion', 'enigma', 'fury', 'gossamer', 'heresy',
+    'inertia', 'jeer', 'key', 'liberty', 'miasma', 'nature', 'orthodox', 'phoenix',
+    'quiet', 'rook', 'sin', 'trial', 'virtue', 'wyrd', 'yonder', 'zeal'
+];
+
 /**
  * CodexLibrarian
  * Manages manifests, indexes, and finding items by ID.
@@ -92,22 +98,29 @@ export class CodexLibrarian {
 
     _calculateGeometry(name) {
         if (!name || !this.numerology) return 0;
-        
+
         let str = String(name).toLowerCase().trim();
-        // Basic normalization
-        str = str.replace(/[Ã¡Ã¢Ã Ã¥Ã¤]/g, 'a').replace(/[Ã°Ã©ÃªÃ¨Ã«]/g, 'e').replace(/[Ã­Ã®Ã¬Ã¯]/g, 'i').replace(/[Ã³Ã´Ã²Ã¸ÃµÃ¶]/g, 'o').replace(/[ÃºÃ»Ã¹Ã¼]/g, 'u').replace(/Ã¦/g, 'ae').replace(/Ã§/g, 'c').replace(/ÃŸ/g, 'ss');
+        // UTF-8 NFD normalization + ligature/special character folding
+        str = str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        str = str.replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ø/g, 'o')
+            .replace(/ß/g, 'ss').replace(/ð/g, 'd').replace(/þ/g, 'th').replace(/ł/g, 'l');
         str = str.replace(/[^a-z]/g, '');
 
+        // Sort numerology entries by Letter length descending so digraphs match before single letters
+        const sorted = [...this.numerology]
+            .filter(n => n && n.Letter)
+            .sort((a, b) => String(b.Letter).length - String(a.Letter).length);
+
         let geo = 0;
-        for (const num of this.numerology) {
-            if (str.includes(num.Letter)) {
-                let count = 0;
-                let pos = str.indexOf(num.Letter);
-                while (pos !== -1) {
-                    count++;
-                    pos = str.indexOf(num.Letter, pos + 1);
-                }
-                geo += count * num.Number;
+        let remaining = str;
+        for (const num of sorted) {
+            const letter = String(num.Letter).toLowerCase();
+            if (!letter) continue;
+            let pos = remaining.indexOf(letter);
+            while (pos !== -1) {
+                geo += num.Number;
+                remaining = remaining.slice(0, pos) + ' '.repeat(letter.length) + remaining.slice(pos + letter.length);
+                pos = remaining.indexOf(letter, pos + letter.length);
             }
         }
 
@@ -140,7 +153,7 @@ export class CodexLibrarian {
                 if (manifest.paths[id]) {
                     throw new Error(`Duplicate proficiency ID ${id} in ${path}.`);
                 }
-                manifest.paths[id] = `/plugins/t13ne/data/json/${path}`;
+                manifest.paths[id] = `${this.library.basePath}${path}`;
                 this._indexProficiency(manifest, id, data[id]);
             }
         }
@@ -181,7 +194,7 @@ export class CodexLibrarian {
 
             if (data) {
                 for (const id in data) {
-                    manifest.paths[id] = `/plugins/t13ne/data/json/${path}`;
+                    manifest.paths[id] = `${this.library.basePath}${path}`;
                     this._indexKnot(manifest, id, data[id]);
                 }
                 misses = 0;
@@ -276,9 +289,26 @@ export class CodexLibrarian {
         if (Array.isArray(pName)) pName.forEach(addName); else addName(pName);
         
         const tags = prof.tags || prof.Tags || {};
+        const addFacetKey = (key) => {
+            if (!manifest.indexes.facet[key]) manifest.indexes.facet[key] = [];
+            if (!manifest.indexes.facet[key].includes(id)) manifest.indexes.facet[key].push(id);
+        };
         (tags.Facets || tags.facets || []).forEach(f => {
-            if (!manifest.indexes.facet[f]) manifest.indexes.facet[f] = [];
-            manifest.indexes.facet[f].push(id);
+            if (f === null || f === undefined) return;
+            const raw = String(f).trim();
+            if (!raw) return;
+            let idx = -1;
+            if (/^\d+$/.test(raw)) {
+                idx = Number(raw);
+            } else {
+                idx = FACET_NAMES.indexOf(raw.toLowerCase());
+            }
+            if (idx >= 0 && idx < FACET_NAMES.length) {
+                addFacetKey(FACET_NAMES[idx]);
+                addFacetKey(String(idx));
+            } else {
+                addFacetKey(raw.toLowerCase());
+            }
         });
 
         // Geometry Indexing

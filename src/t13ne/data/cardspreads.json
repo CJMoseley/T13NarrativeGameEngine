@@ -957,6 +957,19 @@
         { "role": "Ordeal Test", "description": "Test for the final ordeal" },
         { "role": "Gain", "description": "The final reward or outcome" }
       ]
+    },
+    {
+      "id": "logue",
+      "name": "Logue Act Spread (Weft Recoiling)",
+      "numCards": 4,
+      "shufflePatterns": ["fisherYates"],
+      "includeDiceRoll": false,
+      "cardPositions": [
+        { "role": "Weft Recoiling 1", "description": "First recoiling weft thread or aftermath" },
+        { "role": "Weft Recoiling 2", "description": "Second recoiling weft thread or consequence" },
+        { "role": "Resolving Hook", "description": "Closing hook or lingering thread" },
+        { "role": "Epilogue Gain", "description": "Final resting state or epilogue outcome" }
+      ]
     }
   ]
 }

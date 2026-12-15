@@ -20,7 +20,9 @@ export const SYNC_PACKET_TYPES = Object.freeze({
     RACE_STATE_SNAPSHOT: 'RACE_STATE_SNAPSHOT',
     INTERCOM_VOICE: 'INTERCOM_VOICE',
     PEER_DISCONNECT: 'PEER_DISCONNECT',
-    PEER_RECONNECT: 'PEER_RECONNECT'
+    PEER_RECONNECT: 'PEER_RECONNECT',
+    CONSENSUS_PROPOSAL: 'CONSENSUS_PROPOSAL',
+    CONSENSUS_VOTE: 'CONSENSUS_VOTE'
 });
 
 export const INTERCOM_CHANNELS = Object.freeze(['ship_intercom', 'race_open']);
@@ -41,6 +43,27 @@ function clampFinite(value, min, max, fallback = min) {
     const num = Number(value);
     if (!Number.isFinite(num)) return fallback;
     return Math.min(max, Math.max(min, num));
+}
+
+function canonicalStringify(value) {
+    if (value === null || typeof value !== 'object') {
+        return JSON.stringify(value);
+    }
+    if (Array.isArray(value)) {
+        return `[${value.map(v => canonicalStringify(v)).join(',')}]`;
+    }
+    const keys = Object.keys(value).sort();
+    return `{${keys.map(k => `${JSON.stringify(k)}:${canonicalStringify(value[k])}`).join(',')}}`;
+}
+
+export function computeStateHash(state) {
+    const str = canonicalStringify(state ?? {});
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
 }
 
 /**
@@ -81,6 +104,8 @@ export class MultiplayerCrewRaceSync {
         this.outboundLog = [];
         this.droppedPackets = 0;
         this.snapshots = [];
+        this.consensusRounds = new Map(); // tick -> { votesByPeer: Map<peerId, hash>, statesByHash: Map<hash, state>, resolvedHash, desyncDetected }
+        this.consensusQuorum = 2; // 2-of-3 P2P quorum
     }
 
     _emitPacket(type, payload = {}, { targetScope = 'all', channel = 'ship_intercom' } = {}) {
@@ -716,6 +741,126 @@ export class MultiplayerCrewRaceSync {
             playerTelemetry: flightTel,
             rivals: Array.from(this.remoteRivals.values()),
             crewInteriorPositions: Array.from(this.interiorStates.values())
+        };
+    }
+
+    /**
+     * Stage 16.2: Proposes a deterministic state hash for 3-peer P2P consensus on a given tick.
+     */
+    proposeConsensusState(tick, stateObj = {}) {
+        const t = Math.trunc(Number(tick) || 0);
+        const stateHash = computeStateHash(stateObj);
+        const voteResult = this.submitConsensusVote({
+            peerId: this.localPeerId,
+            tick: t,
+            stateHash,
+            state: stateObj
+        });
+        this._emitPacket(SYNC_PACKET_TYPES.CONSENSUS_PROPOSAL, {
+            tick: t,
+            stateHash,
+            peerId: this.localPeerId
+        }, { channel: 'race_open' });
+        return { ...voteResult, stateHash };
+    }
+
+    /**
+     * Stage 16.2: Submits a peer's state hash vote for a tick, evaluates 2-of-3 quorum,
+     * detects desyncs, and resolves conflicts by majority hash.
+     */
+    submitConsensusVote({ peerId, tick, stateHash, state = null } = {}) {
+        const id = String(peerId || '').trim();
+        if (!id) return { ok: false, error: 'INVALID_PEER_ID' };
+        const t = Math.trunc(Number(tick) || 0);
+        const hash = String(stateHash || '').trim();
+        if (!hash) return { ok: false, error: 'INVALID_STATE_HASH' };
+
+        let round = this.consensusRounds.get(t);
+        if (!round) {
+            round = {
+                tick: t,
+                votesByPeer: new Map(),
+                statesByHash: new Map(),
+                resolvedHash: null,
+                desyncDetected: false
+            };
+            this.consensusRounds.set(t, round);
+        }
+
+        round.votesByPeer.set(id, hash);
+        if (state !== null && !round.statesByHash.has(hash)) {
+            round.statesByHash.set(hash, state);
+        }
+
+        const counts = new Map();
+        for (const h of round.votesByPeer.values()) {
+            counts.set(h, (counts.get(h) || 0) + 1);
+        }
+
+        round.desyncDetected = counts.size > 1;
+
+        let bestHash = null;
+        let bestCount = 0;
+        for (const [h, c] of counts.entries()) {
+            if (c > bestCount) {
+                bestCount = c;
+                bestHash = h;
+            }
+        }
+
+        const quorumReached = bestCount >= this.consensusQuorum;
+        if (quorumReached) {
+            round.resolvedHash = bestHash;
+        }
+
+        return {
+            ok: true,
+            tick: t,
+            quorumReached,
+            consensusHash: round.resolvedHash,
+            desyncDetected: round.desyncDetected,
+            voteCount: round.votesByPeer.size
+        };
+    }
+
+    /**
+     * Stage 16.2: Returns the 3-peer consensus status and any conflicting peers for a tick.
+     */
+    getConsensusStatus(tick) {
+        const t = Math.trunc(Number(tick) || 0);
+        const round = this.consensusRounds.get(t);
+        if (!round) {
+            return {
+                tick: t,
+                quorumReached: false,
+                consensusHash: null,
+                desyncDetected: false,
+                voteCounts: {},
+                conflictingPeers: [],
+                resolvedState: null
+            };
+        }
+
+        const voteCounts = {};
+        for (const h of round.votesByPeer.values()) {
+            voteCounts[h] = (voteCounts[h] || 0) + 1;
+        }
+
+        const conflictingPeers = [];
+        if (round.resolvedHash) {
+            for (const [peerId, h] of round.votesByPeer.entries()) {
+                if (h !== round.resolvedHash) conflictingPeers.push(peerId);
+            }
+        }
+
+        return {
+            tick: t,
+            quorumReached: Boolean(round.resolvedHash),
+            consensusHash: round.resolvedHash,
+            desyncDetected: round.desyncDetected,
+            voteCounts,
+            conflictingPeers,
+            resolvedState: round.resolvedHash ? (round.statesByHash.get(round.resolvedHash) ?? null) : null
         };
     }
 }

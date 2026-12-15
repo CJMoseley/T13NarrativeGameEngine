@@ -223,6 +223,10 @@ export class WormholeEnvironment {
         this.knotQ = Number.isFinite(options.knotQ) ? options.knotQ : 3;
         this.knotScale = Number.isFinite(options.knotScale) ? options.knotScale : this.length * 0.045;
         this.orbitRadius = Number.isFinite(options.orbitRadius) ? options.orbitRadius : Math.max(200, this.length / (2 * Math.PI));
+        this.collapsedShortcutSegments = new Set();
+        this.orbitalShortcutEscapeThreshold = Number.isFinite(options.orbitalShortcutEscapeThreshold)
+            ? options.orbitalShortcutEscapeThreshold
+            : 50;
 
         // Gravitational sources & planetary orbital perturbators
         this.gravitationalSources = Array.isArray(options.gravitationalSources)
@@ -1660,5 +1664,62 @@ export class WormholeEnvironment {
         if (c === 'V') return this.song.key === 'C' ? 'G' : 'D';
         if (c === 'IV' || c === 'iv') return 'F';
         return this.song.key || 'C';
+    }
+
+    /**
+     * Attempts an orbital loop shortcut breach at normalized progress `u` and angle `theta`.
+     * Racers moving at or above the escape threshold cut across the curvature loop and collapse
+     * the pinched shortcut segment behind them; racers below threshold risk realspace ejection.
+     */
+    attemptOrbitalShortcutBreach(u, theta = 0, shipSpeed = 0) {
+        const clampedU = clamp01(u);
+        const speed = Number.isFinite(shipSpeed) ? shipSpeed : 0;
+        const segmentKey = Math.floor(clampedU * 20);
+
+        if (this.collapsedShortcutSegments.has(segmentKey)) {
+            return {
+                success: false,
+                reason: 'segment_already_collapsed',
+                ejectedToRealspace: false,
+                fromU: clampedU,
+                theta,
+                shipSpeed: speed,
+                segmentKey,
+                collapsed: true
+            };
+        }
+
+        const state = this.getStateAt(clampedU);
+        const escapeThreshold = this.orbitalShortcutEscapeThreshold + (state.gravityWellIntensity || 0) * 15;
+
+        if (speed < escapeThreshold) {
+            return {
+                success: false,
+                reason: 'below_escape_threshold',
+                ejectedToRealspace: true,
+                fromU: clampedU,
+                theta,
+                shipSpeed: speed,
+                escapeThreshold,
+                segmentKey,
+                collapsed: false
+            };
+        }
+
+        const targetU = clamp01(clampedU + 0.12);
+        this.collapsedShortcutSegments.add(segmentKey);
+
+        return {
+            success: true,
+            reason: 'shortcut_breached',
+            ejectedToRealspace: false,
+            fromU: clampedU,
+            targetU,
+            theta,
+            shipSpeed: speed,
+            escapeThreshold,
+            segmentKey,
+            collapsed: true
+        };
     }
 }

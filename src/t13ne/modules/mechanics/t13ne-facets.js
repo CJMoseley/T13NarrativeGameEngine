@@ -43,7 +43,12 @@ const loadAllFacets = async () => {
  * @async
  */
 const getFacet = async (identifier) => {
-    let facetIdentifier = typeof identifier === 'string' ? identifier.toLowerCase() : identifier;
+    if (identifier === null || identifier === undefined) return null;
+    let facetIdentifier = identifier;
+    if (typeof identifier === 'string') {
+        const trimmed = identifier.trim();
+        facetIdentifier = /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed.toLowerCase();
+    }
 
     if (loadedFacets.has(facetIdentifier)) {
         return loadedFacets.get(facetIdentifier);

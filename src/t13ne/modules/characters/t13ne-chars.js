@@ -1,4 +1,5 @@
 import { SuperKnot, Annex, Hitch, PersonalityAnnex } from "../mechanics/t13ne-knots.js";
+import cardsCatalogData from '../../data/cards/cards.json' with { type: 'json' };
 import T13NE from '../../T13NE.js';
 import Logger from "../../core/Logger.js";
 import T13SwayAccount from '../mechanics/T13SwayAccount.js';
@@ -6,11 +7,89 @@ import PRNG from '../systems/t13ne-prng.js';
 import { computeCanonicalGeometry } from '../mechanics/T13GeometryRuntime.js';
 import { deriveIChingFromFacets, normalizeCharacterIChing } from '../mechanics/T13IChingRuntime.js';
 
+let _cachedCardsCatalog = null;
+
+function loadCardsCatalog() {
+    if (_cachedCardsCatalog) return _cachedCardsCatalog;
+    _cachedCardsCatalog = Array.isArray(cardsCatalogData) ? cardsCatalogData : (cardsCatalogData?.cards || []);
+    return _cachedCardsCatalog;
+}
+
+function findCardInCatalog(name) {
+    if (typeof name !== 'string' || !name.trim()) return null;
+    const needle = name.trim().toLowerCase();
+    const cards = loadCardsCatalog();
+    return cards.find(c => {
+        if (!c) return false;
+        if (c.Yarn?.Yarn_Name && c.Yarn.Yarn_Name.toLowerCase() === needle) return true;
+        if (c.Card && String(c.Card).toLowerCase() === needle) return true;
+        if (c.Card_Corner && String(c.Card_Corner).toLowerCase() === needle) return true;
+        return false;
+    }) || null;
+}
+
+export function cloneSignificator(sig) {
+    if (!sig || typeof sig !== 'object') return null;
+    return {
+        ...sig,
+        significator: sig.significator && typeof sig.significator === 'object'
+            ? { ...sig.significator }
+            : null
+    };
+}
+
+export function normalizeSignificator(cardOrSpec) {
+    if (cardOrSpec === null || cardOrSpec === undefined) return null;
+
+    if (typeof cardOrSpec === 'string') {
+        const card = findCardInCatalog(cardOrSpec);
+        if (!card) {
+            return {
+                card: null,
+                suit: null,
+                iconSuit: null,
+                cardCorner: null,
+                yarnName: cardOrSpec.trim(),
+                significator: {}
+            };
+        }
+        return normalizeSignificator(card);
+    }
+
+    if (typeof cardOrSpec === 'object') {
+        if (cardOrSpec.Yarn && cardOrSpec.Yarn.Significator) {
+            return {
+                card: cardOrSpec.Card ?? null,
+                suit: cardOrSpec.Suit ?? null,
+                iconSuit: cardOrSpec.IconSuit ?? null,
+                cardCorner: cardOrSpec.Card_Corner ?? null,
+                yarnName: cardOrSpec.Yarn.Yarn_Name ?? null,
+                significator: { ...cardOrSpec.Yarn.Significator }
+            };
+        }
+
+        if ('significator' in cardOrSpec && typeof cardOrSpec.significator === 'object') {
+            return cloneSignificator(cardOrSpec);
+        }
+
+        return {
+            card: cardOrSpec.card ?? null,
+            suit: cardOrSpec.suit ?? null,
+            iconSuit: cardOrSpec.iconSuit ?? null,
+            cardCorner: cardOrSpec.cardCorner ?? null,
+            yarnName: cardOrSpec.yarnName ?? null,
+            significator: { ...cardOrSpec }
+        };
+    }
+
+    return null;
+}
+
 /**
  * Simple Seeded RNG to ensure deterministic character generation from a seed.
  * Now unified to use the WASM-backed PRNG system.
  */
-class SeededRNG {
+export class SeededRNG {
     constructor(seed) {
         this._localPRNG = PRNG.create32(seed);
     }
@@ -62,6 +141,7 @@ export class Character extends SuperKnot {
         // Full Character properties
         this.alternates = data.alternates || []; // For Full characters, a list of character instances
         this.activeAlternateIndex = data.activeAlternateIndex || 0;
+        this.isJoined = data.isJoined !== undefined ? Boolean(data.isJoined) : false;
 
         // Archetype properties
         this.archetypeStats = data.archetypeStats || null; // { Physique, Finesse, Mind, Spirit }
@@ -99,6 +179,33 @@ export class Character extends SuperKnot {
         this.templates = data.templates || [];
         this.annexSuggestions = data.annexSuggestions || [];
         this.masterAnnexSuggestion = data.masterAnnexSuggestion || null;
+        this.significator = data.significator ? normalizeSignificator(data.significator) : null;
+    }
+
+    setSignificator(cardOrSpec) {
+        this.significator = normalizeSignificator(cardOrSpec);
+        return this.getSignificator();
+    }
+
+    getSignificator() {
+        return cloneSignificator(this.significator);
+    }
+
+    clearSignificator() {
+        this.significator = null;
+        return null;
+    }
+
+    serialize() {
+        const base = typeof super.serialize === 'function' ? super.serialize() : {};
+        return {
+            ...base,
+            id: this.id || null,
+            name: this.name,
+            description: this.description,
+            charType: this.charType,
+            significator: this.getSignificator()
+        };
     }
 
     /**
@@ -256,7 +363,12 @@ export class Character extends SuperKnot {
      * @param {number} amount - Amount to add.
      */
     async gainSway(type, amount) {
-        this.swayAccount.add(type, amount);
+        let effectiveAmount = amount;
+        // Full Unjoined 2x Chi rule
+        if (this.charType === 'Full' && !this.isJoined && type === 'Chi' && amount > 0) {
+            effectiveAmount = amount * 2;
+        }
+        this.swayAccount.add(type, effectiveAmount);
 
         // Check for Facet Sway overflow
         if (type.startsWith('Sway:') && this.facetweb) {
@@ -286,6 +398,85 @@ export class Character extends SuperKnot {
                 }
             }
         }
+    }
+
+    /**
+     * Calculates Half-Boon (floor(boon / 2)).
+     * @param {number} boon
+     * @returns {number}
+     */
+    static calculateHalfBoon(boon) {
+        return Math.floor((Number(boon) || 0) / 2);
+    }
+
+    /**
+     * Returns the Half-Boon for a given facet index/name or numeric boon.
+     * @param {number|string} facetOrBoon
+     * @returns {number}
+     */
+    getHalfBoon(facetOrBoon) {
+        if (typeof facetOrBoon === 'number' && !this.facetweb?.Stats) {
+            return Character.calculateHalfBoon(facetOrBoon);
+        }
+        if (this.facetweb && Array.isArray(this.facetweb.Stats)) {
+            const statPair = this.facetweb.Stats.find(
+                s => s.Facet === facetOrBoon || s.Antifacet === facetOrBoon ||
+                     s.Facet_Name === facetOrBoon || s.Antifacet_Name === facetOrBoon
+            );
+            if (statPair) {
+                const isPrimary = statPair.Facet === facetOrBoon || statPair.Facet_Name === facetOrBoon;
+                const boon = isPrimary ? statPair.Facet_Boon : statPair.Antifacet_Boon;
+                return Character.calculateHalfBoon(boon);
+            }
+        }
+        if (typeof facetOrBoon === 'number') {
+            return Character.calculateHalfBoon(facetOrBoon);
+        }
+        return 0;
+    }
+
+    /**
+     * Returns PC Type special rules for a given charType.
+     * @param {string} charType
+     * @returns {object}
+     */
+    static getPCTypeRules(charType = 'Extra') {
+        const type = String(charType || 'Extra');
+        const rules = {
+            Vex: { tier: 'Extra', maxMasterAnnexType: 'Skill', maxSubAnnexes: 0, maxProficiencies: 2, maxScale: 0, hasPersonality: false },
+            Chorus: { tier: 'Extra', maxMasterAnnexType: 'Talent', maxSubAnnexes: 2, maxProficiencies: 5, maxScale: 1, hasPersonality: false },
+            Cast: { tier: 'Extra', maxMasterAnnexType: 'Power', maxSubAnnexes: 5, maxProficiencies: 10, maxScale: 2, hasPersonality: true },
+            'Force-of-Nature': { tier: 'Extra', maxMasterAnnexType: 'Super-Annex', maxSubAnnexes: 8, maxProficiencies: 15, maxScale: 3, hasPersonality: true },
+            Lite: { tier: 'Lite', usesYinYangSway: true, maxYin: 13, maxYang: 13, minHitches: 1, maxHitches: 13 },
+            Grunt: { tier: 'Detailed', minHitches: 1, maxHitches: 4, hasFacetweb: true },
+            Hero: { tier: 'Detailed', minHitches: 2, maxHitches: 6, hasFacetweb: true, heroicResilience: true },
+            Archetype: { tier: 'Archetype', minHitches: 0, maxHitches: 24, unifiedBoonStatblock: true },
+            Full: { tier: 'Full', minAlternates: 2, unjoinedChiMultiplier: 2, joinedChiMultiplier: 1 }
+        };
+        if (rules[type]) return rules[type];
+        for (const [key, val] of Object.entries(rules)) {
+            if (type.includes(key)) return val;
+        }
+        return { tier: 'Extra', maxMasterAnnexType: 'Skill', maxSubAnnexes: 0, maxProficiencies: 2, maxScale: 0 };
+    }
+
+    getPCTypeRules() {
+        return Character.getPCTypeRules(this.charType);
+    }
+
+    /**
+     * Returns Vex/Chorus (or other Extra tier) caps if applicable.
+     * @returns {object|null}
+     */
+    getExtraTierCaps() {
+        const rules = this.getPCTypeRules();
+        if (rules.tier !== 'Extra') return null;
+        return {
+            maxMasterAnnexType: rules.maxMasterAnnexType,
+            maxSubAnnexes: rules.maxSubAnnexes,
+            maxProficiencies: rules.maxProficiencies,
+            maxScale: rules.maxScale
+        };
     }
 
     /**

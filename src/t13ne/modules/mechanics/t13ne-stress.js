@@ -3,6 +3,13 @@ import CodexLoader from '../codex/CodexLoader.js';
 import T13Boons from './t13ne-boon.js';
 import T13Dice from './t13ne-dice.js';
 
+export const DRAMATIC_STRESS_PROFILES = Object.freeze({
+    Normal: Object.freeze({ multiplier: 1.0, bonus: 0 }),
+    Emphatic: Object.freeze({ multiplier: 1.5, bonus: 2 }),
+    Reserved: Object.freeze({ multiplier: 0.75, bonus: -1 }),
+    Histrionic: Object.freeze({ multiplier: 2.0, bonus: 4 })
+});
+
 /**
  * Module for handling T13NE Stress, Strain, and Shock systems.
  */
@@ -202,18 +209,32 @@ class T13NE_Stress {
     }
 
     /**
-     * Applies a Trauma to a character.
+     * Returns the maximum number of Trauma/Distress slots for a character.
+     * @param {object} character
+     * @returns {number}
+     */
+    getTraumaSlotLimit(character) {
+        if (!character) return 1;
+        if (Number.isFinite(character.traumaSlotLimit)) {
+            return Math.max(1, Math.trunc(character.traumaSlotLimit));
+        }
+        const annexCount = (character.masterAnnex ? 1 : 0) + (Array.isArray(character.subAnnexes) ? character.subAnnexes.length : 0);
+        return Math.max(1, 1 + annexCount);
+    }
+
+    /**
+     * Applies a Trauma to a character, enforcing Trauma/Distress slot limits.
      * @param {object} character 
      * @param {object} card - The card causing the trauma.
      */
     applyTrauma(character, card) {
         if (!character.traumas) character.traumas = [];
 
-        // Logic to check for available slots (Annexes/Incarna) could go here.
-        // For now, we append to the list.
+        const limit = this.getTraumaSlotLimit(character);
         const traumaData = card?.data?.Trauma || card?.Trauma || {};
         const trauma = {
             id: `trauma_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            type: 'Trauma',
             card: card,
             name: traumaData.Type || 'Trauma',
             description: traumaData.Description || 'A severe trauma.',
@@ -221,22 +242,39 @@ class T13NE_Stress {
             date: Date.now()
         };
 
+        if (character.traumas.length >= limit) {
+            const distressIdx = character.traumas.findIndex(t => t.type === 'Distress');
+            if (distressIdx !== -1) {
+                character.traumas.splice(distressIdx, 1, trauma);
+                Logger.message(`T13NE_Stress: Replaced Distress with Trauma '${trauma.name}' on ${character.name}.`);
+                return trauma;
+            }
+            trauma.slotOverflow = true;
+            character.isBroken = true;
+            Logger.message(`T13NE_Stress: Trauma slot overflow on ${character.name} (limit ${limit}).`);
+            return trauma;
+        }
+
         character.traumas.push(trauma);
         Logger.message(`T13NE_Stress: Applied Trauma '${trauma.name}' to ${character.name}.`);
         return trauma;
     }
 
     /**
-     * Applies a Distress effect (Stress Effect) to a character.
+     * Applies a Distress effect (Stress Effect) to a character, enforcing slot limits.
      * @param {object} character 
      * @param {object} card 
      */
     applyDistress(character, card) {
+        if (!character.traumas) character.traumas = [];
+        const limit = this.getTraumaSlotLimit(character);
+        if (character.traumas.length >= limit) {
+            return { ok: false, slotFull: true, limit, type: 'Distress' };
+        }
         // Distress cards fill a Trauma slot unless replaced by actual Trauma.
-        // They act as temporary Traumas.
         const distress = this.applyTrauma(character, card);
         const stressData = card?.data?.Stress || card?.Stress || {};
-        distress.type = 'Distress'; // Mark as Distress specifically
+        distress.type = 'Distress';
         distress.name = stressData.Type || 'Distress';
         distress.description = stressData.Description || 'A distress effect.';
         return distress;
@@ -421,6 +459,126 @@ class T13NE_Stress {
                 Logger.message(`T13NE_Stress: ${character.name} relieved stress on ${dieId} down to limit ${targetStress}.`);
             }
         }
+    }
+    /**
+     * Computes Dramatic Stress Limit for Emphatic, Reserved, Histrionic, or Normal profiles.
+     */
+    getDramaticStressLimit(character, baseLimit = 6) {
+        const style = character?.dramaticStyle || character?.dramaticStressProfile || 'Normal';
+        const profile = DRAMATIC_STRESS_PROFILES[style] || DRAMATIC_STRESS_PROFILES.Normal;
+        const effectiveLimit = Math.max(1, Math.round(baseLimit * profile.multiplier + profile.bonus));
+        return { style: DRAMATIC_STRESS_PROFILES[style] ? style : 'Normal', baseLimit, effectiveLimit };
+    }
+
+    /**
+     * All-or-nothing Chi stress cancellation: must pay Chi equal to the entire stress on the die.
+     */
+    cancelStressWithChi(character, dieId, { amount = null } = {}) {
+        if (!character) return { ok: false, error: 'CHARACTER_REQUIRED' };
+        const state = character.stressState?.[dieId];
+        if (!state || state.stress <= 0) {
+            return { ok: false, error: 'NO_STRESS_TO_CANCEL' };
+        }
+        const requiredChi = state.stress;
+        if (amount !== null && amount !== undefined && Number(amount) < requiredChi) {
+            return { ok: false, error: 'PARTIAL_CANCELLATION_NOT_ALLOWED', requiredChi, attempted: Number(amount) };
+        }
+        const availableChi = Number(character.chi ?? character.storedChi ?? 0);
+        if (availableChi < requiredChi) {
+            return { ok: false, error: 'INSUFFICIENT_CHI', availableChi, requiredChi };
+        }
+        if (character.chi !== undefined) character.chi = availableChi - requiredChi;
+        else character.storedChi = availableChi - requiredChi;
+
+        state.stress = 0;
+        return {
+            ok: true,
+            dieId,
+            chiSpent: requiredChi,
+            chiRemaining: availableChi - requiredChi,
+            remainingStress: 0
+        };
+    }
+
+    /**
+     * Spends stress from a Stressed Die to power an action.
+     */
+    spendStressedDie(character, dieId, amount = 1) {
+        if (!character) return { ok: false, error: 'CHARACTER_REQUIRED' };
+        const state = character.stressState?.[dieId];
+        const spend = Math.max(1, Math.trunc(Number(amount) || 1));
+        if (!state || state.stress < spend) {
+            return { ok: false, error: 'INSUFFICIENT_DIE_STRESS', availableStress: state?.stress || 0, required: spend };
+        }
+        state.stress -= spend;
+        return { ok: true, dieId, spent: spend, remainingStress: state.stress };
+    }
+
+    /**
+     * Applies Overstressed social bleed to witnesses when a die is at or above maxStress.
+     */
+    applyOverstressedSocialBleed(character, dieId, witnesses = []) {
+        const state = character?.stressState?.[dieId];
+        if (!state || state.stress < state.maxStress) {
+            return { ok: true, overstressed: false, bleedAmount: 0, affectedWitnesses: [] };
+        }
+        const bleedAmount = Math.max(1, Math.floor(state.shocks || 1));
+        const affectedWitnesses = [];
+        for (const witness of witnesses) {
+            if (!witness) continue;
+            if (!witness.stressState) witness.stressState = {};
+            if (!witness.stressState[dieId]) {
+                witness.stressState[dieId] = { stress: 0, strains: 0, shocks: 0, maxStress: 6, stressStrainLimit: 2 };
+            }
+            const wState = witness.stressState[dieId];
+            wState.stress = Math.min(wState.maxStress, wState.stress + bleedAmount);
+            affectedWitnesses.push(witness.name || witness.id || 'witness');
+        }
+        return { ok: true, overstressed: true, bleedAmount, affectedWitnesses };
+    }
+
+    /**
+     * 54-card Stress/Trauma effect dispatcher (4 suits x 13 ranks + 2 Jokers).
+     */
+    dispatchStressCardEffect(character, card, { dieId = 'default' } = {}) {
+        if (!character || !card) return { ok: false, error: 'CHARACTER_AND_CARD_REQUIRED' };
+        const name = String(card.name || card.rank || '');
+        const rawSuit = String(card.suit || '').toLowerCase();
+        const isJoker = /joker/i.test(name) || /joker/i.test(rawSuit);
+
+        let suit = 'Spades';
+        if (isJoker) suit = 'Joker';
+        else if (rawSuit.includes('heart') || name.includes('♥')) suit = 'Hearts';
+        else if (rawSuit.includes('diamond') || name.includes('♦')) suit = 'Diamonds';
+        else if (rawSuit.includes('club') || name.includes('♣')) suit = 'Clubs';
+        else if (rawSuit.includes('spade') || name.includes('♠')) suit = 'Spades';
+
+        const pips = isJoker ? 14 : Math.max(1, Math.min(13, parseInt(card.pips ?? card.value ?? 1, 10) || 1));
+        const severity = pips >= 11 ? 'severe' : pips >= 6 ? 'moderate' : 'minor';
+
+        let effectType = 'Stun';
+        let applied = null;
+        if (suit === 'Hearts') {
+            effectType = 'Distress:Social';
+            applied = this.applyDistress(character, card);
+        } else if (suit === 'Diamonds') {
+            effectType = 'Strain:Mental';
+            this.addShock(character, dieId, severity === 'severe' ? 2 : 1);
+            applied = { shockAdded: severity === 'severe' ? 2 : 1 };
+        } else if (suit === 'Clubs') {
+            effectType = 'Exhaustion:Physical';
+            this.addShock(character, dieId, 1);
+            applied = { shockAdded: 1 };
+        } else if (suit === 'Spades') {
+            effectType = pips >= 10 ? 'Trauma:Existential' : 'Distress:Existential';
+            applied = pips >= 10 ? this.applyTrauma(character, card) : this.applyDistress(character, card);
+        } else {
+            effectType = 'Catastrophic:Joker';
+            this.addShock(character, dieId, 2);
+            applied = this.applyTrauma(character, card);
+        }
+
+        return { ok: true, cardName: name || `${pips} ${suit}`, suit, pips, severity, effectType, applied };
     }
 }
 

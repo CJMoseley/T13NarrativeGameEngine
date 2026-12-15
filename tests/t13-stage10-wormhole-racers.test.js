@@ -417,8 +417,8 @@ test('Hybrid Gunner Combat runs Shield Passive Soak then routes penetrating Woun
 
     const defShield = defender.components.find(c => c.usage === 'shield');
     const defDrive = defender.components.find(c => c.usage === 'vortex-drive');
-    const initialShieldHp = defShield.hp;
-    const initialDriveHp = defDrive.hp;
+    const initialShieldHp = defShield.hp ?? defShield.maxHp ?? 100;
+    const initialDriveHp = defDrive.hp ?? defDrive.maxHp ?? 100;
 
     // Gunner targets opponent engines with Rail Gun
     const fireRes = atkCrew.fireWeaponAtShip({

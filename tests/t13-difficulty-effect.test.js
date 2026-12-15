@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { getDifficultyModifiers } from '../src/t13ne/modules/mechanics/FacetRuleEffects.js';
 import { evaluateHitch } from '../src/t13ne/modules/mechanics/HitchRules.js';
 import craft from '../src/t13ne/data/facets/craft.js';
 
 test('Dice Tests apply explicit Score Difficulty effects and preserve Pip modifiers', async () => {
-    const source = await readFile('src/t13ne/modules/mechanics/t13ne-tests.js', 'utf8');
+    const modulePath = path.resolve('src/t13ne/modules/mechanics/t13ne-tests.js');
+    const source = await readFile(modulePath, 'utf8');
     const code = source
         .replace(/import (\w+) from [^;]+;/g, (_, name) => `const ${name} = globalThis.__testModules.${name};`)
         .replace(/import \{ getDifficultyModifiers \} from [^;]+;/,
-            'const getDifficultyModifiers = globalThis.__testModules.getDifficultyModifiers;');
+            'const getDifficultyModifiers = globalThis.__testModules.getDifficultyModifiers;')
+        .replace(/from\s+(['"])(\.\.?\/[^'"]+)\1/g,
+            (_, quote, spec) => `from ${quote}${pathToFileURL(path.resolve(path.dirname(modulePath), spec)).href}${quote}`);
     globalThis.__testModules = {
         getDifficultyModifiers,
         T13Dice: { RNG: () => 6 },

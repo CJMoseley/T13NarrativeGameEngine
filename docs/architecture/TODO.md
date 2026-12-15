@@ -318,55 +318,55 @@ Goal: Unify `games/wormhole-racers/` under the canonical T13 Engine `ViewManager
 
 ---
 
-## Stage 13: Advanced Interior Hazards, Harpoon Launch & Orbital Shortcuts (Vertical Slice Expansion 1)
+## Stage 13: Advanced Interior Hazards, Harpoon Launch & Orbital Shortcuts (Vertical Slice Expansion 1) — COMPLETED
 
-- [ ] **13.1 Multi-Deck Ship-Class Layouts & Mid-Race Interior Hazards (`ShipLayouts.js`, `InteriorGenerator.js`):**
+- [x] **13.1 Multi-Deck Ship-Class Layouts & Mid-Race Interior Hazards (`ShipLayouts.js`, `InteriorGenerator.js`):**
   - Expand hull-specific multi-deck floorplans per ship class, add G-force/turbulence footing & magnetic boots, localized fire/plasma-leak/hull-decompression hazards, and airlock boarding encounters.
-- [ ] **13.2 Harpoon & Circular Spin-Up Launch Sequence:**
+- [x] **13.2 Harpoon & Circular Spin-Up Launch Sequence:**
   - Implement pre-wormhole realspace entry sequence (deploying electromagnetic/gravitic tether, spinning up around the wormhole aperture with real-time gravitational lensing distortion, resisting event-horizon pull, and timed disengage release to set entry velocity & angle).
-- [ ] **13.3 Orbital Loop Shortcut Breach & Collapse:**
+- [x] **13.3 Orbital Loop Shortcut Breach & Collapse:**
   - Add multi-lap orbital loop wormholes where daring racers can intentionally breach the side-wall to cut across a curvature loop — collapsing the pinched shortcut segment behind them and risking realspace ejection.
-- [ ] **13.4 Extended 416-Beat Song & 3-Coordinate Galactic Planet Chord Derivation:**
+- [x] **13.4 Extended 416-Beat Song & 3-Coordinate Galactic Planet Chord Derivation:**
   - Add optional 416-beat extended race song arrangement alongside the 288-beat default, and derive each planet/system's signature 3-note chord directly from its 3D galactic coordinates `(x, y, z)`.
 
 ---
 
-## Stage 14: Deep Engineering — Efficiency Burnout, 8 Fuels, 6 Power Plants & Tech Discovery (Vertical Slice Expansion 2)
+## Stage 14: Deep Engineering — Efficiency Burnout, 8 Fuels, 6 Power Plants & Tech Discovery (Vertical Slice Expansion 2) — COMPLETED
 
-- [ ] **14.1 `M:N` / `NNN:NNN` Component Efficiency & Per-Tick Failure/Burnout:**
+- [x] **14.1 `M:N` / `NNN:NNN` Component Efficiency & Per-Tick Failure/Burnout:**
   - Model component efficiency ratios (`M:N` / `NNN:NNN`) with per-physics-tick thermal/harmonic burnout checks, partial degradation states, and salvage-vs-factory reliability profiles.
-- [ ] **14.2 Full 8 Fuels & 6 Power Plants + Plasma-to-Electrical Conversion:**
+- [x] **14.2 Full 8 Fuels & 6 Power Plants + Plasma-to-Electrical Conversion:**
   - Implement all 8 canonical fuels (`Sugars/Proteins`, `Long-Chain Hydrocarbons`, `Methane`, `Fissile` + radiation shielding, `Fusion`, `Dark Matter` + mass/singularity containment, `Zero-Point`, `Protomatter`) and 6 power-plant architectures including explicit Plasma-to-Electrical conversion bottlenecks and conduit load balancing.
-- [ ] **14.3 Fog-of-War Tech Tree & Species-Specific Repair Minigames:**
+- [x] **14.3 Fog-of-War Tech Tree & Species-Specific Repair Minigames:**
   - Add a discovery-based Fog-of-War technology tree (unlocking unknown exotic components via salvage, observation, or experimental tuning) plus species-styled interactive repair & tuning minigames.
 
 ---
 
 ## Stage 15: Living Stations, POIs, Multi-Axis Relationships & Mega-Vessel Hitching (Career Slice)
 
-- [ ] **15.1 Rich Procedural Station POIs:**
+- [x] **15.1 Rich Procedural Station POIs:**
   - Expand `StationEconomyController` and station scenes with explorable/interactive **Restaurants, Clubs, Bars, and Factories** alongside **League Offices, Scrapyards, and Corporate Shops**, each hosting procedural patron crews, rumors, contracts, and black-market parts.
-- [ ] **15.2 5+ Story-Extensible Relationship Vectors:**
+- [x] **15.2 5+ Story-Extensible Relationship Vectors:**
   - Layer explicit NPC/faction relationship vectors (`Honour`, `Trust`, `Love`, `Financial`, `Aggression` + Story-defined custom axes) over T13 Zeroth Impressions and Shared Species Psychosocial Spaces so deals, betrayals, rivalries, and crew loyalty evolve organically across seasons.
-- [ ] **15.3 Elite-Style Cargo Mass Physics & Mega-Vessel Hitching Tutorial:**
+- [x] **15.3 Elite-Style Cargo Mass Physics & Mega-Vessel Hitching Tutorial:**
   - Couple cargo bay mass & center-of-mass directly into ship inertia/maneuverability and implement the early-career **Mega-Vessel Hitching** mission (riding the slipstream/entry funnel of massive bulk freighters before unlocking independent vortex generation).
 
 ---
 
 ## Stage 16: Visual Polish, 2D Portraits, 3-Peer Distributed P2P Consensus & Galactic War Arcs
 
-- [ ] **16.1 Optional 2D Species Sprite-Sheet Portraits:**
+- [x] **16.1 Optional 2D Species Sprite-Sheet Portraits:**
   - Add a palette-swapped 2D sprite-sheet portrait renderer option alongside 3D cel-shaded avatars for low-spec devices, comms strips, and stylised UI preferences.
-- [ ] **16.2 3-Player Distributed P2P Tunnel Consensus:**
+- [x] **16.2 3-Player Distributed P2P Tunnel Consensus:**
   - Upgrade `MultiplayerCrewRaceSync` / `P2PNetworkManager` so 3-peer authoritative consensus splits heavy wormhole tunnel physics computation cleanly across host + peers while sending slim telemetry to interior-only crew seats.
-- [ ] **16.3 Story-Gated Galactic Wars & Alien Warp-Bubble Invasions:**
+- [x] **16.3 Story-Gated Galactic Wars & Alien Warp-Bubble Invasions:**
   - Connect `GalacticHistory` warfronts and `YarnTellerRegistry` story modules to live spiral-arm border shifts, embargoed parts, and alien warp-bubble incursion events.
 
 ---
 
 ## Stage 17: Playtest Balancing, Tuning, Second-Game Proof & Release Hardening
 
-- [ ] **17.1 Iterative Playtest Feel & Balance Tuning:**
+- [x] **17.1 Iterative Playtest Feel & Balance Tuning:**
   - Tune shield-slide friction, jump-cancel ideal speed curves, Hyperspace vs Wormhole engine tradeoffs, AI crew aggression/precision curves, and league prize pacing from live playtest sessions.
-- [ ] **17.2 Browser E2E, Stress Benchmarks & Second-Game Boundary Proof:**
+- [x] **17.2 Browser E2E, Stress Benchmarks & Second-Game Boundary Proof:**
   - Run `npm run test:playwright` outside proxy-intercepted `localhost:5713`, execute live browser 60 FPS / 100-racer WebGL stress benchmarks across shader modes and `renderScale` presets, polish local Ollama/Bitnet LLM consent streaming, and add a minimal non-racing demo (`games/<second-game>/`) proving zero Wormhole Racers coupling in `src/t13ne/`.

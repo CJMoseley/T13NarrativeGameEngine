@@ -189,10 +189,12 @@ export class CrewStationsController {
     repairComponent(instanceID, repairAmount = 25) {
         const comp = instanceID
             ? this.ship.components.find(c => c.instanceID === instanceID || c.id === instanceID)
-            : this.ship.components.find(c => c.hp < c.maxHp);
+            : this.ship.components.find(c => (c.hp ?? c.maxHp ?? 100) < (c.maxHp ?? 100));
         if (!comp) return { repaired: false, reason: 'NO_DAMAGED_COMPONENT' };
-        const before = comp.hp;
-        comp.hp = Math.min(comp.maxHp, comp.hp + Math.max(1, Number(repairAmount) || 25));
+        const maxHp = Math.max(1, Number(comp.maxHp) || 100);
+        comp.maxHp = maxHp;
+        const before = Number.isFinite(comp.hp) ? comp.hp : maxHp;
+        comp.hp = Math.min(maxHp, before + Math.max(1, Number(repairAmount) || 25));
         if (Array.isArray(comp.wounds)) {
             for (const w of comp.wounds) {
                 if (!w || w.freshness === 'Stabilized') continue;

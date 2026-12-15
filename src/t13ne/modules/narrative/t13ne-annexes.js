@@ -3,6 +3,7 @@ import CodexLoader from "../codex/CodexLoader.js";
 import Logger from "../../core/Logger.js";
 import { Annex, TIE } from "../mechanics/t13ne-knots.js";
 import AIService from "../ai/AIService.js";
+import { unwrapProficiency } from "../codex/ProficiencyNormalizer.js";
 
 export class AnnexFactory {
     constructor() {
@@ -81,8 +82,8 @@ export class AnnexFactory {
 
     async _resolveProficiencyId(idOrName) {
         // Check if it's a valid ID first (simple check: exists in codex)
-        const byId = await CodexLoader.getProficiency(idOrName);
-        if (byId) return byId.id;
+        const byId = unwrapProficiency(await CodexLoader.getProficiency(idOrName));
+        if (byId && byId.id) return String(byId.id);
 
         // Check if it's a name in the index
         const manifest = await CodexLoader._getOrBuildProficiencyManifest();

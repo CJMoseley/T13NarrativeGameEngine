@@ -45,6 +45,18 @@ import T13NE_Reasoning from './modules/ai/t13ne-reasoning.js';
 import T13NE_StateMachine from './modules/systems/t13ne-state-machine.js';
 import T13NE_Editor from './modules/systems/t13ne-editor.js';
 import T13VTTManager from './modules/vtt/VTTManager.js';
+import * as T13Alternates from './modules/characters/T13Alternates.js';
+import * as T13Rivals from './modules/characters/T13Rivals.js';
+import * as T13Spinners from './modules/mechanics/T13Spinners.js';
+import * as T13Twists from './modules/mechanics/T13Twists.js';
+import * as T13Atmospherics from './modules/systems/T13Atmospherics.js';
+import * as T13BulmasLea from './modules/mechanics/T13BulmasLea.js';
+import * as T13OrdealStageGraph from './modules/systems/ordeals/T13OrdealStageGraph.js';
+import * as T13PhysicalActionSpaces from './modules/systems/ordeals/ActionSpaces/T13PhysicalActionSpaces.js';
+import * as T13SimulationBridge from './modules/systems/T13SimulationBridge.js';
+import * as T13DiegeticMaskRegistry from './modules/systems/T13DiegeticMaskRegistry.js';
+import * as T13ChronolithReplay from './modules/systems/T13ChronolithReplay.js';
+import * as SpeciesPortraitRenderer from './rendering/SpeciesPortraitRenderer.js';
 
 /**
  * T13NE Engine Core
@@ -313,7 +325,7 @@ class T13NE {
         // Load the CodexLoader module first as other modules depend on it
         this.modules.Codex = CodexLoader;
         this.modules.Codex.setConfig(this.config.codex);
-        if (options.loadCodex !== false) {
+        if (options.loadCodex !== false && !options.skipCodex) {
             await this.modules.Codex.initialize();
         }
         Logger.message("T13NE: CodexLoader module loaded.");
@@ -404,7 +416,7 @@ class T13NE {
 
         // Load Catalysts module
         this.modules.Catalysts = T13NE_Catalysts;
-        await this.modules.Catalysts.initialize();
+        await this.modules.Catalysts.initialize(this);
         Logger.message("T13NE: Catalysts module loaded.");
 
         // Load Referee module
@@ -517,6 +529,20 @@ class T13NE {
         this.modules.NameGenerator = new T13NameGenerator(this.modules.T13Geometry);
         await this.modules.NameGenerator.initialize();
         Logger.message("T13NE: AI Name Generator module loaded and initialized.");
+
+        // Wave 12: Register newly implemented T13 modules
+        this.modules.Alternates = T13Alternates;
+        this.modules.Rivals = T13Rivals;
+        this.modules.Spinners = T13Spinners;
+        this.modules.Twists = T13Twists;
+        this.modules.Atmospherics = T13Atmospherics;
+        this.modules.BulmasLea = T13BulmasLea;
+        this.modules.OrdealStageGraph = T13OrdealStageGraph;
+        this.modules.PhysicalActionSpaces = T13PhysicalActionSpaces;
+        this.modules.SimulationBridge = T13SimulationBridge;
+        this.modules.DiegeticMaskRegistry = T13DiegeticMaskRegistry;
+        this.modules.ChronolithReplay = T13ChronolithReplay;
+        this.modules.SpeciesPortraitRenderer = SpeciesPortraitRenderer;
 
         // Auto-detect Ollama model if provider is ollama but no model is specified
         if (this.config.ai.provider === 'ollama' && !this.config.ai.model) {

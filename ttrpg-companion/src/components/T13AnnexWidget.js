@@ -27,7 +27,8 @@ export class T13AnnexWidget extends BaseElement {
         this.shadowRoot.innerHTML = '';
         if (!this.annexData) return;
 
-        const { name, type, description, proficiencies = [], rootFacet, channelFacet } = this.annexData;
+        const { name, type, annexType, description, proficiencies = [], rootFacet, channelFacet } = this.annexData;
+        const resolvedType = annexType || type;
         const boonInfo = calculateAnnexBoon(this.annexData, {});
         const timing = calculateAnnexRTandGRT(this.annexData, { boon: boonInfo.boon });
         const dieStr = defaultDiceForBoon(boonInfo.boon);
@@ -41,7 +42,7 @@ export class T13AnnexWidget extends BaseElement {
             umbrals.length,
             'Intrepid',
             {
-                isSuperAnnex: String(type || '').startsWith('Super'),
+                isSuperAnnex: String(resolvedType || '').startsWith('Super'),
                 rootFacet: resolvedRoot,
                 channelFacet: resolvedChannel,
                 umbralFacets: umbrals.map(p => p.facet).filter(Boolean)
@@ -58,7 +59,7 @@ export class T13AnnexWidget extends BaseElement {
             .header {
                 background:
                     linear-gradient(90deg, rgba(216, 178, 54, 0.15), rgba(22, 22, 66, 0.9)),
-                    url('/media/images/background-swirl1.png') center/cover no-repeat;
+                    url('./media/images/background-swirl1.png') center/cover no-repeat;
                 padding: 10px 14px;
                 border-bottom: 2px ridge rgba(216, 178, 54, 0.38);
                 display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -98,7 +99,7 @@ export class T13AnnexWidget extends BaseElement {
             onclick: () => {
                 if (typeof this.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
                     this.dispatchEvent(new CustomEvent('test-annex', {
-                        detail: { name, type, boon: boonInfo.boon, rootFacet: resolvedRoot, channelFacet: resolvedChannel },
+                        detail: { name, type: resolvedType, annexType: resolvedType, boon: boonInfo.boon, rootFacet: resolvedRoot, channelFacet: resolvedChannel },
                         bubbles: true,
                         composed: true
                     }));
@@ -115,7 +116,7 @@ export class T13AnnexWidget extends BaseElement {
             SafeDOM.el('div', { class: 'header' }, [
                 SafeDOM.el('span', { class: 'title' }, SafeDOM.escape(name)),
                 SafeDOM.el('div', { class: 'badges' }, [
-                    SafeDOM.el('span', { class: 'type' }, SafeDOM.escape(type || 'Annex')),
+                    SafeDOM.el('span', { class: 'type' }, SafeDOM.escape(resolvedType || 'Annex')),
                     SafeDOM.el('span', { class: 'stat' }, `Boon ${boonInfo.boon} • Score ${boonInfo.score} • Draw ${boonInfo.draw}`),
                     SafeDOM.el('span', { class: 'stat' }, `RT ${timing.rt} • GRT ${timing.grt}`),
                     rollBtn

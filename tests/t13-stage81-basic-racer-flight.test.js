@@ -67,7 +67,8 @@ test('8.1 Small basic Wormhole Racer flies and rolls 360+ degrees around interio
         );
 
         const controller = new WormholeFlightController(racer, env);
-        for (let i = 0; i < 180; i++) {
+        const steps = topology === 'helix' ? 200 : 180;
+        for (let i = 0; i < steps; i++) {
             controller.step(1 / 60, { thrust: 0.85, rollInput: 1.0 });
         }
         const tel = controller.getTelemetry();

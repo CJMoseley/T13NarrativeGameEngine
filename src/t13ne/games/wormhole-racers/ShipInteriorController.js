@@ -34,6 +34,45 @@ const ROLE_TO_CONSOLE = Object.freeze({
 const WINDOWED_ROOMS = new Set(['interior_helm', 'interior_tactical']);
 const MONITOR_ROOMS = new Set(['interior_engineering', 'interior_security']);
 
+export const SHIP_CLASS_LAYOUTS = Object.freeze({
+    scout: {
+        shipClass: 'scout',
+        deckCount: 1,
+        decks: [
+            { deck: 0, label: 'Main Deck', yOffset: 0, rooms: ['interior_helm', 'interior_engineering'] }
+        ]
+    },
+    racer: {
+        shipClass: 'racer',
+        deckCount: 2,
+        decks: [
+            { deck: 0, label: 'Engineering & Security Deck', yOffset: 0, rooms: ['interior_engineering', 'interior_security'] },
+            { deck: 1, label: 'Bridge & Tactical Deck', yOffset: 2.4, rooms: ['interior_helm', 'interior_tactical'] }
+        ]
+    },
+    corvette: {
+        shipClass: 'corvette',
+        deckCount: 3,
+        decks: [
+            { deck: 0, label: 'Lower Engineering Deck', yOffset: 0, rooms: ['interior_engineering', 'interior_cargo'] },
+            { deck: 1, label: 'Mid Security & Quarters Deck', yOffset: 2.4, rooms: ['interior_security', 'interior_quarters'] },
+            { deck: 2, label: 'Upper Bridge & Tactical Deck', yOffset: 4.8, rooms: ['interior_helm', 'interior_tactical'] }
+        ]
+    },
+    freighter: {
+        shipClass: 'freighter',
+        deckCount: 4,
+        decks: [
+            { deck: 0, label: 'Cargo Hold Deck', yOffset: 0, rooms: ['interior_cargo'] },
+            { deck: 1, label: 'Reactor & Engineering Deck', yOffset: 2.4, rooms: ['interior_engineering'] },
+            { deck: 2, label: 'Crew & Security Deck', yOffset: 4.8, rooms: ['interior_security', 'interior_quarters'] },
+            { deck: 3, label: 'Command & Tactical Deck', yOffset: 7.2, rooms: ['interior_helm', 'interior_tactical'] }
+        ]
+    }
+});
+
+const VALID_HAZARD_TYPES = new Set(['fire', 'plasma_leak', 'hull_decompression']);
+
 function distance3(a, b) {
     const dx = (a[0] || 0) - (b[0] || 0);
     const dy = (a[1] || 0) - (b[1] || 0);
@@ -60,6 +99,10 @@ export class ShipInteriorController {
         this.ship = shipBlueprint || {};
         const compCount = Array.isArray(this.ship.components) ? this.ship.components.length : 0;
         const sizeClass = String(this.ship.sizeClass || options.sizeClass || (compCount >= 8 ? 'large' : 'compact')).toLowerCase();
+        const rawShipClass = String(options.shipClass || this.ship.shipClass || this.ship.class || (sizeClass === 'large' || sizeClass === 'capital' ? 'corvette' : 'racer')).toLowerCase();
+        this.shipClass = SHIP_CLASS_LAYOUTS[rawShipClass] ? rawShipClass : 'racer';
+        this.deckLayout = SHIP_CLASS_LAYOUTS[this.shipClass];
+        this.deckCount = this.deckLayout.deckCount;
         this.requiresPipedGravity = options.requiresPipedGravity !== undefined
             ? Boolean(options.requiresPipedGravity)
             : (sizeClass === 'large' || sizeClass === 'capital' || compCount >= 8);
@@ -188,6 +231,16 @@ export class ShipInteriorController {
         // Crew Occupants inside ship interior
         this.crewMembers = new Map();
         this.repairLog = [];
+        this.hazards = new Map();
+        this.boardingEncounter = {
+            active: false,
+            state: 'idle',
+            airlockId: null,
+            hostiles: 0,
+            breachProgress: 0,
+            repelled: 0,
+            outcome: null
+        };
 
         // Lightweight Three.js Interior Scene + Camera (rendered only when in interior/windowless bay)
         this.interiorScene = null;
@@ -945,6 +998,119 @@ export class ShipInteriorController {
         return this.interiorCamera;
     }
 
+    getDeckLayout() {
+        return {
+            shipClass: this.shipClass,
+            deckCount: this.deckCount,
+            decks: this.deckLayout.decks.map(d => ({ ...d, rooms: [...d.rooms] }))
+        };
+    }
+
+    evaluateFooting(crewId = 'local-player', envState = {}) {
+        const crew = this.crewMembers.get(String(crewId));
+        if (!crew) {
+            return { ok: false, stable: true, footingState: 'unknown', slipRisk: 0, magBootsStabilized: false };
+        }
+        const gForce = Math.max(0, Number(envState.gForce ?? 1.0));
+        const turbulence = clamp01(Number(envState.turbulence ?? 0));
+        const dampening = typeof this.evaluateRoomDampening === 'function'
+            ? this.evaluateRoomDampening(crew.currentRoomId, envState)
+            : { effectiveGravity: 1.0, dampened: true };
+        const magBoots = Boolean(crew.magBoots);
+        const rawStress = Math.max(0, (gForce - 1.5) * 0.45) + turbulence * 0.75;
+        const dampFactor = dampening?.dampened ? 0.35 : 1.0;
+        const slipRisk = Number(clamp01(rawStress * dampFactor * (magBoots ? 0.15 : 1.0)).toFixed(3));
+        const magBootsStabilized = magBoots && slipRisk < 0.85;
+        const stable = magBootsStabilized || slipRisk < 0.55;
+        const footingState = stable ? 'stable' : (slipRisk >= 0.8 ? 'knocked_down' : 'staggered');
+        return {
+            ok: true,
+            crewId: crew.crewId,
+            shipClass: this.shipClass,
+            gForce,
+            turbulence,
+            magBoots,
+            magBootsStabilized,
+            slipRisk,
+            stable,
+            footingState
+        };
+    }
+
+    triggerHazard({ id = null, type = 'fire', roomId = 'interior_engineering', severity = 0.6 } = {}) {
+        const hazardType = VALID_HAZARD_TYPES.has(type) ? type : 'fire';
+        const targetRoomId = this.rooms.has(roomId) ? roomId : (this.rooms.keys().next().value || 'interior_engineering');
+        const hazardId = id || `hazard_${hazardType}_${targetRoomId}_${this.hazards.size + 1}`;
+        const hazard = {
+            id: hazardId,
+            type: hazardType,
+            roomId: targetRoomId,
+            severity: Number(clamp01(severity).toFixed(3)),
+            progress: 0,
+            contained: false,
+            active: true
+        };
+        this.hazards.set(hazardId, hazard);
+        return { ...hazard };
+    }
+
+    containHazard(hazardId, crewId = 'local-player', { amount = 0.5 } = {}) {
+        const hazard = this.hazards.get(String(hazardId));
+        if (!hazard) return { ok: false, reason: 'hazard_not_found' };
+        const step = Math.max(0.05, Number(amount) || 0.5);
+        hazard.progress = Number(clamp01(hazard.progress + step).toFixed(3));
+        hazard.severity = Number(clamp01(hazard.severity - step * 0.8).toFixed(3));
+        if (hazard.progress >= 1.0 || hazard.severity <= 0) {
+            hazard.contained = true;
+            hazard.active = false;
+            hazard.severity = 0;
+        }
+        return {
+            ok: true,
+            crewId: String(crewId),
+            ...hazard
+        };
+    }
+
+    getActiveHazards(roomId = null) {
+        const list = Array.from(this.hazards.values()).filter(h => h.active);
+        return roomId ? list.filter(h => h.roomId === roomId).map(h => ({ ...h })) : list.map(h => ({ ...h }));
+    }
+
+    startBoardingEncounter({ airlockId = 'airlock_main', hostiles = 2 } = {}) {
+        this.boardingEncounter = {
+            active: true,
+            state: 'breaching',
+            airlockId: String(airlockId),
+            hostiles: Math.max(1, Math.round(Number(hostiles) || 2)),
+            breachProgress: 0.25,
+            repelled: 0,
+            outcome: null
+        };
+        return { ...this.boardingEncounter };
+    }
+
+    repelBoarders(crewId = 'local-player', { force = 1 } = {}) {
+        if (!this.boardingEncounter.active) {
+            return { ok: false, ...this.boardingEncounter };
+        }
+        const defeated = Math.min(this.boardingEncounter.hostiles, Math.max(1, Math.round(Number(force) || 1)));
+        this.boardingEncounter.hostiles -= defeated;
+        this.boardingEncounter.repelled += defeated;
+        if (this.boardingEncounter.hostiles <= 0) {
+            this.boardingEncounter.active = false;
+            this.boardingEncounter.state = 'repelled';
+            this.boardingEncounter.outcome = 'repelled';
+        } else {
+            this.boardingEncounter.state = 'engaged';
+        }
+        return { ok: true, crewId: String(crewId), ...this.boardingEncounter };
+    }
+
+    getBoardingEncounterState() {
+        return { ...this.boardingEncounter };
+    }
+
     getSnapshot(crewId = 'local-player', envState = {}) {
         const crew = this.crewMembers.get(String(crewId)) || null;
         const damagedList = [
@@ -962,8 +1128,12 @@ export class ShipInteriorController {
         }));
 
         return {
+            shipClass: this.shipClass,
+            deckCount: this.deckCount,
             requiresPipedGravity: this.requiresPipedGravity,
             roomCount: this.rooms.size,
+            activeHazardCount: this.getActiveHazards().length,
+            boardingEncounter: this.getBoardingEncounterState(),
             localCrew: crew ? {
                 ...crew,
                 pos: [...crew.pos],

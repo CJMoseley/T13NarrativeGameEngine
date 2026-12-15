@@ -69,6 +69,8 @@ class CodexLoader {
     saveSuperKnot(obj) { return this.scribe.saveSuperKnot(obj); }
     loadSuperKnot(id) { return this.scribe.loadSuperKnot(id); }
     saveEntityToStore(entity) { return this.scribe.saveEntityToStore(entity); }
+    saveGame(game, entities) { return this.scribe.saveGame(game, entities); }
+    loadEntity(entityId, type) { return this.scribe.loadEntity(entityId, type); }
     storeCache(category, id, content) { return this.library.storeCache(category, id, content); }
     getCache(category, id) { return this.library.getCache(category, id); }
 

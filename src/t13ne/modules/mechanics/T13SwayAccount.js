@@ -94,12 +94,13 @@ class T13SwayAccount {
         const fromTao = await T13NE.getModule('Sway').getTapestry().getFacetTao(fromFacet);
         const toTao = await T13NE.getModule('Sway').getTapestry().getFacetTao(toFacet);
 
-        if (this.conversionType === 'FÃ¦ry' && fromTao !== toTao) {
-            Logger.error('FÃ¦ry conversion requires same Tao.');
+        const convType = this.conversionType === 'F&aelig;ry' ? 'Færy' : this.conversionType;
+        if (convType === 'Færy' && fromTao !== toTao) {
+            Logger.error('Færy conversion requires same Tao.');
             return false;
         }
 
-        const cost = 1; // For Transferable, FÃ¦ry, and Mercurial
+        const cost = 1; // For Transferable, Færy, and Mercurial
         const netAmount = amount - cost;
 
         if (netAmount <= 0) {

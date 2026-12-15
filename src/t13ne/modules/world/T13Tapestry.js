@@ -9,6 +9,19 @@ import T13NE_PRNG from "../systems/t13ne-prng.js";
 import T13Name from "../characters/t13ne-names.js";
 
 /**
+ * 7-tier Tapestry chronology hierarchy (largest/most immutable to smallest/most mutable).
+ */
+export const TAPESTRY_CHRONOLOGY_TIERS = Object.freeze([
+    Object.freeze({ tier: 1, id: 'boundless', name: 'Boundless', mutable: false, description: 'Cosmic events beyond character control (star formation, mass extinctions).' }),
+    Object.freeze({ tier: 2, id: 'sacrosanct', name: 'Sacrosanct', mutable: false, description: 'Divine events set in motion by gods, saints, and religions.' }),
+    Object.freeze({ tier: 3, id: 'keep', name: 'Keep', mutable: false, description: 'Fortified historical periods protected by Keepers; tampering ejects to an alternate timeline.' }),
+    Object.freeze({ tier: 4, id: 'cascade', name: 'Cascade', mutable: false, description: 'Escalating causal sequences ("The Tide of History") that grow from small roots.' }),
+    Object.freeze({ tier: 5, id: 'causal_nexus', name: 'Causal Nexus', mutable: true, description: 'Hardened history formed by multiple Yarn-Tellers stacking Cruxes.' }),
+    Object.freeze({ tier: 6, id: 'crux', name: 'Crux', mutable: true, description: 'Tipping-points in history created by Yarn-Tellers or a Character death Yarn-burst.' }),
+    Object.freeze({ tier: 7, id: 'chronolith', name: 'Chronolith', mutable: true, description: 'Smallest Tapestry event; a Chi-imbued save-point moment used by Mercari and Paradox Warriors.' })
+]);
+
+/**
  * A JavaScript port of the T13Statblock PHP class.
  * It represents a single statblock instance (a "Tapestry") and provides static methods
  * for managing a collection of statblocks, similar to the original PHP static class.
@@ -121,6 +134,151 @@ class T13Tapestry extends FacetWeb {
         this.fullName = statblock.fullName || t13n.full;
         this.altName = statblock.altName || t13n.aliases;
         this.t13Name = t13n.asArray;
+
+        // Chronology & Chronolith save-points
+        this.chronology = Array.isArray(statblock.chronology) ? structuredClone(statblock.chronology) : [];
+        this.chronoliths = Array.isArray(statblock.chronoliths) ? structuredClone(statblock.chronoliths) : [];
+    }
+
+    /**
+     * Creates a Chronolith save-point at the current Tapestry state.
+     * @param {string} [label='Unnamed Chronolith'] - Human-readable moment label.
+     * @param {object} [options={}] - Optional { id, chiInvested, timestamp, anchorId, metadata, stateSnapshot }.
+     * @returns {object} The created Chronolith record.
+     */
+    createChronolith(label = 'Unnamed Chronolith', options = {}) {
+        const chiInvested = Math.max(0, Number(options.chiInvested ?? 1));
+        const snapshot = options.stateSnapshot
+            ? structuredClone(options.stateSnapshot)
+            : {
+                Name: this.Name,
+                Scale: this.Scale,
+                Hex: structuredClone(this.Hex),
+                Stats: structuredClone(this.Stats),
+                chronologyLength: this.chronology.length
+            };
+
+        const chronolith = {
+            id: options.id || `chron-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+            label,
+            chiInvested,
+            timestamp: options.timestamp ?? Date.now(),
+            anchored: Boolean(options.anchorId),
+            anchorId: options.anchorId || null,
+            anchorTier: options.anchorTier || null,
+            era: options.era || null,
+            snapshot,
+            metadata: { ...(options.metadata || {}) }
+        };
+
+        this.chronoliths.push(chronolith);
+        return chronolith;
+    }
+
+    /**
+     * Temporally anchors an existing Chronolith to a Tapestry point or tier.
+     * @param {string} chronolithId - The ID of the Chronolith to anchor.
+     * @param {object|string} [anchorTarget={}] - Anchor ID string or { anchorId, tier, era, chiBoost }.
+     * @returns {object} The updated Chronolith.
+     */
+    anchorChronolith(chronolithId, anchorTarget = {}) {
+        const chronolith = this.chronoliths.find(c => c.id === chronolithId);
+        if (!chronolith) {
+            throw new Error(`Chronolith not found: ${chronolithId}`);
+        }
+
+        const target = typeof anchorTarget === 'string' ? { anchorId: anchorTarget } : (anchorTarget || {});
+        if (target.tier) {
+            const matchedTier = TAPESTRY_CHRONOLOGY_TIERS.find(
+                t => t.id === target.tier.toLowerCase() || t.name.toLowerCase() === target.tier.toLowerCase()
+            );
+            if (!matchedTier) {
+                throw new Error(`Invalid Tapestry chronology tier: ${target.tier}`);
+            }
+            chronolith.anchorTier = matchedTier.id;
+        }
+
+        chronolith.anchored = true;
+        chronolith.anchorId = target.anchorId || chronolith.anchorId || `anchor-${chronolith.id}`;
+        if (target.era !== undefined) chronolith.era = target.era;
+        if (target.chiBoost) {
+            chronolith.chiInvested += Math.max(0, Number(target.chiBoost));
+        }
+
+        return chronolith;
+    }
+
+    /**
+     * Adds an event to the Tapestry's 7-tier chronology.
+     * @param {object} eventData - { title, tier, description, timestamp, metadata }.
+     * @returns {object} The recorded chronology event.
+     */
+    addChronologyEvent(eventData = {}) {
+        const tierKey = String(eventData.tier || 'chronolith').toLowerCase();
+        const matchedTier = TAPESTRY_CHRONOLOGY_TIERS.find(
+            t => t.id === tierKey || t.name.toLowerCase() === tierKey
+        );
+        if (!matchedTier) {
+            throw new Error(`Invalid Tapestry chronology tier: ${eventData.tier}`);
+        }
+
+        const event = {
+            id: eventData.id || `evt-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+            title: eventData.title || 'Untitled Event',
+            tier: matchedTier.id,
+            tierName: matchedTier.name,
+            tierRank: matchedTier.tier,
+            mutable: matchedTier.mutable,
+            description: eventData.description || '',
+            timestamp: eventData.timestamp ?? Date.now(),
+            metadata: { ...(eventData.metadata || {}) }
+        };
+
+        this.chronology.push(event);
+        return event;
+    }
+
+    /**
+     * Rolls back the Tapestry state and chronology to a saved Chronolith.
+     * @param {string} chronolithId - The Chronolith ID to reload.
+     * @param {object} [options={}] - { availableChi, elapsedSteps, pruneFutureChronoliths }.
+     * @returns {object} { chronolith, chiCost, restoredChronologyLength }.
+     */
+    rollbackToChronolith(chronolithId, options = {}) {
+        const chronolith = this.chronoliths.find(c => c.id === chronolithId);
+        if (!chronolith) {
+            throw new Error(`Chronolith not found: ${chronolithId}`);
+        }
+
+        const targetLength = chronolith.snapshot?.chronologyLength ?? 0;
+        const elapsedSteps = options.elapsedSteps ?? Math.max(0, this.chronology.length - targetLength);
+        const chiCost = Math.max(0, elapsedSteps - Math.floor(chronolith.chiInvested / 2));
+
+        if (options.availableChi !== undefined && options.availableChi < chiCost) {
+            throw new Error(`Insufficient Chi to reload Chronolith: need ${chiCost}, have ${options.availableChi}`);
+        }
+
+        if (chronolith.snapshot) {
+            if (chronolith.snapshot.Name !== undefined) this.Name = chronolith.snapshot.Name;
+            if (chronolith.snapshot.Scale !== undefined) this.Scale = chronolith.snapshot.Scale;
+            if (chronolith.snapshot.Hex !== undefined) this.Hex = structuredClone(chronolith.snapshot.Hex);
+            if (chronolith.snapshot.Stats !== undefined) this.Stats = structuredClone(chronolith.snapshot.Stats);
+        }
+
+        this.chronology = this.chronology.slice(0, targetLength);
+
+        if (options.pruneFutureChronoliths) {
+            const idx = this.chronoliths.findIndex(c => c.id === chronolithId);
+            if (idx !== -1) {
+                this.chronoliths = this.chronoliths.slice(0, idx + 1);
+            }
+        }
+
+        return {
+            chronolith,
+            chiCost,
+            restoredChronologyLength: this.chronology.length
+        };
     }
 
     /**

@@ -21,7 +21,8 @@ test('Descendants retain their selected or generated Incarna', async () => {
         .replace(/import T13SwayAccount from [^;]+;/, 'class T13SwayAccount { constructor(data) { this.data = data; } }')
         .replace(/import T13NE from [^;]+;/, 'const T13NE = globalThis.__descendantTestModules;')
         .replace(/import T13Dice from [^;]+;/, 'const T13Dice = { RNG: () => 0 };')
-        .replace(/import Logger from [^;]+;/, 'const Logger = { start() {}, end() {}, message() {} };');
+        .replace(/import Logger from [^;]+;/, 'const Logger = { start() {}, end() {}, message() {} };')
+        .replace(/import cardsCatalogData from [^;]+;/, 'const cardsCatalogData = [];');
     const facets = [
         { FacetIndex: 0, FacetName: 'Awe' },
         { FacetIndex: 23, FacetName: 'Zeal' }

@@ -6,9 +6,10 @@ import T13NE_Sway from "./t13ne-sway.js";
 import T13Name from "../characters/t13ne-names.js";
 import T13Boons from "./t13ne-boon.js";
 import { evaluateHitch } from './HitchRules.js';
+import { unwrapProficiency } from '../codex/ProficiencyNormalizer.js';
 
 function proficiencyFacets(record) {
-    const data = record.prof || record;
+    const data = unwrapProficiency(record) || {};
     const tags = data.tags || data.Tags || {};
     return tags.facets || tags.Facets || [];
 }
@@ -68,24 +69,26 @@ export class Knot {
     }
 
     assign(profId, roleMask) {
-        const current = this.#associations.get(profId) ?? 0;
-        this.#associations.set(profId, current | roleMask);
+        const key = String(profId);
+        const current = this.#associations.get(key) ?? 0;
+        this.#associations.set(key, current | roleMask);
     }
 
     untie(profId, roleMask) {
-        if (!this.#associations.has(profId)) return;
-        const current = this.#associations.get(profId);
+        const key = String(profId);
+        if (!this.#associations.has(key)) return;
+        const current = this.#associations.get(key);
         const updated = current & ~roleMask;
 
         if (updated === 0) {
-            this.#associations.delete(profId);
+            this.#associations.delete(key);
         } else {
-            this.#associations.set(profId, updated);
+            this.#associations.set(key, updated);
         }
     }
 
     get(profId) {
-        return this.#associations.get(profId);
+        return this.#associations.get(String(profId));
     }
 
     getTiedProficiencies() {
@@ -102,7 +105,7 @@ export class Knot {
 
     static deserialize(data) {
         const knot = new Knot();
-        knot.#associations = new Map(data);
+        knot.#associations = new Map((data || []).map(([k, v]) => [String(k), v]));
         return knot;
     }
 }
@@ -139,7 +142,7 @@ class KnotWork {
 
         // Initialize tags with defaults from T13 Core logic (class-t13-ne-elements.php)
         this.tags = {
-            facets: tags.facets || ['All Facets'],
+            facets: tags.facets || [],
             genres: tags.genres || ['T13 Core'],
             eras: tags.eras || ['Timeless'],
             scopes: tags.scopes || ['Developmental'],
@@ -151,7 +154,7 @@ class KnotWork {
         const profIds = this.knot.getTiedProficiencies();
         const promises = profIds.map(id => this.codexLoader.getProficiency(id));
         const profs = await Promise.all(promises);
-        return profs.filter(p => p !== null);
+        return profs.map(unwrapProficiency).filter(p => p !== null);
     }
 
     /**
@@ -239,16 +242,19 @@ export class Annex extends KnotWork {
      */
     static create(codexLoader, rawData) {
         Logger.message(`Annex.create: Instantiating annex '${rawData.Name || rawData.name}'`);
-        const rawName = rawData.Name || rawData.name || 'Unnamed Annex';
+        const source = rawData.sourceAnnex && typeof rawData.sourceAnnex === 'object' ? rawData.sourceAnnex : null;
+        const rawName = rawData.Name || rawData.name || source?.name || 'Unnamed Annex';
         const t13n = new T13Name(rawName);
-        const annexType = rawData.Annex_Type || rawData.annex_type || rawData.annexType; // e.g., 7 for Personality
+        const annexType = rawData.Annex_Type || rawData.annex_type || rawData.annexType || source?.type; // e.g., 7 for Personality
         const lowerName = t13n.common.toLowerCase();
 
-        // Prepare proficiencies from knot if available (handling serialized Map entries)
-        let proficiencies = rawData.proficiencies;
-        if (!proficiencies && rawData.knot && Array.isArray(rawData.knot)) {
+        // Prepare proficiencies from knot or sourceAnnex if available (handling serialized Map entries)
+        let proficiencies = rawData.proficiencies || source?.proficiencies;
+        if (Array.isArray(proficiencies) && proficiencies.length > 0 && Array.isArray(proficiencies[0])) {
+            proficiencies = proficiencies.map(([profId, mask]) => ({ profId: String(profId), knot: mask }));
+        } else if (!proficiencies && rawData.knot && Array.isArray(rawData.knot)) {
             // Convert [[profId, mask], ...] to [{profId, knot: mask}, ...]
-            proficiencies = rawData.knot.map(([profId, mask]) => ({ profId, knot: mask }));
+            proficiencies = rawData.knot.map(([profId, mask]) => ({ profId: String(profId), knot: mask }));
         }
 
         const proficiencyId = rawData.proficiencyId || null;
@@ -865,14 +871,14 @@ export class SuperKnot extends KnotWork {
         }
 
         // Save nested Descendants
-        for (const desc of this.descendants) {
+        for (const desc of (this.descendants || [])) {
             if (desc && typeof desc.saveAsProficiency === 'function') {
                 if (!desc.proficiencyId) await desc.saveAsProficiency();
                 this.knot.assign(desc.proficiencyId, TIE.LINK);
             }
         }
 
-        const serializedDescendants = this.descendants.map(d => ({
+        const serializedDescendants = (this.descendants || []).map(d => ({
             id: d?.id || null,
             name: d?.name || null,
             proficiencyId: d?.proficiencyId || null,

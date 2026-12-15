@@ -9,7 +9,10 @@
 import { validateSpeciesDescendant } from '../characters/T13SpeciesDescendant.js';
 import { createRuleSettings } from '../mechanics/T13RuleSettings.js';
 import { registerStage2Commands } from './T13SessionRules.js';
+import { mountChildDescendant, unmountChildDescendant } from '../mechanics/T13CompositeDescendant.js';
+import { applyHealingToCompositeTarget } from '../mechanics/T13HealingRules.js';
 import { createDefaultVTTTableState, ensureVTTTableShape, registerVTTCommands } from '../vtt/T13SessionVTT.js';
+import { TENSION_LEVEL_NAMES } from './T13AtmosphericBridge.js';
 
 export const T13_SESSION_SCHEMA_VERSION = 1;
 
@@ -121,6 +124,8 @@ export class T13Session {
             deck: { drawPile: [], discardPile: [], deckCount: 0 },
             drama: {
                 tensionLevel: 1,
+                tensionName: TENSION_LEVEL_NAMES[1],
+                tensionBand: 'Tension',
                 latentLimit: 21,
                 poolType: 'Water',
                 thresholdModifier: 0,
@@ -141,7 +146,11 @@ export class T13Session {
         };
 
         this._registerBuiltinCommands();
-        registerStage2Commands(this);
+        registerStage2Commands(this, {
+            mountChildDescendant,
+            unmountChildDescendant,
+            applyHealingToCompositeTarget
+        });
         registerVTTCommands(this);
 
         if (Array.isArray(options.plugins)) {
@@ -971,6 +980,66 @@ export class T13Session {
                 emit('RNG:Drawn', { results }, 'public');
                 return { results };
             }
+        });
+    }
+
+    setTensionLevel(level, { actorId = this.refereeId, actorRole = 'referee', reason = null } = {}) {
+        return this.dispatch({
+            id: `tension-set-${this.revision + 1}`,
+            sessionId: this.sessionId,
+            type: 'Tension:SetLevel',
+            actorId,
+            actorRole,
+            expectedRevision: this.revision,
+            payload: { level, reason }
+        });
+    }
+
+    adjustTension(delta, { actorId = this.refereeId, actorRole = 'referee', reason = null } = {}) {
+        return this.dispatch({
+            id: `tension-adj-${this.revision + 1}`,
+            sessionId: this.sessionId,
+            type: 'Tension:Adjust',
+            actorId,
+            actorRole,
+            expectedRevision: this.revision,
+            payload: { delta, reason }
+        });
+    }
+
+    mountDescendant(payload, { actorId = this.refereeId, actorRole = 'referee' } = {}) {
+        return this.dispatch({
+            id: `desc-mount-${this.revision + 1}`,
+            sessionId: this.sessionId,
+            type: 'Descendant:Mount',
+            actorId,
+            actorRole,
+            expectedRevision: this.revision,
+            payload
+        });
+    }
+
+    unmountDescendant(payload, { actorId = this.refereeId, actorRole = 'referee' } = {}) {
+        return this.dispatch({
+            id: `desc-unmount-${this.revision + 1}`,
+            sessionId: this.sessionId,
+            type: 'Descendant:Unmount',
+            actorId,
+            actorRole,
+            expectedRevision: this.revision,
+            payload
+        });
+    }
+
+    repairComponentWound(payload, { actorId = this.refereeId, actorRole = 'referee' } = {}) {
+        return this.dispatch({
+            id: `desc-repair-${this.revision + 1}`,
+            sessionId: this.sessionId,
+            type: 'Descendant:RepairWound',
+            actorId,
+            actorRole,
+            expectedRevision: this.revision,
+            payload
         });
     }
 }

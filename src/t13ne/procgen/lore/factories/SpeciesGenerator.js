@@ -3,6 +3,46 @@ import { NameGenerator } from './NameGenerator.js';
 import { GalacticHistory } from '../../galaxy/GalacticHistory.js';
 import Logger from '../../../core/Logger.js';
 import ProcGen from '../../ProcGen.js';
+import { T13WeaverSpinner } from '../../../modules/mechanics/T13Spinners.js';
+
+const SPECIES_TRAIT_WEAVER_DEF = {
+    id: 'wormhole-species-traits',
+    name: 'Wormhole Species Trait Weaver',
+    entryTable: 'morphology',
+    tables: {
+        morphology: {
+            rows: [
+                { id: 'morph-chitin', label: 'Segmented Chitin', text: 'Segmented chitinous plating with {{sensory_organ}}', weight: 2, tags: ['armored', 'biological'] },
+                { id: 'morph-bio-lum', label: 'Bioluminescent Membrane', text: 'Translucent bioluminescent dermis with {{sensory_organ}}', weight: 2, tags: ['luminous', 'void-adapted'] },
+                { id: 'morph-crystalline', label: 'Crystalline Lattice', text: 'Resonant silicate carapace with {{sensory_organ}}', weight: 1, tags: ['mineral', 'resonant'] },
+                { id: 'morph-symbiotic', label: 'Symbiotic Tendrils', text: 'Modular symbiotic filaments with {{sensory_organ}}', weight: 2, tags: ['symbiotic', 'adaptable'] }
+            ]
+        },
+        sensory_organ: {
+            rows: [
+                { id: 'sense-grav', label: 'Graviton Lateral Lines', text: 'graviton-sensitive lateral lines', weight: 2, tags: ['spatial'] },
+                { id: 'sense-em', label: 'EM Crown', text: 'electromagnetic crown antennae', weight: 2, tags: ['tech-attuned'] },
+                { id: 'sense-thermal', label: 'Infrared Pits', text: 'cryo-thermal pit organs', weight: 1, tags: ['predator'] }
+            ]
+        },
+        cultural_tendency: {
+            rows: [
+                { id: 'cult-guild', label: 'Guild-Bound Navigators', text: 'Guild-bound wormhole navigators valuing charted oaths', weight: 2, tags: ['mercantile', 'lawful'] },
+                { id: 'cult-nomad', label: 'Drift-Fleet Nomads', text: 'Drift-fleet nomads trading salvage and oral star-maps', weight: 2, tags: ['nomadic', 'salvage'] },
+                { id: 'cult-archivists', label: 'Harmonic Archivists', text: 'Harmonic archivists preserving pre-collapse telemetry', weight: 1, tags: ['scholarly', 'resonant'] },
+                { id: 'cult-racers', label: 'Slipstream Daredevils', text: 'Slipstream daredevils obsessed with gravitational slingshots', weight: 2, tags: ['racing', 'bold'] }
+            ]
+        },
+        ecological_niche: {
+            rows: [
+                { id: 'niche-lagrange', label: 'Lagrange Grazers', text: 'Lagrange-point dust and ion-stream grazers', weight: 2, tags: ['orbital'] },
+                { id: 'niche-abyssal', label: 'Sub-Glacial Vent Dwellers', text: 'Sub-glacial hydrothermal vent apex symbionts', weight: 2, tags: ['aquatic', 'extreme'] },
+                { id: 'niche-wreck', label: 'Derelict Scavengers', text: 'Zero-g derelict hull scavengers and mineralizers', weight: 2, tags: ['salvage', 'void-adapted'] },
+                { id: 'niche-canopy', label: 'High-Gravity Canopy', text: 'High-gravity megaflora canopy climbers', weight: 1, tags: ['terrestrial'] }
+            ]
+        }
+    }
+};
 
 export class SpeciesGenerator {
     constructor(pluginManager, nameGenerator) {
@@ -163,7 +203,29 @@ export class SpeciesGenerator {
 
         // Generate descriptions immediately for procedural species
         this.enrichSpeciesLore(speciesLore);
+        speciesLore.wovenTraits = this.weaveSpeciesTraits(
+            `${speciesLore.commonName || 'species'}:${n1}:${n2}:${n3}:${n4}`
+        );
         return speciesLore;
+    }
+
+    weaveSpeciesTraits(seed = 't13-species-v1', options = {}) {
+        const spinner = new T13WeaverSpinner(SPECIES_TRAIT_WEAVER_DEF, { seed });
+        const morphology = spinner.spin({ table: 'morphology', ...options });
+        const culturalTendency = spinner.spin({ table: 'cultural_tendency', ...options });
+        const ecologicalNiche = spinner.spin({ table: 'ecological_niche', ...options });
+        const tags = Array.from(new Set([
+            ...morphology.tags,
+            ...culturalTendency.tags,
+            ...ecologicalNiche.tags
+        ]));
+        return {
+            spinnerSeed: seed,
+            morphology: morphology.text,
+            culturalTendency: culturalTendency.text,
+            ecologicalNiche: ecologicalNiche.text,
+            tags
+        };
     }
 
     evaluateCondition(condition, context) {

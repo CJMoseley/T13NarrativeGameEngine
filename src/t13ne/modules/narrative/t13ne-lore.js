@@ -10,6 +10,30 @@ import Logger from "../../core/Logger.js";
 import CodexLoader from "../codex/CodexLoader.js";
 import dice from "../mechanics/t13ne-dice.js";
 
+export function calculateDistinctionLore(scale = 0, pips = 0) {
+    return 11 + Number(scale || 0) + Number(pips || 0);
+}
+
+export function calculateReputationLore(scale = 0, pips = 0) {
+    return 11 + Number(scale || 0) + Number(pips || 0);
+}
+
+export function calculateLegendLore(scale = 0, pips = 0) {
+    return 11 + Number(scale || 0) + Number(pips || 0);
+}
+
+export function calculateLoreScore(type = 'Distinction', scale = 0, pips = 0) {
+    const s = Number(scale || 0);
+    const p = Number(pips || 0);
+    return {
+        type,
+        base: 11,
+        scale: s,
+        pips: p,
+        total: 11 + s + p
+    };
+}
+
 /**
  * Represents a single piece of Lore.
  */
@@ -22,6 +46,98 @@ export class T13Lore {
         this.tags = data.tags || []; // e.g., ['Secret', 'History', 'Tech']
         this.id = data.id || `lore-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
         this.acquiredAt = data.acquiredAt || Date.now();
+        this.category = data.category || data.loreType || 'General';
+        this.scale = Number(data.scale || 0);
+        this.pips = Number(data.pips || 0);
+        this.loreScore = data.loreScore !== undefined
+            ? Number(data.loreScore)
+            : calculateLoreScore(this.category, this.scale, this.pips).total;
+    }
+}
+
+/**
+ * Represents a narrative MacGuffin object that drives plot stakes.
+ */
+export class T13MacGuffin {
+    constructor(data = {}) {
+        this.id = data.id || `macguffin-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        this.name = data.name || "Unnamed MacGuffin";
+        this.description = data.description || "";
+        this.plotId = data.plotId || null;
+        this.scale = Number(data.scale || 0);
+        this.pips = Number(data.pips || 0);
+        this.holderId = data.holderId || null;
+        this.isClaimed = Boolean(this.holderId || data.isClaimed);
+        this.tags = Array.isArray(data.tags) ? [...data.tags] : ['MacGuffin'];
+    }
+
+    claim(holderId) {
+        this.holderId = holderId;
+        this.isClaimed = Boolean(holderId);
+        return this;
+    }
+
+    release() {
+        this.holderId = null;
+        this.isClaimed = false;
+        return this;
+    }
+}
+
+/**
+ * Represents a redeemable narrative Coupon (favour, boon voucher, or dramatic entitlement).
+ */
+export class T13Coupon {
+    constructor(data = {}) {
+        this.id = data.id || `coupon-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        this.name = data.name || "Unnamed Coupon";
+        this.description = data.description || "";
+        this.boonValue = Number(data.boonValue ?? data.value ?? 1);
+        this.usesRemaining = Number(data.usesRemaining ?? 1);
+        this.redeemedBy = Array.isArray(data.redeemedBy) ? [...data.redeemedBy] : [];
+        this.tags = Array.isArray(data.tags) ? [...data.tags] : ['Coupon'];
+    }
+
+    redeem(characterOrId) {
+        if (this.usesRemaining <= 0) {
+            return { redeemed: false, usesRemaining: 0, boonValue: 0 };
+        }
+        const id = typeof characterOrId === 'string' ? characterOrId : (characterOrId?.id || characterOrId?.name || 'unknown');
+        this.usesRemaining -= 1;
+        this.redeemedBy.push({ id, at: Date.now() });
+        return { redeemed: true, usesRemaining: this.usesRemaining, boonValue: this.boonValue };
+    }
+}
+
+/**
+ * Represents a narrative Device with charges and activation state.
+ */
+export class T13Device {
+    constructor(data = {}) {
+        this.id = data.id || `device-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        this.name = data.name || "Unnamed Device";
+        this.description = data.description || "";
+        this.scale = Number(data.scale || 0);
+        this.pips = Number(data.pips || 0);
+        this.maxCharges = Number(data.maxCharges ?? data.charges ?? 1);
+        this.charges = Number(data.charges ?? this.maxCharges);
+        this.active = Boolean(data.active);
+        this.tags = Array.isArray(data.tags) ? [...data.tags] : ['Device'];
+    }
+
+    activate() {
+        if (this.charges <= 0) {
+            this.active = false;
+            return { activated: false, charges: 0 };
+        }
+        this.charges -= 1;
+        this.active = true;
+        return { activated: true, charges: this.charges };
+    }
+
+    recharge(amount = 1) {
+        this.charges = Math.min(this.maxCharges, this.charges + Math.max(0, Number(amount || 0)));
+        return this.charges;
     }
 }
 
@@ -118,6 +234,34 @@ class T13LoreManager {
         // For now, just logging.
 
         return lore;
+    }
+
+    calculateDistinctionLore(scale = 0, pips = 0) {
+        return calculateDistinctionLore(scale, pips);
+    }
+
+    calculateReputationLore(scale = 0, pips = 0) {
+        return calculateReputationLore(scale, pips);
+    }
+
+    calculateLegendLore(scale = 0, pips = 0) {
+        return calculateLegendLore(scale, pips);
+    }
+
+    calculateLoreScore(type = 'Distinction', scale = 0, pips = 0) {
+        return calculateLoreScore(type, scale, pips);
+    }
+
+    createMacGuffin(data = {}) {
+        return new T13MacGuffin(data);
+    }
+
+    createCoupon(data = {}) {
+        return new T13Coupon(data);
+    }
+
+    createDevice(data = {}) {
+        return new T13Device(data);
     }
 }
 

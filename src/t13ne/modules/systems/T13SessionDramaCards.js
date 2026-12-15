@@ -1044,3 +1044,91 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
         }
     });
 }
+
+export const NARRATIVE_HAZARD_TIERS = Object.freeze([
+    { tier: 1, name: 'Trivial Hazard', severity: 'Minor', baseDifficulty: 7, stressImpact: 1 },
+    { tier: 2, name: 'Mild Hazard', severity: 'Minor', baseDifficulty: 9, stressImpact: 1 },
+    { tier: 3, name: 'Moderate Hazard', severity: 'Moderate', baseDifficulty: 11, stressImpact: 2 },
+    { tier: 4, name: 'Notable Hazard', severity: 'Moderate', baseDifficulty: 13, stressImpact: 2 },
+    { tier: 5, name: 'Serious Hazard', severity: 'Major', baseDifficulty: 15, stressImpact: 3 },
+    { tier: 6, name: 'Severe Hazard', severity: 'Major', baseDifficulty: 17, stressImpact: 3 },
+    { tier: 7, name: 'Extreme Hazard', severity: 'Critical', baseDifficulty: 19, stressImpact: 4 },
+    { tier: 8, name: 'Catastrophic Hazard', severity: 'Critical', baseDifficulty: 21, stressImpact: 5 },
+    { tier: 9, name: 'Apocalyptic Hazard', severity: 'Terminal', baseDifficulty: 23, stressImpact: 6 }
+]);
+
+export function getNarrativeHazardSpec(tier = 1) {
+    const clamped = Math.max(1, Math.min(9, Math.round(Number(tier || 1))));
+    return { ...NARRATIVE_HAZARD_TIERS[clamped - 1] };
+}
+
+export function resolveNarrativeHazard(state, opts = {}, emit = null) {
+    const drama = ensureDramaState(state);
+    const spec = getNarrativeHazardSpec(opts.tier ?? 1);
+    const rollTotal = Number(opts.rollTotal ?? 0);
+    const success = rollTotal >= spec.baseDifficulty;
+    const stressApplied = success ? 0 : spec.stressImpact;
+
+    const record = {
+        type: 'NarrativeHazard',
+        tier: spec.tier,
+        name: spec.name,
+        difficulty: spec.baseDifficulty,
+        rollTotal,
+        success,
+        stressApplied,
+        characterId: opts.characterId ?? null
+    };
+    drama.history.push(record);
+    if (emit) emit('Drama:NarrativeHazardResolved', record, 'public');
+    return record;
+}
+
+export function resolveDramaticChallenge(state, opts = {}, emit = null) {
+    const drama = ensureDramaState(state);
+    const difficulty = opts.difficulty !== undefined
+        ? Number(opts.difficulty)
+        : getNarrativeHazardSpec(opts.hazardTier ?? 3).baseDifficulty;
+    const rollTotal = Number(opts.rollTotal ?? 0);
+    const boonBonus = Number(opts.boonBonus ?? 0);
+    const total = rollTotal + boonBonus;
+    const margin = total - difficulty;
+    const success = margin >= 0;
+
+    const record = {
+        type: 'DramaticChallenge',
+        challengeType: opts.challengeType || 'Standard',
+        difficulty,
+        rollTotal,
+        boonBonus,
+        total,
+        margin,
+        success,
+        characterId: opts.characterId ?? null
+    };
+    drama.history.push(record);
+    if (emit) emit('Drama:ChallengeResolved', record, 'public');
+    return record;
+}
+
+export function applyBreakTensionDrop(state, opts = {}, emit = null) {
+    const drama = ensureDramaState(state);
+    const previousTension = Number(drama.tensionLevel || 1);
+    const dropAmount = opts.dropAmount !== undefined
+        ? Math.max(0, Number(opts.dropAmount))
+        : (opts.breakType === 'Major' ? Math.max(1, Math.floor(previousTension / 2)) : 1);
+
+    drama.tensionLevel = Math.max(1, previousTension - dropAmount);
+    drama.latentLimit = getLatentLimitForTension(drama.tensionLevel);
+    const droppedBy = previousTension - drama.tensionLevel;
+
+    const result = {
+        previousTension,
+        tensionLevel: drama.tensionLevel,
+        droppedBy,
+        latentLimit: drama.latentLimit
+    };
+    drama.history.push({ type: 'BreakTensionDrop', ...result });
+    if (emit) emit('Drama:BreakTensionDrop', result, 'public');
+    return result;
+}

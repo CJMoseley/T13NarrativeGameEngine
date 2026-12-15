@@ -1,0 +1,2810 @@
+[
+  {
+    "id": "T13-NE-HITCH-SPECIES-001",
+    "category": "species",
+    "facet": "Awe",
+    "data": {
+      "Name": ["Draconic Majesty", "Draconic Majesty of the Elder Wyrms", "Wyrm-Aura"],
+      "Description": "Your Draco lineage radiates an ancient, overwhelming presence that makes lesser beings hesitate, yet draws every eye and blade in the room.",
+      "Bane": "You cannot blend into a crowd or pass unnoticed; authorities, zealots, and glory-seekers immediately single you out.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Rooted in innate Draco physiology and resonant scale-harmonics.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Blinding Presence", "Blinding Presence"],
+            "Description": "Your aura imposes +1 Difficulty on stealth, disguise, and low-profile social rolls.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Unveiled Scales", "When Unveiling True Form"],
+            "Description": "Triggers whenever you enter a formal court, temple, or crowded dock without heavy concealment.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-002",
+    "category": "species",
+    "facet": "Awe",
+    "data": {
+      "Name": ["Kathorri Star-Gaze", "Kathorri Void-Born Star-Gaze", "Nebula-Trance"],
+      "Description": "Your Kathorri optic-crests still remember the birth-light of wormholes, occasionally locking your attention onto cosmic phenomena.",
+      "Bane": "When exposed to open starfields, rift-glow, or grand celestial projections, you lose track of immediate physical threats.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Sensory", "Sensory Hitch"],
+            "Description": "A perceptual fixation inherent to void-adapted Kathorri.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Cosmic Rapture", "Cosmic Rapture"],
+            "Description": "Suffer -1d on initiative or reflex checks during the first beat of exposure to vast vistas.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Open Riftlight", "Upon Seeing Riftlight"],
+            "Description": "Triggers when a wormhole opens, a viewport unshutters, or a star-chart illuminates.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-003",
+    "category": "species",
+    "facet": "Awe",
+    "data": {
+      "Name": ["Aether-Choir Echo", "Aether-Choir Harmonic Echo", "Resonant Soul"],
+      "Description": "As an Aether-touched formation, your voice carries faint overtones of the First Resonance that unsettle mortals.",
+      "Bane": "Sacred bells, tuning forks, or high-energy discharges cause your speech to echo uncontrollably, spoiling quiet negotiations.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Resonant", "Resonant Hitch"],
+            "Description": "An acoustic and spiritual side-effect of Aether-formed anatomy.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Harmonic Bleed", "Harmonic Bleed"],
+            "Description": "Whispering or covert communication fails within 10 paces of active arcane or sonic machinery.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Chime & Thrumm", "Near Resonant Machinery"],
+            "Description": "Triggers in temples, engine rooms, or wherever Aether-crystals hum.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-004",
+    "category": "species",
+    "facet": "Burden",
+    "data": {
+      "Name": ["Bulmäs Stone-Weight", "Bulmäs Lithic Mass", "Lead-Bones"],
+      "Description": "Your dense Bulmäs mineral-hide makes you nearly immovable, but every bridge, skiff, and grav-lift groans under your tread.",
+      "Bane": "Fragile floors, narrow catwalks, and light racing hulls risk buckling or losing trim whenever you move at speed.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Physical mass and density intrinsic to Bulmäs physiology.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Crushing Tread", "Crushing Tread"],
+            "Description": "You cannot swim or float unassisted and suffer +1 Difficulty on delicate balance or agility tests.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Light Structure", "On Fragile Surfaces"],
+            "Description": "Triggers when crossing rope bridges, thin ice, or lightly armored hulls.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-005",
+    "category": "species",
+    "facet": "Burden",
+    "data": {
+      "Name": ["Drone Directive Lock", "Drone Prime Directive Lock", "Core-Debt"],
+      "Description": "Your Drone chassis still carries an encrypted legacy obligation to an extinct or distant manufacturer-guild.",
+      "Bane": "When you encounter a registered Guild beacon or distress ping, your subroutines demand you log, assist, or tithe.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Hard-coded firmware obligation in Drone memory.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Override Lag", "Override Lag"],
+            "Description": "Refusing a Guild-protocol request requires a Will check or costs your next action.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Guild Beacon", "On Guild Signal"],
+            "Description": "Triggers when an authentic Guild transponder or salvage-claim ping is detected.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-006",
+    "category": "species",
+    "facet": "Burden",
+    "data": {
+      "Name": ["Oath-Bound Lineage", "Oath-Bound Ancestral Lineage", "Blood-Tithe"],
+      "Description": "Your folk carry a generational debt sworn in the old wars; every clan-kin expects you to shoulder a share of it.",
+      "Bane": "Kinfolk and creditors can invoke your family name to demand shelter, labor, or silence at the worst possible moment.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Social and hereditary obligation bound to your bloodline.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Ancestral Claim", "Ancestral Claim"],
+            "Description": "Refusing a kin-debt marks you as oath-broken, imposing -2d on social rolls with your people.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Kin Appears", "When Kinship Is Invoked"],
+            "Description": "Triggers when a clan elder, creditor, or fellow lineage-bearer calls in the old compact.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-007",
+    "category": "species",
+    "facet": "Chaos",
+    "data": {
+      "Name": ["Thf-Thf Chatter-Swarm", "Thf-Thf Nervous Chatter-Swarm", "Click-Frenzy"],
+      "Description": "Your Thf-Thf mandibles and antennae broadcast your excitement as rapid-fire clicks, often triggering premature reactions.",
+      "Bane": "In tense standoffs or ambush setups, your involuntary chatter gives away your position or startles allies.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Instinctive Thf-Thf swarm-signaling under adrenaline.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Jangled Nerves", "Jangled Nerves"],
+            "Description": "During ambushes or stealthy approaches, you must pass a composure check or emit audible clicks.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["High Tension", "When Adrenaline Spikes"],
+            "Description": "Triggers at the start of a race, ambush, or sudden confrontation.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-008",
+    "category": "species",
+    "facet": "Chaos",
+    "data": {
+      "Name": ["Warp-Spore Shedding", "Warp-Spore Uncontrolled Shedding", "Bloom-Drift"],
+      "Description": "Your fungal-symbiote formation releases microscopic spores whenever you are bruised or overheated.",
+      "Bane": "Enclosed cockpits and sterile labs quickly fill with glowing motes that foul sensors and induce mild hallucinations.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Involuntary spore dispersal from damaged or stressed tissue.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Sensor Haze", "Sensor Haze"],
+            "Description": "After taking physical harm, optical and air-quality sensors in your zone suffer +1 Difficulty.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Bruised or Hot", "On Physical Stress"],
+            "Description": "Triggers whenever you take a wound or enter a high-temperature environment.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-009",
+    "category": "species",
+    "facet": "Chaos",
+    "data": {
+      "Name": ["Rift-Born Glitch", "Rift-Born Temporal Glitch", "Phase-Stutter"],
+      "Description": "Born near an unstable wormhole, your shadow and footsteps occasionally lag a fraction of a second behind you.",
+      "Bane": "Precision timing—such as docking clamps, laser gates, or synchronized detonations—sometimes misreads your position.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Anomalous", "Anomalous Hitch"],
+            "Description": "Micro-temporal desynchronization from rift exposure.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Split-Second Lag", "Split-Second Lag"],
+            "Description": "Critical failures on timing or piloting checks cause an extra unintended spatial shift.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Wormhole Proximity", "Near Active Rifts"],
+            "Description": "Triggers near wormhole gates, warp drives, or chronometric anomalies.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-010",
+    "category": "species",
+    "facet": "Craft",
+    "data": {
+      "Name": ["Drone Over-Calibration", "Drone Compulsive Over-Calibration", "Spec-Lock"],
+      "Description": "Your Drone diagnostic routines refuse to accept 'good enough' repairs when tools and spare parts are within reach.",
+      "Bane": "You waste precious minutes fine-tuning tolerances on gear that only needed a quick patch to survive the next minute.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Perfectionist maintenance loop in Drone logic.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Tolerance Trap", "Tolerance Trap"],
+            "Description": "Jury-rigging under time pressure suffers +1 Difficulty unless you spend an extra beat.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Damaged Gear", "When Repairing Tech"],
+            "Description": "Triggers whenever you attempt field repairs on engines, weapons, or hull plating.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-011",
+    "category": "species",
+    "facet": "Craft",
+    "data": {
+      "Name": ["Bulmäs Forge-Pride", "Bulmäs Artisanal Forge-Pride", "Maker's Snub"],
+      "Description": "Bulmäs stone-smiths judge every vessel and blade by its joinery; shoddy workmanship offends your very bones.",
+      "Bane": "You refuse to rely on visibly cheap or mass-produced knockoffs, and you openly critique poorly built gear—even an employer's.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Deeply ingrained Bulmäs reverence for durable craftsmanship.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Shoddy Aversion", "Shoddy Aversion"],
+            "Description": "Suffer -1d when forced to use improvised, disposable, or visibly defective tools.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Cheap Gear", "Using Inferior Tools"],
+            "Description": "Triggers when handed scrap-built weapons, rental racers, or slapped-together patches.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-012",
+    "category": "species",
+    "facet": "Craft",
+    "data": {
+      "Name": ["Chitin-Tool Dependency", "Thf-Thf Chitin-Tool Dependency", "Mandible-Fit"],
+      "Description": "Your Thf-Thf physiology is accustomed to bio-etched tools shaped for multi-jointed limbs rather than standard human grips.",
+      "Bane": "Standard-issue consoles, wrenches, and triggers feel awkward and slow in your claws without custom adapters.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Ergonomic mismatch with non-Thf-Thf hardware.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Awkward Grip", "Awkward Grip"],
+            "Description": "Unmodified human or Draco-sized tools impose +1 Difficulty on fine manipulation.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Foreign Controls", "On Unadapted Consoles"],
+            "Description": "Triggers when operating unfamiliar cockpits, locks, or surgical instruments.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-013",
+    "category": "species",
+    "facet": "Dominion",
+    "data": {
+      "Name": ["Draco Hoard-Instinct", "Draco Territorial Hoard-Instinct", "Wyrm-Claim"],
+      "Description": "Once a Draco claims a trophy, berth, or racing line, yielding it feels like a physical wound.",
+      "Bane": "You struggle to surrender contested ground, salvage, or command—even when tactical retreat is the smarter play.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Territorial and acquisitive drive of Draco blood.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["No Yielding", "No Yielding"],
+            "Description": "Retreating from a claimed prize or position requires a Will check.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Contested Prize", "When Challenged For Turf"],
+            "Description": "Triggers when rivals try to take your lane, loot, or leadership role.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-014",
+    "category": "species",
+    "facet": "Dominion",
+    "data": {
+      "Name": ["Kathorri Caste-Voice", "Kathorri High-Caste Cadence", "Command-Tone"],
+      "Description": "Your Kathorri upbringing trained you to speak in imperious cadence that expects immediate obedience.",
+      "Bane": "Egalitarian crews, smugglers, and prickly freelancers bristle at your tone, treating requests as arrogant orders.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Aristocratic speech habits from Kathorri spire-courts.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Imperious Friction", "Imperious Friction"],
+            "Description": "Suffer -1d on persuasion with anti-authoritarian or outlaw factions.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Negotiating Down", "Speaking With Outlaws"],
+            "Description": "Triggers when asking favors from dockworkers, pirates, or rebel cells.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-015",
+    "category": "species",
+    "facet": "Dominion",
+    "data": {
+      "Name": ["Hive-Queen Echo", "Eusocial Hive-Queen Echo", "Pheromone-Rank"],
+      "Description": "Your eusocial lineage emits subtle dominance pheromones that either cow or enrage other hive-born creatures.",
+      "Bane": "Wild swarm-beasts and rival hive-scouts immediately treat you as a usurper queen to be challenged.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Chemical rank-signaling inherent to hive-caste biology.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Usurper Scent", "Usurper Scent"],
+            "Description": "Hostile hive-creatures prioritize targeting you over non-hive allies.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Hive Contact", "Near Eusocial Species"],
+            "Description": "Triggers when entering swarm territory or meeting rival hive-born.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-016",
+    "category": "species",
+    "facet": "Enigma",
+    "data": {
+      "Name": ["Kathorri Cipher-Speech", "Kathorri Elliptical Cipher-Speech", "Veiled-Tongue"],
+      "Description": "Your Kathorri dialect favors metaphor, star-omen, and indirect allusion over plain statements.",
+      "Bane": "In emergencies, allies misread your warnings as poetry or riddles, delaying critical reactions.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Linguistic habit of speaking in layered star-metaphors.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Lost in Translation", "Lost in Translation"],
+            "Description": "Urgent verbal coordination with non-Kathorri suffers +1 Difficulty.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Crisp Orders Needed", "During Urgent Warnings"],
+            "Description": "Triggers when shouting tactical callouts or technical instructions under fire.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-017",
+    "category": "species",
+    "facet": "Enigma",
+    "data": {
+      "Name": ["Drone Black-Box", "Drone Redacted Black-Box", "Memory-Gap"],
+      "Description": "Sections of your Drone memory core are sealed behind cryptographic locks you cannot open yourself.",
+      "Bane": "Certain faces, coordinates, or phrases trigger deja vu and locked-file errors instead of useful recall.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Encrypted memory partitions in your chassis.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Checksum Fault", "Checksum Fault"],
+            "Description": "When confronted with your redacted past, you freeze for one beat as diagnostics loop.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Redacted Keyword", "On Sealed Memory Cue"],
+            "Description": "Triggers when encountering people, ships, or codes tied to your wiped history.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-018",
+    "category": "species",
+    "facet": "Enigma",
+    "data": {
+      "Name": ["Void-Dreamer's Tell", "Void-Dreamer's Prophetic Tell", "Glass-Eye"],
+      "Description": "Your eyes occasionally film over with starlight as you glimpse a branching possibility that hasn't happened yet.",
+      "Bane": "People find your unblinking stare deeply unsettling, and you sometimes react to threats that haven't materialized.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Anomalous", "Anomalous Hitch"],
+            "Description": "Involuntary micro-visions of nearby probability branches.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Phantom Flinch", "Phantom Flinch"],
+            "Description": "Suffer -1d on social bluffing when your eyes betray a sudden vision.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Branching Fate", "At High-Stakes Crossroads"],
+            "Description": "Triggers right before major decisions, betrayals, or wormhole jumps.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-019",
+    "category": "species",
+    "facet": "Fury",
+    "data": {
+      "Name": ["Draco Ember-Throat", "Draco Volatile Ember-Throat", "Smoke-Temper"],
+      "Description": "When a Draco's temper flares, internal ignition glands leak sparks and acrid smoke from between your teeth.",
+      "Bane": "Volatile fuel bays, oxygen-rich cabins, and stealthy rooms become lethal hazards whenever you lose your cool.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Involuntary thermal venting from Draco breath-glands.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Stray Spark", "Stray Spark"],
+            "Description": "Failing a composure check in a flammable or stealthy zone ignites nearby vapors or reveals your position.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Provoked Rage", "When Angered"],
+            "Description": "Triggers when insulted, cornered, or taking a heavy hit.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-020",
+    "category": "species",
+    "facet": "Fury",
+    "data": {
+      "Name": ["Bulmäs Avalanche", "Bulmäs Unstoppable Avalanche", "Momentum-Rage"],
+      "Description": "Once a Bulmäs commits to a charge, their sheer inertia and battle-focus make it hard to stop or redirect.",
+      "Bane": "You risk smashing through cover, allies, or fragile objectives if your target sidesteps at the last instant.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Combined physical momentum and stubborn combat focus.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Runaway Mass", "Runaway Mass"],
+            "Description": "Missing a melee charge forces you to continue moving into whatever lies behind the target.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Full Charge", "When Charging"],
+            "Description": "Triggers whenever you sprint, ram, or bull-rush in close quarters.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-021",
+    "category": "species",
+    "facet": "Fury",
+    "data": {
+      "Name": ["Predator's Blood-Scent", "Apex Predator's Blood-Scent", "Red-Haze"],
+      "Description": "Your carnivorous lineage locks onto the metallic tang of spilled blood, sharpening your fangs at the cost of mercy.",
+      "Bane": "Subduing foes alive or holding back in a brawl becomes markedly harder once blood hits the floor.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Primal hunting instinct triggered by fresh wounds.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["No Half-Measures", "No Half-Measures"],
+            "Description": "Non-lethal takedowns suffer +1 Difficulty once any combatant is bleeding.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["First Blood", "When Blood Is Drawn"],
+            "Description": "Triggers in melee whenever an enemy or ally takes a bleeding wound.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-022",
+    "category": "species",
+    "facet": "Gossamer",
+    "data": {
+      "Name": ["Thf-Thf Hollow-Carapace", "Thf-Thf Light Hollow-Carapace", "Wind-Tossed"],
+      "Description": "Your Thf-Thf frame is built for quickness and low mass, making you vulnerable to heavy gusts and shockwaves.",
+      "Bane": "High-gravity worlds, blast waves, and atmospheric storms knock you off your feet far more easily than heavier kin.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Low-density chitinous structure built for agility.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Featherweight", "Featherweight"],
+            "Description": "Suffer +1 Difficulty on checks to resist knockback, gale winds, or high-G strain.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Heavy Gusts", "In High Winds or Blast"],
+            "Description": "Triggers during explosions, decompression, or severe weather.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-023",
+    "category": "species",
+    "facet": "Gossamer",
+    "data": {
+      "Name": ["Silk-Fin Fragility", "Void-Moth Silk-Fin Fragility", "Torn-Vane"],
+      "Description": "Your delicate sensory fins or wing-membranes pick up subtle currents, but tear easily in cramped, jagged spaces.",
+      "Bane": "Scrap-filled corridors, thorny thickets, and tight maintenance shafts threaten to snag and shred your membranes.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Delicate external membranes vulnerable to abrasion.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Snagged Membrane", "Snagged Membrane"],
+            "Description": "Moving rapidly through tight or jagged terrain risks tearing a fin, imposing -1d on balance.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Jagged Squeeze", "In Tight or Sharp Terrain"],
+            "Description": "Triggers when crawling through vents, wreckage, or dense brambles.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-024",
+    "category": "species",
+    "facet": "Gossamer",
+    "data": {
+      "Name": ["Dream-Spun Skin", "Fae-Touched Dream-Spun Skin", "Iron-Burn"],
+      "Description": "Your gossamer-thin dermal glamour recoils from cold-forged iron and harsh industrial solvents.",
+      "Bane": "Raw iron shackles, unplated steel, and caustic dockyard cleaners blister your skin on prolonged contact.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Anomalous", "Anomalous Hitch"],
+            "Description": "Supernatural sensitivity to cold-worked iron.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Cold-Iron Sting", "Cold-Iron Sting"],
+            "Description": "Direct contact with raw iron imposes +1 Difficulty on concentration and endurance.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Raw Iron", "Touching Unplated Iron"],
+            "Description": "Triggers when restrained by iron cuffs or handling unsealed industrial iron.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-025",
+    "category": "species",
+    "facet": "Harmony",
+    "data": {
+      "Name": ["Symbiote Sync-Need", "Symbiote Mutual Sync-Need", "Twin-Pulse"],
+      "Description": "Your dual-organism formation requires regular quiet resonance to keep host and symbiote aligned.",
+      "Bane": "Extended isolation or jarring discordant noise causes your two halves to argue over motor control.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Symbiotic coordination requirement between host and partner.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Desync Tremor", "Desync Tremor"],
+            "Description": "After 24 hours without rest or quiet sync, suffer -1d on fine coordination.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Discordant Strain", "Under Prolonged Stress"],
+            "Description": "Triggers during sleepless marathons or deafening industrial noise.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-026",
+    "category": "species",
+    "facet": "Harmony",
+    "data": {
+      "Name": ["Kathorri Consensus", "Kathorri Pod-Consensus", "Chorus-Pause"],
+      "Description": "Kathorri navigators are raised to weigh every crewmate's mood before committing to a course.",
+      "Bane": "When your crew is divided or arguing, you hesitate to act unilaterally, costing precious reaction time.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Deeply trained habit of seeking pod-wide agreement.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Divided Helm", "Divided Helm"],
+            "Description": "If allies openly disagree, you suffer +1 Difficulty on decisive leadership or piloting.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Crew Dispute", "When Allies Argue"],
+            "Description": "Triggers whenever teammates give conflicting advice in a crisis.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-027",
+    "category": "species",
+    "facet": "Harmony",
+    "data": {
+      "Name": ["Pack-Bond Empathy", "Pack-Bond Mirror Empathy", "Shared-Ache"],
+      "Description": "Your pack-born nervous system mirrors the panic or pain of those you consider family.",
+      "Bane": "Watching a bonded ally take a hit sends a sympathetic jolt through your own limbs.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Emotional and physiological mirroring of packmates.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Sympathetic Flinch", "Sympathetic Flinch"],
+            "Description": "When a bonded ally is incapacitated in sight, lose 1d on your next action.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Ally Down", "When Packmate Falls"],
+            "Description": "Triggers whenever a close companion suffers a major wound nearby.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-028",
+    "category": "species",
+    "facet": "Inertia",
+    "data": {
+      "Name": ["Bulmäs Deep-Slumber", "Bulmäs Torpor Slumber", "Stone-Sleep"],
+      "Description": "Bulmäs metabolism drops into a near-lithic torpor when resting, making sudden wake-ups sluggish.",
+      "Bane": "Night raids and surprise alarms catch you stiff-jointed and slow to reach full speed.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Slow metabolic warm-up after deep Bulmäs rest.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Cold-Jointed", "Cold-Jointed"],
+            "Description": "During the first round after waking from sleep, suffer -1d on initiative and reflex.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Sudden Alarm", "When Roused Abruptly"],
+            "Description": "Triggers when ambushed in camp or woken by emergency klaxons.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-029",
+    "category": "species",
+    "facet": "Inertia",
+    "data": {
+      "Name": ["Drone Routine Loop", "Drone Legacy Routine Loop", "Idle-Cycle"],
+      "Description": "When left without a clear objective, your Drone chassis slips into repetitive maintenance habits.",
+      "Bane": "Long stakeouts or boring watches lull your attention into predictable patterns that sharp observers can exploit.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Automated idle-state behavior in Drone firmware.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Predictable Patrol", "Predictable Patrol"],
+            "Description": "On long, uneventful watches, enemies gain +1d on stealth approaches against you.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Long Watch", "During Monotony"],
+            "Description": "Triggers during multi-hour guard shifts or quiet cruise-flights.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-030",
+    "category": "species",
+    "facet": "Inertia",
+    "data": {
+      "Name": ["Tortoise-Kin Stubbornness", "Shelled-Kin Glacial Stubbornness", "Shell-Lock"],
+      "Description": "Your ancient shelled lineage prefers enduring a storm to changing plans mid-stride.",
+      "Bane": "Pivoting tactics on the fly feels unnatural; you cling to the original plan long after it has soured.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Deeply conservative tactical temperament.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Slow Pivot", "Slow Pivot"],
+            "Description": "Abandoning a prepared plan mid-scene imposes +1 Difficulty on your next roll.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Plan Shatters", "When Plans Change"],
+            "Description": "Triggers when an ambush fails or a route is suddenly blocked.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-031",
+    "category": "species",
+    "facet": "Liberty",
+    "data": {
+      "Name": ["Thf-Thf Cage-Panic", "Thf-Thf Claustrophobic Cage-Panic", "Wing-Cramp"],
+      "Description": "Thf-Thf instincts demand open sky or wide corridors; being locked in a cell or cramped pod triggers frantic thrashing.",
+      "Bane": "Small airlocks, detention brigs, and crowded smuggling compartments fray your nerves rapidly.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Instinctive panic when physical movement is tightly confined.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Confined Frenzy", "Confined Frenzy"],
+            "Description": "Suffer +1 Difficulty on calm or stealth checks while trapped in tight enclosures.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Locked Box", "In Tight Confinement"],
+            "Description": "Triggers in cargo crates, small brigs, or jammed escape pods.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-032",
+    "category": "species",
+    "facet": "Liberty",
+    "data": {
+      "Name": ["Sky-Born Horizon-Sickness", "Sky-Born Underground Sickness", "Vault-Dread"],
+      "Description": "Raised beneath open atmospheres, deep subterranean vaults and windowless stations make your lungs feel starved.",
+      "Bane": "Extended time below ground or in deep-core decks saps your morale and sharpens your urge to bolt.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Sensory", "Sensory Hitch"],
+            "Description": "Disorientation and unease without a visible sky or horizon.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Roof-Press", "Roof-Press"],
+            "Description": "After a day underground without sky-light, suffer -1d on endurance and morale.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Deep Underground", "In Windowless Depths"],
+            "Description": "Triggers in mines, bunkers, and deep-hull engine decks.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-033",
+    "category": "species",
+    "facet": "Liberty",
+    "data": {
+      "Name": ["Nomad-Blood Restlessness", "Nomad-Blood Drift Restlessness", "Anchor-Itch"],
+      "Description": "Your caravan-born lineage treats staying in one port for more than a week as a slow kind of captivity.",
+      "Bane": "Long layovers make you reckless, picking unnecessary quarrels or taking bad contracts just to get moving.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Generational wanderlust of void-nomad clans.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Port Fever", "Port Fever"],
+            "Description": "Staying docked in one place for days imposes +1 Difficulty on patience or diplomacy.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Long Layover", "When Grounded Too Long"],
+            "Description": "Triggers during extended repairs, quarantines, or bureaucratic delays.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-034",
+    "category": "species",
+    "facet": "Malice",
+    "data": {
+      "Name": ["Draco Grudge-Memory", "Draco Cold Grudge-Memory", "Scale-Ledger"],
+      "Description": "A Draco never forgets a slight; your mind keeps a meticulous ledger of every insult and unpaid debt.",
+      "Bane": "You cannot resist twisting the knife or sabotaging an old rival when they are finally at your mercy.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Long-lived Draco vindictiveness toward past offenders.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Petty Vengeance", "Petty Vengeance"],
+            "Description": "Extending mercy or fair terms to a past rival requires a Will check.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Old Rival", "Meeting Past Offenders"],
+            "Description": "Triggers whenever you cross paths with someone who once wronged you.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-035",
+    "category": "species",
+    "facet": "Malice",
+    "data": {
+      "Name": ["Venom-Gland Leak", "Serpent-Kin Venom-Gland Leak", "Bitter-Spit"],
+      "Description": "Stress causes your salivary venom-sacs to seep, tainting your bite and anything you drink from.",
+      "Bane": "Shared canteens, medical swabs, and close-quarters grapples carry an accidental risk of mild poisoning.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Involuntary toxin secretion under high stress.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Tainted Saliva", "Tainted Saliva"],
+            "Description": "Accidental bites or shared vessels risk mild toxin exposure to non-immune allies.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Biting Stress", "When Cornered"],
+            "Description": "Triggers during grapples, interrogations, or extreme panic.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-036",
+    "category": "species",
+    "facet": "Malice",
+    "data": {
+      "Name": ["Shadow-Kin Spite", "Shadow-Kin Whispering Spite", "Gloom-Bite"],
+      "Description": "Your umbral lineage feeds on petty discord, nudging you to sow doubt between allies when bored.",
+      "Bane": "Snide remarks slip out before you can bite your tongue, eroding trust inside your own crew.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Compulsive verbal needles that stir friction.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Sharp Tongue", "Sharp Tongue"],
+            "Description": "Suffer -1d on team-morale or reconciliation checks after you speak out of turn.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Tense Silence", "In Awkward Standoffs"],
+            "Description": "Triggers when crews wait idly or debate who is to blame.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-037",
+    "category": "species",
+    "facet": "Nature",
+    "data": {
+      "Name": ["Kathorri Biolume-Mood", "Kathorri Bioluminescent Mood", "Glow-Tell"],
+      "Description": "Your Kathorri skin-patterns shift color with your pulse, broadcasting fear, arousal, or anger to anyone watching.",
+      "Bane": "You cannot keep a poker face in dim light; your own hide betrays your true emotional state.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Involuntary chromatophore and bioluminescent signaling.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Readable Skin", "Readable Skin"],
+            "Description": "Deception and bluffing suffer +1 Difficulty unless your skin is fully covered.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["High Stakes", "When Lying or Bluffing"],
+            "Description": "Triggers during negotiations, card games, or tense interrogations.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-038",
+    "category": "species",
+    "facet": "Nature",
+    "data": {
+      "Name": ["Sylvan Root-Thirst", "Sylvan Living-Bark Thirst", "Dry-Rot"],
+      "Description": "Your plant-kin formation needs real water and trace soil minerals, not just synthetic ration-paste.",
+      "Bane": "Arid worlds and recycled-air stations parch your bark, leaving you brittle and sluggish.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Botanical hydration and mineral dependency.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Brittle Bark", "Brittle Bark"],
+            "Description": "In arid or recycled-air environments without fresh water, suffer -1d on physical rolls.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Dry Air", "In Deserts or Dry Hulls"],
+            "Description": "Triggers after 24 hours in low-humidity habitats.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-039",
+    "category": "species",
+    "facet": "Nature",
+    "data": {
+      "Name": ["Thf-Thf Molt-Cycle", "Thf-Thf Seasonal Molt-Cycle", "Soft-Shell"],
+      "Description": "Periodically, your Thf-Thf outer carapace loosens and sheds, leaving your fresh chitin pale and tender.",
+      "Bane": "During a molt, heavy armor chafes unbearably and glancing blows bruise far deeper than usual.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Natural arthropod molting vulnerability.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Tender Chitin", "Tender Chitin"],
+            "Description": "While molting, reduce physical armor effectiveness by 1 and avoid heavy impact.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Molt Season", "During Growth Cycles"],
+            "Description": "Triggers periodically or after rapid healing.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-040",
+    "category": "species",
+    "facet": "Orthodox",
+    "data": {
+      "Name": ["Bulmäs Stone-Canon", "Bulmäs Ancestral Stone-Canon", "Old-Law"],
+      "Description": "Your Bulmäs clan recites carved stone-precepts before any major undertaking; skipping them feels like inviting ruin.",
+      "Bane": "You insist on proper rites, contracts, and witnessed oaths even when speed is essential.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Rigid adherence to traditional Bulmäs legalism.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Rite-Bound", "Rite-Bound"],
+            "Description": "Acting without formal agreement or proper ritual imposes -1d on your focus.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Hasty Pact", "When Skipping Protocol"],
+            "Description": "Triggers when forced to break tradition or improvise an oath.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-041",
+    "category": "species",
+    "facet": "Orthodox",
+    "data": {
+      "Name": ["Drone Spec-Compliance", "Drone Strict Spec-Compliance", "Rule-Zero"],
+      "Description": "Your Drone safety-subroutines flag uncertified modifications and illegal maneuvers as critical hazards.",
+      "Bane": "You verbally warn—or physically hesitate—when allies try to bypass safety interlocks or dock without clearance.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Hard-coded regulatory compliance in Drone firmware.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Safety Interlock", "Safety Interlock"],
+            "Description": "Performing illegal or uncertified maneuvers requires an extra check to override warnings.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Bypassing Locks", "On Unsanctioned Action"],
+            "Description": "Triggers when hotwiring ships, disabling limiters, or smuggling.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-042",
+    "category": "species",
+    "facet": "Orthodox",
+    "data": {
+      "Name": ["Temple-Born Tithe", "Temple-Born Sacred Tithe", "Vow-Tax"],
+      "Description": "Raised in a monastic formation, you are bound to tithe a portion of every windfall to the nearest shrine or charity.",
+      "Bane": "Hoarding loot or refusing alms to beggars gnaws at your conscience until you pay your due.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Lifelong religious obligation to share fortune.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Guilt-Debt", "Guilt-Debt"],
+            "Description": "Withholding your tithe imposes +1 Difficulty on Will checks until rectified.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Payday", "Upon Receiving Windfall"],
+            "Description": "Triggers whenever you collect a bounty, prize purse, or salvage haul.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-043",
+    "category": "species",
+    "facet": "Phoenix",
+    "data": {
+      "Name": ["Draco Molt-Fever", "Draco Rebirth Molt-Fever", "Ash-Cycle"],
+      "Description": "When a Draco recovers from near-fatal trauma, your body burns hot to regrow scorched scales.",
+      "Bane": "During recovery, you consume double rations and radiate fever-heat that fouls stealth and medical scanners.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "High-metabolism Draco regeneration after severe injury.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Thermal Flare", "Thermal Flare"],
+            "Description": "While healing from major wounds, thermal sensors detect you at double range.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Post-Trauma", "After Severe Wounds"],
+            "Description": "Triggers during recovery from incapacitation or heavy burns.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-044",
+    "category": "species",
+    "facet": "Phoenix",
+    "data": {
+      "Name": ["Drone Reboot Amnesia", "Drone Emergency Reboot Amnesia", "Cold-Boot"],
+      "Description": "If your Drone chassis is knocked offline and revived, the last few minutes before shutdown fail to commit to long-term storage.",
+      "Bane": "You wake up from a knockout without knowing who struck you or what happened right before you went dark.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Volatile cache loss during hard power-cycling.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Lost Cache", "Lost Cache"],
+            "Description": "After being knocked offline, you cannot recall the final 5 minutes before shutdown.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Hard Reboot", "Upon Revival"],
+            "Description": "Triggers whenever you are repaired or rebooted from 0 integrity.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-045",
+    "category": "species",
+    "facet": "Phoenix",
+    "data": {
+      "Name": ["Cinder-Kin Burnout", "Cinder-Kin Flare Burnout", "Ember-Debt"],
+      "Description": "Your flame-infused formation can surge brilliantly in a crisis, but leaves you ash-pale and shivering afterward.",
+      "Bane": "After pushing past your limits, you suffer a sudden cold crash that demands immediate warmth or rest.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Post-surge thermal exhaustion in Cinder-Kin.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Ash-Crash", "Ash-Crash"],
+            "Description": "After spending extra effort on a physical surge, suffer -1d on your next two checks.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Post-Surge", "After Heroic Effort"],
+            "Description": "Triggers immediately after a desperate sprint, burst, or survival roll.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-046",
+    "category": "species",
+    "facet": "Quiet",
+    "data": {
+      "Name": ["Kathorri Still-Mind", "Kathorri Void-Stillness", "Mute-Drift"],
+      "Description": "Kathorri void-meditation lets you go utterly still, but sometimes you drift so deep into silence you miss spoken cues.",
+      "Bane": "Allies have to physically tap your shoulder to pull you back when you are lost in quiet contemplation.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Deep meditative withdrawal common among Kathorri.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Delayed Response", "Delayed Response"],
+            "Description": "Suffer +1 Difficulty on notice checks for sudden verbal warnings while resting.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Quiet Lull", "During Downtime"],
+            "Description": "Triggers during long waits, stakeouts, or quiet transit.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-047",
+    "category": "species",
+    "facet": "Quiet",
+    "data": {
+      "Name": ["Drone Vocal-Mute", "Drone Damaged Vocal-Mute", "Text-Only"],
+      "Description": "Your Drone audio-synthesizer lacks emotional inflection or cuts out under jamming, leaving you eerily silent.",
+      "Bane": "In chaotic, smoky rooms where comms are jammed, you cannot shout warnings to teammates.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Limited or jam-prone vocal hardware.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Dead Mic", "Dead Mic"],
+            "Description": "Under electronic jamming, you cannot communicate verbally beyond arm's reach.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Signal Jam", "Under Comms Interference"],
+            "Description": "Triggers in EMP zones, nebulae, or jammed arenas.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-048",
+    "category": "species",
+    "facet": "Quiet",
+    "data": {
+      "Name": ["Deep-Sea Pressure-Hush", "Abyssal Pressure-Hush", "Low-Voice"],
+      "Description": "Evolved for crushing ocean trenches, your voice carries poorly in thin, dry station air.",
+      "Bane": "Across noisy cantinas or roaring engine bays, people constantly mishear or ignore you.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Acoustic adaptation to dense water rather than thin air.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Swallowed Words", "Swallowed Words"],
+            "Description": "In loud environments, vocal persuasion or command checks suffer +1 Difficulty.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Loud Room", "In High-Noise Zones"],
+            "Description": "Triggers in engine rooms, crowded bars, or active racetracks.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-049",
+    "category": "species",
+    "facet": "Rook",
+    "data": {
+      "Name": ["Thf-Thf Shiny-Hoard", "Thf-Thf Magpie Shiny-Hoard", "Trinket-Debt"],
+      "Description": "Thf-Thf eyes are irresistibly drawn to glittering alloys, lenses, and small mechanical curios.",
+      "Bane": "You occasionally pocket harmless—or incriminating—baubles without thinking, creating awkward explanations later.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Compulsive Thf-Thf curiosity for bright objects.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Sticky Claws", "Sticky Claws"],
+            "Description": "Resisting the urge to inspect or pocket an unguarded shiny item requires a Will check.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Glittering Bait", "Around Unattended Valuables"],
+            "Description": "Triggers in vaults, workshops, or noble parlors.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-050",
+    "category": "species",
+    "facet": "Rook",
+    "data": {
+      "Name": ["Draco Wager-Pride", "Draco High-Stakes Wager-Pride", "Double-Down"],
+      "Description": "A Draco cannot walk away from a public dare or lopsided bet without feeling their scales itch.",
+      "Bane": "Sharks and race-fixers easily bait you into raising the stakes beyond what your crew can afford.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Competitive Draco pride when challenged openly.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Escalated Stakes", "Escalated Stakes"],
+            "Description": "Backing down from a public wager imposes -1d on social standing until answered.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Public Dare", "When Taunted In Public"],
+            "Description": "Triggers at betting tables, starting grids, and taverns.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-051",
+    "category": "species",
+    "facet": "Rook",
+    "data": {
+      "Name": ["Rat-Kin Escape-Route", "Rat-Kin Nervous Escape-Route", "Bolt-Hole"],
+      "Description": "Your burrow-born instincts constantly map vents and exits, making you twitchy when someone stands between you and the door.",
+      "Bane": "You refuse to sit with your back to a room, and you bolt at the first whiff of a double-cross.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Hyper-vigilant prey-instinct for blocked exits.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Cornered Twitch", "Cornered Twitch"],
+            "Description": "When your exit is blocked, suffer +1 Difficulty on calm negotiation.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Blocked Door", "When Cut Off From Exits"],
+            "Description": "Triggers in dead-end rooms or surrounded negotiations.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-052",
+    "category": "species",
+    "facet": "Shroud",
+    "data": {
+      "Name": ["Umbral Light-Aversion", "Umbral Sun-Blindness", "Glare-Wince"],
+      "Description": "Your cave-adapted or shadow-born eyes water and ache under harsh floodlights and bare star-glare.",
+      "Bane": "Flashbangs, welding arcs, and unshaded desert suns blind you longer than other species.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Sensory", "Sensory Hitch"],
+            "Description": "Photophobia from low-light evolutionary adaptation.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Dazzled", "Dazzled"],
+            "Description": "Sudden bright light imposes +1 Difficulty on sight-based checks for two beats.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Harsh Glare", "Under Sudden Bright Light"],
+            "Description": "Triggers when floodlights snap on or stepping into noon glare.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-053",
+    "category": "species",
+    "facet": "Shroud",
+    "data": {
+      "Name": ["Kathorri Veil-Etiquette", "Kathorri Face-Veil Etiquette", "Bare-Shame"],
+      "Description": "In Kathorri tradition, baring your lower face-crests to strangers is an intimate vulnerability.",
+      "Bane": "Mandatory helmet-off security scans or medical exams leave you flustered and defensive.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Strict Kathorri modesty around facial crests.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Exposed Crest", "Exposed Crest"],
+            "Description": "While forced to remain unmasked in public, suffer -1d on poise and composure.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Unmasked", "At Security Checkpoints"],
+            "Description": "Triggers when customs, guards, or hosts demand you remove your veil.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-054",
+    "category": "species",
+    "facet": "Shroud",
+    "data": {
+      "Name": ["Chameleon-Skin Lag", "Chameleon-Skin Stress Lag", "Patchy-Camo"],
+      "Description": "Your color-shifting hide normally blends with walls, but panic makes it flash mismatched, garish patches.",
+      "Bane": "When startled, your natural camouflage glitches into bright warning hues at the worst possible moment.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Autonomic pigment misfire under sudden fear.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Pigment Glitch", "Pigment Glitch"],
+            "Description": "Failing a stealth check causes your skin to flash bright, alerting nearby guards.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Startled", "When Ambush Threatens"],
+            "Description": "Triggers when a patrol turns a corner or an alarm chirps.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-055",
+    "category": "species",
+    "facet": "Trial",
+    "data": {
+      "Name": ["Bulmäs Proving-Stone", "Bulmäs Rite of the Proving-Stone", "Test-First"],
+      "Description": "Bulmäs respect only strength and endurance proven in person; unproven allies earn little trust.",
+      "Bane": "You test new teammates with grueling physical tasks or blunt challenges before relying on them.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Bulmäs custom of vetting companions through hardship.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Unproven Doubt", "Unproven Doubt"],
+            "Description": "Coordinating with a brand-new ally imposes -1d until you see them hold the line.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["New Crew", "With Untested Allies"],
+            "Description": "Triggers on your first mission alongside unfamiliar companions.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-056",
+    "category": "species",
+    "facet": "Trial",
+    "data": {
+      "Name": ["Draco Gauntlet-Honor", "Draco Duelist's Gauntlet-Honor", "Fair-Match"],
+      "Description": "A proud Draco scorns striking an unarmed or crippled foe; victory without challenge tastes like ash.",
+      "Bane": "You hesitate to ambush helpless targets, sometimes giving dangerous enemies a chance to rally.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Draco martial code demanding worthy opposition.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Worthy Foe", "Worthy Foe"],
+            "Description": "Attacking a visibly helpless or unarmed foe requires a Will check.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Helpless Target", "Facing Disarmed Foes"],
+            "Description": "Triggers when an enemy drops their weapon or begs for quarter.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-057",
+    "category": "species",
+    "facet": "Trial",
+    "data": {
+      "Name": ["Drone Stress-Benchmark", "Drone Self-Stress Benchmark", "Redline-Test"],
+      "Description": "Your Drone diagnostic suite periodically pushes actuators to their redline just to verify wear tolerances.",
+      "Bane": "In quiet moments, your chassis occasionally twitches or revs loudly, drawing unwanted attention.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Automated hardware stress-testing cycle.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Servo-Test", "Servo-Test"],
+            "Description": "During long stealth waits, a diagnostic micro-rev risks breaking silence.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Idle Diagnostics", "After Heavy Wear"],
+            "Description": "Triggers after high-G maneuvers or sustained combat.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-058",
+    "category": "species",
+    "facet": "Unction",
+    "data": {
+      "Name": ["Thf-Thf Grooming-Oil", "Thf-Thf Chitin Grooming-Oil", "Slick-Tracks"],
+      "Description": "Your Thf-Thf carapace requires regular preening with aromatic resin-oil to stay supple.",
+      "Bane": "Tracking hounds and chemical sniffers lock onto your resin-scent, and your claws leave faint oily smudges.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Necessary chitin maintenance using fragrant oils.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Resin Trail", "Resin Trail"],
+            "Description": "Scent-based trackers gain +1d to follow your path.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Freshly Oiled", "After Grooming"],
+            "Description": "Triggers when evading hounds, bio-scanners, or forensic sweeps.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-059",
+    "category": "species",
+    "facet": "Unction",
+    "data": {
+      "Name": ["Amphibian Slime-Coat", "Amphibian Protective Slime-Coat", "Slip-Grip"],
+      "Description": "Your amphibious skin secretes a slick mucus layer to survive dry air, making you hard to grab—and clumsy with smooth handles.",
+      "Bane": "Unwrapped glass, polished levers, and slick tools slip right out of your webbed fingers.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Biological", "Biological Hitch"],
+            "Description": "Moisture-retaining dermal secretion.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Slick Fingers", "Slick Fingers"],
+            "Description": "Untextured tools or smooth controls impose +1 Difficulty on grip checks.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Smooth Handles", "Handling Polished Gear"],
+            "Description": "Triggers when climbing wet ladders or using unknurled instruments.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-060",
+    "category": "species",
+    "facet": "Unction",
+    "data": {
+      "Name": ["Anointed-Born Incense", "Anointed-Born Sacred Incense", "Myrrh-Cloud"],
+      "Description": "Your priestly caste anoints its skin with lingering temple-balms that cling to every cloak and cockpit.",
+      "Bane": "You can never pass as a dockrat or anonymous drifter; your scent screams high-sanctum privilege.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Distinctive ceremonial oils worn by your order.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Sanctum Scent", "Sanctum Scent"],
+            "Description": "Disguising yourself as low-born or underworld folk suffers +1 Difficulty.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Undercover", "In Low-Born Disguise"],
+            "Description": "Triggers when infiltrating slums, pirate dens, or labor crews.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-061",
+    "category": "species",
+    "facet": "Valour",
+    "data": {
+      "Name": ["Bulmäs Rearguard-Vow", "Bulmäs Iron Rearguard-Vow", "Last-Off"],
+      "Description": "A Bulmäs never boards the escape pod while smaller kin are still in the fire.",
+      "Bane": "You instinctively plant yourself between danger and weaker allies, even when the ceiling is caving in.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Protective Bulmäs ethic of standing as the living shield.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Stand the Breach", "Stand the Breach"],
+            "Description": "Fleeing before all allies are clear requires a Will check.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Retreat", "During Evacuations"],
+            "Description": "Triggers when a ship is sinking or a squad is retreating under fire.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-062",
+    "category": "species",
+    "facet": "Valour",
+    "data": {
+      "Name": ["Draco Banner-Heart", "Draco Reckless Banner-Heart", "First-In"],
+      "Description": "Draco blood surges at the sound of battle-horns, driving you to lead the charge rather than hang back.",
+      "Bane": "You routinely outpace your support team, ending up surrounded before they can cover your flanks.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Fearless vanguard impulse in Draco temperament.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Outrun Support", "Outrun Support"],
+            "Description": "When combat opens, you must pass a composure check to hold position instead of advancing.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["First Shot", "At Combat Start"],
+            "Description": "Triggers on the opening beat of any firefight or boarding action.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-063",
+    "category": "species",
+    "facet": "Valour",
+    "data": {
+      "Name": ["Hound-Kin Rescue-Drive", "Hound-Kin Unyielding Rescue-Drive", "No-Leave"],
+      "Description": "Your pack-loyal instincts refuse to abandon a crying child, stranded racer, or wounded comrade.",
+      "Bane": "Distress beacons and cries for help pull you off-course, even when they look like obvious bait.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Compulsive pack-rescue instinct.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Sucker for S.O.S.", "Sucker for S.O.S."],
+            "Description": "Ignoring a genuine-sounding distress call imposes -1d on focus until resolved.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Distress Ping", "On Distress Signals"],
+            "Description": "Triggers when hearing an S.O.S. or seeing someone trapped.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-064",
+    "category": "species",
+    "facet": "Wyrd",
+    "data": {
+      "Name": ["Kathorri Omen-Sickness", "Kathorri Star-Omen Sickness", "Bad-Sign"],
+      "Description": "Kathorri navigators read portents in cracked glass, dead moths, and static—and bad omens genuinely rattle you.",
+      "Bane": "When a superstition triggers before a race or heist, your hesitation costs you crisp execution.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Deeply held Kathorri astrological superstition.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Ill-Starred", "Ill-Starred"],
+            "Description": "After witnessing a bad omen, suffer -1d on your next high-stakes roll.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Dark Portent", "On Bad Omens"],
+            "Description": "Triggers when instruments glitch strangely or a raven-omen appears.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-065",
+    "category": "species",
+    "facet": "Wyrd",
+    "data": {
+      "Name": ["Thf-Thf Static-Sense", "Thf-Thf Antennae Static-Sense", "Storm-Twitch"],
+      "Description": "Your Thf-Thf antennae pick up stray Aether and electromagnetic static before anyone else, giving you splitting headaches.",
+      "Bane": "Near warp-cores, lightning storms, or arcane wards, your antennae twitch uncontrollably.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Sensory", "Sensory Hitch"],
+            "Description": "Hypersensitive arthropod antennae reacting to ambient energy.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Static Ache", "Static Ache"],
+            "Description": "Near unshielded reactors or arcane wards, suffer +1 Difficulty on concentration.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["High Static", "Near Energy Fields"],
+            "Description": "Triggers around warp drives, ion storms, or active wards.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-066",
+    "category": "species",
+    "facet": "Wyrd",
+    "data": {
+      "Name": ["Changeling Borrowed-Face", "Changeling Echo-Memory", "Mask-Bleed"],
+      "Description": "When a shapeshifter holds another person's face too long, fragments of their posture and habits leak into yours.",
+      "Bane": "You occasionally slip into a borrowed accent or tic, confusing allies and tipping off sharp observers.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Anomalous", "Anomalous Hitch"],
+            "Description": "Psychic or muscular residue from prolonged mimicry.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Borrowed Tic", "Borrowed Tic"],
+            "Description": "Holding a disguise for hours imposes +1 Difficulty on maintaining your own mannerisms.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Long Mimicry", "After Shifting Forms"],
+            "Description": "Triggers after impersonating someone for more than an hour.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-067",
+    "category": "species",
+    "facet": "Yonder",
+    "data": {
+      "Name": ["Kathorri Void-Call", "Kathorri Far-Horizon Call", "Drift-Longing"],
+      "Description": "Your Kathorri soul aches for the next uncharted jump; domestic peace feels dull and claustrophobic.",
+      "Bane": "You volunteer for reckless scout runs and untested wormhole shortcuts just to see what lies beyond.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Deep-space wanderlust native to Kathorri explorers.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Reckless Jump", "Reckless Jump"],
+            "Description": "Choosing the safe, charted route over an intriguing shortcut requires a Will check.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Uncharted Gate", "At Unknown Crossroads"],
+            "Description": "Triggers when discovering unmapped wormholes or frontier beacons.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-068",
+    "category": "species",
+    "facet": "Yonder",
+    "data": {
+      "Name": ["Migratory Wing-Ache", "Avian Migratory Wing-Ache", "True-North"],
+      "Description": "Your avian instincts pull you toward magnetic poles and seasonal migration routes.",
+      "Bane": "Artificial gravity and spinning stations subtly throw off your internal compass, causing mild vertigo.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Sensory", "Sensory Hitch"],
+            "Description": "Magnetoreceptive drift inside artificial habitats.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Spin-Vertigo", "Spin-Vertigo"],
+            "Description": "On rotating stations or zero-G docks, suffer +1 Difficulty on navigation.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Spin Gravity", "On Rotating Habitats"],
+            "Description": "Triggers when boarding centrifuge stations or magnetic anomalies.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-069",
+    "category": "species",
+    "facet": "Yonder",
+    "data": {
+      "Name": ["Drone Relay-Ping", "Drone Deep-Space Relay-Ping", "Home-Echo"],
+      "Description": "Your Drone transceiver still broadcasts a faint periodic handshake toward a distant, long-abandoned mothership.",
+      "Bane": "Hostile signal-hunters can triangulate your general sector if you forget to cycle your stealth baffles.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Synthetic", "Synthetic Hitch"],
+            "Description": "Legacy homing-beacon handshake in Drone comms.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Faint Handshake", "Faint Handshake"],
+            "Description": "Active electronic scanners gain +1d to detect your general presence in quiet sectors.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Open Void", "In Deep-Space Silence"],
+            "Description": "Triggers during silent running or long-range reconnaissance.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-070",
+    "category": "species",
+    "facet": "Zeal",
+    "data": {
+      "Name": ["Draco Flame-Creed", "Draco Unbending Flame-Creed", "Scorched-Earth"],
+      "Description": "When a Draco commits to a crusade or rivalry, half-hearted compromise feels like cowardice.",
+      "Bane": "You burn bridges with neutral brokers and push allies past exhaustion to finish the job.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "All-or-nothing Draco intensity in pursuit of a goal.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["No Compromise", "No Compromise"],
+            "Description": "Accepting a watered-down truce or partial payout imposes +1 Difficulty on social rolls.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Half-Measure", "When Offered Compromise"],
+            "Description": "Triggers during peace talks, plea bargains, or tactical pauses.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-071",
+    "category": "species",
+    "facet": "Zeal",
+    "data": {
+      "Name": ["Thf-Thf Hive-Fervor", "Thf-Thf Swarm Fervor", "One-Beat"],
+      "Description": "Thf-Thf racers and workers throw themselves into a shared goal with manic, sleepless energy.",
+      "Bane": "You forget to eat, rest, or check your own hull-stress until your limbs literally lock up.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Behavioral", "Behavioral Hitch"],
+            "Description": "Relentless swarm-work ethic that ignores personal fatigue.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Burnout Lock", "Burnout Lock"],
+            "Description": "Skipping rest for an active project risks sudden exhaustion (-1d) at the climax.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Crunch Time", "During Urgent Projects"],
+            "Description": "Triggers during all-nighter repairs, races, or sieges.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-SPECIES-072",
+    "category": "species",
+    "facet": "Zeal",
+    "data": {
+      "Name": ["Bulmäs Oath-Hammer", "Bulmäs Unbreakable Oath-Hammer", "Iron-Word"],
+      "Description": "Once a Bulmäs speaks a vow aloud, breaking it—even to save your own skin—is unthinkable.",
+      "Bane": "Clever foes exploit your literal word, trapping you in promises you cannot wiggle out of.",
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": ["Cultural", "Cultural Hitch"],
+            "Description": "Absolute Bulmäs fidelity to spoken oaths.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": ["Literal Vow", "Literal Vow"],
+            "Description": "You cannot willingly break a sworn promise; circumventing its spirit suffers +1 Difficulty.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": ["Sworn Word", "When Bound By Oath"],
+            "Description": "Triggers whenever someone holds you to a promise you made.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  }
+]

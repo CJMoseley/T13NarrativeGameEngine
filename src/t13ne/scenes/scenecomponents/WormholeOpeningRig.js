@@ -303,8 +303,9 @@ export class WormholeOpeningRig {
                 ship,
                 plume: glowMesh,
                 baseAngle: baseAngles[i % baseAngles.length] + (i >= 4 ? 0.55 : 0),
-                diveStart: 0.52 + i * 0.032,
-                diveEnd: 0.90 + i * 0.025,
+                alignStart: 0.44 + i * 0.025,
+                diveStart: 0.62 + i * 0.025,
+                diveEnd: 0.94 + i * 0.015,
                 throatRadiusFactor: 0.14 + (i % 4) * 0.055,
                 phase: i * 1.45
             });
@@ -320,28 +321,41 @@ export class WormholeOpeningRig {
     _sampleShipPosition(entry, rawP, outPos) {
         const R = this.radius;
         const p = Math.max(0, Math.min(1.06, rawP));
+        const alignStart = entry.alignStart ?? 0.44;
         const diveStart = entry.diveStart;
         const diveEnd = entry.diveEnd;
 
-        if (p <= diveStart) {
-            const orbitT = diveStart > 0 ? p / diveStart : 1;
-            const angle = entry.baseAngle + orbitT * 1.35 * Math.PI;
-            const r = R * (2.15 - 1.08 * orbitT);
-            const z = R * (1.55 - 1.13 * orbitT);
-            const yWave = Math.sin(angle * 2.0 + entry.phase) * R * 0.05;
+        if (p <= alignStart) {
+            const orbitT = alignStart > 0 ? p / alignStart : 1;
+            const angle = entry.baseAngle + orbitT * 1.15 * Math.PI;
+            const r = R * (2.15 - 0.70 * orbitT);
+            const z = R * 1.45;
+            const yWave = Math.sin(angle * 2.0 + entry.phase) * R * 0.04;
             outPos.set(Math.cos(angle) * r, Math.sin(angle) * r + yWave, z);
             return 0;
+        }
+
+        if (p <= diveStart) {
+            const alignT = (p - alignStart) / Math.max(0.05, diveStart - alignStart);
+            const smooth = alignT * alignT * (3 - 2 * alignT);
+            const angleAtAlign = entry.baseAngle + 1.15 * Math.PI;
+            const angle = angleAtAlign + smooth * 0.45 * Math.PI;
+            const targetR = R * (0.48 + entry.throatRadiusFactor);
+            const r = THREE.MathUtils.lerp(R * 1.45, targetR, smooth);
+            const z = THREE.MathUtils.lerp(R * 1.45, R * 0.35, smooth);
+            outPos.set(Math.cos(angle) * r, Math.sin(angle) * r, z);
+            return smooth * 0.25;
         }
 
         const diveT = Math.min(1.15, (p - diveStart) / Math.max(0.05, diveEnd - diveStart));
         const diveClamped = Math.min(1, diveT);
         const smooth = diveClamped * diveClamped * (3 - 2 * diveClamped);
-        const angleAtDive = entry.baseAngle + 1.35 * Math.PI;
-        const angle = angleAtDive + smooth * Math.PI * 0.85;
-        const r = THREE.MathUtils.lerp(R * 1.07, R * entry.throatRadiusFactor, smooth);
-        const z = R * (0.42 - 7.6 * Math.pow(diveT, 1.35));
+        const angleAtDive = entry.baseAngle + 1.60 * Math.PI;
+        const angle = angleAtDive + smooth * 0.15 * Math.PI;
+        const r = THREE.MathUtils.lerp(R * (0.48 + entry.throatRadiusFactor), R * (0.45 + entry.throatRadiusFactor * 0.5), smooth);
+        const z = R * (0.35 - 7.6 * Math.pow(diveT, 1.35));
         outPos.set(Math.cos(angle) * r, Math.sin(angle) * r, z);
-        return diveClamped;
+        return Math.max(0.25, diveClamped);
     }
 
     _poseShipAtProgress(entry, progress) {

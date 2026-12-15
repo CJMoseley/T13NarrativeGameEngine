@@ -8,6 +8,7 @@
 import Logger from "../../core/Logger.js";
 import T13Name from "../characters/t13ne-names.js";
 import T13NE from '../../T13NE.js';
+import { unwrapProficiency } from "../codex/ProficiencyNormalizer.js";
 
 /**
  * Annex Builder - Combines proficiencies into Annexes
@@ -44,9 +45,9 @@ class AnnexBuilder {
 
         const annexObj = await AnnexFactory.create(factoryData);
 
-        // Store in local map for now (legacy support)
-        const id = String(this.nextId++);
+        // Enforce name-based Skill identity (no synthetic Skill IDs)
         const t13n = new T13Name(annexObj.name);
+        const id = annexObj.annexType === 'Skill' ? t13n.common : String(this.nextId++);
 
         const annex = {
             id,
@@ -108,7 +109,7 @@ class AnnexBuilder {
         const profPromises = annex.proficiencyIds.map(id => this.codexLoader.getProficiency(id));
         const profs = await Promise.all(profPromises);
 
-        return profs.filter(p => p);
+        return profs.map(unwrapProficiency).filter(p => p);
     }
 }
 
@@ -203,7 +204,7 @@ class ThreadsSystem {
 
         const profPromises = ids.map(id => this.getProficiency(id));
         const profs = await Promise.all(profPromises);
-        return profs.filter(p => p);
+        return profs.map(unwrapProficiency).filter(p => p);
     }
 
     /**
@@ -242,7 +243,7 @@ class ThreadsSystem {
         // Convert to array and score
         let results = [];
         for (const id of candidates) {
-            const prof = await this.getProficiency(id);
+            const prof = unwrapProficiency(await this.getProficiency(id));
             if (!prof) continue;
 
             let score = 0;

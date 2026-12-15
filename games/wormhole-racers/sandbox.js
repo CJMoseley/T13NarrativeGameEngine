@@ -11,6 +11,7 @@ import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
 import { computeCanonicalGeometry } from '../../src/t13ne/modules/mechanics/T13GeometryRuntime.js';
 import { deriveIChingFromFacets } from '../../src/t13ne/modules/mechanics/T13IChingRuntime.js';
 import { SilentOrdealPool } from '../../src/t13ne/games/wormhole-racers/WormholeCombatAndMotionEngine.js';
+import { WormholeOpeningRig } from '../../src/t13ne/scenes/scenecomponents/WormholeOpeningRig.js';
 
 const DEFAULTS = {
     topology: 'compound',
@@ -125,7 +126,7 @@ const camLight = new THREE.PointLight(0xffffff, 1.2, 320);
 camera.add(camLight);
 scene.add(camera);
 
-const ship = createBasicWormholeRacer({ id: 'lab-sparrow', name: 'Tuning Lab Sparrow' });
+let ship = createBasicWormholeRacer({ id: 'lab-sparrow', name: 'Tuning Lab Sparrow' });
 ship.archetype = 'needle';
 ship.livery = { hullColor: 0xeaf6ff, trimColor: 0x163868, canopyColor: 0x38e8ff, shieldColor: 0xffd166 };
 const shipFactory = new ShipFactory(null, null);
@@ -135,6 +136,7 @@ let audioUnlocked = false;
 const unlockSandboxAudio = () => {
     if (state.audioOn && !audioUnlocked) {
         audio.unlock();
+        audio.applyAudioSettings({ masterVolume: state.masterVolume ?? 0.75 });
         audio.setPaused(tuningMenuOpen);
         audioUnlocked = true;
         syncTopButtons();
@@ -218,6 +220,20 @@ let exitTangent = new THREE.Vector3(0, 0, 1);
 let exitCoastSpeed = 0;
 let targetSystemGroup = null;
 let landmarksGroup = null;
+let obstaclesGroup = null;
+let openingRig = null;
+let openingActive = false;
+let openingElapsed = 0;
+const OPENING_DURATION = 4.0;
+let openingEntryFrame = null;
+let prevOpeningLeadPos = null;
+
+function setWormholeInteriorVisible(visible) {
+    if (tunnelMesh) tunnelMesh.visible = visible;
+    if (speedParticles) speedParticles.visible = visible;
+    if (obstaclesGroup) obstaclesGroup.visible = visible;
+    if (centerLineMesh) centerLineMesh.visible = visible && (state.camMode === 'overview');
+}
 let tunnelObstacles = [];
 let exitPortalMesh = null;
 let exitPortalScale = 1.0;
@@ -276,6 +292,17 @@ function buildGravitationalSources(length, strength) {
 function buildTrackAndFlight(preserveU = false) {
     const prevU = preserveU && flight ? flight.u : 0.03;
     const prevTheta = preserveU && flight ? flight.theta : 0;
+    if (!preserveU) {
+        ship = createBasicWormholeRacer({ id: 'lab-sparrow', name: 'Tuning Lab Sparrow' });
+        state.paused = false;
+        chaseOrbitYaw = 0;
+        chaseOrbitPitch = 0;
+        _camInitialized = false;
+        prevForwardSpeed = 0;
+        currentAccel = 0;
+        exitCoastSpeed = 0;
+        pendingLookYawDelta = 0;
+    }
 
     if (tunnelMesh) {
         scene.remove(tunnelMesh);
@@ -293,9 +320,27 @@ function buildTrackAndFlight(preserveU = false) {
     }
     trackMat.transparent = false;
     trackMat.depthWrite = true;
-    trackMat.side = THREE.BackSide;
-    scene.fog = new THREE.FogExp2(0x050814, 0.00045);
+    trackMat.side = THREE.FrontSide;
+    scene.fog = new THREE.FogExp2(0x03050e, 0.0012);
     trackMat.uniforms.u_shaderMode.value = Number(state.shaderMode) || 2;
+    if (!scene.getObjectByName('sandbox-starfield')) {
+        const starCount = 900;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            const u = ((i * 0.61803398875) % 1) * 2 - 1;
+            const phi = (i * 2.3999632) % (Math.PI * 2);
+            const r = 18000;
+            const s = Math.sqrt(Math.max(0, 1 - u * u));
+            starPos[i * 3] = r * s * Math.cos(phi);
+            starPos[i * 3 + 1] = r * u;
+            starPos[i * 3 + 2] = r * s * Math.sin(phi);
+        }
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe8ff, size: 32, sizeAttenuation: false, fog: false }));
+        stars.name = 'sandbox-starfield';
+        scene.add(stars);
+    }
 
     env = new WormholeEnvironment(
         { name: 'Lab Alpha', coords: { x: 0, y: 0, z: 0 } },
@@ -370,8 +415,37 @@ function buildTrackAndFlight(preserveU = false) {
         scene.add(speedParticles);
     }
 
-    const racePool = new SilentOrdealPool(`race-ordeal-${state.topology}-${state.length}`);
-    const playerCard = racePool.drawCard();
+    const racePool = new SilentOrdealPool({
+        seed: `race-ordeal-${state.topology}-${state.length}`,
+        maxPool: 7
+    });
+    const ordealHand = [];
+    const refillHand = () => {
+        while (ordealHand.length < 7) {
+            const drawn = racePool.drawCard();
+            if (!drawn) break;
+            ordealHand.push(drawn);
+        }
+    };
+    const assignCardFromHand = ({ targetValue = 7, preferredSuit = null } = {}) => {
+        refillHand();
+        if (ordealHand.length === 0) return racePool.drawCard();
+        let bestIdx = 0;
+        let bestScore = Infinity;
+        for (let i = 0; i < ordealHand.length; i++) {
+            const c = ordealHand[i];
+            const score = Math.abs((c?.value || 7) - targetValue) - (preferredSuit && c?.suit === preferredSuit ? 2.5 : 0);
+            if (score < bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+        const [picked] = ordealHand.splice(bestIdx, 1);
+        refillHand();
+        return picked;
+    };
+    refillHand();
+    const playerCard = assignCardFromHand({ targetValue: 7 });
     const playerStartSpeed = 230 + (((playerCard?.value || 7) / 13) * 65);
     flight = new WormholeFlightController(ship, env, {
         startU: prevU,
@@ -439,8 +513,8 @@ function buildTrackAndFlight(preserveU = false) {
         const col = i % 4;
         const rTheta = ((col / 4) * Math.PI * 2 + row * 0.45) % (Math.PI * 2) - Math.PI;
         const rStartU = curatedChase
-            ? Math.min(0.95, prevU + 0.0009 + row * 0.0011 + col * 0.00025)
-            : Math.min(0.95, prevU + 0.00045 * (row + 1));
+            ? Math.min(0.85, prevU + 0.0012 + row * 0.0016 + col * 0.0004)
+            : Math.min(0.85, prevU + 0.0008 * (row + 1) + col * 0.0003);
         const rCard = racePool.drawCard();
         const rFlight = new WormholeFlightController(rShip, env, {
             startU: rStartU,
@@ -448,6 +522,7 @@ function buildTrackAndFlight(preserveU = false) {
             startSpeed: 230 + (((rCard?.value || 7) / 13) * 65),
             physicsMode: '3d-inertial',
             arcLength: envArcLength,
+            engineerAutoTune: true,
             engineMode: env.song?.modeName || 'Ionian',
             shieldWaveform: spSpec.waveform,
             tuningOverrides: buildOverrides()
@@ -462,7 +537,7 @@ function buildTrackAndFlight(preserveU = false) {
             lines: PERSONALITY_DIALOGUE[personality],
             flight: rFlight,
             preferredTheta: rTheta,
-            skill: 0.89 + yangRatio * 0.10,
+            skill: 0.95 + yangRatio * 0.13,
             heatLimitRatio: 0.56 + yangRatio * 0.32,
             wasAhead: curatedChase,
             beaten: false,
@@ -474,14 +549,20 @@ function buildTrackAndFlight(preserveU = false) {
 
     env.updateTunnelGeometry(tunnelMesh.geometry, 0);
     flight.snapToWall();
+    flight.reclampToLiveWall(0);
     for (const r of rivals) {
         r.flight.snapToWall();
+        r.flight.reclampToLiveWall(0);
     }
 
     if (landmarksGroup) {
         scene.remove(landmarksGroup);
     }
+    if (obstaclesGroup) {
+        scene.remove(obstaclesGroup);
+    }
     landmarksGroup = new THREE.Group();
+    obstaclesGroup = new THREE.Group();
     tunnelObstacles = [];
     // 1. Giant Ringed Planet at gravitationalSources[0] (or u=0.28 fallback)
     const gSrcs = Array.isArray(env.gravitationalSources) ? env.gravitationalSources : [];
@@ -543,7 +624,7 @@ function buildTrackAndFlight(preserveU = false) {
         mesh.position.copy(af.position)
             .addScaledVector(af.normal, Math.cos(aTheta) * ar)
             .addScaledVector(af.binormal, Math.sin(aTheta) * ar);
-        landmarksGroup.add(mesh);
+        obstaclesGroup.add(mesh);
         tunnelObstacles.push({ u: au, theta: aTheta, radius, kind, mesh });
     };
     const activeObs = typeof env.getActiveObstacles === 'function' ? env.getActiveObstacles(0) : [];
@@ -556,12 +637,15 @@ function buildTrackAndFlight(preserveU = false) {
             || sec?.name === 'Bridge' || sec?.name === 'Solo' || (Number(sec?.instability) || 0) >= 0.48;
         if (isOrdeal && Number.isFinite(sec.startU) && Number.isFinite(sec.endU)) {
             const su = (sec.startU + sec.endU) * 0.5;
-            const sig = racePool.drawCard();
+            const targetValue = Math.max(1, Math.min(13, Math.round(1 + (Number(sec?.instability) || 0.4) * 12)));
+            const preferredSuit = su > 0.7 ? 'Spades' : (su > 0.45 ? 'Diamonds' : 'Clubs');
+            const sig = assignCardFromHand({ targetValue, preferredSuit });
             const sTheta = (((sig?.value || 1) / 13) * Math.PI * 2) - Math.PI;
             spawnOrdealObstacle(su, sTheta, sec.ordealStage ? 'realspace-breach' : 'dragged-debris', 3.5);
         }
     });
     scene.add(landmarksGroup);
+    scene.add(obstaclesGroup);
 
     // Build Target Solar System beyond the wormhole exit
     if (targetSystemGroup) {
@@ -597,9 +681,28 @@ function buildTrackAndFlight(preserveU = false) {
     exitPortalMesh.lookAt(exitFrame.position.clone().add(exitTangent));
     exitPortalMesh.visible = false;
     exitPortalScale = 1.0;
+    if (openingRig) {
+        scene.remove(openingRig.group);
+        openingRig.dispose();
+        openingRig = null;
+    }
+    openingActive = false;
+    openingElapsed = 0;
+    openingEntryFrame = null;
+    prevOpeningLeadPos = null;
+
     targetSystemGroup.add(exitPortalMesh);
-    if (tunnelMesh) tunnelMesh.visible = true;
-    if (speedParticles) speedParticles.visible = true;
+    if (!preserveU) {
+        openingActive = false;
+        openingElapsed = 0;
+        setWormholeInteriorVisible(!raceFinished);
+        if (flight?.mesh) flight.mesh.visible = true;
+        for (const r of rivals) {
+            if (r.flight?.mesh) r.flight.mesh.visible = true;
+        }
+    } else {
+        setWormholeInteriorVisible(!raceFinished);
+    }
     scene.add(targetSystemGroup);
 
     if (!preserveU) {
@@ -610,8 +713,6 @@ function buildTrackAndFlight(preserveU = false) {
         finishOrder.length = 0;
         const toast = document.getElementById('comms-toast');
         if (toast) toast.style.display = 'none';
-        if (tunnelMesh) tunnelMesh.visible = true;
-        if (speedParticles) speedParticles.visible = true;
         if (exitPortalMesh) {
             exitPortalMesh.visible = false;
             exitPortalMesh.scale.setScalar(1.0);
@@ -757,6 +858,8 @@ let lastMouse = null;
 let chaseOrbitYaw = 0;
 let chaseOrbitPitch = 0.28;
 let pendingLookYawDelta = 0;
+let pendingAirYaw = 0;
+let pendingAirPitch = 0;
 const prevPadButtons = new Set();
 
 function pollGamepad(dt) {
@@ -801,7 +904,7 @@ canvas.addEventListener('pointerdown', (e) => {
         if (e.button === 0) {
             state.thrusterHeld = true;
             if (document.pointerLockElement !== canvas) {
-                canvas.requestPointerLock?.();
+                Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
             }
         } else if (e.button === 2) {
             if (audioUnlocked && state.audioOn) {
@@ -820,12 +923,17 @@ window.addEventListener('pointerup', (e) => {
 window.addEventListener('pointermove', (e) => {
     if (state.camMode === 'chase' && !tuningMenuOpen) {
         if (document.pointerLockElement === canvas) {
-            if (state.autoPilot || e.altKey) {
-                chaseOrbitYaw -= (e.movementX || 0) * 0.0045;
+            if (flight?.airborne) {
+                pendingAirYaw -= (e.movementX || 0) * 0.004;
+                pendingAirPitch -= (e.movementY || 0) * 0.004;
             } else {
-                pendingLookYawDelta -= (e.movementX || 0) * 0.0035;
+                if (state.autoPilot || e.altKey) {
+                    chaseOrbitYaw -= (e.movementX || 0) * 0.0045;
+                } else {
+                    pendingLookYawDelta -= (e.movementX || 0) * 0.0035;
+                }
+                chaseOrbitPitch = Math.max(-0.55, Math.min(0.95, chaseOrbitPitch + (e.movementY || 0) * 0.004));
             }
-            chaseOrbitPitch = Math.max(-0.55, Math.min(0.95, chaseOrbitPitch + (e.movementY || 0) * 0.004));
         }
         return;
     }
@@ -862,7 +970,7 @@ function syncTopButtons() {
         : (audioUnlocked ? 'Audio: ON' : 'Audio: CLICK TO START');
     document.getElementById('btn-audio').classList.toggle('active', state.audioOn);
     const ovrBtn = document.getElementById('btn-overdrive');
-    ovrBtn.textContent = `Overdrive [Shift]: ${state.overdriveActive ? 'ON' : 'OFF'}`;
+    ovrBtn.textContent = `Distortion [Z / \\]: ${state.overdriveActive ? 'ON' : 'OFF'}`;
     ovrBtn.classList.toggle('active', state.overdriveActive);
 }
 
@@ -884,8 +992,8 @@ document.getElementById('btn-close-tuning')?.addEventListener('click', () => tog
 
 document.getElementById('btn-cam-mode').onclick = () => {
     state.camMode = state.camMode === 'chase' ? 'overview' : 'chase';
-    if (centerLineMesh) centerLineMesh.visible = state.camMode === 'overview';
-    if (tunnelMesh && raceFinished) tunnelMesh.visible = (state.camMode === 'overview');
+    if (centerLineMesh) centerLineMesh.visible = state.camMode === 'overview' && !raceFinished;
+    if (raceFinished) setWormholeInteriorVisible(false);
     syncTopButtons();
 };
 document.getElementById('btn-autopilot').onclick = () => {
@@ -897,33 +1005,7 @@ document.getElementById('btn-pause').onclick = () => {
     syncTopButtons();
 };
 document.getElementById('btn-reset-ship').onclick = () => {
-    if (flight) {
-        flight.u = 0.03;
-        flight.ejected = false;
-        flight.forwardSpeed = 240;
-        flight.snapToWall();
-        raceElapsed = 0;
-        topSpeed = 0;
-        raceFinished = false;
-        finishOrder.length = 0;
-        if (tunnelMesh) tunnelMesh.visible = true;
-        if (speedParticles) speedParticles.visible = true;
-        if (exitPortalMesh) {
-            exitPortalMesh.visible = false;
-            exitPortalMesh.scale.setScalar(1.0);
-        }
-        exitPortalScale = 1.0;
-        const fin = document.getElementById('finish-overlay');
-        if (fin) {
-            fin.style.display = 'none';
-            const h2 = fin.querySelector('h2');
-            if (h2) {
-                h2.textContent = 'WORMHOLE CLEARED';
-                h2.style.color = 'var(--accent)';
-            }
-        }
-        snapChaseCamera(1.0);
-    }
+    buildTrackAndFlight(false);
 };
 document.getElementById('btn-race-again')?.addEventListener('click', () => buildTrackAndFlight(false));
 document.getElementById('btn-finish-tuning')?.addEventListener('click', () => {
@@ -1410,6 +1492,11 @@ function snapChaseCamera(dampAlpha = 1.0) {
     const accelKick = Math.max(-2.0, Math.min(3.5, currentAccel * 0.012));
     const camDist = Math.max(8, (state.chaseDist || 11.5) + speedFactor * 3.0 + accelKick * 0.45);
     const _armRight = new THREE.Vector3().crossVectors(_armFwd, _armUp).normalize();
+    if (flight?.airborne) {
+        const retAlpha = Math.min(1, dampAlpha * 0.65);
+        chaseOrbitYaw += (0 - chaseOrbitYaw) * retAlpha;
+        chaseOrbitPitch += (0 - chaseOrbitPitch) * retAlpha;
+    }
     const totalYaw = chaseOrbitYaw;
     const totalPitch = chaseOrbitPitch;
     const cosP = Math.cos(totalPitch);
@@ -1432,7 +1519,8 @@ function snapChaseCamera(dampAlpha = 1.0) {
     const camTheta = Math.atan2(_wallDelta.dot(camFrame.binormal), _wallDelta.dot(camFrame.normal));
     const liveWallR = env.sampleWallDisplacementRadius(camU, camTheta, env.globalTime || 0)
         + (camFrame?.gravity?.tidalAmplitude || 0) * Math.cos(2 * (camTheta - (camFrame?.gravity?.tidalAngle || 0)));
-    const maxCamR = Math.max(4, liveWallR - 3.5);
+    const camChordMargin = 1.5 + Math.min(5.0, (Number(camFrame?.curvature) || 0) * 4000);
+    const maxCamR = Math.max(3.5, liveWallR - 7.5 - camChordMargin);
     if (_wallDelta.length() > maxCamR) {
         _wallDelta.setLength(maxCamR);
         _camPos.copy(camFrame.position)
@@ -1461,6 +1549,71 @@ function animate(now) {
     lastTime = now;
 
     if (!state.paused && flight && env) {
+        if (openingActive && openingRig && !tuningMenuOpen) {
+            openingElapsed += dt;
+            const p = Math.min(1, openingElapsed / OPENING_DURATION);
+            openingRig.setOpenProgress(p);
+            openingRig.update(openingElapsed, dt);
+            if (openingRig.throatMesh) {
+                openingRig.throatMesh.visible = p >= 0.72;
+            }
+            openingRig.group.updateMatrixWorld(true);
+            const leadEntry = openingRig.ships?.[0];
+            if (leadEntry?.mesh) {
+                const leadPos = new THREE.Vector3();
+                const leadQuat = new THREE.Quaternion();
+                leadEntry.mesh.getWorldPosition(leadPos);
+                leadEntry.mesh.getWorldQuaternion(leadQuat);
+                const shipFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(leadQuat).normalize();
+                const shipUp = new THREE.Vector3(0, 1, 0).applyQuaternion(leadQuat).normalize();
+                const followDist = state.chaseDist || 11.5;
+                camera.position.copy(leadPos)
+                    .addScaledVector(shipFwd, -followDist)
+                    .addScaledVector(shipUp, 2.8);
+                camera.lookAt(leadPos.clone().addScaledVector(shipFwd, 30));
+            } else if (openingEntryFrame) {
+                const dist = state.baseRadius * (5.2 - 3.6 * p);
+                const lift = state.baseRadius * (1.2 - 0.9 * p);
+                camera.position.copy(openingEntryFrame.position)
+                    .addScaledVector(openingEntryFrame.tangent, -dist)
+                    .addScaledVector(openingEntryFrame.normal, lift);
+                camera.lookAt(openingEntryFrame.position);
+            }
+            if (p >= 1) {
+                openingActive = false;
+                prevOpeningLeadPos = null;
+                scene.remove(openingRig.group);
+                openingRig.dispose();
+                openingRig = null;
+                setWormholeInteriorVisible(true);
+                if (flight?.mesh) flight.mesh.visible = true;
+                for (const r of rivals) {
+                    if (r.flight?.mesh) r.flight.visible = true;
+                }
+                if (tunnelMesh?.geometry) {
+                    env._cachedFrameKey = null;
+                    env.updateTunnelGeometry(tunnelMesh.geometry, 0);
+                }
+                const placeAirborneInThroat = (ctrl) => {
+                    ctrl.snapToWall();
+                    ctrl.radialOffset = Math.max(8, ctrl.radialOffset * 0.52);
+                    ctrl._visualRadialOffset = ctrl.radialOffset;
+                    ctrl.airborne = true;
+                    ctrl.radialVelocity = 4;
+                    ctrl._syncTransform(0);
+                    ctrl.position.copy(ctrl.mesh.position);
+                };
+                placeAirborneInThroat(flight);
+                for (const r of rivals) {
+                    placeAirborneInThroat(r.flight);
+                }
+                _camInitialized = false;
+                snapChaseCamera(1.0);
+                showCommsToast('LAUNCH CONTROL', 'Wormhole throat open — GO!', '#4cc9f0', 1600);
+            }
+            renderer.render(scene, camera);
+            return;
+        }
         const pad = (!tuningMenuOpen && !raceFinished)
             ? pollGamepad(dt)
             : { moveFwd: 0, moveRight: 0, lookYaw: 0, slideHeld: false, thrusterHeld: false, distortionHeld: false };
@@ -1493,6 +1646,8 @@ function animate(now) {
                 moveForward: state.autoPilot && manualThrust === 0 ? 0.85 : manualThrust,
                 moveRight,
                 lookYawDelta: pendingLookYawDelta + pad.lookYaw,
+                airPitch: ((keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)) + pendingAirPitch,
+                airYaw: ((keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)) + pendingAirYaw,
                 autoPilot: state.autoPilot,
                 compressShield: state.slideHeld || pad.slideHeld,
                 overdriveActive: state.overdriveActive || pad.distortionHeld,
@@ -1500,6 +1655,15 @@ function animate(now) {
                 wakeBoost: playerWake,
                 skipEnvUpdate: true
             });
+            pendingAirYaw = 0;
+            pendingAirPitch = 0;
+            const boundFrame = env.getFrameAt(flight.u, 192, env.globalTime || 0);
+            const boundSample = env.sampleWallDisplacement(flight.u, flight.theta, env.globalTime || 0);
+            const relDist = flight.mesh.position.clone().sub(boundFrame.position);
+            relDist.addScaledVector(boundFrame.tangent, -relDist.dot(boundFrame.tangent));
+            if (relDist.length() > boundSample.totalRadius + 1.5) {
+                flight.ejected = true;
+            }
             // Black hole gravitational anomaly slowdown around u=0.78
             if (flight.u > 0.76 && flight.u < 0.80) {
                 flight.velocity.multiplyScalar(Math.max(0.8, 1 - 0.18 * dt));
@@ -1508,6 +1672,7 @@ function animate(now) {
             for (const ast of tunnelObstacles) {
                 if (Math.abs(ast.u - flight.u) < 0.004 && flight.mesh.position.distanceTo(ast.mesh.position) < 5.5) {
                     flight.velocity.multiplyScalar(0.62);
+                    flight.triggerShieldFlare?.(0.9);
                     if (audioUnlocked && state.audioOn) audio.playImpact({ hullHit: true });
                 }
             }
@@ -1534,6 +1699,7 @@ function animate(now) {
         }
         if (flight.ejected && !raceFinished) {
             raceFinished = true;
+            setWormholeInteriorVisible(false);
             if (document.pointerLockElement) document.exitPointerLock?.();
             exitCoastSpeed = tel.forwardSpeed || 180;
             const fin = document.getElementById('finish-overlay');
@@ -1552,10 +1718,9 @@ function animate(now) {
         }
         if (flight.u >= 0.992 && !raceFinished) {
             raceFinished = true;
+            setWormholeInteriorVisible(false);
             if (document.pointerLockElement) document.exitPointerLock?.();
             exitCoastSpeed = tel.forwardSpeed || 260;
-            if (tunnelMesh && state.camMode !== 'overview') tunnelMesh.visible = false;
-            if (speedParticles) speedParticles.visible = false;
             if (exitPortalMesh) {
                 exitPortalMesh.visible = true;
                 exitPortalScale = 1.0;
@@ -1619,7 +1784,8 @@ function animate(now) {
                 const curation = Number(state.raceCuration) || 0;
                 const duToPlayer = r.flight.u - flight.u;
                 const ordealEase = (curation > 0.1 && duToPlayer > 0.012) ? (1 - 0.18 * curation) : 1.0;
-                const rThrust = Math.max(0.72, Math.min(1.0, (r.skill || 0.94) * (pers === 'Safe' ? 0.92 : 1.0) * ordealEase));
+                const catchUpBoost = r.flight.u < flight.u ? 0.08 : 0;
+                const rThrust = Math.max(0.76, Math.min(1.08, (r.skill || 0.98) * (pers === 'Safe' ? 0.95 : 1.0) * ordealEase + catchUpBoost));
                 if (curation > 0.1 && !raceFinished) {
                     if (raceElapsed > 2.5 && idx === 0 && !r.tauntedStart && (now - lastCommsToastAt) > 3500) {
                         r.tauntedStart = true;
@@ -1657,7 +1823,7 @@ function animate(now) {
                 r.flight.mesh.position.addScaledVector(exitTangent, r.exitCoastSpeed * dt);
             }
         }
-        if (!raceFinished) {
+        if (!raceFinished && raceElapsed > 0.75) {
             const activeRacers = [flight, ...rivals.filter(r => r.flight.u < 0.992).map(r => r.flight)];
             resolveShipShieldCollisions(activeRacers, {
                 arcLength: envArcLength,
@@ -1709,6 +1875,7 @@ function animate(now) {
             trackMat.uniforms.u_speed.value = 1.0;
             trackMat.uniforms.u_consonance.value = tel.sympatheticResonance ?? 0.8;
             trackMat.uniforms.u_shaderMode.value = Number(state.shaderMode) || 2;
+            trackMat.uniforms.u_playerU.value = flight.u;
             trackMat.uniforms.u_contactPoint.value.set(flight.u, flight.theta, tel.shieldCompressed ? 1.0 : 0.45);
         }
         if (tunnelMesh?.geometry && tunnelMesh.visible) {

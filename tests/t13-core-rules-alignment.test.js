@@ -305,7 +305,7 @@ test('Ordeal enforces 0-Proficiency Phase-1 rule, detects Crit/Fumble cards, tra
     assert.equal(p1.hasHalfCard, true);
     assert.equal(p1.phaseRestriction, 1);
 
-    // Play in Phase 1 with Size Shift against Size 6 Location (diff = -5 -> pipShift = -2)
+    // Phase 1 -> 0-Proficiency participant blocked!
     const firstCard = p1.ordealPool[0];
     const playPhase1 = session.dispatch({
         id: 'o-play-1',
@@ -318,21 +318,25 @@ test('Ordeal enforces 0-Proficiency Phase-1 rule, detects Crit/Fumble cards, tra
             playCardIds: [firstCard.id]
         }
     });
-    assert.equal(playPhase1.ok, true);
-    assert.equal(playPhase1.result.sizeShift.diff, -5);
-    assert.equal(playPhase1.result.sizeShift.pipShift, -T13Boons.getBoonReduced(5));
+    assert.equal(playPhase1.ok, false);
+    assert.equal(playPhase1.error, 'ZERO_PROFICIENCY_PHASE_RESTRICTED');
 
-    // Advance to Phase 2 -> 0-Proficiency participant blocked!
+    // Advance to Phase 2 -> 0-Proficiency participant allowed with Size Shift against Size 6 Location (diff = -5 -> pipShift = -2)
     session.dispatch({ id: 'o-adv-p', sessionId: 'ord-align', actorId: 'referee', type: 'Ordeal:AdvancePhase' });
     const playPhase2 = session.dispatch({
         id: 'o-play-2',
         sessionId: 'ord-align',
         actorId: 'p1',
         type: 'Ordeal:PlayCards',
-        payload: { actionType: 'half-wait' }
+        payload: {
+            characterId: 'c_p1',
+            targetLocationId: 'loc_test',
+            playCardIds: [firstCard.id]
+        }
     });
-    assert.equal(playPhase2.ok, false);
-    assert.equal(playPhase2.error, 'ZERO_PROFICIENCY_PHASE_RESTRICTED');
+    assert.equal(playPhase2.ok, true);
+    assert.equal(playPhase2.result.sizeShift.diff, -5);
+    assert.equal(playPhase2.result.sizeShift.pipShift, -T13Boons.getBoonReduced(5));
 
     // Advance Round updates Tide of Battle and draws next round cards
     const advRound = session.dispatch({ id: 'o-adv-r', sessionId: 'ord-align', actorId: 'referee', type: 'Ordeal:AdvanceRound' });

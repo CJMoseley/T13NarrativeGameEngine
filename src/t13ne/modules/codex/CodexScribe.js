@@ -68,12 +68,22 @@ export class CodexScribe {
         Logger.start(funcName, { name: knotData.name, suggestedId });
         await this.librarian._getOrBuildKnotManifest();
 
-        let newId = suggestedId ? String(suggestedId) : String(this.librarian.nextKnotId++);
+        let newId = suggestedId ? String(suggestedId).trim() : String(this.librarian.nextKnotId++);
+        if (suggestedId !== null && suggestedId !== undefined && this.isCoreId(newId)) {
+            const err = new Error(`CodexScribe: Cannot overwrite Core Knot ID '${suggestedId}'. Omniversal Core is immutable.`);
+            Logger.error(err.message);
+            throw err;
+        }
 
-        const bundleIndex = Math.floor((parseInt(newId, 10) - 1) / 50);
-        const subdir = Math.floor(bundleIndex / 50);
-        const path = `knots/Knots/${subdir}/knots${bundleIndex}.json`;
-        const fullPath = `/plugins/t13ne/data/json/${path}`;
+        let path;
+        if (/^\d+$/.test(newId)) {
+            const bundleIndex = Math.floor((parseInt(newId, 10) - 1) / 50);
+            const subdir = Math.floor(bundleIndex / 50);
+            path = `knots/Knots/${subdir}/knots${bundleIndex}.json`;
+        } else {
+            path = `knots/Custom/${newId}.json`;
+        }
+        const fullPath = `${this.library.basePath}${path}`;
 
         let bundleData = this.dirtyFiles[fullPath] || await this.library.getData(path) || {};
 
@@ -86,6 +96,7 @@ export class CodexScribe {
 
         this.dirtyFiles[fullPath] = bundleData;
         this.library.cache[fullPath] = bundleData;
+        this.library.cache[path] = bundleData;
 
         this.librarian.knotManifest.paths[newId] = fullPath;
         this.librarian._indexKnot(this.librarian.knotManifest, newId, bundleData[newId]);
@@ -149,7 +160,8 @@ export class CodexScribe {
         else if (type === 'T13Tapestry') category = 'Tapestries';
 
         // Path structure: knots/Category/ID.json
-        const filePath = `/plugins/t13ne/data/json/knots/${category}/${entity.id}.json`;
+        const relPath = `knots/${category}/${entity.id}.json`;
+        const filePath = `${this.library.basePath}${relPath}`;
 
         let dataToSave = (typeof entity.serialize === 'function') ? entity.serialize() : JSON.parse(JSON.stringify(entity));
         delete dataToSave.t13ne;
@@ -160,6 +172,7 @@ export class CodexScribe {
 
         // 2. Update Memory Cache
         this.library.cache[filePath] = dataToSave;
+        this.library.cache[relPath] = dataToSave;
 
         // 3. Update IndexedDB (The real save)
         await CodexDB.saveFile(filePath, dataToSave);
@@ -173,7 +186,7 @@ export class CodexScribe {
 
     async updateSuperKnotCatalogue(id, type, name) {
         const cataloguePath = 'knots/superknots/superknot-catalogue.json';
-        const fullPath = `/plugins/t13ne/data/json/${cataloguePath}`;
+        const fullPath = `${this.library.basePath}${cataloguePath}`;
         
         let catalogue = this.dirtyFiles[fullPath] || await this.library.getData(cataloguePath) || [];
         if (!Array.isArray(catalogue)) catalogue = [];
@@ -189,6 +202,7 @@ export class CodexScribe {
 
         this.dirtyFiles[fullPath] = catalogue;
         this.library.cache[fullPath] = catalogue;
+        this.library.cache[cataloguePath] = catalogue;
         
         // Also save to DB
         await CodexDB.saveFile(fullPath, catalogue);

@@ -18,6 +18,11 @@ import { regenerateLocalPlotCast, hookCharacterIntoPlot, deriveLocalSeed } from 
 import { CommsWindowController } from '../../core/CommsWindowController.js';
 import { WormholeRaceScene } from '../../scenes/WormholeRaceScene.js';
 import { T13Session } from '../../modules/systems/T13Session.js';
+import { CargoAndHitchingSystem } from './CargoAndHitchingSystem.js';
+import * as DeepEngineeringSystem from './DeepEngineeringSystem.js';
+import { GalacticWarDirector } from './GalacticWarDirector.js';
+import { HarpoonLaunchController } from './HarpoonLaunchController.js';
+import { SpeciesPortraitRenderer } from '../../rendering/SpeciesPortraitRenderer.js';
 
 export const CAMPAIGN_PHASES = Object.freeze([
     'galaxy_map',
@@ -55,6 +60,12 @@ export class CampaignLoopController {
 
         this.visitedSystems = [];
         this.completedRaces = [];
+
+        this.cargoSystem = new CargoAndHitchingSystem();
+        this.deepEngineering = DeepEngineeringSystem;
+        this.warDirector = new GalacticWarDirector();
+        this.harpoonController = new HarpoonLaunchController();
+        this.portraitRenderer = new SpeciesPortraitRenderer();
     }
 
     async initializeCampaign({ seed = 'wormhole-campaign-1', startingWealth = 60, systemCount = 4, session = null } = {}) {

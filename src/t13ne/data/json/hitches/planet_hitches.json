@@ -1,0 +1,2642 @@
+[
+  {
+    "id": "T13-NE-HITCH-PLANET-1",
+    "category": "planet",
+    "facet": "Awe",
+    "data": {
+      "Name": [
+        "Monolith Vertigo",
+        "Monolith Vertigo Planet Hitch",
+        "Cyclopean Dread, Megalithic Awe, Sky-Piercer Vertigo"
+      ],
+      "Description": "Towering planetary megastructures or abyssal chasms overwhelm spatial orientation, freezing characters who gaze upward or downward.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Environmental",
+              "Environmental Awe Hitch Type Proficiency",
+              "Environmental, Awe"
+            ],
+            "Description": "Environmental planetary hitch affecting Awe.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-2",
+    "category": "planet",
+    "facet": "Awe",
+    "data": {
+      "Name": [
+        "Aurora Rapture",
+        "Aurora Rapture Planet Hitch",
+        "Magnetospheric Trance, Solar Veil, Skyfire Hypnosis"
+      ],
+      "Description": "Violent magnetospheric auroras flood the sky with hypnotic harmonics, distracting pilots and scouts from immediate hazards.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Sensory",
+              "Sensory Awe Hitch Type Proficiency",
+              "Sensory, Awe"
+            ],
+            "Description": "Sensory planetary hitch affecting Awe.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Awe",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-3",
+    "category": "planet",
+    "facet": "Burden",
+    "data": {
+      "Name": [
+        "High-G Leadfoot",
+        "High-G Leadfoot Planet Hitch",
+        "Gravity Crushing, Heavy World Strain, Bone-Weight"
+      ],
+      "Description": "Crushing planetary gravity taxes joints, servos, and endurance, turning every sprint or climb into an exhausting ordeal.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Physical",
+              "Physical Burden Hitch Type Proficiency",
+              "Physical, Burden"
+            ],
+            "Description": "Physical planetary hitch affecting Burden.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-4",
+    "category": "planet",
+    "facet": "Burden",
+    "data": {
+      "Name": [
+        "Silt-Mire Drag",
+        "Silt-Mire Drag Planet Hitch",
+        "Bogged Down, Quagmire Pull, Mud-Lock"
+      ],
+      "Description": "Viscous mineral bogs and shifting ash-flats cling to boots and landing skids, sapping momentum and trapping heavy gear.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Burden Hitch Type Proficiency",
+              "Terrain, Burden"
+            ],
+            "Description": "Terrain planetary hitch affecting Burden.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Burden",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-5",
+    "category": "planet",
+    "facet": "Chaos",
+    "data": {
+      "Name": [
+        "Quake-Rift Jitter",
+        "Quake-Rift Jitter Planet Hitch",
+        "Tectonic Spasm, Faultline Tremor, Ground-Break"
+      ],
+      "Description": "Unpredictable tectonic micro-quakes and sudden ground fissures ruin steady aim and topple unsecured equipment.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Tectonic",
+              "Tectonic Chaos Hitch Type Proficiency",
+              "Tectonic, Chaos"
+            ],
+            "Description": "Tectonic planetary hitch affecting Chaos.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-6",
+    "category": "planet",
+    "facet": "Chaos",
+    "data": {
+      "Name": [
+        "Maelstrom Gust",
+        "Maelstrom Gust Planet Hitch",
+        "Crosswind Shear, Vortex Squall, Gale-Snap"
+      ],
+      "Description": "Erratic supercell crosswinds whip debris and scatter comms, forcing constant course corrections.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Atmospheric",
+              "Atmospheric Chaos Hitch Type Proficiency",
+              "Atmospheric, Chaos"
+            ],
+            "Description": "Atmospheric planetary hitch affecting Chaos.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Chaos",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-7",
+    "category": "planet",
+    "facet": "Craft",
+    "data": {
+      "Name": [
+        "Corrosive Brine",
+        "Corrosive Brine Planet Hitch",
+        "Acid Mist, Salt-Rot, Hull-Pitting"
+      ],
+      "Description": "Caustic coastal mists and mineral-rich rain rapidly pit seals, optics, and unshielded mechanisms.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Chemical",
+              "Chemical Craft Hitch Type Proficiency",
+              "Chemical, Craft"
+            ],
+            "Description": "Chemical planetary hitch affecting Craft.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnWound",
+              "OnWound Trigger Proficiency",
+              "OnWound"
+            ],
+            "Description": "Trigger condition OnWound.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-8",
+    "category": "planet",
+    "facet": "Craft",
+    "data": {
+      "Name": [
+        "Fine-Dust Fouling",
+        "Fine-Dust Fouling Planet Hitch",
+        "Regolith Jam, Grit-Lock, Powder Seize"
+      ],
+      "Description": "Electrostatic regolith and razor-fine silicate dust infiltrate bearings, vents, and precision tools.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Mechanical",
+              "Mechanical Craft Hitch Type Proficiency",
+              "Mechanical, Craft"
+            ],
+            "Description": "Mechanical planetary hitch affecting Craft.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Craft",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-9",
+    "category": "planet",
+    "facet": "Dominion",
+    "data": {
+      "Name": [
+        "Orbital Panopticon",
+        "Orbital Panopticon Planet Hitch",
+        "Satellite Watch, High-Orbit Gaze, Grid-Lock"
+      ],
+      "Description": "Persistent orbital sensor grids track surface heat and movement, punishing unauthorized maneuvers with rapid lockdown.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Surveillance",
+              "Surveillance Dominion Hitch Type Proficiency",
+              "Surveillance, Dominion"
+            ],
+            "Description": "Surveillance planetary hitch affecting Dominion.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-10",
+    "category": "planet",
+    "facet": "Dominion",
+    "data": {
+      "Name": [
+        "Territorial Siren",
+        "Territorial Siren Planet Hitch",
+        "Apex Roar, Claim-Beacon, Boundary Pulse"
+      ],
+      "Description": "Sub-audible territorial beacons or apex-predator infrasound trigger primal submission or panic in intruders.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Psychological",
+              "Psychological Dominion Hitch Type Proficiency",
+              "Psychological, Dominion"
+            ],
+            "Description": "Psychological planetary hitch affecting Dominion.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnShock",
+              "OnShock Trigger Proficiency",
+              "OnShock"
+            ],
+            "Description": "Trigger condition OnShock.",
+            "Facet": "Dominion",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-11",
+    "category": "planet",
+    "facet": "Enigma",
+    "data": {
+      "Name": [
+        "Mirage Horizon",
+        "Mirage Horizon Planet Hitch",
+        "Looming Refraction, Ghost-Line, False Distance"
+      ],
+      "Description": "Thermal inversions and crystalline atmospheric lensing distort distances, hiding true landmarks behind shimmering phantoms.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Optical",
+              "Optical Enigma Hitch Type Proficiency",
+              "Optical, Enigma"
+            ],
+            "Description": "Optical planetary hitch affecting Enigma.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-12",
+    "category": "planet",
+    "facet": "Enigma",
+    "data": {
+      "Name": [
+        "Echo-Canyon Riddle",
+        "Echo-Canyon Riddle Planet Hitch",
+        "Acoustic Labyrinth, Whisper-Gorge, Sound-Loop"
+      ],
+      "Description": "Bizarrely carved basalt canyons bounce voices and sonar pings into misleading, overlapping delays.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Acoustic",
+              "Acoustic Enigma Hitch Type Proficiency",
+              "Acoustic, Enigma"
+            ],
+            "Description": "Acoustic planetary hitch affecting Enigma.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Enigma",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-13",
+    "category": "planet",
+    "facet": "Fury",
+    "data": {
+      "Name": [
+        "Pyroclast Surge",
+        "Pyroclast Surge Planet Hitch",
+        "Ash-Blast, Magma Gale, Cinder-Wave"
+      ],
+      "Description": "Sudden volcanic vents belch superheated ash and ember storms that scorch exposed skin and overheat radiators.",
+      "Bane": 15,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Thermal",
+              "Thermal Fury Hitch Type Proficiency",
+              "Thermal, Fury"
+            ],
+            "Description": "Thermal planetary hitch affecting Fury.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnWound",
+              "OnWound Trigger Proficiency",
+              "OnWound"
+            ],
+            "Description": "Trigger condition OnWound.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-14",
+    "category": "planet",
+    "facet": "Fury",
+    "data": {
+      "Name": [
+        "Ion-Storm Arc",
+        "Ion-Storm Arc Planet Hitch",
+        "Lightning Lash, Static Discharge, Sky-Bolt"
+      ],
+      "Description": "Charged dust clouds unleash violent ground-to-sky lightning arcs that fry ungrounded electronics.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Electrical",
+              "Electrical Fury Hitch Type Proficiency",
+              "Electrical, Fury"
+            ],
+            "Description": "Electrical planetary hitch affecting Fury.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnShock",
+              "OnShock Trigger Proficiency",
+              "OnShock"
+            ],
+            "Description": "Trigger condition OnShock.",
+            "Facet": "Fury",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-15",
+    "category": "planet",
+    "facet": "Gossamer",
+    "data": {
+      "Name": [
+        "Spore-Silk Drift",
+        "Spore-Silk Drift Planet Hitch",
+        "Web-Mist, Pollen-Veil, Float-Filament"
+      ],
+      "Description": "Weightless bioluminescent filaments drift through the air, tangling rotors and coating visors in sticky gossamer.",
+      "Bane": 10,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Biological",
+              "Biological Gossamer Hitch Type Proficiency",
+              "Biological, Gossamer"
+            ],
+            "Description": "Biological planetary hitch affecting Gossamer.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-16",
+    "category": "planet",
+    "facet": "Gossamer",
+    "data": {
+      "Name": [
+        "Brittle Frost-Lace",
+        "Brittle Frost-Lace Planet Hitch",
+        "Glass-Ice, Hoar-Shatter, Thin-Crust"
+      ],
+      "Description": "Delicate crystalline ice sheets span hidden crevasses, shattering with a chime under careless weight.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Gossamer Hitch Type Proficiency",
+              "Terrain, Gossamer"
+            ],
+            "Description": "Terrain planetary hitch affecting Gossamer.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Gossamer",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-17",
+    "category": "planet",
+    "facet": "Harmony",
+    "data": {
+      "Name": [
+        "Resonant Tide",
+        "Resonant Tide Planet Hitch",
+        "Harmonic Surge, Moon-Pull, Singing Surf"
+      ],
+      "Description": "Synchronized planetary tides rise with uncanny rhythmic precision, flooding low corridors on a strict celestial beat.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Hydrological",
+              "Hydrological Harmony Hitch Type Proficiency",
+              "Hydrological, Harmony"
+            ],
+            "Description": "Hydrological planetary hitch affecting Harmony.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-18",
+    "category": "planet",
+    "facet": "Harmony",
+    "data": {
+      "Name": [
+        "Symbiotic Pollen",
+        "Symbiotic Pollen Planet Hitch",
+        "Pacifying Bloom, Calm-Spore, Meadow-Haze"
+      ],
+      "Description": "Aerosolized flora compounds dull aggression and urgency, lulling travelers into dangerous complacency.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Biochemical",
+              "Biochemical Harmony Hitch Type Proficiency",
+              "Biochemical, Harmony"
+            ],
+            "Description": "Biochemical planetary hitch affecting Harmony.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Harmony",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-19",
+    "category": "planet",
+    "facet": "Inertia",
+    "data": {
+      "Name": [
+        "Zero-G Drift",
+        "Zero-G Drift Planet Hitch",
+        "Microgravity Slip, Momentum-Lock, Float-Spin"
+      ],
+      "Description": "Negligible surface gravity turns every missed handhold into an uncontrolled, spinning drift away from cover.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Gravitational",
+              "Gravitational Inertia Hitch Type Proficiency",
+              "Gravitational, Inertia"
+            ],
+            "Description": "Gravitational planetary hitch affecting Inertia.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDetach",
+              "OnDetach Trigger Proficiency",
+              "OnDetach"
+            ],
+            "Description": "Trigger condition OnDetach.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-20",
+    "category": "planet",
+    "facet": "Inertia",
+    "data": {
+      "Name": [
+        "Cryo-Sludge Lock",
+        "Cryo-Sludge Lock Planet Hitch",
+        "Permafrost Drag, Tar-Freeze, Cold-Stall"
+      ],
+      "Description": "Sub-zero hydrocarbon slush thickens lubricants and slows mechanical response to a sluggish crawl.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Cryogenic",
+              "Cryogenic Inertia Hitch Type Proficiency",
+              "Cryogenic, Inertia"
+            ],
+            "Description": "Cryogenic planetary hitch affecting Inertia.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Inertia",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-21",
+    "category": "planet",
+    "facet": "Liberty",
+    "data": {
+      "Name": [
+        "Wind-Shear Canyon",
+        "Wind-Shear Canyon Planet Hitch",
+        "Jetstream Gorge, Freefall Gust, Sky-Gap"
+      ],
+      "Description": "Unfettered jetstreams roar through open canyons, rewarding daring leaps while punishing rigid formations.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Atmospheric",
+              "Atmospheric Liberty Hitch Type Proficiency",
+              "Atmospheric, Liberty"
+            ],
+            "Description": "Atmospheric planetary hitch affecting Liberty.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-22",
+    "category": "planet",
+    "facet": "Liberty",
+    "data": {
+      "Name": [
+        "Untamed Frontier",
+        "Untamed Frontier Planet Hitch",
+        "No-Map Wilds, Uncharted Scrub, Lawless Verge"
+      ],
+      "Description": "Total lack of navigation beacons or charted paths forces reliance on raw instinct and improvisational trailblazing.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Navigational",
+              "Navigational Liberty Hitch Type Proficiency",
+              "Navigational, Liberty"
+            ],
+            "Description": "Navigational planetary hitch affecting Liberty.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDetach",
+              "OnDetach Trigger Proficiency",
+              "OnDetach"
+            ],
+            "Description": "Trigger condition OnDetach.",
+            "Facet": "Liberty",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-23",
+    "category": "planet",
+    "facet": "Malice",
+    "data": {
+      "Name": [
+        "Razor-Grass Snare",
+        "Razor-Grass Snare Planet Hitch",
+        "Glass-Reed, Barbed Thicket, Blood-Briar"
+      ],
+      "Description": "Silica-edged flora slices through thin fabrics and hoses, turning dense undergrowth into a bleeding gauntlet.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Biological",
+              "Biological Malice Hitch Type Proficiency",
+              "Biological, Malice"
+            ],
+            "Description": "Biological planetary hitch affecting Malice.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnWound",
+              "OnWound Trigger Proficiency",
+              "OnWound"
+            ],
+            "Description": "Trigger condition OnWound.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-24",
+    "category": "planet",
+    "facet": "Malice",
+    "data": {
+      "Name": [
+        "Venomous Vent",
+        "Venomous Vent Planet Hitch",
+        "Sulfur Fume, Choke-Geyser, Noxious Seep"
+      ],
+      "Description": "Hidden fissures vent blistering, toxic gases that punish anyone lingering in low-lying trenches.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Chemical",
+              "Chemical Malice Hitch Type Proficiency",
+              "Chemical, Malice"
+            ],
+            "Description": "Chemical planetary hitch affecting Malice.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Malice",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-25",
+    "category": "planet",
+    "facet": "Nature",
+    "data": {
+      "Name": [
+        "Predator Spoor",
+        "Predator Spoor Planet Hitch",
+        "Apex Stalk, Wild Scent, Pack-Shadow"
+      ],
+      "Description": "Dense native ecosystems teem with territorial apex fauna that track wounded or noisy interlopers.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Ecological",
+              "Ecological Nature Hitch Type Proficiency",
+              "Ecological, Nature"
+            ],
+            "Description": "Ecological planetary hitch affecting Nature.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnWound",
+              "OnWound Trigger Proficiency",
+              "OnWound"
+            ],
+            "Description": "Trigger condition OnWound.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-26",
+    "category": "planet",
+    "facet": "Nature",
+    "data": {
+      "Name": [
+        "Canopy Twilight",
+        "Canopy Twilight Planet Hitch",
+        "Jungle Gloom, Root-Maze, Green-Dark"
+      ],
+      "Description": "Miles-high botanical canopies block sunlight and GPS signals, reducing visibility to a few tangled paces.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Nature Hitch Type Proficiency",
+              "Terrain, Nature"
+            ],
+            "Description": "Terrain planetary hitch affecting Nature.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Nature",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-27",
+    "category": "planet",
+    "facet": "Orthodox",
+    "data": {
+      "Name": [
+        "quarantine Beacon",
+        "Quarantine Beacon Planet Hitch",
+        "Lockdown Pylon, Sanction Grid, Purge-Line"
+      ],
+      "Description": "Automated planetary quarantine pylons enforce strict corridor protocols, firing warning bursts at any deviation.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Protocol",
+              "Protocol Orthodox Hitch Type Proficiency",
+              "Protocol, Orthodox"
+            ],
+            "Description": "Protocol planetary hitch affecting Orthodox.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-28",
+    "category": "planet",
+    "facet": "Orthodox",
+    "data": {
+      "Name": [
+        "Ritual Tide-Clock",
+        "Ritual Tide-Clock Planet Hitch",
+        "Sacred Cycle, Solar Chime, Fixed-Hour"
+      ],
+      "Description": "Local settlements and automated gates seal rigidly on celestial schedules, brooking no late arrivals.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Temporal",
+              "Temporal Orthodox Hitch Type Proficiency",
+              "Temporal, Orthodox"
+            ],
+            "Description": "Temporal planetary hitch affecting Orthodox.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Orthodox",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-29",
+    "category": "planet",
+    "facet": "Phoenix",
+    "data": {
+      "Name": [
+        "Ember-Fall",
+        "Ember-Fall Planet Hitch",
+        "Ash-Rain, Cinder-Shower, Fire-Flake"
+      ],
+      "Description": "Glowing cinders drift down from burning upper-atmosphere rings, igniting dry tinder and exposed fuel lines.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Thermal",
+              "Thermal Phoenix Hitch Type Proficiency",
+              "Thermal, Phoenix"
+            ],
+            "Description": "Thermal planetary hitch affecting Phoenix.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-30",
+    "category": "planet",
+    "facet": "Phoenix",
+    "data": {
+      "Name": [
+        "Solar Flare-Bake",
+        "Solar Flare-Bake Planet Hitch",
+        "Sun-Scourge, Radiation Spike, Corona-Flash"
+      ],
+      "Description": "Periodic stellar flares strip away cloud cover and flood the surface with blistering heat and radiation.",
+      "Bane": 15,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Radiological",
+              "Radiological Phoenix Hitch Type Proficiency",
+              "Radiological, Phoenix"
+            ],
+            "Description": "Radiological planetary hitch affecting Phoenix.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnShock",
+              "OnShock Trigger Proficiency",
+              "OnShock"
+            ],
+            "Description": "Trigger condition OnShock.",
+            "Facet": "Phoenix",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-31",
+    "category": "planet",
+    "facet": "Quiet",
+    "data": {
+      "Name": [
+        "Dead-Air Vacuum",
+        "Dead-Air Vacuum Planet Hitch",
+        "Soundless Plain, Thin-Atmo, Mute-Zone"
+      ],
+      "Description": "Near-vacuum atmosphere carries no warning shouts or footsteps, leaving crews blind to approaches from behind.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Atmospheric",
+              "Atmospheric Quiet Hitch Type Proficiency",
+              "Atmospheric, Quiet"
+            ],
+            "Description": "Atmospheric planetary hitch affecting Quiet.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDetach",
+              "OnDetach Trigger Proficiency",
+              "OnDetach"
+            ],
+            "Description": "Trigger condition OnDetach.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-32",
+    "category": "planet",
+    "facet": "Quiet",
+    "data": {
+      "Name": [
+        "Snow-Muffled Drift",
+        "Snow-Muffled Drift Planet Hitch",
+        "Whiteout Silence, Powder-Hush, Frost-Blanket"
+      ],
+      "Description": "Deep, powdery snow absorbs all ambient noise while concealing drop-offs and buried hazards.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Quiet Hitch Type Proficiency",
+              "Terrain, Quiet"
+            ],
+            "Description": "Terrain planetary hitch affecting Quiet.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Quiet",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-33",
+    "category": "planet",
+    "facet": "Rook",
+    "data": {
+      "Name": [
+        "Scavenger Ambush",
+        "Scavenger Ambush Planet Hitch",
+        "Wreck-Lurker, Salvage-Trap, Scrap-Snare"
+      ],
+      "Description": "Clever native scavengers or rival salvagers rig tripwires and decoy beacons among orbital wreckage.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Tactical",
+              "Tactical Rook Hitch Type Proficiency",
+              "Tactical, Rook"
+            ],
+            "Description": "Tactical planetary hitch affecting Rook.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-34",
+    "category": "planet",
+    "facet": "Rook",
+    "data": {
+      "Name": [
+        "Magnet-Trap Reef",
+        "Magnet-Trap Reef Planet Hitch",
+        "Lodestone Shoal, Iron-Pull, Compass-Spin"
+      ],
+      "Description": "Dense lodestone deposits scramble magnetic compasses and yank ferrous tools straight out of holsters.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Magnetic",
+              "Magnetic Rook Hitch Type Proficiency",
+              "Magnetic, Rook"
+            ],
+            "Description": "Magnetic planetary hitch affecting Rook.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Rook",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-35",
+    "category": "planet",
+    "facet": "Shroud",
+    "data": {
+      "Name": [
+        "Pea-Soup Smog",
+        "Pea-Soup Smog Planet Hitch",
+        "Industrial Fog, Ash-Veil, Blind-Mist"
+      ],
+      "Description": "Thick industrial haze or volcanic fog chokes sensors and reduces visual range to arm’s length.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Optical",
+              "Optical Shroud Hitch Type Proficiency",
+              "Optical, Shroud"
+            ],
+            "Description": "Optical planetary hitch affecting Shroud.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-36",
+    "category": "planet",
+    "facet": "Shroud",
+    "data": {
+      "Name": [
+        "Umbral Eclipse",
+        "Umbral Eclipse Planet Hitch",
+        "Long Night, Shadow-Transit, Pitch-Dark"
+      ],
+      "Description": "Frequent gas-giant eclipses plunge the surface into sudden, freezing darkness.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Astronomical",
+              "Astronomical Shroud Hitch Type Proficiency",
+              "Astronomical, Shroud"
+            ],
+            "Description": "Astronomical planetary hitch affecting Shroud.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Shroud",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-37",
+    "category": "planet",
+    "facet": "Trial",
+    "data": {
+      "Name": [
+        "Gauntlet Ridge",
+        "Gauntlet Ridge Planet Hitch",
+        "Razor-Spine, Knife-Edge, Cliff-Traverse"
+      ],
+      "Description": "Narrow, windswept stone ridges demand flawless balance and nerve with sheer drops on both sides.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Trial Hitch Type Proficiency",
+              "Terrain, Trial"
+            ],
+            "Description": "Terrain planetary hitch affecting Trial.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-38",
+    "category": "planet",
+    "facet": "Trial",
+    "data": {
+      "Name": [
+        "Thin-Air Hypoxia",
+        "Thin-Air Hypoxia Planet Hitch",
+        "Altitude Sickness, Oxygen-Starve, Peak-Daze"
+      ],
+      "Description": "High-altitude plateaus starve lungs of oxygen, clouding judgment and sapping stamina during prolonged exertion.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Physiological",
+              "Physiological Trial Hitch Type Proficiency",
+              "Physiological, Trial"
+            ],
+            "Description": "Physiological planetary hitch affecting Trial.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Trial",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-39",
+    "category": "planet",
+    "facet": "Unction",
+    "data": {
+      "Name": [
+        "Slick-Oil Flats",
+        "Slick-Oil Flats Planet Hitch",
+        "Tar-Plain, Grease-Basin, Slip-Crust"
+      ],
+      "Description": "Natural petrochemical seeps coat stone and metal in a treacherous, frictionless sheen.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Unction Hitch Type Proficiency",
+              "Terrain, Unction"
+            ],
+            "Description": "Terrain planetary hitch affecting Unction.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnRoll",
+              "OnRoll Trigger Proficiency",
+              "OnRoll"
+            ],
+            "Description": "Trigger condition OnRoll.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-40",
+    "category": "planet",
+    "facet": "Unction",
+    "data": {
+      "Name": [
+        "Soporific Vapor",
+        "Soporific Vapor Planet Hitch",
+        "Sweet-Gas, Dream-Mist, Lull-Fume"
+      ],
+      "Description": "Sweet-smelling marsh vapors induce drowsiness and false euphoria in anyone without sealed breathers.",
+      "Bane": 11,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Biochemical",
+              "Biochemical Unction Hitch Type Proficiency",
+              "Biochemical, Unction"
+            ],
+            "Description": "Biochemical planetary hitch affecting Unction.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnAtmosphereShift",
+              "OnAtmosphereShift Trigger Proficiency",
+              "OnAtmosphereShift"
+            ],
+            "Description": "Trigger condition OnAtmosphereShift.",
+            "Facet": "Unction",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-41",
+    "category": "planet",
+    "facet": "Valour",
+    "data": {
+      "Name": [
+        "Siege-Line Crossfire",
+        "Siege-Line Crossfire Planet Hitch",
+        "No-Man’s-Land, Crater-Field, War-Scar"
+      ],
+      "Description": "Shell-pocked battlefields and lingering automated turrets force bold dashes from cover to cover.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Conflict",
+              "Conflict Valour Hitch Type Proficiency",
+              "Conflict, Valour"
+            ],
+            "Description": "Conflict planetary hitch affecting Valour.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnWound",
+              "OnWound Trigger Proficiency",
+              "OnWound"
+            ],
+            "Description": "Trigger condition OnWound.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-42",
+    "category": "planet",
+    "facet": "Valour",
+    "data": {
+      "Name": [
+        "Avalanche Chute",
+        "Avalanche Chute Planet Hitch",
+        "Slide-Slope, Loose-Scree, Thunder-Snow"
+      ],
+      "Description": "Unstable snowpacks or scree slopes threaten to bury anyone who hesitates mid-crossing.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Terrain",
+              "Terrain Valour Hitch Type Proficiency",
+              "Terrain, Valour"
+            ],
+            "Description": "Terrain planetary hitch affecting Valour.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Debt",
+              "Debt Gnarl Proficiency",
+              "Debt"
+            ],
+            "Description": "Gnarl resonance of type Debt.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnShock",
+              "OnShock Trigger Proficiency",
+              "OnShock"
+            ],
+            "Description": "Trigger condition OnShock.",
+            "Facet": "Valour",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-43",
+    "category": "planet",
+    "facet": "Wyrd",
+    "data": {
+      "Name": [
+        "Chrono-Eddy",
+        "Chrono-Eddy Planet Hitch",
+        "Time-Slip, Deja-Vu Rift, Stutter-Zone"
+      ],
+      "Description": "Localized temporal anomalies cause clocks to desync and echoes of actions to arrive before they happen.",
+      "Bane": 14,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Anomalous",
+              "Anomalous Wyrd Hitch Type Proficiency",
+              "Anomalous, Wyrd"
+            ],
+            "Description": "Anomalous planetary hitch affecting Wyrd.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-44",
+    "category": "planet",
+    "facet": "Wyrd",
+    "data": {
+      "Name": [
+        "Ley-Static Halo",
+        "Ley-Static Halo Planet Hitch",
+        "Aether-Hum, Ghost-Glow, Weird-Charge"
+      ],
+      "Description": "Unexplained planetary energy lines make hair stand on end and induce vivid, prophetic hallucinations.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Anomalous",
+              "Anomalous Wyrd Hitch Type Proficiency",
+              "Anomalous, Wyrd"
+            ],
+            "Description": "Anomalous planetary hitch affecting Wyrd.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnShock",
+              "OnShock Trigger Proficiency",
+              "OnShock"
+            ],
+            "Description": "Trigger condition OnShock.",
+            "Facet": "Wyrd",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-45",
+    "category": "planet",
+    "facet": "Yonder",
+    "data": {
+      "Name": [
+        "Endless Salt-Pan",
+        "Endless Salt-Pan Planet Hitch",
+        "White-Horizon, Flat-Void, Sun-Glare"
+      ],
+      "Description": "Featureless, blindingly bright salt flats erase all sense of scale and direction.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Navigational",
+              "Navigational Yonder Hitch Type Proficiency",
+              "Navigational, Yonder"
+            ],
+            "Description": "Navigational planetary hitch affecting Yonder.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Drift",
+              "Drift Gnarl Proficiency",
+              "Drift"
+            ],
+            "Description": "Gnarl resonance of type Drift.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDetach",
+              "OnDetach Trigger Proficiency",
+              "OnDetach"
+            ],
+            "Description": "Trigger condition OnDetach.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-46",
+    "category": "planet",
+    "facet": "Yonder",
+    "data": {
+      "Name": [
+        "Signal-Blackout Rim",
+        "Signal-Blackout Rim Planet Hitch",
+        "Dead-Zone, Far-Side, Comms-Shadow"
+      ],
+      "Description": "Deep planetary canyons or far-side hemispheres block all orbital relays, leaving teams completely isolated.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Communications",
+              "Communications Yonder Hitch Type Proficiency",
+              "Communications, Yonder"
+            ],
+            "Description": "Communications planetary hitch affecting Yonder.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Static",
+              "Static Gnarl Proficiency",
+              "Static"
+            ],
+            "Description": "Gnarl resonance of type Static.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDetach",
+              "OnDetach Trigger Proficiency",
+              "OnDetach"
+            ],
+            "Description": "Trigger condition OnDetach.",
+            "Facet": "Yonder",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-47",
+    "category": "planet",
+    "facet": "Zeal",
+    "data": {
+      "Name": [
+        "Pilgrim-Crush",
+        "Pilgrim-Crush Planet Hitch",
+        "Fervor-Crowd, Shrine-Surge, Fanatic-Throng"
+      ],
+      "Description": "Frenzied crowds at sacred planetary sites sweep individuals along in an unstoppable tide of devotion.",
+      "Bane": 12,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Social",
+              "Social Zeal Hitch Type Proficiency",
+              "Social, Zeal"
+            ],
+            "Description": "Social planetary hitch affecting Zeal.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Echo",
+              "Echo Gnarl Proficiency",
+              "Echo"
+            ],
+            "Description": "Gnarl resonance of type Echo.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnDrama",
+              "OnDrama Trigger Proficiency",
+              "OnDrama"
+            ],
+            "Description": "Trigger condition OnDrama.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-PLANET-48",
+    "category": "planet",
+    "facet": "Zeal",
+    "data": {
+      "Name": [
+        "Beacon-Overload",
+        "Beacon-Overload Planet Hitch",
+        "Blinding-Pyre, Sun-Altar, Flare-Glare"
+      ],
+      "Description": "Blindingly intense ceremonial beacons or geothermal flares sear optical sensors and demand unblinking focus.",
+      "Bane": 13,
+      "Proficiencies": [
+        {
+          "Type": "HitchType",
+          "Prof": {
+            "Name": [
+              "Optical",
+              "Optical Zeal Hitch Type Proficiency",
+              "Optical, Zeal"
+            ],
+            "Description": "Optical planetary hitch affecting Zeal.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Gnarl",
+          "Prof": {
+            "Name": [
+              "Fracture",
+              "Fracture Gnarl Proficiency",
+              "Fracture"
+            ],
+            "Description": "Gnarl resonance of type Fracture.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        },
+        {
+          "Type": "Trigger",
+          "Prof": {
+            "Name": [
+              "OnThreshold",
+              "OnThreshold Trigger Proficiency",
+              "OnThreshold"
+            ],
+            "Description": "Trigger condition OnThreshold.",
+            "Facet": "Zeal",
+            "ID": 0
+          }
+        }
+      ]
+    }
+  }
+]

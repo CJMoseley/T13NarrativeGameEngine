@@ -3,6 +3,33 @@ import AIService from "../ai/AIService.js";
 import T13NECardsAPI from "../mechanics/t13ne-cards-api.js";
 import { characterGuidance, guidanceForPrompt } from "../characters/t13ne-character-guidance.js";
 
+export const FACET_NARRATION_TECHNIQUES = [
+    { id: 1, name: 'Foreshadowing', facet: 'Omen', description: 'Plant a subtle clue or sign of an upcoming complication.' },
+    { id: 2, name: 'Flashback', facet: 'Memory', description: 'Reveal a past moment that recontextualizes the present.' },
+    { id: 3, name: 'In Medias Res', facet: 'Momentum', description: 'Drop directly into the middle of ongoing action.' },
+    { id: 4, name: 'Unreliable Narrator', facet: 'Deception', description: 'Present events through a biased or flawed perspective.' },
+    { id: 5, name: 'Dramatic Irony', facet: 'Tension', description: 'Let the audience know a truth the characters do not.' },
+    { id: 6, name: 'Montage', facet: 'Passage', description: 'Compress a sequence of efforts or travel into vivid beats.' },
+    { id: 7, name: 'Cliffhanger', facet: 'Suspense', description: 'End a beat at the peak of uncertainty or peril.' },
+    { id: 8, name: 'Soliloquy', facet: 'Interiority', description: 'Voice a character\'s unfiltered inner conflict.' },
+    { id: 9, name: 'Epistolary', facet: 'Record', description: 'Deliver exposition through a letter, log, or dossier.' },
+    { id: 10, name: 'Parallel Cut', facet: 'Contrast', description: 'Intercut two simultaneous scenes to highlight resonance.' },
+    { id: 11, name: 'Sensory Zoom', facet: 'Immersion', description: 'Focus tightly on a single sound, scent, or texture.' },
+    { id: 12, name: 'Motif Echo', facet: 'Theme', description: 'Repeat a symbolic image or phrase with shifted meaning.' },
+    { id: 13, name: 'Frame Shift', facet: 'Perspective', description: 'Change who holds the focal lens of the scene.' },
+    { id: 14, name: 'Chorus Commentary', facet: 'Voice', description: 'Have bystanders or an abstract chorus weigh in.' },
+    { id: 15, name: 'Chekhov\'s Gun', facet: 'Setup', description: 'Highlight an ordinary detail that will matter later.' },
+    { id: 16, name: 'Red Herring', facet: 'Misdirection', description: 'Draw attention toward a plausible but false lead.' },
+    { id: 17, name: 'Slow Burn', facet: 'Dread', description: 'Escalate unease gradually before any open confrontation.' },
+    { id: 18, name: 'Smash Cut', facet: 'Shock', description: 'Abruptly transition from calm to chaos or vice versa.' },
+    { id: 19, name: 'Cold Open', facet: 'Hook', description: 'Begin with a striking, uncontextualized moment.' },
+    { id: 20, name: 'Epilogue', facet: 'Aftermath', description: 'Show the lingering consequences after the dust settles.' },
+    { id: 21, name: 'Allegory', facet: 'Symbol', description: 'Mirror the literal plot through a parabolic tale.' },
+    { id: 22, name: 'Foil Contrast', facet: 'Character', description: 'Juxtapose two characters to sharpen their differences.' },
+    { id: 23, name: 'Subtext', facet: 'Dialogue', description: 'Convey true intent beneath polite or oblique speech.' },
+    { id: 24, name: 'Catharsis', facet: 'Release', description: 'Deliver an emotional breakthrough after sustained pressure.' }
+];
+
 /**
  * T13YarnTeller
  * Implements the "Yarn-tellers, Weavers and Plots" rules.
@@ -277,14 +304,79 @@ Output only the dialogue text, in character.`;
         }
     }
 
+    _getYarnBalance(char) {
+        if (!char) return Infinity;
+        if (typeof char.yarn === 'number') return char.yarn;
+        if (typeof char.Yarn === 'number') return char.Yarn;
+        return 0;
+    }
+
+    _spendYarn(char, amount) {
+        if (!char || amount <= 0) return true;
+        if (typeof char.spendYarn === 'function') {
+            const ok = char.spendYarn(amount);
+            if (ok === false) throw new Error('Insufficient Yarn');
+            return true;
+        }
+        const balance = this._getYarnBalance(char);
+        if (balance < amount) {
+            throw new Error(`Insufficient Yarn: need ${amount}, have ${balance}`);
+        }
+        if (typeof char.yarn === 'number') char.yarn -= amount;
+        else if (typeof char.Yarn === 'number') char.Yarn -= amount;
+        return true;
+    }
+
+    _gainYarn(char, amount) {
+        if (!char || amount <= 0) return;
+        if (typeof char.gainYarn === 'function') {
+            char.gainYarn(amount);
+            return;
+        }
+        if (typeof char.yarn === 'number') char.yarn += amount;
+        else if (typeof char.Yarn === 'number') char.Yarn += amount;
+        else char.yarn = amount;
+    }
+
+    /**
+     * Returns all 24 Facet Narration Techniques.
+     * @returns {Array<object>}
+     */
+    getFacetNarrationTechniques() {
+        return FACET_NARRATION_TECHNIQUES;
+    }
+
+    /**
+     * Applies one of the 24 Facet Narration Techniques to a narrative context.
+     * @param {string} techniqueName
+     * @param {string} [context='']
+     * @returns {object}
+     */
+    applyFacetTechnique(techniqueName, context = '') {
+        const technique = FACET_NARRATION_TECHNIQUES.find(
+            t => t.name.toLowerCase() === String(techniqueName).toLowerCase()
+        );
+        if (!technique) {
+            throw new Error(`Unknown Facet Narration Technique: ${techniqueName}`);
+        }
+        return {
+            technique: technique.name,
+            facet: technique.facet,
+            description: technique.description,
+            voice: this.voice,
+            appliedText: `[${technique.name} | ${technique.facet}] ${context}`.trim()
+        };
+    }
+
     /**
      * Handles the "Seize The Spotlight" technique.
      * @param {string} intent - What the Yarn-Teller intends to narrate.
+     * @param {number} [cost=1] - Yarn cost to seize the spotlight.
      * @returns {Promise<string>} The narration.
      */
-    async seizeSpotlight(intent) {
-        // In a full game, this would deduct Yarn points.
-        Logger.message(`YarnTeller (${this.character ? this.character.name : 'Ref'}) seizes the spotlight!`);
+    async seizeSpotlight(intent, cost = 1) {
+        this._spendYarn(this.character, cost);
+        Logger.message(`YarnTeller (${this.character ? this.character.name : 'Ref'}) seizes the spotlight! (Cost: ${cost} Yarn)`);
         return this.narrate({ type: 'Action', action: intent });
     }
 
@@ -292,9 +384,11 @@ Output only the dialogue text, in character.`;
      * Handles "Retcon" technique.
      * @param {string} originalEvent - What happened.
      * @param {string} newEvent - What actually happened (the retcon).
+     * @param {number} [cost=2] - Yarn cost for retcon.
      * @returns {Promise<string>} The retcon narration.
      */
-    async retcon(originalEvent, newEvent) {
+    async retcon(originalEvent, newEvent, cost = 2) {
+        this._spendYarn(this.character, cost);
         const prompt = `You are performing a Retcon (Retroactive Continuity).
 Original Event: ${originalEvent}
 New Reality: ${newEvent}
@@ -313,14 +407,14 @@ Narrate the shift or revelation that changes the perception of the event to the 
      * @param {object} scene - The scene object.
      * @param {object} card - The card to insert.
      * @param {string} position - 'Beat', 'Significator', or specific detail key.
+     * @param {number} [cost=1] - Yarn cost to bend the scene.
      */
-    async sceneBend(scene, card, position = 'Significator') {
+    async sceneBend(scene, card, position = 'Significator', cost = 1) {
+        this._spendYarn(this.character, cost);
         Logger.message(`YarnTeller: Bending scene '${scene.Type}' with card ${card.name} in position ${position}.`);
 
         // Logic to replace the card in the scene structure
         if (scene.Spread) {
-            // Assuming Spread has a way to hold cards, e.g., scene.Spread.cards
-            // This is abstract without the exact Scene object structure, but we simulate the effect.
             scene.bent = true;
             scene.bentCard = card;
             return `The scene shifts as ${card.name} influences the ${position}.`;
@@ -335,17 +429,26 @@ Narrate the shift or revelation that changes the perception of the event to the 
      * @returns {object} The bet object.
      */
     makeBet(statement, yarnWager) {
+        this._spendYarn(this.character, yarnWager);
         Logger.message(`YarnTeller: Betting ${yarnWager} Yarn that "${statement}".`);
-        return {
+        const bet = {
             type: 'Edit',
             statement,
             wager: yarnWager,
             resolved: false,
+            accepted: null,
             resolve: (accepted) => {
-                if (accepted) return `Edit accepted. Yarn returned. Detail: ${statement}`;
-                else return `Edit rejected. ${yarnWager} Yarn lost.`;
+                if (bet.resolved) return `Bet already resolved.`;
+                bet.resolved = true;
+                bet.accepted = Boolean(accepted);
+                if (accepted) {
+                    this._gainYarn(this.character, yarnWager);
+                    return `Edit accepted. Yarn returned. Detail: ${statement}`;
+                }
+                return `Edit rejected. ${yarnWager} Yarn lost.`;
             }
         };
+        return bet;
     }
 
     /**
@@ -353,9 +456,12 @@ Narrate the shift or revelation that changes the perception of the event to the 
      * @param {object} challenger - The challenging YarnTeller/Character.
      * @param {object} defendant - The defending YarnTeller/Character.
      * @param {object} scene - The contested scene.
+     * @param {number} [wager=1] - Yarn wagered by each side.
      */
-    async narrativeShowdown(challenger, defendant, scene) {
+    async narrativeShowdown(challenger, defendant, scene, wager = 1) {
         Logger.message(`YarnTeller: Narrative Showdown initiated between ${challenger.name} and ${defendant.name} over scene ${scene.Type}.`);
+        this._spendYarn(challenger, wager);
+        this._spendYarn(defendant, wager);
 
         // 1. Draw Cards
         const cards = T13NECardsAPI.deck.draw(2);
@@ -365,13 +471,18 @@ Narrate the shift or revelation that changes the perception of the event to the 
         Logger.message(`Showdown: Challenger drew ${cardC.name}, Defendant drew ${cardD.name}.`);
 
         // 2. Bidding (Simplified)
-        // In a real UI this would be interactive. Here we simulate a result or return data for UI.
         return {
             state: 'Bidding',
+            wager,
+            pot: wager * 2,
             challengerCard: cardC,
             defendantCard: cardD,
             scene: scene,
             resolve: (winnerName) => {
+                const winner = winnerName === challenger.name ? challenger : (winnerName === defendant.name ? defendant : null);
+                if (winner) {
+                    this._gainYarn(winner, wager * 2);
+                }
                 Logger.message(`Showdown: ${winnerName} wins the narration.`);
                 return `${winnerName} rewrites the scene.`;
             }
@@ -411,17 +522,20 @@ Narrate the shift or revelation that changes the perception of the event to the 
             case 'YesAnd':
                 prefix = "Yes, and...";
                 logMsg = "uses Yes, And... (Gains 1 Yarn)";
-                // Logic to add Yarn to self would go here
+                this._gainYarn(this.character, 1);
                 break;
             case 'YesBut':
                 prefix = "Yes, but...";
                 logMsg = "uses Yes, But... (Costs 1 Yarn)";
-                // Logic to spend Yarn would go here
+                this._spendYarn(this.character, 1);
                 break;
             case 'NoBut':
                 prefix = "No, but...";
                 logMsg = "uses No, But... (Costs 1 Yarn, Target gains 1 Yarn)";
-                // Logic to spend Yarn and give to target would go here
+                this._spendYarn(this.character, 1);
+                if (targetYarnTeller?.character) {
+                    this._gainYarn(targetYarnTeller.character, 1);
+                }
                 break;
             default:
                 prefix = "";

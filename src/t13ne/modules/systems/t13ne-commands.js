@@ -831,7 +831,7 @@ export class T13NECommands {
     registerAudioCommands() {
         // Music:PlayLeitmotif(target=Player)
         this.registerCommand('Music', 'PlayLeitmotif', async (args, ctx) => {
-            const Music = this.t13ne.getModule('Music');
+            const Music = this.t13ne.getModule('T13NE_Music');
             const target = args.target || ctx.character;
             const listener = args.listener || null;
 
@@ -844,7 +844,7 @@ export class T13NECommands {
 
         // Music:UpdateAmbience(plotId=MainPlot)
         this.registerCommand('Music', 'UpdateAmbience', async (args, ctx) => {
-            const Music = this.t13ne.getModule('Music');
+            const Music = this.t13ne.getModule('T13NE_Music');
             const Plots = this.t13ne.getModule('Plots');
             const plot = args.plotId ? Plots.getPlot(args.plotId) : ctx.plot;
 
@@ -856,14 +856,14 @@ export class T13NECommands {
 
         // Music:Stop()
         this.registerCommand('Music', 'Stop', async (args, ctx) => {
-            const Music = this.t13ne.getModule('Music');
+            const Music = this.t13ne.getModule('T13NE_Music');
             if (Music) Music.stop();
             return { type: 'MusicStopped' };
         });
 
         // Music:Preview(name="Test Name") - For authoring/debugging
         this.registerCommand('Music', 'Preview', async (args, ctx) => {
-            const Music = this.t13ne.getModule('Music');
+            const Music = this.t13ne.getModule('T13NE_Music');
             // Create a dummy character object to generate a leitmotif from a string
             const dummyChar = { name: args.name || "Test Subject", id: "preview_" + Date.now() };
             Music.playLeitmotif(dummyChar);

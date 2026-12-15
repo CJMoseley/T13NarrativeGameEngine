@@ -11,6 +11,7 @@
  */
 
 export const SONG_TOTAL_BEATS = 288;
+export const SONG_EXTENDED_BEATS = 416;
 
 /**
  * Tonic of each mode in the Wormhole mechanics table, as a just-intonation ratio above C.
@@ -133,6 +134,32 @@ export const SONG_SECTIONS = [
     { id: 'outro', kind: 'outro', beats: 16, stageKey: 'outro', keys: [{ mode: 'Ionian', beats: 16 }] }
 ];
 
+/** Extended 416-beat race arrangement. @type {SongSection[]} */
+export const SONG_SECTIONS_416 = [
+    { id: 'intro', kind: 'intro', beats: 16, stageKey: 'intro', keys: [{ mode: 'Ionian', beats: 16 }] },
+    { id: 'verse-1', kind: 'verse', beats: 48, stageKey: 'verse', keys: [{ mode: 'Mixolydian', beats: 48 }] },
+    { id: 'chorus-1', kind: 'chorus', beats: 40, stageKey: 'chorus', keys: [{ mode: 'Ionian', beats: 40 }] },
+    { id: 'verse-2', kind: 'verse', beats: 48, stageKey: 'verse', keys: [{ mode: 'Mixolydian', beats: 48 }] },
+    { id: 'chorus-2', kind: 'chorus', beats: 40, stageKey: 'chorus', keys: [{ mode: 'Ionian', beats: 40 }] },
+    {
+        id: 'bridge',
+        kind: 'bridge',
+        beats: 32,
+        stageKey: 'bridge',
+        keys: [{ mode: 'Phrygian', beats: 16 }, { mode: 'Lydian', beats: 16 }]
+    },
+    {
+        id: 'solo',
+        kind: 'solo',
+        beats: 40,
+        stageKey: 'solo',
+        keys: [{ mode: 'Dorian', beats: 12 }, { mode: 'Mixolydian', beats: 14 }, { mode: 'Lydian', beats: 14 }]
+    },
+    { id: 'chorus-3', kind: 'chorus', beats: 48, stageKey: 'chorus', keys: [{ mode: 'Mixolydian', beats: 48, root: [27, 16] }] },
+    { id: 'chorus-4', kind: 'chorus', beats: 48, stageKey: 'chorus', keys: [{ mode: 'Mixolydian', beats: 48, root: [27, 16] }] },
+    { id: 'outro', kind: 'outro', beats: 56, stageKey: 'outro', keys: [{ mode: 'Ionian', beats: 56 }] }
+];
+
 function hashString(input) {
     let h = 2166136261;
     const str = String(input || 'system');
@@ -201,15 +228,119 @@ function splitBeatsEvenly(totalBeats, count) {
     return result.filter(b => b > 0);
 }
 
+const CHORD_QUALITIES = Object.freeze([
+    { name: 'major', intervals: [0, 4, 7] },
+    { name: 'minor', intervals: [0, 3, 7] },
+    { name: 'sus4', intervals: [0, 5, 7] },
+    { name: 'lydian', intervals: [0, 4, 6] },
+    { name: 'phrygian', intervals: [0, 1, 7] },
+    { name: 'diminished', intervals: [0, 3, 6] }
+]);
+
 /**
- * Builds a 288-beat wormhole song plan where every stellar system in the route adds
- * its musical Key (Mode, root ratio, and reference tuningHz) to the track's key changes.
+ * Derives a planet/system's signature 3-note chord directly from its 3D galactic coordinates (x, y, z).
+ * @param {number} x
+ * @param {number} y
+ * @param {number} z
+ * @returns {{coords: {x: number, y: number, z: number}, rootNote: string, rootRatio: [number, number], quality: string, notes: string[], ratios: Array<[number, number]>}}
+ */
+export function derivePlanetChordFromCoords(x = 0, y = 0, z = 0) {
+    const nx = Number.isFinite(Number(x)) ? Number(x) : 0;
+    const ny = Number.isFinite(Number(y)) ? Number(y) : 0;
+    const nz = Number.isFinite(Number(z)) ? Number(z) : 0;
+    const seed = hashString(`${nx.toFixed(4)}|${ny.toFixed(4)}|${nz.toFixed(4)}`);
+    const rootIdx = seed % CHROMATIC_NOTES.length;
+    const qualitySpec = CHORD_QUALITIES[(seed >>> 4) % CHORD_QUALITIES.length];
+    const notes = qualitySpec.intervals.map(semi => CHROMATIC_NOTES[(rootIdx + semi) % CHROMATIC_NOTES.length]);
+    const ratios = notes.map(n => [...(NOTE_RATIOS[n] || [1, 1])]);
+    return {
+        coords: { x: nx, y: ny, z: nz },
+        rootNote: notes[0],
+        rootRatio: [...ratios[0]],
+        quality: qualitySpec.name,
+        notes,
+        ratios
+    };
+}
+
+/**
+ * Dynamically composes a Wormhole song section arrangement for any requested `beatCount`
+ * while preserving the canonical 288-beat and 416-beat presets.
  *
- * @param {Array<object>} systems
- * @param {Array<object>} [baseSections=SONG_SECTIONS]
+ * @param {number} [beatCount=SONG_TOTAL_BEATS]
  * @returns {Array<SongSection>}
  */
-export function buildSongSectionsForSystems(systems = [], baseSections = SONG_SECTIONS) {
+export function composeSongSectionsForBeatCount(beatCount = SONG_TOTAL_BEATS) {
+    const targetBeats = Math.max(1, Math.round(Number(beatCount) || SONG_TOTAL_BEATS));
+    if (targetBeats === SONG_TOTAL_BEATS) {
+        return SONG_SECTIONS.map(s => ({
+            ...s,
+            keys: s.keys.map(k => ({ ...k, root: k.root ? [...k.root] : undefined }))
+        }));
+    }
+    if (targetBeats === SONG_EXTENDED_BEATS) {
+        return SONG_SECTIONS_416.map(s => ({
+            ...s,
+            keys: s.keys.map(k => ({ ...k, root: k.root ? [...k.root] : undefined }))
+        }));
+    }
+
+    const template = targetBeats < SONG_SECTIONS.length
+        ? SONG_SECTIONS.slice(0, targetBeats)
+        : SONG_SECTIONS;
+    const templateTotal = template.reduce((sum, s) => sum + s.beats, 0);
+
+    const rawBeats = template.map(s => Math.max(1, Math.floor((s.beats / templateTotal) * targetBeats)));
+    let currentSum = rawBeats.reduce((a, b) => a + b, 0);
+    let idx = 0;
+    while (currentSum < targetBeats) {
+        rawBeats[idx % rawBeats.length] += 1;
+        currentSum += 1;
+        idx += 1;
+    }
+    while (currentSum > targetBeats) {
+        const pos = idx % rawBeats.length;
+        if (rawBeats[pos] > 1) {
+            rawBeats[pos] -= 1;
+            currentSum -= 1;
+        }
+        idx += 1;
+    }
+
+    return template.map((sec, i) => {
+        const secBeats = rawBeats[i];
+        const keyCount = Math.min(sec.keys.length, secBeats);
+        const keyBeats = keyCount <= 1 ? [secBeats] : splitBeatsEvenly(secBeats, keyCount);
+        return {
+            ...sec,
+            beats: secBeats,
+            keys: keyBeats.map((kb, kIdx) => {
+                const origKey = sec.keys[kIdx] || sec.keys[0];
+                return {
+                    ...origKey,
+                    beats: kb,
+                    root: origKey.root ? [...origKey.root] : undefined
+                };
+            })
+        };
+    });
+}
+
+/**
+ * Builds a wormhole song plan for any requested beatCount (defaulting to 288, or 416) where every
+ * stellar system in the route adds its musical Key (Mode, root ratio, and reference tuningHz) to the track's key changes.
+ *
+ * @param {Array<object>} systems
+ * @param {Array<object>|{beatCount?: number, baseSections?: Array<object>}} [baseSectionsOrOptions=SONG_SECTIONS]
+ * @returns {Array<SongSection>}
+ */
+export function buildSongSectionsForSystems(systems = [], baseSectionsOrOptions = SONG_SECTIONS) {
+    const baseSections = Array.isArray(baseSectionsOrOptions)
+        ? baseSectionsOrOptions
+        : (baseSectionsOrOptions?.baseSections
+            || (Number.isFinite(Number(baseSectionsOrOptions?.beatCount))
+                ? composeSongSectionsForBeatCount(Number(baseSectionsOrOptions.beatCount))
+                : SONG_SECTIONS));
     if (!Array.isArray(systems) || systems.length === 0) {
         return baseSections.map(s => ({
             ...s,

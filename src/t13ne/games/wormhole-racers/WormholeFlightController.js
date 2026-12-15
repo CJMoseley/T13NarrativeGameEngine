@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { modeNotes, sharedNotes } from '../../modules/minigames/adapters/wormhole/wormholeMode.js';
 import { buildBasicRacerMesh } from '../../procgen/ships/T13ShipBlueprint.js';
+import { computeCanonicalGeometry } from '../../modules/mechanics/T13GeometryRuntime.js';
 import { SilentOrdealPool, resolveSilentMovementDraw } from './WormholeCombatAndMotionEngine.js';
 import {
     SELECTABLE_SHIELD_WAVEFORMS,
@@ -101,6 +102,12 @@ export class WormholeFlightController {
         this.slideNodesCrossed = 0;
         this.airborne = false;
         this._detachedTimer = 0;
+        this._landingCushionTimer = 0;
+        this._landingCushionConsumed = false;
+        this._shieldImpactFlare = 0;
+        this.bellyAlignment = 1;
+        this.contactPressure = 0;
+        this._airRollOffset = 0;
         this.centrifugalLoad = 0;
         this.insideLineBonus = 1.0;
         this.grooveAlignment = 1.0;
@@ -177,13 +184,19 @@ export class WormholeFlightController {
         const curFrame = this.env.getFrameAt(this.u, frameRes, this.env.globalTime || 0);
         const tidalMod = (curFrame?.gravity?.tidalAmplitude || 0) * Math.cos(2 * (this.theta - (curFrame?.gravity?.tidalAngle || 0)));
         const actualWallRadius = Math.max(4, localSample.totalRadius + tidalMod);
-        const chordMargin = 0.45 + Math.min(2.2, (Number(curFrame?.curvature) || 0) * 1400);
+        const chordMargin = 1.8 + Math.min(6.0, (Number(curFrame?.curvature) || 0) * 4500);
         const wallLimit = Math.max(effectiveShieldRadius + 1, actualWallRadius - effectiveShieldRadius - chordMargin);
         this.radialOffset = wallLimit;
         this._visualRadialOffset = wallLimit;
         this.radialVelocity = 0;
         this.airborne = false;
         this._detachedTimer = 0;
+        this._landingCushionTimer = 0;
+        this._landingCushionConsumed = false;
+        this._shieldImpactFlare = 0;
+        this.bellyAlignment = 1;
+        this.contactPressure = 0;
+        this._airRollOffset = 0;
         this._syncTransform(0);
         this.position.copy(this.mesh.position);
         this.headingForward.set(0, 0, 1).applyQuaternion(this.mesh.quaternion).normalize();
@@ -229,7 +242,7 @@ export class WormholeFlightController {
             const localSample = this.env.sampleWallDisplacement(this.u, this.theta, this.env.globalTime || 0);
             const tidalMod = (f?.gravity?.tidalAmplitude || 0) * Math.cos(2 * (this.theta - (f?.gravity?.tidalAngle || 0)));
             const actualWallRadius = Math.max(4, localSample.totalRadius + tidalMod);
-            const chordMargin = 0.85 + Math.min(2.2, (Number(f?.curvature) || 0) * 1600);
+            const chordMargin = 1.8 + Math.min(6.0, (Number(f?.curvature) || 0) * 4500);
             const wallLimit = Math.max(effectiveShieldRadius + 1, actualWallRadius - effectiveShieldRadius - chordMargin);
             if (r > wallLimit && r > 1e-4) {
                 this.position.copy(f.position).addScaledVector(f.tangent, axial).addScaledVector(nOut, wallLimit);
@@ -463,6 +476,14 @@ export class WormholeFlightController {
 
         // 2. Shield compression slide / guitar-style pitch-bend / release jump / jump-cancel boost
         const wantCompress = Boolean(controls.compressShield);
+        if (!wantCompress) {
+            this._landingCushionConsumed = false;
+        }
+        if (this.airborne && ((wantCompress && !this._wasCompressed) || (!wantCompress && this._wasCompressed))) {
+            this._landingCushionTimer = 0.38;
+        }
+        this._landingCushionTimer = Math.max(0, this._landingCushionTimer - stepDt);
+        this._shieldImpactFlare = Math.max(0, this._shieldImpactFlare - stepDt * 2.2);
         const rollInput = Math.max(-1, Math.min(1, Number(controls.rollInput ?? controls.steer ?? 0)));
         if (wantCompress && !this._wasCompressed) {
             if (this.jumpCancelTimer > 0 && this.radialVelocity < -1) {
@@ -762,6 +783,7 @@ export class WormholeFlightController {
             targetPressure,
             Math.min(1, stepDt * 6)
         );
+        this.contactPressure = this._smoothWallPressure;
         this.env.updateShipState(this.shipId, {
             u: this.u,
             theta: this.theta,
@@ -821,11 +843,29 @@ export class WormholeFlightController {
         const wallLimit = Math.max(effectiveShieldRadius + 1, actualWallRadius - effectiveShieldRadius - chordMargin);
 
         // B. Free ship heading on the local wall tangent plane (no tunnel-axis lock unless autoPilot is ON)
-        this.headingForward.addScaledVector(nOut, -this.headingForward.dot(nOut));
-        if (this.headingForward.lengthSq() < 1e-6) {
-            this.headingForward.copy(frame.tangent);
+        if (!this.airborne) {
+            this.headingForward.addScaledVector(nOut, -this.headingForward.dot(nOut));
+            if (this.headingForward.lengthSq() < 1e-6) {
+                this.headingForward.copy(frame.tangent);
+            } else {
+                this.headingForward.normalize();
+            }
+            this._airRollOffset = THREE.MathUtils.lerp(this._airRollOffset || 0, 0, Math.min(1, stepDt * 8));
         } else {
-            this.headingForward.normalize();
+            const airYaw = Number(controls.airYaw) || 0;
+            const airPitch = Number(controls.airPitch) || 0;
+            if (Math.abs(airYaw) > 1e-5) {
+                _rollQuat.setFromAxisAngle(localUp, airYaw * stepDt * 2.2);
+                this.headingForward.applyQuaternion(_rollQuat).normalize();
+            }
+            if (Math.abs(airPitch) > 1e-5) {
+                const pitchAxis = new THREE.Vector3().crossVectors(this.headingForward, localUp).normalize();
+                if (pitchAxis.lengthSq() > 1e-6) {
+                    _pitchQuat.setFromAxisAngle(pitchAxis, airPitch * stepDt * 2.2);
+                    this.headingForward.applyQuaternion(_pitchQuat).normalize();
+                }
+            }
+            this._airRollOffset = Math.max(-Math.PI, Math.min(Math.PI, (this._airRollOffset || 0) + rollInput * stepDt * 3.0));
         }
         const lookYawDelta = Number(controls.lookYawDelta) || 0;
         if (Math.abs(lookYawDelta) > 1e-6) {
@@ -976,20 +1016,23 @@ export class WormholeFlightController {
         let wallContactPressure = 0;
         if (postR >= postWallLimit) {
             const sharedCount = this.getSharedNotesWithTunnel().length;
-            if ((this.airborne && vOut > 34) || (sharedCount === 0 && !this.overdriveActive && vOut > 18) || postR > postActualWallRadius + 4.5 || Boolean(controls.forceBreach)) {
+            const shipUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.mesh.quaternion);
+            const bellyAlignment = Math.max(0, -shipUp.dot(postNOut));
+            this.bellyAlignment = bellyAlignment;
+            const cushioned = Boolean(controls.compressShield) || this._landingCushionTimer > 0;
+            const effectiveImpact = vOut * (1.25 - 0.65 * bellyAlignment) * (1.15 - 0.55 * (this.harmonyScore ?? 0.8)) * (cushioned ? 0.35 : 1.0);
+            if ((this.airborne && bellyAlignment < 0.4 && effectiveImpact > 52) || (sharedCount === 0 && !this.overdriveActive && vOut > 24) || postR > postActualWallRadius + 14.0 || Boolean(controls.forceBreach)) {
                 this.ejected = true;
-                this.ejectionReason = (this.airborne && vOut > 34) ? 'high-speed-wall-impact' : 'wormhole-wall-breach';
+                this.ejectionReason = (this.airborne && bellyAlignment < 0.4 && effectiveImpact > 52) ? 'high-speed-wall-impact' : 'wormhole-wall-breach';
                 this.radialOffset = postR;
             } else {
                 this.position.copy(frame.position).addScaledVector(frame.tangent, postAxial).addScaledVector(postNOut, postWallLimit);
                 if (vOut > 0) {
-                    if (vOut > 12.0) {
-                        const restitution = 0.08 + this.shieldProfile.bounciness * 0.36;
-                        this.velocity.addScaledVector(postNOut, -vOut * (1 + restitution));
-                    } else {
-                        this.velocity.addScaledVector(postNOut, -vOut);
-                    }
+                    this.velocity.addScaledVector(postNOut, -vOut);
                 }
+                this.velocity.lerp(frame.tangent.clone().multiplyScalar(this.velocity.length()), cushioned ? 0.55 : 0.22);
+                this._shieldImpactFlare = Math.min(1, 0.45 + vOut * 0.015);
+                this._landingCushionConsumed = true;
                 wallContactPressure = Math.min(1.5, 0.25 + Math.max(0, vOut) * 0.03);
                 this.maxStepWallContacts++;
             }
@@ -1022,6 +1065,7 @@ export class WormholeFlightController {
             targetPressure,
             Math.min(1, stepDt * 6)
         );
+        this.contactPressure = this._smoothWallPressure;
         this.env.updateShipState(this.shipId, {
             u: this.u,
             theta: this.theta,
@@ -1036,15 +1080,28 @@ export class WormholeFlightController {
         // Update 3D mesh position & orientation from actual ship heading
         this.mesh.position.copy(this.position);
         const visUp = postNOut.clone().negate();
-        const visFwd = this.headingForward.clone().addScaledVector(postNOut, -this.headingForward.dot(postNOut));
+        const visFwd = this.airborne
+            ? this.headingForward.clone().normalize()
+            : this.headingForward.clone().addScaledVector(postNOut, -this.headingForward.dot(postNOut));
         if (visFwd.lengthSq() < 1e-6) visFwd.copy(frame.tangent);
         visFwd.normalize();
         const visX = new THREE.Vector3().crossVectors(visUp, visFwd).normalize();
         _frameMat.makeBasis(visX, visUp, visFwd);
         this.mesh.quaternion.setFromRotationMatrix(_frameMat).normalize();
+        if (this.airborne && Math.abs(this._airRollOffset) > 1e-4) {
+            _rollQuat.setFromAxisAngle(_fwdZ, this._airRollOffset);
+            this.mesh.quaternion.multiply(_rollQuat).normalize();
+        }
         this._updateShieldVisuals(stepDt, baseShieldR, 0);
 
         return this.getTelemetry();
+    }
+
+    triggerShieldFlare(strength = 0.85, { weaponName = null, weaponHz = null, wiringFactor = null } = {}) {
+        this._shieldImpactFlare = Math.min(1, Math.max(this._shieldImpactFlare || 0, Number(strength) || 0));
+        if (weaponName || weaponHz != null || wiringFactor != null) {
+            this._lastFlareMeta = { weaponName, weaponHz, wiringFactor };
+        }
     }
 
     _updateShieldVisuals(stepDt, baseShieldR, dTheta = 0) {
@@ -1071,11 +1128,19 @@ export class WormholeFlightController {
                 slideCompress: this.shieldCompressed ? this.slideCharge : 0
             }
         );
+        const flare = this._shieldImpactFlare || 0;
+        const pressure = this.airborne ? 0 : (this.contactPressure || 0);
         const shieldMat = this.mesh.userData.shieldMaterial;
         if (shieldMat) {
-            const hex = this.overdriveActive ? 0xff4b6e : (this.shieldWaveform === 'sawtooth' ? 0xff9f1c : 0xffd166);
+            const tunnelTonic = Number(this.env?.tuningHz) || 440;
+            const shipHz = Number(this.ship?.shieldTonic || this.ship?.shipHz || tunnelTonic);
+            const shipHueNorm = (((Math.log2(Math.max(20, shipHz) / 440) * 360) % 360) + 360) % 360 / 360;
+            const shieldCol = new THREE.Color().setHSL(shipHueNorm, 0.85, 0.56);
+            const hex = shieldCol.getHex();
             const rimHex = this.overdriveActive ? 0xffd6e0 : 0xfff8d6;
-            const op = this.overdriveActive ? 0.92 : 0.72;
+            const op = (this.airborne && flare <= 0.02)
+                ? 0.03
+                : Math.min(1, Math.max(0.03, 0.08 + pressure * 0.48 + flare * 0.42));
             if (shieldMat.uniforms?.u_color?.value?.setHex) {
                 shieldMat.uniforms.u_color.value.setHex(hex);
                 shieldMat.uniforms.u_rimColor?.value?.setHex?.(rimHex);
@@ -1084,7 +1149,45 @@ export class WormholeFlightController {
             }
             shieldMat.color?.setHex?.(hex);
             shieldMat.emissive?.setHex?.(hex);
+            if (typeof shieldMat.emissiveIntensity === 'number') {
+                shieldMat.emissiveIntensity = 0.2 + pressure * 0.6 + flare * 1.2;
+            }
             shieldMat.opacity = op;
+        }
+
+        const contactIntensity = (this.airborne && flare <= 0.02)
+            ? 0
+            : clamp01((this.airborne ? 0 : pressure) * 0.65 + flare * 0.85);
+        if (flare <= 0.02) {
+            this._lastFlareMeta = null;
+        }
+        let hueDeg = 180;
+        if (flare > 0.02 && this._lastFlareMeta && (this._lastFlareMeta.weaponName || this._lastFlareMeta.weaponHz != null)) {
+            const { weaponName, weaponHz, wiringFactor } = this._lastFlareMeta;
+            const geo = weaponName ? computeCanonicalGeometry(weaponName) : null;
+            const baseHue = geo ? (geo.hueDeg ?? ((geo.gematriaTotal || 0) * 137.508)) : 0;
+            hueDeg = (baseHue + (Number(weaponHz) || 0) * 0.35 + (Number(wiringFactor) || 0) * 60) % 360;
+        } else {
+            const tunnelTonic = Number(this.env?.tuningHz) || 440;
+            const shipHz = Number(this.ship?.shieldTonic || this.ship?.shipHz || tunnelTonic);
+            const wallHz = tunnelTonic * (Number(this.lastWallNoteRatio) || 1.0);
+            const shipHue = (Math.log2(Math.max(20, shipHz) / 440) * 360);
+            const wallHue = (Math.log2(Math.max(20, wallHz) / 440) * 360);
+            hueDeg = ((shipHue + wallHue) * 0.5 + 180) % 360;
+        }
+        const normHue = (((hueDeg % 360) + 360) % 360) / 360;
+        if (shieldMat.uniforms?.u_contactColor?.value?.setHSL) {
+            shieldMat.uniforms.u_contactColor.value.setHSL(normHue, 0.95, 0.62);
+        }
+        if (shieldMat.uniforms?.u_contactIntensity) {
+            shieldMat.uniforms.u_contactIntensity.value = contactIntensity;
+        }
+        if (shieldMat.uniforms?.u_contactDir?.value) {
+            const invQ = sMesh.quaternion.clone().invert();
+            shieldMat.uniforms.u_contactDir.value.set(0, -1, 0).applyQuaternion(invQ).normalize();
+        }
+        if (this.mesh.userData?.shieldContactMesh) {
+            this.mesh.userData.shieldContactMesh.visible = false;
         }
     }
 

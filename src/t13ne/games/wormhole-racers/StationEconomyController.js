@@ -17,6 +17,132 @@ import { resolveVoiceFXConfig } from '../../modules/audio/VoiceFXChain.js';
 import { adaptWormholeSpeciesToT13Descendant } from './WormholeSpeciesAdapter.js';
 import { createT13Pact, drawSocialAge } from '../../modules/mechanics/T13PactSocialAges.js';
 import { deriveLocalSeed, regenerateCharacterLife, generateLocationStory } from '../../modules/narrative/T13HistoricalPlots.js';
+import { T13WeaverSpinner } from '../../modules/mechanics/T13Spinners.js';
+import swayCharacters from '../../data/json/sway/sway_characters.json' with { type: 'json' };
+
+const EXCLUDED_GENERIC_SWAY_TYPES = new Set([
+    'Vex', 'Chorus', 'Cast', 'Grunt', 'Force-of-Nature', 'Hero', 'Mercari',
+    'Yarn-Tellers', 'Inactive Alternate', 'Prime Anomaly / The Ref'
+]);
+
+const VEILED_ENTITY_ROWS = (Array.isArray(swayCharacters) ? swayCharacters : [])
+    .filter((entry) => entry?.Type && !EXCLUDED_GENERIC_SWAY_TYPES.has(entry.Type) && !String(entry.Type).startsWith('Monster ('))
+    .map((entry, idx) => {
+        const cleanType = String(entry.Type).replace(/&aelig;/gi, 'æ').replace(/&eacute;/gi, 'é');
+        const chi = Math.max(1, Number(entry.Chi) || 1);
+        const weight = Math.max(0.05, Number((12 / chi).toFixed(3)));
+        const isBulma = cleanType.toLowerCase().includes('bulm');
+        const guise = isBulma ? 'theriocephalic or humanoid alien local' : 'unassuming dockside local';
+        return {
+            id: `veiled-${idx}`,
+            label: cleanType,
+            text: `${guise} (veiled: true — ${cleanType})`,
+            weight,
+            tags: ['veiled', isBulma ? 'bulma' : 'sway-entity']
+        };
+    });
+
+const STATION_POI_WEAVER_DEF = {
+    id: 'wormhole-station-pois',
+    name: 'Wormhole Station POI Weaver',
+    entryTable: 'poi_type',
+    tables: {
+        poi_type: {
+            rows: [
+                { id: 'poi-restaurant', label: 'Restaurant', text: 'Restaurant: {{restaurant_name}} — {{patron_crew}}', weight: 2, tags: ['hospitality', 'restaurant'] },
+                { id: 'poi-club', label: 'Club', text: 'Club: {{club_name}} — {{patron_crew}}', weight: 2, tags: ['nightlife', 'club'] },
+                { id: 'poi-bar', label: 'Bar', text: 'Bar: {{bar_name}} — {{patron_crew}}', weight: 2, tags: ['tavern', 'bar'] },
+                { id: 'poi-factory', label: 'Factory', text: 'Factory: {{factory_name}} — {{patron_crew}}', weight: 2, tags: ['industry', 'factory'] },
+                { id: 'poi-scrapyard', label: 'Scrapyard', text: 'Scrapyard: {{scrapyard_name}} — {{patron_crew}}', weight: 2, tags: ['salvage', 'scrapyard'] }
+            ]
+        },
+        restaurant_name: {
+            rows: [
+                { id: 'rest-1', label: 'The Zero-G Noodleworks', text: 'The Zero-G Noodleworks', weight: 2, tags: ['restaurant'] },
+                { id: 'rest-2', label: 'Nebula Spice & Grill', text: 'Nebula Spice & Grill', weight: 2, tags: ['restaurant'] },
+                { id: 'rest-3', label: 'Orbital Oyster Bar', text: 'Orbital Oyster Bar', weight: 1, tags: ['restaurant'] }
+            ]
+        },
+        club_name: {
+            rows: [
+                { id: 'club-1', label: 'Subharmonic Pulse', text: 'Subharmonic Pulse', weight: 2, tags: ['club'] },
+                { id: 'club-2', label: 'Neon Slipstream', text: 'Neon Slipstream', weight: 2, tags: ['club'] },
+                { id: 'club-3', label: 'Velvet Singularity', text: 'Velvet Singularity', weight: 1, tags: ['club'] }
+            ]
+        },
+        bar_name: {
+            rows: [
+                { id: 'bar-1', label: 'The Rust & Thruster', text: 'The Rust & Thruster', weight: 2, tags: ['bar'] },
+                { id: 'bar-2', label: 'Dockside Deuterium', text: 'Dockside Deuterium', weight: 2, tags: ['bar'] },
+                { id: 'bar-3', label: 'Chronolith Taproom', text: 'Chronolith Taproom', weight: 1, tags: ['bar'] }
+            ]
+        },
+        factory_name: {
+            rows: [
+                { id: 'fac-1', label: 'Vortex Coil Foundry', text: 'Vortex Coil Foundry', weight: 2, tags: ['factory'] },
+                { id: 'fac-2', label: 'Aegis Hull Works', text: 'Aegis Hull Works', weight: 2, tags: ['factory'] },
+                { id: 'fac-3', label: 'Cryo-Manifold Assembly', text: 'Cryo-Manifold Assembly', weight: 1, tags: ['factory'] }
+            ]
+        },
+        scrapyard_name: {
+            rows: [
+                { id: 'scrap-1', label: 'Sector 7 Bone-Yard', text: 'Sector 7 Bone-Yard', weight: 2, tags: ['scrapyard'] },
+                { id: 'scrap-2', label: 'Kessler Drift Salvage', text: 'Kessler Drift Salvage', weight: 2, tags: ['scrapyard'] },
+                { id: 'scrap-3', label: 'Dead-Gate Breakers', text: 'Dead-Gate Breakers', weight: 1, tags: ['scrapyard'] }
+            ]
+        },
+        patron_crew: {
+            rows: [
+                { id: 'crew-1', label: 'Sable Drift Runners', text: 'Sable Drift Runners (smugglers & gate-divers)', weight: 2, tags: ['crew', 'smuggler'] },
+                { id: 'crew-2', label: 'Iron-Lung Riggers', text: 'Iron-Lung Riggers (hull-welders & salvagers)', weight: 2, tags: ['crew', 'salvage'] },
+                { id: 'crew-3', label: 'Phrygian Pit Crew', text: 'Phrygian Pit Crew (tuners & slipstream mechanics)', weight: 2, tags: ['crew', 'racing'] },
+                { id: 'crew-4', label: 'Guild Auditors', text: 'Guild Auditors (corporate factors & brokers)', weight: 1, tags: ['crew', 'corporate'] },
+                { id: 'crew-veiled', label: 'Quiet Outsider', text: 'Quiet Outsider — {{veiled_entity}}', weight: 1, tags: ['crew', 'veiled'] }
+            ]
+        },
+        veiled_entity: {
+            rows: VEILED_ENTITY_ROWS.length > 0
+                ? VEILED_ENTITY_ROWS
+                : [{ id: 'veiled-fallback', label: 'Bulmäs Adult', text: 'theriocephalic or humanoid alien local (veiled: true — Bulmäs Adult)', weight: 1, tags: ['veiled', 'bulma'] }]
+        },
+        rumor: {
+            rows: [
+                { id: 'rumor-1', label: 'Uncharted Shortcut', text: 'An uncharted wormhole eddy shaves 14 seconds off the outer loop.', weight: 2, tags: ['rumor', 'racing'] },
+                { id: 'rumor-2', label: 'Derelict Freighter', text: 'A pre-collapse freighter drifted into the outer Lagrange shadow.', weight: 2, tags: ['rumor', 'salvage'] },
+                { id: 'rumor-3', label: 'Corporate Embargo', text: 'Corporate inspectors are seizing unlicensed vortex coils at Gate 3.', weight: 2, tags: ['rumor', 'corporate'] }
+            ]
+        },
+        black_market_contract: {
+            rows: [
+                { id: 'bm-1', label: 'Unmarked Coil Run', text: 'Deliver 3 crates of unmarked Vortex Coils past customs (4 Wealth Sway).', weight: 2, tags: ['black-market', 'smuggling'] },
+                { id: 'bm-2', label: 'Telemetry Wipe', text: 'Purge a rival crew\'s qualifier telemetry before midnight (3 Wealth Sway).', weight: 2, tags: ['black-market', 'sabotage'] },
+                { id: 'bm-3', label: 'Relic Extraction', text: 'Recover a Chronolith Shard from the restricted scrapyard (6 Wealth Sway).', weight: 1, tags: ['black-market', 'relic'] }
+            ]
+        }
+    }
+};
+
+export function buildStationPOIs(station, systemData = {}) {
+    const seed = station?.localSeed || `${systemData?.seed || 'sys'}:${station?.id || 'station'}:pois`;
+    const spinner = new T13WeaverSpinner(STATION_POI_WEAVER_DEF, { seed });
+    const poiTypes = ['restaurant', 'club', 'bar', 'factory', 'scrapyard'];
+    return poiTypes.map((kind, idx) => {
+        const venue = spinner.spin({ table: 'poi_type', includeTags: [kind] });
+        const crew = spinner.spin({ table: 'patron_crew' });
+        const rumor = spinner.spin({ table: 'rumor' });
+        const contract = spinner.spin({ table: 'black_market_contract' });
+        return {
+            id: `${station?.id || 'station'}-poi-${kind}-${idx}`,
+            kind,
+            label: venue.row?.label || kind,
+            summary: venue.text,
+            patronCrew: crew.text,
+            rumor: rumor.text,
+            blackMarketContract: contract.text,
+            tags: Array.from(new Set([...venue.tags, ...crew.tags, ...rumor.tags, ...contract.tags]))
+        };
+    });
+}
 
 const MODE_NAMES = Object.keys(MODE_TONICS);
 
@@ -344,6 +470,7 @@ export function generateSystemStations(systemData = {}, planets = [], { galaxySy
         station.cargoMarket = buildCargoMarket(station, systemData, planets, prng);
         station.leagueRaces = buildStationLeagueRaces(station, systemData, galaxySystems, prng);
         station.npcs = buildStationNPCs(station, systemData, prng);
+        station.pois = buildStationPOIs(station, systemData);
         station.stationPact = createT13Pact({
             id: `pact-${station.id}`,
             name: `${station.name} Station Pact`,
@@ -385,6 +512,8 @@ export function hydrateNpcNarrative(npc, { localPlot = null, localGroups = [] } 
  * Manages docking, Wealth Sway wallet transactions, Corporate Shop & Scrapyard trades,
  * Cargo hold operations, and League Race registration.
  */
+export const DEFAULT_RELATIONSHIP_AXES = Object.freeze(['trust', 'rivalry', 'debt', 'respect', 'fear']);
+
 export class StationEconomyController {
     constructor({ walletPurse = null, startingWealth = 60, startingChi = 5, maxCargoCapacity = 20 } = {}) {
         this.walletPurse = walletPurse || new T13SwayPurse({
@@ -398,6 +527,8 @@ export class StationEconomyController {
         this.cargoHold = new Map(); // commodityId -> { item, quantity, averageCost }
         this.dockedStation = null;
         this.transactionLog = [];
+        this.poiVisitLog = [];
+        this.relationships = new Map(); // entityId -> { entityId, entityType, axes, history }
     }
 
     getWealthBalance() {
@@ -684,5 +815,218 @@ export class StationEconomyController {
         this.transactionLog.push(tx);
 
         return { ok: true, race, entryFee, remainingWealth: this.getWealthBalance() };
+    }
+
+    /**
+     * Stage 15.1: Visit a Living Station POI (restaurant, club, bar, factory, scrapyard, etc.)
+     * and resolve T13-driven outcomes, rumors, black-market contracts, or hospitality/service actions.
+     */
+    visitStationPOI(poiIdOrKind, options = {}) {
+        const station = options.station || this.dockedStation;
+        if (!station) return { ok: false, error: 'NOT_DOCKED' };
+
+        const pois = Array.isArray(station.pois) ? station.pois : [];
+        const poi = pois.find(p => p.id === poiIdOrKind || p.kind === poiIdOrKind);
+        if (!poi) return { ok: false, error: 'POI_NOT_FOUND', query: poiIdOrKind };
+
+        const action = String(options.action || 'visit');
+        const wealthCost = Math.max(0, Math.round(Number(options.wealthCost) || 0));
+        const chiCost = Math.max(0, Math.round(Number(options.chiCost) || 0));
+
+        if (wealthCost > this.getWealthBalance()) {
+            return {
+                ok: false,
+                error: 'INSUFFICIENT_WEALTH_SWAY',
+                requiredWealth: wealthCost,
+                availableWealth: this.getWealthBalance()
+            };
+        }
+        if (chiCost > this.getChiBalance()) {
+            return {
+                ok: false,
+                error: 'INSUFFICIENT_CHI',
+                requiredChi: chiCost,
+                availableChi: this.getChiBalance()
+            };
+        }
+
+        if (wealthCost > 0) this.walletPurse.add('Wealth', -wealthCost);
+        if (chiCost > 0) this.walletPurse.add('Chi', -chiCost);
+
+        const entityId = options.entityId || poi.patronCrew || poi.id;
+        let relationshipUpdate = null;
+        if (options.relationshipDeltas && typeof options.relationshipDeltas === 'object') {
+            relationshipUpdate = this.updateRelationship(entityId, options.relationshipDeltas, {
+                entityType: options.entityType || 'crew',
+                reason: `poi:${poi.kind}:${action}`
+            });
+        } else if (action === 'buy_round' || action === 'hospitality') {
+            relationshipUpdate = this.updateRelationship(entityId, { trust: 5, respect: 3 }, {
+                entityType: 'crew',
+                reason: `poi:${poi.kind}:${action}`
+            });
+        } else if (action === 'accept_contract') {
+            relationshipUpdate = this.updateRelationship(entityId, { debt: 5, trust: 2 }, {
+                entityType: 'crew',
+                reason: `poi:${poi.kind}:accept_contract`
+            });
+        }
+
+        const outcome = {
+            kind: poi.kind,
+            action,
+            summary: poi.summary,
+            rumor: poi.rumor || null,
+            contract: poi.blackMarketContract || null,
+            patronCrew: poi.patronCrew || null,
+            wealthSpent: wealthCost,
+            chiSpent: chiCost,
+            relationshipUpdate
+        };
+
+        this.poiVisitLog.push({
+            stationId: station.id,
+            poiId: poi.id,
+            poiKind: poi.kind,
+            action,
+            wealthCost,
+            chiCost
+        });
+
+        if (wealthCost > 0 || chiCost > 0) {
+            this.transactionLog.push({
+                kind: 'poi_service',
+                stationId: station.id,
+                poiId: poi.id,
+                action,
+                wealthSpent: wealthCost,
+                chiSpent: chiCost
+            });
+        }
+
+        return {
+            ok: true,
+            stationId: station.id,
+            poi,
+            action,
+            outcome,
+            remainingWealth: this.getWealthBalance(),
+            remainingChi: this.getChiBalance()
+        };
+    }
+
+    /**
+     * Stage 15.2: Returns the relationship vector for an NPC, faction, or crew.
+     * Initializes the 5 canonical axes (trust, rivalry, debt, respect, fear) at 0 if unseen.
+     */
+    getRelationship(entityId, { entityType = 'npc' } = {}) {
+        const key = String(entityId || '').trim();
+        if (!key) return null;
+        const existing = this.relationships.get(key);
+        if (existing) {
+            return {
+                entityId: existing.entityId,
+                entityType: existing.entityType,
+                axes: { ...existing.axes },
+                history: existing.history.map(h => ({ ...h, deltas: { ...h.deltas } }))
+            };
+        }
+        const axes = {};
+        for (const axis of DEFAULT_RELATIONSHIP_AXES) {
+            axes[axis] = 0;
+        }
+        return {
+            entityId: key,
+            entityType,
+            axes,
+            history: []
+        };
+    }
+
+    /**
+     * Stage 15.2: Updates one or more relationship axes (including story-extensible custom axes)
+     * for an NPC, faction, or crew, clamping each axis to [clampMin, clampMax].
+     */
+    updateRelationship(entityId, deltas = {}, { entityType = 'npc', reason = null, clampMin = -100, clampMax = 100 } = {}) {
+        const key = String(entityId || '').trim();
+        if (!key) return { ok: false, error: 'INVALID_ENTITY_ID' };
+
+        let record = this.relationships.get(key);
+        if (!record) {
+            const axes = {};
+            for (const axis of DEFAULT_RELATIONSHIP_AXES) {
+                axes[axis] = 0;
+            }
+            record = { entityId: key, entityType, axes, history: [] };
+            this.relationships.set(key, record);
+        } else if (entityType && record.entityType === 'npc' && entityType !== 'npc') {
+            record.entityType = entityType;
+        }
+
+        const appliedDeltas = {};
+        for (const [axis, delta] of Object.entries(deltas || {})) {
+            const num = Number(delta);
+            if (!Number.isFinite(num)) continue;
+            const prev = Number(record.axes[axis]) || 0;
+            const next = Math.max(clampMin, Math.min(clampMax, prev + num));
+            record.axes[axis] = next;
+            appliedDeltas[axis] = num;
+        }
+
+        record.history.push({
+            deltas: appliedDeltas,
+            reason: reason || null
+        });
+
+        return {
+            ok: true,
+            entityId: record.entityId,
+            entityType: record.entityType,
+            axes: { ...record.axes }
+        };
+    }
+
+    listRelationships({ entityType = null } = {}) {
+        const out = [];
+        for (const record of this.relationships.values()) {
+            if (entityType && record.entityType !== entityType) continue;
+            out.push({
+                entityId: record.entityId,
+                entityType: record.entityType,
+                axes: { ...record.axes },
+                history: record.history.map(h => ({ ...h, deltas: { ...h.deltas } }))
+            });
+        }
+        return out;
+    }
+
+    serializeRelationships() {
+        return this.listRelationships();
+    }
+
+    deserializeRelationships(records = []) {
+        this.relationships.clear();
+        if (!Array.isArray(records)) return { ok: true, count: 0 };
+        for (const rec of records) {
+            if (!rec || !rec.entityId) continue;
+            const axes = {};
+            for (const axis of DEFAULT_RELATIONSHIP_AXES) {
+                axes[axis] = Number(rec.axes?.[axis]) || 0;
+            }
+            if (rec.axes && typeof rec.axes === 'object') {
+                for (const [k, v] of Object.entries(rec.axes)) {
+                    if (!(k in axes)) axes[k] = Number(v) || 0;
+                }
+            }
+            this.relationships.set(String(rec.entityId), {
+                entityId: String(rec.entityId),
+                entityType: String(rec.entityType || 'npc'),
+                axes,
+                history: Array.isArray(rec.history)
+                    ? rec.history.map(h => ({ deltas: { ...(h?.deltas || {}) }, reason: h?.reason || null }))
+                    : []
+            });
+        }
+        return { ok: true, count: this.relationships.size };
     }
 }

@@ -3,6 +3,20 @@ import T13NECardsAPI from '../../mechanics/t13ne-cards-api.js';
 import Logger from '../../../core/Logger.js';
 import T13NE from '../../../T13NE.js';
 import { isRuleEnabled } from '../../mechanics/T13RuleSettings.js';
+import T13Boons from '../../mechanics/t13ne-boon.js';
+
+export const BID_CURRENCIES = Object.freeze(['Sway', 'Chi', 'Yarn', 'Twists']);
+
+const SUIT_RANK = {
+    '4': 4, Spades: 4, '♠': 4,
+    '3': 3, Clubs: 3, '♣': 3,
+    '2': 2, Hearts: 2, '♥': 2,
+    '1': 1, Diamonds: 1, '♦': 1
+};
+
+function getSuitRank(suit) {
+    return SUIT_RANK[String(suit)] || 0;
+}
 
 /**
  * Evaluates canonical Phase Order Initiative System (POIS) bid eligibility
@@ -22,7 +36,7 @@ export function canBidPOIS(character, {
         return { eligible: true, blindCost: 0, disabled: true };
     }
     const snapPips = Math.max(1, Number(snapfireCard?.pips || 6));
-    const reducedPips = Math.max(1, Math.floor(snapPips / 2));
+    const reducedPips = Math.max(1, Number(T13Boons.getBoonReduced(snapPips)) || Math.floor(snapPips / 2));
 
     switch (poisMode) {
         case 'Ordeal Pool':
@@ -55,6 +69,7 @@ export function resolveSnapFailure(character, snapfireCard = {}, reason = 'Faile
     }
     const diff = Math.max(1, Number(snapfireCard?.pips || 6));
     const safeType = (!usedTwist && consequenceType === 'Twisted') ? 'Obstacle' : consequenceType;
+    const woundRisk = safeType === 'UnsoakableWound' ? Math.max(1, Math.floor(diff / 3)) : 0;
     return {
         ok: true,
         characterId: character?.id || character?.name || 'character',
@@ -62,8 +77,20 @@ export function resolveSnapFailure(character, snapfireCard = {}, reason = 'Faile
         consequenceType: safeType,
         difficulty: diff,
         dropsOutOfRound: true,
-        unsoakableWoundRisk: safeType === 'UnsoakableWound' ? Math.max(1, Math.floor(diff / 3)) : 0,
-        narrativeSummary: `${character?.name || 'Participant'} suffered Snap-Failure (${reason}) triggering a Diff ${diff} ${safeType}.`
+        unsoakableWoundRisk: woundRisk,
+        narrativeSummary: `${character?.name || 'Participant'} suffered Snap-Failure (${reason}) triggering a Diff ${diff} ${safeType}.`,
+        execute: (round = null) => {
+            if (round && round.droppedOut && character) {
+                round.droppedOut.add(character.id || character.name);
+            }
+            return {
+                applied: true,
+                characterId: character?.id || character?.name || 'character',
+                consequenceType: safeType,
+                difficulty: diff,
+                unsoakableWoundRisk: woundRisk
+            };
+        }
     };
 }
 
@@ -78,35 +105,65 @@ export class SnapfireRound extends OrdealRound {
         this.bids = [];
         this.winner = null;
         this.failures = [];
+        this.droppedOut = new Set();
+        this.phaseIndex = 0;
+        this.phaseHistory = [];
     }
 
     start() {
         super.start();
-        if (T13NECardsAPI.isInitialized) {
-            const draw = T13NECardsAPI.deck.draw(1);
-            if (draw.length > 0) {
-                this.snapfireCard = draw[0];
-                Logger.message(`SnapfireRound ${this.number}: Snap-fire Card is ${this.snapfireCard.name}.`);
-            }
-        }
+        this.flipPhaseCard();
     }
 
-    placeBid(character, amount, type = 'Pips', poisOptions = {}) {
-        const poisCheck = canBidPOIS(character, { ...poisOptions, snapfireCard: this.snapfireCard });
-        if (!poisCheck.eligible) {
-            const fail = resolveSnapFailure(character, this.snapfireCard, 'Ineligible POIS Bid');
+    /**
+     * Flips a new Snap-fire card for the current Phase.
+     * @param {object|null} [overrideCard=null] Optional card for deterministic testing.
+     * @returns {object|null}
+     */
+    flipPhaseCard(overrideCard = null) {
+        this.phaseIndex++;
+        let card = overrideCard;
+        if (!card && T13NECardsAPI.isInitialized) {
+            const draw = T13NECardsAPI.deck.draw(1);
+            if (draw.length > 0) {
+                card = draw[0];
+            }
+        }
+        if (card) {
+            this.snapfireCard = card;
+            this.phaseHistory.push({ phase: this.phaseIndex, card });
+            Logger.message(`SnapfireRound ${this.number} Phase ${this.phaseIndex}: Snap-fire Card is ${this.snapfireCard.name || this.snapfireCard.pips}.`);
+        }
+        return this.snapfireCard;
+    }
+
+    placeBid(character, amount, type = 'Sway', poisOptions = {}, suit = null) {
+        const currency = BID_CURRENCIES.includes(type) ? type : (type === 'Pips' ? 'Sway' : type);
+        if (!BID_CURRENCIES.includes(currency)) {
+            const fail = resolveSnapFailure(character, this.snapfireCard, `Invalid Bid Currency: ${type}`);
+            fail.execute(this);
             this.failures.push(fail);
             return { accepted: false, failure: fail };
         }
-        const bid = { character, amount, type, blindCost: poisCheck.blindCost };
+        const poisCheck = canBidPOIS(character, { ...poisOptions, snapfireCard: this.snapfireCard });
+        if (!poisCheck.eligible) {
+            const fail = resolveSnapFailure(character, this.snapfireCard, 'Ineligible POIS Bid');
+            fail.execute(this);
+            this.failures.push(fail);
+            return { accepted: false, failure: fail };
+        }
+        const bid = { character, amount, type: currency, suit: suit || character?.suit || null, blindCost: poisCheck.blindCost };
         this.bids.push(bid);
-        Logger.message(`SnapfireRound ${this.number}: ${character.name} bids ${amount} ${type}.`);
+        Logger.message(`SnapfireRound ${this.number}: ${character.name} bids ${amount} ${currency}.`);
         return { accepted: true, bid };
     }
 
     resolveBidding() {
         if (this.bids.length === 0) return null;
-        this.bids.sort((a, b) => b.amount - a.amount);
+        this.bids.sort((a, b) => {
+            if (b.amount !== a.amount) return b.amount - a.amount;
+            return getSuitRank(b.suit) - getSuitRank(a.suit);
+        });
         this.winner = this.bids[0];
         Logger.message(`SnapfireRound ${this.number}: ${this.winner.character.name} wins the Snap-fire with ${this.winner.amount} ${this.winner.type}.`);
         return this.winner;

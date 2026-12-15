@@ -472,6 +472,56 @@ class T13NE_Catalysts {
 
         return result;
     }
+
+    /**
+     * Calculates a character's Self-Preservation Score for a given catalyst/situation.
+     * Higher wounds/traumas and higher stickValue increase self-preservation urgency.
+     * @param {object} character
+     * @param {CharacterCatalyst|object} [catalyst=null]
+     * @returns {number}
+     */
+    calculateSelfPreservationScore(character, catalyst = null) {
+        const base = Number(character?.selfPreservationScore ?? 5);
+        const wounds = Array.isArray(character?.wounds) ? character.wounds.length : 0;
+        const traumas = Array.isArray(character?.traumas) ? character.traumas.length : 0;
+        const stick = Number(catalyst?.stickValue || 0);
+        const typeBonus = catalyst?.type === 'Self-Preservation' ? 3 : 0;
+        return base + (wounds * 2) + (traumas * 3) + stick + typeBonus;
+    }
+
+    /**
+     * Guards Dark/Shadow catalysts behind explicit player consent.
+     * @param {object} character
+     * @param {CharacterCatalyst|object|string} catalystOrType
+     * @param {object} [consentContext={}]
+     * @returns {{ allowed: boolean, requiresConsent: boolean, reason: string }}
+     */
+    checkDarkShadowConsent(character, catalystOrType, consentContext = {}) {
+        const darkTypes = ['Dark Impulses', 'Shadow', 'Dark', 'Taboo'];
+        const typeName = typeof catalystOrType === 'string' ? catalystOrType : (catalystOrType?.type || '');
+        const isDarkOrShadow = darkTypes.some(t => typeName.toLowerCase().includes(t.toLowerCase())) ||
+            Boolean(catalystOrType?.isDark || catalystOrType?.isShadow);
+
+        if (!isDarkOrShadow) {
+            return { allowed: true, requiresConsent: false, reason: 'Not a Dark/Shadow catalyst.' };
+        }
+
+        const hasConsent = Boolean(
+            consentContext.playerConsent === true ||
+            consentContext.allowDarkShadow === true ||
+            character?.playerConsent?.darkShadow === true
+        );
+
+        if (hasConsent) {
+            return { allowed: true, requiresConsent: true, reason: 'Player consent granted for Dark/Shadow content.' };
+        }
+
+        return {
+            allowed: false,
+            requiresConsent: true,
+            reason: `Dark/Shadow catalyst '${typeName || 'Unknown'}' blocked: explicit player consent required.`
+        };
+    }
 }
 
 export default new T13NE_Catalysts();

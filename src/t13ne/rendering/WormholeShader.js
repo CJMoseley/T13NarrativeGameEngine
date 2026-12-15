@@ -8,6 +8,8 @@ import * as THREE from 'three';
 export const WormholeShader = {
     uniforms: {
         u_time: { value: 0.0 },
+        u_playerU: { value: -1.0 },
+        u_uWindow: { value: 0.085 },
         u_speed: { value: 1.0 },
         u_instability: { value: 0.2 },
         u_consonance: { value: 1.0 },
@@ -30,6 +32,8 @@ export const WormholeShader = {
     },
     vertexShader: `
         uniform float u_time;
+        uniform float u_playerU;
+        uniform float u_uWindow;
         uniform float u_instability;
         uniform float u_turbulence;
         uniform float u_beatPulse;
@@ -85,6 +89,8 @@ export const WormholeShader = {
     `,
     fragmentShader: `
         uniform float u_time;
+        uniform float u_playerU;
+        uniform float u_uWindow;
         uniform float u_speed;
         uniform float u_consonance;
         uniform float u_tuningRatio;
@@ -187,6 +193,12 @@ export const WormholeShader = {
                 col = vec3(0.18, 0.95, 0.68) * (0.28 + 0.72 * wire);
             }
 
+            if (u_playerU >= 0.0) {
+                float duAhead = u - u_playerU;
+                if (duAhead < -0.025 || duAhead > u_uWindow) discard;
+                float edgeFade = smoothstep(u_uWindow, u_uWindow * 0.65, duAhead) * smoothstep(-0.025, -0.005, duAhead);
+                col *= edgeFade;
+            }
             gl_FragColor = vec4(col, 0.98);
         }
     `

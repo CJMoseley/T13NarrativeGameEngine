@@ -118,7 +118,7 @@ export class WormholeRaceAudioEngine {
         this._tunnelBedFilter.type = 'lowpass';
         this._tunnelBedFilter.frequency.setValueAtTime(200, now);
         const bedGain = ctx.createGain();
-        bedGain.gain.setValueAtTime(0.018, now);
+        bedGain.gain.setValueAtTime(0.07, now);
         this._tunnelBedFilter.connect(bedGain);
         bedGain.connect(this._musicGain);
 
@@ -143,7 +143,7 @@ export class WormholeRaceAudioEngine {
         this._engineFilter.type = 'lowpass';
         this._engineFilter.frequency.setValueAtTime(1200, now);
         this._engineGain = ctx.createGain();
-        this._engineGain.gain.setValueAtTime(0.085, now);
+        this._engineGain.gain.setValueAtTime(0.16, now);
         this._engineFilter.connect(this._engineGain);
         this._engineGain.connect(this._musicGain);
 
@@ -162,7 +162,7 @@ export class WormholeRaceAudioEngine {
         wallFilter.type = 'lowpass';
         wallFilter.frequency.setValueAtTime(1200, now);
         this._wallGain = ctx.createGain();
-        this._wallGain.gain.setValueAtTime(0.075, now);
+        this._wallGain.gain.setValueAtTime(0.14, now);
         this._wallNoteOsc.connect(wallFilter);
         wallFilter.connect(this._wallGain);
         this._wallGain.connect(this._musicGain);
@@ -469,7 +469,7 @@ export class WormholeRaceAudioEngine {
 
         const rawHz = Number(musicCue?.tuningHz) || 440;
         // Map vocal/concert pitch down two octaves into a warm bass-baritone bed
-        const baseTonicHz = clamp(rawHz * 0.25, 55, 220);
+        const baseTonicHz = clamp(rawHz * 0.5, 110, 330);
         const engineRatio = getRatioValue(telemetry?.engineTuning);
         const engineHz = clamp(baseTonicHz * engineRatio, 55, 660);
         const harmonyScore = clamp(telemetry?.harmonyScore ?? 1.0, 0, 1);
@@ -494,6 +494,9 @@ export class WormholeRaceAudioEngine {
             speedMultiplier: Number(telemetry?.speedMultiplier ?? 1.0)
         };
 
+        if (this.ctx?.state === 'suspended' && !this.paused && typeof this.ctx.resume === 'function') {
+            this.ctx.resume().catch(() => {});
+        }
         if (this.initialized && this.ctx && !this.paused && this.ctx.state !== 'suspended') {
             const now = this.ctx.currentTime || 0;
             this._tunnelRootOsc.frequency.setTargetAtTime(baseTonicHz, now, 0.08);
@@ -512,10 +515,10 @@ export class WormholeRaceAudioEngine {
             this._engineFifthOsc?.frequency.setTargetAtTime(engineWallHz * 1.5, now, 0.04);
             this._wallNoteOsc?.frequency.setTargetAtTime(clamp(baseTonicHz * wallRatio, 55, 660), now, 0.05);
             if (this._engineGain) {
-                this._engineGain.gain.setTargetAtTime(isAirborne ? 0.025 : 0.085, now, 0.04);
+                this._engineGain.gain.setTargetAtTime(isAirborne ? 0.09 : 0.28, now, 0.04);
             }
             if (this._wallGain) {
-                this._wallGain.gain.setTargetAtTime(isAirborne ? 0.0 : 0.075, now, 0.04);
+                this._wallGain.gain.setTargetAtTime(isAirborne ? 0.0 : 0.26, now, 0.04);
             }
             this._engineFilter.frequency.setTargetAtTime(overdriveActive ? 1400 : 1200, now, 0.06);
             if (this._overdriveWetGain && this._overdriveDryGain) {
@@ -525,7 +528,7 @@ export class WormholeRaceAudioEngine {
             this._discordLfoGain.gain.setTargetAtTime(0, now, 0.05);
             if (this._leadGain) {
                 const leadOn = overdriveActive && !isOverheated && !isAirborne;
-                this._leadGain.gain.setTargetAtTime(leadOn ? 0.11 : 0.0, now, leadOn ? 0.035 : 0.08);
+                this._leadGain.gain.setTargetAtTime(leadOn ? 0.32 : 0.0, now, leadOn ? 0.035 : 0.08);
             }
             const leadFreq = clamp(baseTonicHz * 4.0 * wallRatio * slidePitchRatio, 220, 1100);
             this._leadOsc1?.frequency.setTargetAtTime(leadFreq, now, 0.035);

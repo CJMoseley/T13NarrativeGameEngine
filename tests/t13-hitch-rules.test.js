@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { classifyHitchTier, evaluateHitch } from '../src/t13ne/modules/mechanics/HitchRules.js';
 import { createCoreFacetRuleRegistry } from '../src/t13ne/modules/mechanics/FacetRuleRegistry.js';
 import craft from '../src/t13ne/data/facets/craft.js';
@@ -22,10 +24,13 @@ test('Hitch tiers use half the relevant Facet Boon numerically', () => {
 });
 
 async function loadBoons() {
-    const source = await readFile('src/t13ne/modules/mechanics/t13ne-boon.js', 'utf8');
+    const modulePath = path.resolve('src/t13ne/modules/mechanics/t13ne-boon.js');
+    const source = await readFile(modulePath, 'utf8');
     const code = source
         .replace(/import dice from [^;]+;/, 'const dice = {};')
-        .replace(/import CodexLoader from [^;]+;/, 'const CodexLoader = {};');
+        .replace(/import CodexLoader from [^;]+;/, 'const CodexLoader = {};')
+        .replace(/from\s+(['"])(\.\.?\/[^'"]+)\1/g,
+            (_, quote, spec) => `from ${quote}${pathToFileURL(path.resolve(path.dirname(modulePath), spec)).href}${quote}`);
     return (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)).default;
 }
 
@@ -119,13 +124,16 @@ test('all 24 Facet rules remain available without inventing their effects', asyn
 
 test('Hitch round-trips roles and evaluates numeric and textual references', async () => {
     const boons = await loadBoons();
-    const source = await readFile('src/t13ne/modules/mechanics/t13ne-knots.js', 'utf8');
+    const knotsPath = path.resolve('src/t13ne/modules/mechanics/t13ne-knots.js');
+    const source = await readFile(knotsPath, 'utf8');
     const code = source
         .replace(/import Logger from [^;]+;/, 'const Logger = { message() {}, start() {}, end() {}, warn() {} };')
         .replace(/import T13NE_Sway from [^;]+;/, 'const T13NE_Sway = {};')
         .replace(/import T13Name from [^;]+;/, 'class T13Name {}')
         .replace(/import T13Boons from [^;]+;/, 'const T13Boons = globalThis.__hitchBoons;')
-        .replace(/import \{ evaluateHitch \} from [^;]+;/, 'const evaluateHitch = globalThis.__evaluateHitch;');
+        .replace(/import \{ evaluateHitch \} from [^;]+;/, 'const evaluateHitch = globalThis.__evaluateHitch;')
+        .replace(/from\s+(['"])(\.\.?\/[^'"]+)\1/g,
+            (_, quote, spec) => `from ${quote}${pathToFileURL(path.resolve(path.dirname(knotsPath), spec)).href}${quote}`);
     globalThis.__hitchBoons = boons;
     globalThis.__evaluateHitch = evaluateHitch;
     try {

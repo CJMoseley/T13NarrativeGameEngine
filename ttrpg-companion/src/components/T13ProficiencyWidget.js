@@ -1,9 +1,13 @@
 import { SafeDOM } from '../utils/SafeDOM.js';
 
-export class T13ProficiencyWidget extends HTMLElement {
+const BaseElement = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
+
+export class T13ProficiencyWidget extends BaseElement {
     constructor() {
         super();
-        this.attachShadow({ mode: 'open' });
+        if (typeof this.attachShadow === 'function') {
+            this.attachShadow({ mode: 'open' });
+        }
         this.data = null;
     }
 
@@ -17,8 +21,25 @@ export class T13ProficiencyWidget extends HTMLElement {
     }
 
     render() {
-        if (!this.data) return;
-        const [name, source, synonyms] = Array.isArray(this.data) ? this.data : [this.data, '', ''];
+        if (!this.shadowRoot || !this.data) return;
+        let name = '';
+        let source = '';
+        let synonyms = '';
+        let description = '';
+
+        if (Array.isArray(this.data)) {
+            [name = '', source = '', synonyms = '', description = ''] = this.data;
+        } else if (typeof this.data === 'object') {
+            const p = this.data.prof && typeof this.data.prof === 'object' ? this.data.prof : this.data;
+            name = p.name || p.title || p.id || '';
+            source = p.source || p.sourceMetadata?.source || '';
+            synonyms = Array.isArray(p.synonyms) ? p.synonyms.join(', ') : (p.synonyms || '');
+            description = p.description || p.desc || '';
+        } else {
+            name = String(this.data);
+        }
+
+        const descText = description || `Knowledge of ${String(name).toLowerCase()} and its applications.`;
 
         const style = SafeDOM.el('style', {}, `
             :host { display: inline-block; }
@@ -59,7 +80,7 @@ export class T13ProficiencyWidget extends HTMLElement {
             SafeDOM.escape(name),
             SafeDOM.el('div', { class: 'tooltip' }, [
                 SafeDOM.el('span', { class: 'source' }, SafeDOM.escape(source)),
-                SafeDOM.el('div', {}, `Knowledge of ${name.toLowerCase()} and its applications.`),
+                SafeDOM.el('div', {}, SafeDOM.escape(descText)),
                 SafeDOM.el('span', { class: 'synonyms' }, SafeDOM.escape(synonyms))
             ])
         ]);
@@ -70,4 +91,6 @@ export class T13ProficiencyWidget extends HTMLElement {
     }
 }
 
-customElements.define('t13-proficiency', T13ProficiencyWidget);
+if (typeof customElements !== 'undefined' && !customElements.get('t13-proficiency')) {
+    customElements.define('t13-proficiency', T13ProficiencyWidget);
+}

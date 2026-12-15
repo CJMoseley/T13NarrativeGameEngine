@@ -13,6 +13,12 @@ import { costDescendant, techChi, techChiForShipTechLevel } from '../sway/SwayCo
 import { createT13Pact } from '../../modules/mechanics/T13PactSocialAges.js';
 import { calculateAnnexChiCost, calculateDescendantCost } from '../../modules/mechanics/T13AnnexRules.js';
 import { classifyDescendantHitchTier } from '../../modules/mechanics/HitchRules.js';
+import { WOUND_LEVELS, WOUND_FRESHNESS_STATES } from '../../modules/systems/T13SessionRules.js';
+import {
+    createVehicleLocationDescendant,
+    defineMountSlot,
+    mountChildDescendant
+} from '../../modules/mechanics/T13CompositeDescendant.js';
 
 export const T13_CREW_ROLES = Object.freeze({
     pilot: {
@@ -184,8 +190,9 @@ export function createShipComponentDescendant(spec = {}) {
         techLevel: Number(spec.techLevel) || 3,
         mass: Math.max(0.05, Number(spec.mass) || 0.25),
         power: Math.max(0, Number(spec.power) || 1),
-        hp: Math.max(10, Number(spec.hp) || 100),
-        maxHp: Math.max(10, Number(spec.hp) || 100),
+        woundLevel: Number.isInteger(spec.woundLevel) ? Math.max(0, Math.min(6, spec.woundLevel)) : 0,
+        woundState: WOUND_LEVELS[Number.isInteger(spec.woundLevel) ? Math.max(0, Math.min(6, spec.woundLevel)) : 0]?.name || 'Unwounded',
+        freshness: WOUND_FRESHNESS_STATES.includes(spec.freshness) ? spec.freshness : 'Fresh',
         tasksBits: BigInt(spec.tasksBits || 0),
         materialsBits: BigInt(spec.materialsBits || ComponentDefs.MATERIALS.METAL),
         wealthSway: pricing.wealthSway,
@@ -251,14 +258,15 @@ export function createBasicWormholeRacer(options = {}) {
             tasksBits: ComponentDefs.TASKS.PHYSICAL_STABILIZATION,
             position: { x: 0, y: 0, z: 0 }
         }),
-        {
+        createShipComponentDescendant({
             id: 'comp-heatsink',
             name: 'Cryo-Radiator Heat Sink',
             usage: 'heat-sink',
+            incarna: 'Phoenix',
             coolingRate: 18,
             thermalCapacity: 100,
             position: { x: 0, y: -0.2, z: -0.9 }
-        },
+        }),
         createShipComponentDescendant({
             id: 'sparrow_cockpit',
             name: 'Single-Pod Canopy Cockpit',
@@ -345,14 +353,15 @@ export function createBasicWormholeRacer(options = {}) {
             ],
             position: { x: 0, y: 0, z: 0 }
         }),
-        {
+        createShipComponentDescendant({
             id: 'comp-heatsink',
             name: 'Cryo-Radiator Heat Sink',
             usage: 'heat-sink',
+            incarna: 'Phoenix',
             coolingRate: 18,
             thermalCapacity: 100,
             position: { x: 0, y: -0.2, z: -0.9 }
-        },
+        }),
         createShipComponentDescendant({
             id: 'sparrow_fusion_cell',
             name: 'Micro Fusion Core',
@@ -544,6 +553,30 @@ export function createBasicWormholeRacer(options = {}) {
         }
     };
 
+    ship.composite = createVehicleLocationDescendant({
+        id: ship.id,
+        name: ship.name,
+        size: 6,
+        mountSlots: components.map((comp, idx) => defineMountSlot({
+            id: `slot_${comp.instanceID || comp.id || idx}`,
+            name: comp.name || comp.id,
+            acceptedTypes: ['ShipComponent', 'Item', 'Weapon', 'Armour'],
+            acceptedUsages: comp.usage ? [comp.usage] : []
+        }))
+    });
+    for (const comp of components) {
+        const slotId = `slot_${comp.instanceID || comp.id}`;
+        try {
+            mountChildDescendant(ship.composite, {
+                ...comp,
+                id: comp.instanceID || comp.id,
+                size: 1
+            }, { slotId });
+        } catch {
+            // Non-fatal if a custom component slot is already occupied
+        }
+    }
+
     ship.recalculateStats();
     Logger.end(funcName);
     return ship;
@@ -566,6 +599,9 @@ export function buildBasicRacerMesh(ship) {
         uniforms: {
             u_color: { value: shieldColor },
             u_rimColor: { value: new THREE.Color(0xfff8d6) },
+            u_contactColor: { value: new THREE.Color(0x38e8ff) },
+            u_contactIntensity: { value: 0.0 },
+            u_contactDir: { value: new THREE.Vector3(0, -1, 0) },
             u_opacity: { value: 0.72 },
             u_time: { value: 0.0 }
         },
@@ -584,6 +620,9 @@ export function buildBasicRacerMesh(ship) {
         fragmentShader: `
             uniform vec3 u_color;
             uniform vec3 u_rimColor;
+            uniform vec3 u_contactColor;
+            uniform float u_contactIntensity;
+            uniform vec3 u_contactDir;
             uniform float u_opacity;
             uniform float u_time;
             varying vec3 v_viewNormal;
@@ -594,8 +633,16 @@ export function buildBasicRacerMesh(ship) {
                 vec3 V = normalize(-v_viewPos);
                 float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.3);
                 float shimmer = 0.85 + 0.15 * sin(v_localPos.x * 4.0 + v_localPos.y * 4.0 + u_time * 3.0);
-                vec3 col = mix(u_color, u_rimColor, fresnel * 0.75) * shimmer;
-                float alpha = clamp((0.08 + fresnel * 0.88) * u_opacity, 0.0, 0.95);
+                vec3 localDir = normalize(v_localPos);
+                float contactSpot = smoothstep(0.25, 0.92, dot(localDir, normalize(u_contactDir))) * clamp(u_contactIntensity, 0.0, 1.0);
+                float meshLines = max(
+                    smoothstep(0.84, 0.96, abs(sin(v_localPos.x * 5.2 + v_localPos.z * 5.2))),
+                    smoothstep(0.84, 0.96, abs(sin(v_localPos.y * 5.2 - v_localPos.z * 4.6)))
+                );
+                float contactGlow = contactSpot * (0.55 + 0.75 * meshLines);
+                vec3 baseCol = mix(u_color, u_rimColor, fresnel * 0.75) * shimmer;
+                vec3 col = mix(baseCol, u_contactColor * (1.1 + 0.4 * meshLines), clamp(contactGlow, 0.0, 1.0));
+                float alpha = clamp((0.08 + fresnel * 0.88) * u_opacity + contactGlow * 0.55, 0.0, 0.96);
                 gl_FragColor = vec4(col, alpha);
             }
         `,

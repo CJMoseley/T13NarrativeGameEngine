@@ -221,17 +221,21 @@ export class GainTriggerRegistry {
         for (const trigger of active) {
             const out = trigger.match({ event, character, state });
             if (!out) continue;
-            const detail = out === true ? {} : out;
-            matches.push({
-                id: trigger.id,
-                source: detail.source || trigger.source,
-                currency: detail.currency || trigger.currency,
-                amount: detail.amount ?? 'Standard',
-                reason: detail.reason || trigger.id,
-                dedupeKey: detail.dedupeKey ?? null,
-                visibility: detail.visibility || trigger.visibility,
-                meta: detail.meta ?? null
-            });
+            const items = Array.isArray(out) ? out : [out];
+            for (const item of items) {
+                if (!item) continue;
+                const detail = item === true ? {} : item;
+                matches.push({
+                    id: trigger.id,
+                    source: detail.source || trigger.source,
+                    currency: detail.currency || trigger.currency,
+                    amount: detail.amount ?? 'Standard',
+                    reason: detail.reason || trigger.id,
+                    dedupeKey: detail.dedupeKey ?? null,
+                    visibility: detail.visibility || trigger.visibility,
+                    meta: detail.meta ?? null
+                });
+            }
         }
         return matches;
     }
@@ -674,14 +678,13 @@ export function createCoreGainTriggerRegistry() {
             if (!tags.length) return null;
             const evalRes = evaluateIChingGains(raw, tags);
             if (!evalRes.awards.length) return null;
-            const first = evalRes.awards[0];
-            return {
-                currency: first.currency || 'Chi',
-                amount: first.amount || 'Standard',
-                reason: first.reason,
-                dedupeKey: `ichingdyn:${first.source}:${event.seq}`,
-                meta: { awards: evalRes.awards }
-            };
+            return evalRes.awards.map((award, idx) => ({
+                currency: award.currency || 'Chi',
+                amount: award.amount || 'Standard',
+                reason: award.reason,
+                dedupeKey: `ichingdyn:${award.source}:${idx}:${event.seq}`,
+                meta: { awards: evalRes.awards, awardIndex: idx }
+            }));
         }
     });
 

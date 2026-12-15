@@ -35,3 +35,17 @@ NPC pilots, dockside contacts, rivals, and mentors react organically through uni
 - **Shared Species Baseline**: Characters of the same species share a common underlying temperament model (ranging from focused multi-state analytical loops for complex crews to 4-temperament instinct cycles or 3-node triad routines), while still tracking each individual character's own state independently.
 - **Role Behavioral Shifts**: Stepping into a Cockpit, Engineering Bay, Ordnance Console, Smuggling Hold, or Corporate Briefing shifts a character across dedicated **Role States** (e.g., *Apex Line Focus*, *Damage Triage*, *Transponder Bluff*, *Quota Pressure*) and back to baseline off-duty.
 - **Mentor & Patron Bonds**: Active mentors and antagonistic patrons maintain dedicated **Mentorship Stances** (constructive coaching, blunt dockside critique, or high-pressure syndicate leverage) that color comms transmissions, racing aggression, and negotiation offers depending on how you respond during station intervals and races.
+
+---
+
+## Veiled Entities Across Worlds
+- **Hidden Presence on Any Planet**: Any of the canonical character entities listed in the **Galactic Registry**—including **Bulmäs** (`Child`, `Adult`, `Broccen`, `Vermis`, `Labyrinthine`), **Eelafin / Eelané**, **Fæ** (`Commoner`, `Noble`), **Goblins / Hobgoblins**, **Giants**, **Ettins**, **Ogres**, **Dæmons / Archfiends / Dæmon-Princes**, **Immortals / Eternals**, **Cambions**, **Wyrdchildes**, **Neechies**, and others—can be present on **any planet** or orbital station.
+- **Guise & Concealment**: **Bulmäs** typically adopt a **theriocephalic or humanoid alien form**, and **rarely do any of these entities reveal their true nature**—appearing to pilots and crews as ordinary locals, dockside patrons, mechanics, or rival racers.
+
+
+## Crew Gematria ↔ Key/Mode Resonance & Colour-Wheel Frequency Blending
+
+- **Crew Gematria ↔ Key/Mode Resonance (`evaluateCrewModeResonance`)**: Each crew member's canonical gematria profile derives a tonal key (`GeoHarmonics.key`). When a crew member operates in a given musical **Key** and **Mode** (e.g., `Ionian/Major`, `Dorian`, `Phrygian`, `Lydian`, `Mixolydian`, `Aeolian`, `Locrian`), `T13GeometryRuntime.evaluateCrewModeResonance` evaluates the harmonic interval between the crew member's tonal key and the active Key root using Zeroth Impressions consonance/dissonance logic:
+  - **Consonant Bonuses**: Unison (`+1`), Octave (`+5`), Perfect Fifth (`+5`), Perfect Fourth (`+4`), Major Third (`+3`), Major Sixth (`+3`), Minor Third (`+1`), plus `+1` when the crew tone belongs to the active **Mode**.
+  - **Dissonant Penalties**: Tritone (`-5`), Minor Second / Major Seventh (`-4`), Major Second / Minor Seventh (`-2`), Minor Sixth (`-1`), plus `-2` when the crew tone falls outside the active **Mode**.
+- **Colour-Wheel Shield Contact & Weapon-Gematria Frequency Blending**: Shipboard shields and weapon systems map their gematria-derived frequencies onto the 12-tone colour wheel. On shield contact or weapon discharge, the incoming weapon-gematria frequency blends with the defending shield's tonal frequency—consonant intervals stabilize and reinforce shield harmonics, while dissonant intervals (e.g., Tritone or Semitone clashes) destabilize shield resonance and amplify hull/system stress.

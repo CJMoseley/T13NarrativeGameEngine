@@ -18,9 +18,11 @@ export class CodexLibrary {
         this.fileIndex = new Map();
         this.lowerCaseIndex = new Map();
         this.config = {
-            cachingStrategy: 'indexedDB' // Default to DB caching
+            cachingStrategy: 'indexedDB', // Default to DB caching
+            base: './'
         };
-        this.basePath = '/plugins/t13ne/data/json/';
+        this.baseRoot = './';
+        this.basePath = `${this.baseRoot}data/json/`;
         this.allCards = null;
         this._initPromise = null;
     }
@@ -89,6 +91,12 @@ export class CodexLibrary {
     }
 
     setConfig(config) {
+        if (!config || typeof config !== 'object') return;
+        if (typeof config.base === 'string' && config.base.length > 0) {
+            this.baseRoot = config.base.endsWith('/') ? config.base : `${config.base}/`;
+            this.basePath = `${this.baseRoot}data/json/`;
+            this.config.base = this.baseRoot;
+        }
         if (config.cachingStrategy && ['loadAndStore', 'loadAndDestroy'].includes(config.cachingStrategy)) {
             // this.config.cachingStrategy = config.cachingStrategy; // Deprecated config override for now
             if (this.config.cachingStrategy === 'loadAndDestroy') {
@@ -116,7 +124,7 @@ export class CodexLibrary {
                 currentLevel = currentLevel[part];
             } else {
                 if (category.startsWith('proficiencies/proficiency-list') || category.startsWith('proficiencies/Profs') || category.startsWith('knots/')) {
-                    return `/plugins/t13ne/data/json/${category}/${file}`;
+                    return `${this.basePath}${category}/${file}`;
                 }
                 return null;
             }
@@ -150,12 +158,12 @@ export class CodexLibrary {
 
         // Special paths
         if (category.startsWith('proficiencies/proficiency-list') || category.startsWith('proficiencies/Profs') || category.startsWith('knots/')) {
-            const fullPath = `/plugins/t13ne/data/json/${category}/${fileName}`;
+            const fullPath = `${this.basePath}${category}/${fileName}`;
             return this._fetchFile(fullPath, `${category}/${fileName}`);
         }
 
         if (category === 'tagging' || category.startsWith('tagging/')) {
-            const fullPath = `/plugins/t13ne/data/tagging/${fileName}`;
+            const fullPath = `${this.baseRoot}data/tagging/${fileName}`;
             return this._fetchFile(fullPath, `tagging/${fileName}`);
         }
 
@@ -190,6 +198,10 @@ export class CodexLibrary {
         // 1. Check Active Memory Cache
         if (this.cache[cacheKey]) {
             return this.cache[cacheKey];
+        }
+        if (this.cache[filePath]) {
+            this.cache[cacheKey] = this.cache[filePath];
+            return this.cache[filePath];
         }
 
         // 2. Check IndexedDB
@@ -229,8 +241,8 @@ export class CodexLibrary {
 
     async getAllCardData() {
         if (this.allCards) return this.allCards;
-        const manifestPath = '/plugins/t13ne/data/cards/cards-manifest.json';
-        const individualBasePath = '/plugins/t13ne/data/cards/individual/';
+        const manifestPath = `${this.baseRoot}data/cards/cards-manifest.json`;
+        const individualBasePath = `${this.baseRoot}data/cards/individual/`;
 
         try {
             const manifestResponse = await fetch(manifestPath);

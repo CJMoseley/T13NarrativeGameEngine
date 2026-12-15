@@ -6,13 +6,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout
@@ -22,12 +29,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
       - name: Install dependencies
         run: npm ci --silent
 
-      - name: Build
-        run: npm run build --silent
+      - name: Build GitHub Pages bundle
+        run: npm run build:pages
 
       - name: Package referee server
         run: |
@@ -40,19 +48,11 @@ jobs:
             echo "No server folder found to package"
           fi
 
-      - name: Copy docs for publishing
-        run: |
-          mkdir -p dist-build/docs
-          if [ -d docs ]; then
-            cp -r docs/* dist-build/docs/ || true
-          else
-            echo "No docs folder to copy"
-          fi
-
       - name: Upload build artifact for GitHub Pages
-        uses: actions/upload-pages-artifact@v1
+        uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist-build
 
       - name: Deploy to GitHub Pages
-        uses: actions/deploy-pages@v1
+        id: deployment
+        uses: actions/deploy-pages@v4

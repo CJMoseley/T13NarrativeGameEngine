@@ -6,6 +6,11 @@
 import CodexLoader from "../codex/CodexLoader.js";
 import Logger from "../../core/Logger.js";
 import T13Dice from '../mechanics/t13ne-dice.js';
+import {
+    DRAMA_TYPES_BY_ROLL,
+    getLatentLimitForTension,
+    evaluateDramaPoolRoll
+} from '../mechanics/T13CardPlayRules.js';
 import T13NECardsAPI from "../mechanics/t13ne-cards-api.js";
 import T13NE_Facets from "../mechanics/t13ne-facets.js";
 
@@ -30,14 +35,7 @@ class T13NE_Drama {
         };
 
         // Mapping of die roll (doubles) to Drama Type
-        this.DRAMA_TYPES = {
-            1: 'Atmospheric',
-            2: 'Narrative Moment',
-            3: 'Hazard',
-            4: 'Prod',
-            5: 'Break',
-            6: 'Ratchet'
-        };
+        this.DRAMA_TYPES = DRAMA_TYPES_BY_ROLL;
     }
 
     /**
@@ -115,8 +113,8 @@ class T13NE_Drama {
      */
     setTensionLevel(level) {
         this.tensionLevel = level;
-        // Latent limit might adjust based on tension rules, typically 6 or determined by Plot
-        Logger.message(`T13NE_Drama: Tension Level set to ${this.tensionLevel}.`);
+        this.latentLimit = getLatentLimitForTension(level);
+        Logger.message(`T13NE_Drama: Tension Level set to ${this.tensionLevel} (latent limit ${this.latentLimit}).`);
     }
 
     /**
@@ -143,50 +141,26 @@ class T13NE_Drama {
     rollDramaPool() {
         if (this.dramaPool.length === 0) return null;
 
-        const counts = {};
-        const diceByValue = {};
-
-        // Roll all dice that haven't been rolled or re-roll all? 
-        // Typically the whole pool is rolled when checked.
-        this.dramaPool.forEach(die => {
-            die.value = T13Dice.RNG(1, 6);
-            counts[die.value] = (counts[die.value] || 0) + 1;
-            if (!diceByValue[die.value]) diceByValue[die.value] = [];
-            diceByValue[die.value].push(die);
+        const { rolledDice, triggered, remainingPool } = evaluateDramaPoolRoll({
+            dice: this.dramaPool,
+            rollDie: (sides) => T13Dice.RNG(1, sides)
         });
 
-        Logger.message(`T13NE_Drama: Rolled Pool: ${this.dramaPool.map(d => d.value).join(', ')}`);
+        Logger.message(`T13NE_Drama: Rolled Pool: ${rolledDice.map(d => d.value).join(', ')}`);
 
-        const triggeredDramas = [];
-
-        // Check for doubles or more
-        // Optional Rule: Remove additional dice?
-        const removeExtra = this.t13ne?.getModule('Commands')?.isRuleEnabled('Drama:RemoveExtraDice');
-
-        for (const [value, count] of Object.entries(counts)) {
-            if (count >= 2) {
-                const dramaType = this.DRAMA_TYPES[value];
-                triggeredDramas.push({
-                    type: dramaType,
-                    roll: parseInt(value),
-                    count: count,
-                    dice: diceByValue[value]
-                });
-            }
-        }
-
-        if (triggeredDramas.length > 0) {
-            // Remove the dice that triggered drama to prevent immediate re-triggering (Drama Storm prevention)
-            const diceToRemove = triggeredDramas.flatMap(d => d.dice);
-
-            // If optional rule is NOT enabled, we might keep some? 
-            // Standard rule says remove them. Optional rule says remove *additional*.
-            // For now, standard behavior:
-            this.dramaPool = this.dramaPool.filter(d => !diceToRemove.includes(d));
-            Logger.message(`T13NE_Drama: Triggered ${triggeredDramas.length} Drama(s). Removed ${diceToRemove.length} dice.`);
+        if (triggered.length > 0) {
+            this.dramaPool = remainingPool;
+            const triggeredDramas = triggered.map(t => ({
+                type: t.type || this.DRAMA_TYPES[t.roll],
+                roll: t.roll,
+                count: t.dice.length,
+                dice: t.dice
+            }));
+            Logger.message(`T13NE_Drama: Triggered ${triggeredDramas.length} Drama(s). Remaining pool: ${this.dramaPool.length} dice.`);
             return triggeredDramas;
         }
 
+        this.dramaPool = rolledDice;
         return null;
     }
 

@@ -34,6 +34,7 @@ for (const copy of copies) {
             removeItem: key => cache.delete(key)
         };
         const library = {
+            basePath: '',
             async getData(category, file) {
                 if (category === 'geometry') return [];
                 const relative = file ? `${category}/${file}` : category;

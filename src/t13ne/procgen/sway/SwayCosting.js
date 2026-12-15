@@ -299,7 +299,9 @@ export function costDescendant(spec = {}) {
         prototype: !!spec.prototype,
         chi,
         currency: quoting.currency,
-        amount: quoting.column === 'chi' ? chi : row[quoting.column],
+        amount: (quoting.column === 'chi' || commonality === 'Ubiquitous' || commonality === 'Everyday' || commonality === 'Unique')
+            ? chi
+            : row[quoting.column],
         difficulty: {
             potency: potInfo.potency,
             column: potInfo.column,

@@ -1,8 +1,87 @@
 ﻿import { SuperKnot } from "../mechanics/t13ne-knots.js";
+import cardsCatalogData from "../../data/cards/cards.json" with { type: 'json' };
 import T13SwayAccount from '../mechanics/T13SwayAccount.js';
 import T13NE from '../../T13NE.js';
 import T13Dice from '../mechanics/t13ne-dice.js';
 import Logger from "../../core/Logger.js";
+
+let _cachedCardsCatalog = null;
+
+function loadCardsCatalog() {
+    if (_cachedCardsCatalog) return _cachedCardsCatalog;
+    _cachedCardsCatalog = Array.isArray(cardsCatalogData) ? cardsCatalogData : (cardsCatalogData?.cards || []);
+    return _cachedCardsCatalog;
+}
+
+function findCardInCatalog(name) {
+    if (typeof name !== 'string' || !name.trim()) return null;
+    const needle = name.trim().toLowerCase();
+    const cards = loadCardsCatalog();
+    return cards.find(c => {
+        if (!c) return false;
+        if (c.Yarn?.Yarn_Name && c.Yarn.Yarn_Name.toLowerCase() === needle) return true;
+        if (c.Card && String(c.Card).toLowerCase() === needle) return true;
+        if (c.Card_Corner && String(c.Card_Corner).toLowerCase() === needle) return true;
+        return false;
+    }) || null;
+}
+
+function cloneSignificator(sig) {
+    if (!sig || typeof sig !== 'object') return null;
+    return {
+        ...sig,
+        significator: sig.significator && typeof sig.significator === 'object'
+            ? { ...sig.significator }
+            : null
+    };
+}
+
+function normalizeSignificator(cardOrSpec) {
+    if (cardOrSpec === null || cardOrSpec === undefined) return null;
+
+    if (typeof cardOrSpec === 'string') {
+        const card = findCardInCatalog(cardOrSpec);
+        if (!card) {
+            return {
+                card: null,
+                suit: null,
+                iconSuit: null,
+                cardCorner: null,
+                yarnName: cardOrSpec.trim(),
+                significator: {}
+            };
+        }
+        return normalizeSignificator(card);
+    }
+
+    if (typeof cardOrSpec === 'object') {
+        if (cardOrSpec.Yarn && cardOrSpec.Yarn.Significator) {
+            return {
+                card: cardOrSpec.Card ?? null,
+                suit: cardOrSpec.Suit ?? null,
+                iconSuit: cardOrSpec.IconSuit ?? null,
+                cardCorner: cardOrSpec.Card_Corner ?? null,
+                yarnName: cardOrSpec.Yarn.Yarn_Name ?? null,
+                significator: { ...cardOrSpec.Yarn.Significator }
+            };
+        }
+
+        if ('significator' in cardOrSpec && typeof cardOrSpec.significator === 'object') {
+            return cloneSignificator(cardOrSpec);
+        }
+
+        return {
+            card: cardOrSpec.card ?? null,
+            suit: cardOrSpec.suit ?? null,
+            iconSuit: cardOrSpec.iconSuit ?? null,
+            cardCorner: cardOrSpec.cardCorner ?? null,
+            yarnName: cardOrSpec.yarnName ?? null,
+            significator: { ...cardOrSpec }
+        };
+    }
+
+    return null;
+}
 
 /**
  * Represents a Descendant in the T13NE system (Items, Locations, Connections, etc.).
@@ -29,6 +108,21 @@ export class Descendant extends SuperKnot {
         this.mountedSlotId = data.mountedSlotId ?? null;
         this.mountedZone = data.mountedZone ?? null;
         this.mountSlots = Array.isArray(data.mountSlots) ? data.mountSlots.map(s => ({ ...s })) : [];
+        this.significator = data.significator ? normalizeSignificator(data.significator) : null;
+    }
+
+    setSignificator(cardOrSpec) {
+        this.significator = normalizeSignificator(cardOrSpec);
+        return this.getSignificator();
+    }
+
+    getSignificator() {
+        return cloneSignificator(this.significator);
+    }
+
+    clearSignificator() {
+        this.significator = null;
+        return null;
     }
 
     mountDescendant(child, { slotId = null, zone = null } = {}) {
@@ -81,6 +175,7 @@ export class Descendant extends SuperKnot {
             hitches: Array.isArray(this.hitches) ? [...this.hitches] : [],
             equipped: this.equipped,
             wielder: this.wielder,
+            significator: this.getSignificator(),
             descendants: this.descendants.map(d => (typeof d?.serialize === 'function' ? d.serialize() : d))
         };
     }

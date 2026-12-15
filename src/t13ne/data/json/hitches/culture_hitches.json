@@ -1,0 +1,1082 @@
+[
+  {
+    "id": "T13-NE-HITCH-CULTURE-01",
+    "category": "culture",
+    "facet": "Awe",
+    "data": {
+      "Name": ["Kowtow Reflex", "Ritual Kowtow Reflex", "Submissive Bow"],
+      "Description": "Raised in a court where a misaligned gaze meant execution, your body drops into ceremonial prostration before overwhelming majesty.",
+      "Bane": "Suffer -1d on resistance rolls against awe-inspiring or regal authorities until you break line of sight.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Courtly Conditioning", "Imperial Court Conditioning", "Palace Habit"], "Description": "Deeply ingrained deference to sovereign presence.", "Facet": "Awe", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Stiffened Knees", "Hesitant Posture", "Bowed Spine"], "Description": "You hesitate to strike or stand tall in grand halls.", "Facet": "Awe", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Sovereign Presence", "Throne Room Entry", "Regal Decree"], "Description": "Triggered when entering a seat of high power or facing a crowned ruler.", "Facet": "Awe", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-02",
+    "category": "culture",
+    "facet": "Awe",
+    "data": {
+      "Name": ["Star-Struck Silence", "Astral Observatory Silence", "Sky-Hush"],
+      "Description": "Your pact-clan forbids speaking aloud beneath open celestial phenomena, believing speech scatters the omen.",
+      "Bane": "Cannot speak above a whisper or issue verbal commands while an eclipse, aurora, or comet is visible.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Omen Taboo", "Celestial Speech Taboo", "Star-Vow"], "Description": "A cultural prohibition against vocalizing under rare skies.", "Facet": "Awe", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Mute Wonder", "Locked Throat", "Silent Gasp"], "Description": "Your voice fails when the heavens command attention.", "Facet": "Awe", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Celestial Sign", "Night Sky", "Astral Phenomenon"], "Description": "Triggered by visible astronomical events or grand cosmic displays.", "Facet": "Awe", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-03",
+    "category": "culture",
+    "facet": "Awe",
+    "data": {
+      "Name": ["Relic Tithe", "Shrine Relic Tithe", "Votive Toll"],
+      "Description": "Every threshold of a sacred monument demands a token of your wealth or blood, lest your ancestors turn away.",
+      "Bane": "Must leave behind a coin, ration, or drop of blood at any major shrine or monument, or suffer +1 Stress.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Votive Obligation", "Pilgrim Toll", "Shrine Pact"], "Description": "A binding custom of leaving offerings at sacred sites.", "Facet": "Awe", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Empty Purse", "Unpaid Debt", "Ancestral Frown"], "Description": "Skipping the offering leaves you spiritually rattled.", "Facet": "Awe", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Sacred Threshold", "Temple Gate", "Monumental Altar"], "Description": "Triggered when crossing into a consecrated temple or ancient monument.", "Facet": "Awe", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-04",
+    "category": "culture",
+    "facet": "Burden",
+    "data": {
+      "Name": ["Stone-Bearer's Gait", "Cairn Stone-Bearer's Gait", "Mourner's Weight"],
+      "Description": "Your people carry a river stone for every fallen kin; you refuse to set them down even when fleeing.",
+      "Bane": "Carry Weight is permanently reduced by 1 slot, and you cannot sprint while carrying more than half capacity.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Mourning Custom", "Cairn Tradition", "Kin-Weight"], "Description": "Physicalized grief carried as literal ballast.", "Facet": "Burden", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Slowed Stride", "Dragging Pack", "Heavy Pockets"], "Description": "Your pack clacks and weighs you down during escapes.", "Facet": "Burden", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Forced March", "Sudden Flight", "Heavy Load"], "Description": "Triggered when fleeing danger or marching long distances.", "Facet": "Burden", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-05",
+    "category": "culture",
+    "facet": "Burden",
+    "data": {
+      "Name": ["Firstborn's Debt", "Clan Firstborn's Debt", "Blood-Ledger"],
+      "Description": "You inherited the unpaid obligations of your house, and every cousin or creditor expects you to cover their tab.",
+      "Bane": "Whenever you gain Wealth or Supplies in a settlement, half is immediately claimed by kin or debt-collectors.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Inherited Obligation", "House Ledger", "Kin-Debt"], "Description": "A social pact that binds your earnings to your lineage.", "Facet": "Burden", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Drained Coffers", "Claimed Spoils", "Empty Hands"], "Description": "You rarely keep the full reward of your labor.", "Facet": "Burden", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Settlement Payday", "Market Trade", "Kin Encounter"], "Description": "Triggered when receiving payment or supplies in civilized areas.", "Facet": "Burden", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-06",
+    "category": "culture",
+    "facet": "Burden",
+    "data": {
+      "Name": ["Yoke-Mate's Vow", "Pact Yoke-Mate's Vow", "Shared Harness"],
+      "Description": "Sworn to never leave a companion's pack behind, you will haul their gear even if your own ribs crack.",
+      "Bane": "If an ally is incapacitated or drops gear, you must carry it or take -1d on all rolls until it is recovered.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Caravan Pact", "Porter's Oath", "Shared Load"], "Description": "A cultural vow of mutual physical support.", "Facet": "Burden", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Strained Back", "Guilt-Ridden", "Overencumbered"], "Description": "Abandoning equipment feels like abandoning a soul.", "Facet": "Burden", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Fallen Ally", "Dropped Gear", "Retreat"], "Description": "Triggered when a companion falls or loses equipment.", "Facet": "Burden", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-07",
+    "category": "culture",
+    "facet": "Chaos",
+    "data": {
+      "Name": ["Bazaar-Born Impulse", "Free-Port Bazaar Impulse", "Coin-Flip Habit"],
+      "Description": "In the shifting alleys of your homeland, hesitation meant losing the deal; you act on the first wild opening.",
+      "Bane": "Must roll Willpower or immediately accept the first risky bargain, gamble, or shortcut offered.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Port Instinct", "Haggler's Rush", "Chance-Pact"], "Description": "A reflexive embrace of volatile opportunities.", "Facet": "Chaos", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Rash Bargain", "Unchecked Risk", "Split-Second Leap"], "Description": "You commit before checking the fine print.", "Facet": "Chaos", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Risky Offer", "Wager", "Sudden Opportunity"], "Description": "Triggered when presented with a gamble or time-sensitive deal.", "Facet": "Chaos", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-08",
+    "category": "culture",
+    "facet": "Chaos",
+    "data": {
+      "Name": ["Carnival Mask-Shift", "Masquerade Mask-Shift", "Riot-Face"],
+      "Description": "Your city's festival-guilds treat any crowd of ten or more as a license to overturn order and swap identities.",
+      "Bane": "In noisy crowds or riots, you suffer -1d on stealth and focus checks as you instinctively stir the pot.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Festival Conditioning", "Mob Instinct", "Mask-Law"], "Description": "Learned behavior from anarchic street celebrations.", "Facet": "Chaos", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Restless Hands", "Loud Laugh", "Crowd-Fever"], "Description": "Quiet observation becomes nearly impossible in a throng.", "Facet": "Chaos", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Dense Crowd", "Street Riot", "Public Festival"], "Description": "Triggered when surrounded by a large, loud gathering.", "Facet": "Chaos", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-09",
+    "category": "culture",
+    "facet": "Chaos",
+    "data": {
+      "Name": ["Dice-Blessed", "Alley Dice-Blessed", "Knucklebone Law"],
+      "Description": "Your pact settles every dispute—from rations to blood-feuds—by the roll of bone dice, never by debate.",
+      "Bane": "When allies disagree on a plan, you refuse to cooperate unless the choice is decided by chance.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Aleatory Custom", "Bone-Roll Pact", "Chance-Law"], "Description": "A cultural reliance on randomization to resolve conflict.", "Facet": "Chaos", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Stubborn Gamble", "Refused Consensus", "Fickle Fate"], "Description": "Logical arguments bounce off your commitment to luck.", "Facet": "Chaos", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Group Dispute", "Stalemate", "Tie-Breaker"], "Description": "Triggered when the party is divided on a course of action.", "Facet": "Chaos", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-10",
+    "category": "culture",
+    "facet": "Craft",
+    "data": {
+      "Name": ["Guild-Mark Snobbery", "Artisan Guild-Mark Snobbery", "Maker's Pride"],
+      "Description": "Trained in the brass-foundries, you physically recoil at shoddy, unhallmarked, or improvised tools.",
+      "Bane": "Suffer -1d when using makeshift, salvaged, or unhallmarked equipment.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Foundry Standards", "Guild Pride", "Hallmarksnob"], "Description": "An ingrained disdain for substandard workmanship.", "Facet": "Craft", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Clumsy Improvisation", "Tool-Disgust", "Fussy Grip"], "Description": "You mistrust every swing of a poorly balanced blade.", "Facet": "Craft", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Makeshift Gear", "Salvaged Weapon", "Crude Tool"], "Description": "Triggered when forced to rely on improvised or broken-down gear.", "Facet": "Craft", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-11",
+    "category": "culture",
+    "facet": "Craft",
+    "data": {
+      "Name": ["Apprentice's Pause", "Master-Apprentice's Pause", "Blueprints First"],
+      "Description": "Your workshop-caste never touches a mechanism without sketching or inspecting its joints for flaws first.",
+      "Bane": "Cannot take immediate action on unfamiliar traps or devices; must spend 1 turn inspecting before rolling.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Workshop Protocol", "Measure-Twice Habit", "Drafting Rigor"], "Description": "Methodical, unhurried approach to all mechanical tasks.", "Facet": "Craft", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Delayed Hands", "Over-Analysis", "Slow Reaction"], "Description": "Speed is sacrificed for unnecessary precision.", "Facet": "Craft", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Unfamiliar Device", "Sudden Trap", "Arcane Lock"], "Description": "Triggered when encountering a new mechanism under time pressure.", "Facet": "Craft", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-12",
+    "category": "culture",
+    "facet": "Craft",
+    "data": {
+      "Name": ["Unfinished Work", "Forge-Pact Unfinished Work", "Itch of the Anvil"],
+      "Description": "Leaving a repair half-done is considered a curse among your smiths; you obsess over broken things.",
+      "Bane": "Suffer +1 Stress if you leave a damaged weapon, wagon, or structure unrepaired when you have the tools to fix it.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Smith's Superstition", "Repair Compulsion", "Anvil-Curse"], "Description": "A cultural dread of leaving broken craft behind.", "Facet": "Craft", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Nagging Itch", "Distracted Eye", "Restless Fingers"], "Description": "Every loose bolt or chipped edge draws your focus.", "Facet": "Craft", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Damaged Gear", "Broken Cart", "Cracked Wall"], "Description": "Triggered when passing or abandoning repairable equipment.", "Facet": "Craft", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-13",
+    "category": "culture",
+    "facet": "Dominion",
+    "data": {
+      "Name": ["Banner-Blindness", "Legion Banner-Blindness", "Rank-Lock"],
+      "Description": "Raised in a strict military hierarchy, you cannot bring yourself to disobey a recognizable badge of rank.",
+      "Bane": "Suffer -1d on social or combat rolls against anyone displaying legitimate military or noble insignia.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Chain of Command", "Legion Conditioning", "Rank-Respect"], "Description": "Reflexive obedience to formal authority.", "Facet": "Dominion", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Salute Reflex", "Stiffened Jaw", "Hesitant Strike"], "Description": "Your arm falters when striking a uniformed superior.", "Facet": "Dominion", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Officer Insignia", "Noble Crest", "Formal Order"], "Description": "Triggered when confronted by someone bearing recognized rank.", "Facet": "Dominion", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-14",
+    "category": "culture",
+    "facet": "Dominion",
+    "data": {
+      "Name": ["Tribute-Collector's Eye", "Satrapy Tribute-Collector's Eye", "Tax-Ledger"],
+      "Description": "Your people measure every guest's worth in tribute; you automatically demand a cut or fee for your protection.",
+      "Bane": "NPCs in neutral or friendly settlements start one step colder in disposition due to your imperious manner.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Imperial Arrogance", "Tribute Custom", "Satrap Habit"], "Description": "A habit of treating locals as subjects.", "Facet": "Dominion", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Cold Welcome", "Resented Tone", "Brittle Diplomacy"], "Description": "Your entitlement alienates potential allies.", "Facet": "Dominion", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["First Impression", "Local Negotiation", "Tavern Entry"], "Description": "Triggered when meeting commoners or merchants for the first time.", "Facet": "Dominion", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-15",
+    "category": "culture",
+    "facet": "Dominion",
+    "data": {
+      "Name": ["Duel of Precedence", "Noble Duel of Precedence", "First-Seat Law"],
+      "Description": "In your homeland, yielding the right-of-way or the head of the table is an admission of vassalage.",
+      "Bane": "Must either challenge a rival who disrespects your status or suffer +1 Stress.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Precedence Code", "Honor-Seat", "Vassal-Taboo"], "Description": "Strict social etiquette regarding physical and social priority.", "Facet": "Dominion", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Bruised Ego", "Drawn Steel", "Public Scene"], "Description": "Minor slights escalate into formal confrontations.", "Facet": "Dominion", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Public Slight", "Narrow Bridge", "Feast Seating"], "Description": "Triggered when another person claims priority over you.", "Facet": "Dominion", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-16",
+    "category": "culture",
+    "facet": "Enigma",
+    "data": {
+      "Name": ["Riddle-Gate", "Sphinx-Cult Riddle-Gate", "Threefold Answer"],
+      "Description": "Your sect never gives a plain yes or no; you speak in parables that confuse allies in emergencies.",
+      "Bane": "Allies suffer -1d on rolls that rely on your hurried verbal directions or warnings.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Cryptic Speech", "Parable Habit", "Oracle-Tongue"], "Description": "Cultural conditioning toward indirect, layered communication.", "Facet": "Enigma", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Muddled Warning", "Lost Meaning", "Vague Gesture"], "Description": "Your warnings sound like poetry when clarity is needed.", "Facet": "Enigma", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Urgent Warning", "Combat Callout", "Quick Briefing"], "Description": "Triggered when trying to convey vital information rapidly.", "Facet": "Enigma", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-17",
+    "category": "culture",
+    "facet": "Enigma",
+    "data": {
+      "Name": ["Name-Hoarder", "Deep-Archive Name-Hoarder", "True-Name Dread"],
+      "Description": "Your culture believes speaking your true name aloud gives strangers power over your soul.",
+      "Bane": "You refuse to share your real name or sign contracts; official institutions treat you with immediate suspicion.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Name Taboo", "Alias Custom", "Soul-Guard"], "Description": "A deep-seated fear of nominal binding.", "Facet": "Enigma", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Watchful Guards", "Refused Entry", "Paperwork Snag"], "Description": "Bureaucrats and magistrates flag you as a fugitive.", "Facet": "Enigma", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["City Gate", "Legal Contract", "Formal Introduction"], "Description": "Triggered when asked to identify yourself officially.", "Facet": "Enigma", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-18",
+    "category": "culture",
+    "facet": "Enigma",
+    "data": {
+      "Name": ["Cipher-Sickness", "Scriptorium Cipher-Sickness", "Hidden-Ink Eye"],
+      "Description": "Trained to read between the lines of heretical texts, you see conspiracies in mundane letters.",
+      "Bane": "Suffer -1d on Investigation or Insight rolls when dealing with straightforward, honest people.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Paranoid Reading", "Cryptographer's Habit", "Subtext Bias"], "Description": "Over-interpreting plain speech for hidden codes.", "Facet": "Enigma", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["False Lead", "Mistrusted Ally", "Overthought Clue"], "Description": "You waste time decoding things that have no secret.", "Facet": "Enigma", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Plain Testimony", "Simple Note", "Honest Plea"], "Description": "Triggered when questioning someone who has nothing to hide.", "Facet": "Enigma", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-19",
+    "category": "culture",
+    "facet": "Fury",
+    "data": {
+      "Name": ["Blood-Feud Memory", "Highland Blood-Feud Memory", "Clan-Grudge"],
+      "Description": "Your clan keeps a spoken list of rival houses; seeing their crest turns your vision red.",
+      "Bane": "Must pass a Willpower roll or immediately attack or sabotage any member of a rival clan.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Ancestral Grudge", "Feud-Law", "Red-Sight"], "Description": "Generational hatred passed down as a sacred duty.", "Facet": "Fury", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Tunnel Vision", "Broken Truce", "Rushed Charge"], "Description": "Tactical sense vanishes when an old enemy appears.", "Facet": "Fury", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Rival Crest", "Clan Dialect", "Old Enemy"], "Description": "Triggered by the sight or sound of a feuding house.", "Facet": "Fury", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-20",
+    "category": "culture",
+    "facet": "Fury",
+    "data": {
+      "Name": ["War-Drum Cadence", "Steppe War-Drum Cadence", "Charge-Pulse"],
+      "Description": "Conditioned by rhythmic battle-drums since childhood, loud percussion drives you into a reckless frenzy.",
+      "Bane": "While rhythmic drums, bells, or chanting sound nearby, you suffer -1d on defense rolls.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Battle Conditioning", "Drum-Trance", "Steppe Rhythm"], "Description": "Pavlovian aggression tied to war-music.", "Facet": "Fury", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Dropped Guard", "Heedless Swing", "Pounding Pulse"], "Description": "You lean into attacks and forget to parry.", "Facet": "Fury", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["War Drums", "Temple Bells", "Marching Chant"], "Description": "Triggered by loud, steady percussion in tense scenes.", "Facet": "Fury", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-21",
+    "category": "culture",
+    "facet": "Fury",
+    "data": {
+      "Name": ["Unwashed Blade", "Reaver's Unwashed Blade", "Iron-Thirst"],
+      "Description": "Your pact forbids sheathing a drawn weapon until it has tasted blood or struck sparks.",
+      "Bane": "If you draw a weapon in anger and do not strike, you suffer +1 Stress when forced to sheathe it.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Reaver Taboo", "Steel-Oath", "Drawn-Edge Law"], "Description": "A martial superstition against bloodless intimidation.", "Facet": "Fury", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Bitter Sheathing", "Tight Grip", "Escalated Brawl"], "Description": "You are reluctant to stand down once steel is out.", "Facet": "Fury", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Drawn Weapon", "De-escalation", "Parley"], "Description": "Triggered when a drawn weapon is not used in combat.", "Facet": "Fury", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-22",
+    "category": "culture",
+    "facet": "Gossamer",
+    "data": {
+      "Name": ["Silk-Road Etiquette", "Silk-Court Etiquette", "Soft-Step"],
+      "Description": "Raised in floating pavilions of paper and silk, you move so delicately you hesitate to break through barriers.",
+      "Bane": "Suffer -1d on rolls to kick down doors, smash obstacles, or force entry.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Pavilion Grace", "Delicate Habit", "Paper-Wall Care"], "Description": "Lifelong conditioning to avoid damaging fragile surroundings.", "Facet": "Gossamer", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Pulled Blow", "Gentle Touch", "Hesitant Breach"], "Description": "You instinctively pull your strength against solid barriers.", "Facet": "Gossamer", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Locked Door", "Physical Barrier", "Forced Entry"], "Description": "Triggered when brute force is needed to break through.", "Facet": "Gossamer", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-23",
+    "category": "culture",
+    "facet": "Gossamer",
+    "data": {
+      "Name": ["Dream-Weaver's Drift", "Mist-Isle Dream-Weaver's Drift", "Waking Fog"],
+      "Description": "Your islanders treat waking life as a thin veil; you sometimes lose track of whether a threat is real.",
+      "Bane": "Upon waking from rest or illusions, suffer -1d on initiative and perception for the first scene.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Oneiric Culture", "Mist-Veil", "Dream-Logic"], "Description": "Blurred boundary between sleep, vision, and reality.", "Facet": "Gossamer", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Distant Gaze", "Slow Awakening", "Blurred Edge"], "Description": "You blink through ambushes as if they were nightmares.", "Facet": "Gossamer", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Camp Ambush", "Illusion Spell", "Sudden Awakening"], "Description": "Triggered immediately after resting or encountering phantasms.", "Facet": "Gossamer", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-24",
+    "category": "culture",
+    "facet": "Gossamer",
+    "data": {
+      "Name": ["Butterfly-Vow", "Moth-Pact Butterfly-Vow", "Fragile Mercy"],
+      "Description": "Your pact forbids crushing small creatures or tearing fine webs, seeing them as messengers of the dead.",
+      "Bane": "Cannot willingly destroy delicate art, tapestries, or harmless wildlife, even to clear a path.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Fragility Taboo", "Moth-Reverence", "Gentle Pact"], "Description": "A spiritual prohibition against ruining delicate things.", "Facet": "Gossamer", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Careful Detour", "Wasted Seconds", "Unbroken Web"], "Description": "You take the long way around rather than tear through.", "Facet": "Gossamer", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Delicate Obstacle", "Swarm", "Fine Tapestry"], "Description": "Triggered when a fragile object blocks your route.", "Facet": "Gossamer", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-25",
+    "category": "culture",
+    "facet": "Harmony",
+    "data": {
+      "Name": ["Choir-Breath", "Monastic Choir-Breath", "Unison-Need"],
+      "Description": "Raised in a polyphonic monastery, discordant noise or shouting physically rattles your concentration.",
+      "Bane": "Suffer -1d on focus and ritual rolls whenever two or more people are shouting or arguing nearby.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Acoustic Sensitivity", "Choir Training", "Discord-Aversion"], "Description": "Intolerance for cacophony and verbal conflict.", "Facet": "Harmony", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Rattled Nerves", "Lost Pitch", "Flustered"], "Description": "Loud arguments shatter your inner calm.", "Facet": "Harmony", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Loud Argument", "Battlefield Din", "Cacophony"], "Description": "Triggered by overlapping shouts or harsh, clashing sounds.", "Facet": "Harmony", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-26",
+    "category": "culture",
+    "facet": "Harmony",
+    "data": {
+      "Name": ["Tea-Ceremony Pace", "Tea-House Ceremony Pace", "Measured Pour"],
+      "Description": "Your pact settles all alliances over a slow, formal tea; rushing a negotiation feels like an insult.",
+      "Bane": "Suffer -1d on persuasion or diplomacy rolls if you cannot spend at least ten minutes in formal hospitality.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Hospitality Rite", "Slow Diplomacy", "Cup-Pact"], "Description": "Cultural expectation of unhurried, shared ritual before business.", "Facet": "Harmony", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Rushed Pitch", "Abrupt Tone", "Missed Grace"], "Description": "Without the ritual, your words come out blunt.", "Facet": "Harmony", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Hasty Parley", "Street Bargain", "Urgent Plea"], "Description": "Triggered when negotiating without time for formalities.", "Facet": "Harmony", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-27",
+    "category": "culture",
+    "facet": "Harmony",
+    "data": {
+      "Name": ["Symmetry-Bound", "Garden Symmetry-Bound", "Balanced Pair"],
+      "Description": "Your city-planners abhorred asymmetry; uneven numbers or lopsided formations make you deeply uneasy.",
+      "Bane": "Suffer +1 Stress if your party splits into uneven groups or leaves an odd number of guards on watch.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Geometric Order", "Twin-Law", "Balance-Fixation"], "Description": "A cultural obsession with paired, symmetrical arrangements.", "Facet": "Harmony", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Uneasy Eye", "Fidgeting", "Compulsive Pairing"], "Description": "Lopsided plans nag at your peace of mind.", "Facet": "Harmony", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Split Party", "Odd Watch", "Asymmetric Plan"], "Description": "Triggered when the group divides unevenly.", "Facet": "Harmony", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-28",
+    "category": "culture",
+    "facet": "Inertia",
+    "data": {
+      "Name": ["Hearth-Bound", "Valley Hearth-Bound", "Rooted Heel"],
+      "Description": "Your valley-folk rarely leave sight of their ancestral smoke; long journeys drain your resolve.",
+      "Bane": "After three consecutive days of travel without a roof, suffer -1d on endurance and morale rolls.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Sedentary Roots", "Hearth-Sickness", "Valley-Tie"], "Description": "Deep attachment to permanent shelter and familiar ground.", "Facet": "Inertia", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Road-Weariness", "Heavy Boots", "Homesick"], "Description": "The open road saps your spirit faster than your body.", "Facet": "Inertia", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Long Expedition", "Wilderness Camp", "Endless Road"], "Description": "Triggered during extended travel away from settlements.", "Facet": "Inertia", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-29",
+    "category": "culture",
+    "facet": "Inertia",
+    "data": {
+      "Name": ["Old-Law Stubbornness", "Elder-Council Stubbornness", "Precedent-Lock"],
+      "Description": "Your elders taught that any method younger than three generations is a trap; you resist new tactics.",
+      "Bane": "Suffer -1d when executing an unfamiliar plan or using newly invented gear for the first time.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Traditionalism", "Precedent-Pact", "Old-Ways"], "Description": "Suspicion of novelty and untested methods.", "Facet": "Inertia", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Reluctant Hands", "Skeptical Scowl", "Slow Adoption"], "Description": "You drag your feet when forced to improvise.", "Facet": "Inertia", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Novel Tactic", "New Invention", "Unproven Plan"], "Description": "Triggered when adopting an untested strategy or tool.", "Facet": "Inertia", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-30",
+    "category": "culture",
+    "facet": "Inertia",
+    "data": {
+      "Name": ["Stone-Bed Sleeper", "Quarry Stone-Bed Sleeper", "Deep-Slumber"],
+      "Description": "Used to the silent, unchanging dark of deep quarries, you wake slowly and groggily.",
+      "Bane": "Suffer -2 on initiative if woken suddenly from sleep.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Quarry-Rest", "Heavy Sleep", "Subterranean Pace"], "Description": "Biological and cultural rhythm tuned to still, dark places.", "Facet": "Inertia", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Groggy Blink", "Lead Limbs", "Delayed Alarm"], "Description": "Your body takes extra moments to rejoin the waking world.", "Facet": "Inertia", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Night Ambush", "Sudden Alarm", "Interrupted Rest"], "Description": "Triggered when roused abruptly from slumber.", "Facet": "Inertia", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-31",
+    "category": "culture",
+    "facet": "Liberty",
+    "data": {
+      "Name": ["Chain-Breaker's Spite", "Free-Coast Chain-Breaker's Spite", "Anti-Yoke"],
+      "Description": "Born among escaped galley-slaves, you cannot abide locked doors, cuffs, or anyone giving you orders.",
+      "Bane": "Must pass a Willpower roll or violently resist being restrained, collared, or ordered into a cell.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Emancipation Oath", "Free-Coast Pride", "No-Masters"], "Description": "Visceral rejection of physical or social bondage.", "Facet": "Liberty", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Panic-Thrash", "Defiant Snarl", "Broken Cover"], "Description": "You blow stealth rather than submit to fake capture.", "Facet": "Liberty", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Restraints", "Locked Cell", "Commanding Tone"], "Description": "Triggered when faced with captivity or authoritarian commands.", "Facet": "Liberty", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-32",
+    "category": "culture",
+    "facet": "Liberty",
+    "data": {
+      "Name": ["Nomad's Horizon", "Steppe-Nomad's Horizon", "Roof-Fever"],
+      "Description": "Your horse-clan sleeps beneath open felt or stars; thick stone walls make you claustrophobic.",
+      "Bane": "Suffer -1d on all rolls while inside deep dungeons, windowless basements, or sealed vaults.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Open-Sky Custom", "Claustrophobia", "Wind-Need"], "Description": "A cultural need for open air and distant horizons.", "Facet": "Liberty", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Shallow Breath", "Sweating Palms", "Wall-Dread"], "Description": "Stone ceilings feel like a closing tomb.", "Facet": "Liberty", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Underground Vault", "Windowless Room", "Deep Dungeon"], "Description": "Triggered when confined in tight, enclosed spaces.", "Facet": "Liberty", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-33",
+    "category": "culture",
+    "facet": "Liberty",
+    "data": {
+      "Name": ["Unbound-Word", "Corsair Unbound-Word", "Salt-Pact"],
+      "Description": "Your sea-rovers swear no permanent oaths; signing a written contract feels like selling your ghost.",
+      "Bane": "Suffer +1 Stress whenever you are forced to sign a formal charter, writ, or binding pact.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Corsair Freedom", "Ink-Aversion", "Oath-Shy"], "Description": "Distrust of permanent legal or magical bindings.", "Facet": "Liberty", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Trembling Quill", "Soured Mood", "Resentful Ally"], "Description": "Formalizing an alliance makes you want to bolt.", "Facet": "Liberty", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Written Contract", "Fealty Oath", "Guild Charter"], "Description": "Triggered when asked to put your mark on a binding document.", "Facet": "Liberty", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-34",
+    "category": "culture",
+    "facet": "Malice",
+    "data": {
+      "Name": ["Viper-Pit Hospitality", "Spy-Court Hospitality", "Poison-Check"],
+      "Description": "Raised in a court where every cup could be laced, you cannot eat or drink without testing it first.",
+      "Bane": "You never benefit from shared rations or tavern meals unless you prepare them yourself or test them for a full minute.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Court Paranoia", "Taster's Habit", "Venom-Dread"], "Description": "Conditioned suspicion of all gifted food and drink.", "Facet": "Malice", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Insulted Host", "Cold Supper", "Suspicious Sniff"], "Description": "Hosts take offense when you refuse their table.", "Facet": "Malice", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Offered Meal", "Banquet", "Shared Flask"], "Description": "Triggered when offered food or drink by anyone outside your pact.", "Facet": "Malice", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-35",
+    "category": "culture",
+    "facet": "Malice",
+    "data": {
+      "Name": ["Spite-Ledger", "Merchant-Prince Spite-Ledger", "petty-Vengeance"],
+      "Description": "Your house-motto teaches that an unavenged slight invites ruin; you never let a mockery slide.",
+      "Bane": "Suffer +1 Stress if you walk away from a public insult without retaliating in kind.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Vendetta Culture", "Spite-Book", "Zero-Mercy"], "Description": "A social code that equates forgiveness with weakness.", "Facet": "Malice", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Petty Sabotage", "Wasted Effort", "Bitter Focus"], "Description": "You burn time and resources settling minor scores.", "Facet": "Malice", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Mockery", "Cheated Deal", "Public Snub"], "Description": "Triggered when someone cheats, mocks, or humiliates you.", "Facet": "Malice", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-36",
+    "category": "culture",
+    "facet": "Malice",
+    "data": {
+      "Name": ["Cruel-Tax", "Toll-Keep Cruel-Tax", "Bitter Toll"],
+      "Description": "Your border-wardens believe mercy is a luxury; you instinctively kick foes when they are already down.",
+      "Bane": "Suffer -1d on non-lethal takedowns or mercy-based diplomacy; your strikes tend to maim.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Warden Brutality", "Heavy-Hand", "No-Quarter"], "Description": "Trained to leave no threat capable of rising again.", "Facet": "Malice", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Deadly Blow", "Lost Prisoner", "Grim Reputation"], "Description": "Interrogation targets rarely survive your capture.", "Facet": "Malice", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Surrender", "Capture Attempt", "Downed Foe"], "Description": "Triggered when trying to subdue rather than kill.", "Facet": "Malice", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-37",
+    "category": "culture",
+    "facet": "Nature",
+    "data": {
+      "Name": ["Green-Bough Taboo", "Forest-Pact Green-Bough Taboo", "Living-Wood"],
+      "Description": "Your grove-kin never burn living wood or clear healthy brush, even when freezing.",
+      "Bane": "Cannot light fires with green wood or cut living trees; suffer -1d on survival rolls in barren or winter wilds.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Grove-Law", "Sap-Respect", "Wild-Taboo"], "Description": "A sacred prohibition against harming living flora.", "Facet": "Nature", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Cold Camp", "Damp Kindling", "Shivering Night"], "Description": "You freeze rather than break a living branch.", "Facet": "Nature", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Harsh Winter", "Campfire", "Dense Thicket"], "Description": "Triggered when needing fuel or clearance in the wild.", "Facet": "Nature", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-38",
+    "category": "culture",
+    "facet": "Nature",
+    "data": {
+      "Name": ["Beast-Tongue", "Pack-Born Beast-Tongue", "Feral Cadence"],
+      "Description": "Raised among wolves or ridge-cats, your body language reads as predatory to civilized folk.",
+      "Bane": "Suffer -1d on polite social rolls in high society; domesticated animals grow nervous around you.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Feral Upbringing", "Predator Stance", "Pack-Sign"], "Description": "Unconscious animalistic posture and vocalizations.", "Facet": "Nature", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Spooked Horses", "Unblinking Stare", "Gutteral Growl"], "Description": "Guards and mounts alike tense when you approach.", "Facet": "Nature", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Noble Salon", "Stables", "Polite Company"], "Description": "Triggered when interacting with refined society or tame beasts.", "Facet": "Nature", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-39",
+    "category": "culture",
+    "facet": "Nature",
+    "data": {
+      "Name": ["Tide-Bound", "Shoal-Kin Tide-Bound", "Moon-Pull"],
+      "Description": "Your coastal people live by the tide-charts; far inland, you feel unanchored and dry.",
+      "Bane": "When more than a day's ride from a sea, river, or lake, suffer -1d on rest and recovery rolls.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Coastal Rhythm", "Salt-Need", "Tidal Clock"], "Description": "Physiological and cultural dependence on nearby water.", "Facet": "Nature", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Dry Throat", "Restless Sleep", "Dust-Sick"], "Description": "Arid lands leave you parched and irritable.", "Facet": "Nature", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Inland Desert", "High Mountains", "Dry Plains"], "Description": "Triggered when traveling far from major bodies of water.", "Facet": "Nature", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-40",
+    "category": "culture",
+    "facet": "Orthodox",
+    "data": {
+      "Name": ["Canonical Hour", "Abbey Canonical Hour", "Bell-Bound"],
+      "Description": "Your order's bells dictate every breath; you must pause to recite a brief litany at dawn and dusk.",
+      "Bane": "At dawn and dusk, you must spend 1 minute in prayer or suffer +1 Stress.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Monastic Rule", "Bell-Discipline", "Daily Litany"], "Description": "Strict adherence to canonical prayer times.", "Facet": "Orthodox", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Interrupted Watch", "Delayed March", "Guilty Conscience"], "Description": "Skipping the hour leaves you spiritually off-balance.", "Facet": "Orthodox", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Sunrise", "Sunset", "Twilight"], "Description": "Triggered at the turning of dawn and dusk.", "Facet": "Orthodox", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-41",
+    "category": "culture",
+    "facet": "Orthodox",
+    "data": {
+      "Name": ["Heresy-Sniffer", "Inquisitor's Heresy-Sniffer", "Dogma-Blind"],
+      "Description": "Trained to spot doctrinal error, you cannot accept aid from obvious heretics or unorthodox mages.",
+      "Bane": "Suffer -1d when cooperating with or accepting healing from practitioners of forbidden or rival faiths.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Doctrinal Purity", "Orthodoxy Vow", "Sectarian"], "Description": "Refusal to compromise with heterodox powers.", "Facet": "Orthodox", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Refused Aid", "Tense Camp", "Bitter Argument"], "Description": "You distrust the very magic meant to save you.", "Facet": "Orthodox", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Rival Magic", "Heretic Ally", "Pagan Shrine"], "Description": "Triggered when relying on unorthodox allies or remedies.", "Facet": "Orthodox", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-42",
+    "category": "culture",
+    "facet": "Orthodox",
+    "data": {
+      "Name": ["Clean-Hands Rite", "Temple Clean-Hands Rite", "Ash-Wash"],
+      "Description": "Your liturgy requires washing with ash or water after touching blood or corpses before eating.",
+      "Bane": "Cannot eat, rest, or perform rituals after combat until you cleanse your hands, or suffer +1 Stress.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Purification Law", "Ash-Rite", "Corpse-Taboo"], "Description": "Ritual cleanliness required after contact with death.", "Facet": "Orthodox", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Stained Fingers", "Delayed Camp", "Nausea"], "Description": "Dried blood on your skin feels like a moral stain.", "Facet": "Orthodox", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Post-Combat", "Corpse Loot", "Butchery"], "Description": "Triggered after shedding blood or handling the dead.", "Facet": "Orthodox", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-43",
+    "category": "culture",
+    "facet": "Phoenix",
+    "data": {
+      "Name": ["Pyre-Born", "Ash-Cult Pyre-Born", "Ember-Hunger"],
+      "Description": "Your people cremate everything they love; you feel a strange urge to burn old keepsakes and corpses.",
+      "Bane": "Must pass a Willpower roll or insist on burning fallen foes' bodies, even when smoke would betray your camp.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Cremation Rite", "Ash-Pact", "Pyre-Law"], "Description": "A sacred duty to return the dead to flame.", "Facet": "Phoenix", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Tell-Tale Smoke", "Delayed Escape", "Lit Torch"], "Description": "A funeral pyre is a beacon to every hunter nearby.", "Facet": "Phoenix", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Fallen Body", "Aftermath", "Abandoned Camp"], "Description": "Triggered when leaving corpses unburned.", "Facet": "Phoenix", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-44",
+    "category": "culture",
+    "facet": "Phoenix",
+    "data": {
+      "Name": ["Scars of Renewal", "Cinder-Born Scars of Renewal", "Cauterize-First"],
+      "Description": "Raised in volcanic wastes, you trust fire-cauterization over slow herbal salves.",
+      "Bane": "Suffer -1d on gentle medical rolls; you instinctively use harsh, painful methods that leave scars.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Cinder Medicine", "Harsh Cure", "Flame-Cleanse"], "Description": "A cultural belief that only pain and heat truly heal.", "Facet": "Phoenix", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Screaming Patient", "Blistered Skin", "Rough Bandage"], "Description": "Allies flinch when you reach for the hot iron.", "Facet": "Phoenix", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Field Triage", "Bleeding Wound", "Infection"], "Description": "Triggered when treating injuries in the field.", "Facet": "Phoenix", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-45",
+    "category": "culture",
+    "facet": "Phoenix",
+    "data": {
+      "Name": ["Burned-Bridge Vow", "Exile's Burned-Bridge Vow", "No-Retreat"],
+      "Description": "Your sect burns its ships upon landing; you struggle to plan or execute tactical retreats.",
+      "Bane": "Suffer -1d on rolls to disengage, flee, or prepare fallback positions.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["No-Return", "Ash-Bridge", "Forward-Only"], "Description": "Cultural disdain for retreat and contingency.", "Facet": "Phoenix", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Cut-Off", "Stubborn Stand", "Late Withdrawal"], "Description": "You stay in the fire long after others have bolted.", "Facet": "Phoenix", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Tactical Retreat", "Overwhelming Odds", "Fallback"], "Description": "Triggered when the party must pull back.", "Facet": "Phoenix", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-46",
+    "category": "culture",
+    "facet": "Quiet",
+    "data": {
+      "Name": ["Vow of Hush", "Silent-Order Vow of Hush", "Soft-Tongue"],
+      "Description": "Your cloister values silence above gold; raising your voice in anger or command feels shameful.",
+      "Bane": "Suffer -1d on Intimidation, Command, or rallying rolls that require shouting.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Cloister Silence", "Whisper-Rule", "Hush-Pact"], "Description": "Cultural conditioning against loud speech.", "Facet": "Quiet", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Lost Voice", "Unheard Order", "Meek Tone"], "Description": "Your commands are drowned out by the clash of steel.", "Facet": "Quiet", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Battlefield Chaos", "Crowd Control", "Intimidation"], "Description": "Triggered when you need to project authority loudly.", "Facet": "Quiet", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-47",
+    "category": "culture",
+    "facet": "Quiet",
+    "data": {
+      "Name": ["Snow-Blind Stillness", "Tundra Snow-Blind Stillness", "Frozen-Wait"],
+      "Description": "Your hunters wait hours in whiteouts without twitching; you sometimes freeze instead of reacting.",
+      "Bane": "Suffer -1d on Reflex or dodge rolls against sudden, loud ambushes.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Hunter's Stillness", "Whiteout Habit", "Ice-Patience"], "Description": "Trained to become motionless at the first sign of danger.", "Facet": "Quiet", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Locked Muscles", "Missed Step", "Late Flinch"], "Description": "Stillness betrays you when motion is the only escape.", "Facet": "Quiet", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Sudden Ambush", "Explosion", "Trap Snap"], "Description": "Triggered by abrupt, violent surprises.", "Facet": "Quiet", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-48",
+    "category": "culture",
+    "facet": "Quiet",
+    "data": {
+      "Name": ["Paper-Slip Confession", "Scribe-Caste Confession", "Ink-Only"],
+      "Description": "Your people write down grievances rather than speak them; you struggle to confront allies face-to-face.",
+      "Bane": "Suffer -1d on direct verbal persuasion when resolving personal or party conflicts.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Written Custom", "Scribe Reserve", "Silent Note"], "Description": "A habit of deferring emotional speech to the written word.", "Facet": "Quiet", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Swallowed Words", "Awkward Pause", "Unspoken"], "Description": "You bite your tongue when a direct word could mend a rift.", "Facet": "Quiet", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Party Tension", "Heart-to-Heart", "Confrontation"], "Description": "Triggered during personal, face-to-face disagreements.", "Facet": "Quiet", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-49",
+    "category": "culture",
+    "facet": "Rook",
+    "data": {
+      "Name": ["Gambit-Minded", "Chess-Court Gambit-Minded", "Pawn-Sacrifice"],
+      "Description": "Your tacticians treat allies as pieces on a board; you coldly calculate acceptable losses aloud.",
+      "Bane": "Allies suffer -1d on morale or trust rolls with you after you propose sacrificing anyone's safety.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Board-Logic", "Cold Calculus", "Court-Strategy"], "Description": "Viewing companions through the lens of positional trade.", "Facet": "Rook", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Chilled Trust", "Cold Remark", "Bitter Ally"], "Description": "Your pragmatism sounds like betrayal to warmer hearts.", "Facet": "Rook", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Tactical Briefing", "Desperate Plan", "Rearguard"], "Description": "Triggered when assigning dangerous roles to allies.", "Facet": "Rook", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-50",
+    "category": "culture",
+    "facet": "Rook",
+    "data": {
+      "Name": ["Corner-Watch", "Citadel Corner-Watch", "Flank-Dread"],
+      "Description": "Raised in a city of backstabbing towers, you never sit with your back to a door or an open room.",
+      "Bane": "Suffer -1d on Perception or social rolls if forced to sit or stand with your back exposed.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Tower Paranoia", "Wall-Back", "Sightline-Habit"], "Description": "Constant need to control exits and blind spots.", "Facet": "Rook", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Cramped Neck", "Distracted Glance", "Restless Seat"], "Description": "You keep checking over your shoulder instead of listening.", "Facet": "Rook", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Crowded Tavern", "Open Courtyard", "Council Table"], "Description": "Triggered when your back is left unguarded.", "Facet": "Rook", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-51",
+    "category": "culture",
+    "facet": "Rook",
+    "data": {
+      "Name": ["Three-Move Trap", "Broker's Three-Move Trap", "Over-Plotted"],
+      "Description": "Your guild mocks simple plans; you overcomplicate straightforward tasks with unnecessary feints.",
+      "Bane": "Suffer -1d on simple, direct actions when you have had more than an hour to overthink them.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Byzantine Habit", "Feint-Addiction", "Scheme-First"], "Description": "Inability to take the straightest path.", "Facet": "Rook", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Tangled Plan", "Self-Sabotage", "Missed Opening"], "Description": "Your own decoy distracts your team.", "Facet": "Rook", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Long Prep", "Heist Planning", "Simple Task"], "Description": "Triggered when given too much time to plan a simple job.", "Facet": "Rook", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-52",
+    "category": "culture",
+    "facet": "Shroud",
+    "data": {
+      "Name": ["Veil-Shame", "Dusk-Clan Veil-Shame", "Bare-Face"],
+      "Description": "Your desert-folk never show their lower face to strangers; being unmasked feels like being stripped naked.",
+      "Bane": "While your face is uncovered in public, suffer -1d on all social and composure rolls.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Veil Custom", "Dusk-Modesty", "Face-Taboo"], "Description": "Cultural requirement to keep the face veiled.", "Facet": "Shroud", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Flushed Cheeks", "Averted Eyes", "Exposed Nerve"], "Description": "Without your cloth, you feel painfully scrutinized.", "Facet": "Shroud", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Unmasked", "Forced Inspection", "Lost Scarf"], "Description": "Triggered when your veil or mask is removed.", "Facet": "Shroud", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-53",
+    "category": "culture",
+    "facet": "Shroud",
+    "data": {
+      "Name": ["Grave-Digger's Cold", "Necropolis Grave-Digger's Cold", "Lantern-Shy"],
+      "Description": "Your night-watchmen work byember-coal alone; bright torches and noon sun ruin your aim.",
+      "Bane": "Suffer -1d on ranged attacks and perception in blinding sunlight or harsh magical glare.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Nocturnal Trade", "Shade-Eye", "Gloom-Trained"], "Description": "Eyes and habits tuned to dim, shadowed work.", "Facet": "Shroud", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Squinting", "Watering Eyes", "Glare-Blind"], "Description": "Noon light stabs into your pupils.", "Facet": "Shroud", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["High Noon", "Flare Spell", "White Snow"], "Description": "Triggered in bright, unshaded daylight.", "Facet": "Shroud", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-54",
+    "category": "culture",
+    "facet": "Shroud",
+    "data": {
+      "Name": ["Shadow-Bargain", "Under-City Shadow-Bargain", "Back-Alley Bias"],
+      "Description": "In your sunken wards, only fools use the front door; you instinctively seek crooked, hidden routes.",
+      "Bane": "Suffer -1d on rolls to deal with honest magistrates, watch-captains, or official Guild clerks.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Underworld Instinct", "Crooked Path", "Smuggler's Habit"], "Description": "Deeply ingrained preference for illicit channels.", "Facet": "Shroud", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Shifty Demeanor", "Suspicious Tone", "Guarded Glance"], "Description": "Lawmen spot your street-habits immediately.", "Facet": "Shroud", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Official Checkpoint", "Courthouse", "Watch Patrol"], "Description": "Triggered when dealing with lawful authorities.", "Facet": "Shroud", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-55",
+    "category": "culture",
+    "facet": "Trial",
+    "data": {
+      "Name": ["Ordeal-Seeker", "Gauntlet-Clan Ordeal-Seeker", "Hard-Way"],
+      "Description": "Your youth-rites taught that easy victories are worthless; you distrust shortcuts.",
+      "Bane": "Suffer +1 Stress if you bypass a major obstacle through bribery or trickery instead of facing it.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Rite of Passage", "Hardship Ethos", "No-Shortcuts"], "Description": "Cultural belief that character is only forged through struggle.", "Facet": "Trial", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Hollow Victory", "Self-Doubt", "Restless Pride"], "Description": "An easy win feels like a cheated test.", "Facet": "Trial", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Bribe", "Bypass", "Easy Victory"], "Description": "Triggered when avoiding a challenge rather than confronting it.", "Facet": "Trial", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-56",
+    "category": "culture",
+    "facet": "Trial",
+    "data": {
+      "Name": ["Fasting-Grit", "Ascetic Fasting-Grit", "Empty-Belly"],
+      "Description": "Your mountain-order fasts before every great endeavor; feasting makes you sluggish and dull.",
+      "Bane": "After eating a rich or heavy meal, suffer -1d on Agility and Perception for the next scene.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Ascetic Discipline", "Fast-Custom", "Lean-Edge"], "Description": "Body accustomed to sparseness rather than luxury.", "Facet": "Trial", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Heavy Stomach", "Sluggish Step", "Drowsy Eye"], "Description": "Rich food weighs you down like lead.", "Facet": "Trial", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Banquet", "Heavy Meal", "Tavern Feast"], "Description": "Triggered after indulging in rich food or drink.", "Facet": "Trial", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-57",
+    "category": "culture",
+    "facet": "Trial",
+    "data": {
+      "Name": ["Judge's Scales", "Circuit-Judge's Scales", "Test-Everything"],
+      "Description": "Raised among traveling magistrates, you cross-examine every ally's story for contradictions.",
+      "Bane": "Suffer -1d on rapid team-coordination rolls when you haven't verified an ally's claim.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Magistrate Habit", "Cross-Exam", "Proof-First"], "Description": "Compulsive need to test testimony before acting.", "Facet": "Trial", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Nitpicking", "Slow Trust", "Pointed Question"], "Description": "You interrogate friends when you should be backing them up.", "Facet": "Trial", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Unverified Rumor", "Hasty Plan", "Ally Claim"], "Description": "Triggered when asked to trust a report without proof.", "Facet": "Trial", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-58",
+    "category": "culture",
+    "facet": "Unction",
+    "data": {
+      "Name": ["Oil-Anointed", "Cathedral Oil-Anointed", "Scent-Bound"],
+      "Description": "Your pact anoints every tool and brow with myrrh; the stench of filth or rot genuinely turns your stomach.",
+      "Bane": "In sewers, charnel houses, or reeking swamps, suffer -1d on Constitution and focus rolls.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Sacred Scent", "Myrrh-Habit", "Filth-Aversion"], "Description": "Refined olfactory sensitivity from temple oils.", "Facet": "Unction", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Gag Reflex", "Watering Eyes", "Covered Nose"], "Description": "Foul stenches overwhelm your composure.", "Facet": "Unction", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Sewer", "Mass Grave", "Rotting Swamp"], "Description": "Triggered when entering foul-smelling environments.", "Facet": "Unction", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-59",
+    "category": "culture",
+    "facet": "Unction",
+    "data": {
+      "Name": ["Pardon-Seller's Tongue", "Clerical Pardon-Seller's Tongue", "Oily-Grace"],
+      "Description": "Trained in smooth ecclesiastical diplomacy, blunt warriors find your speech insincere.",
+      "Bane": "Suffer -1d on persuasion with mercenaries, soldiers, or plain-spoken folk.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Clerical Polish", "Smooth Rhetoric", "Curia-Speech"], "Description": "Ornate, euphemistic language that grates on rough ears.", "Facet": "Unction", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Mistrusted Smile", "Flowery Phrase", "Rolled Eyes"], "Description": "Soldiers assume you are trying to cheat them.", "Facet": "Unction", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Mercenary Camp", "Tavern Brawl", "Soldier Talk"], "Description": "Triggered when negotiating with blunt, martial folk.", "Facet": "Unction", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-60",
+    "category": "culture",
+    "facet": "Unction",
+    "data": {
+      "Name": ["Blessing-Debt", "Pilgrim Blessing-Debt", "Alms-Compulsion"],
+      "Description": "Your order teaches that turning away a beggar invites rot; you cannot ignore a plea for alms.",
+      "Bane": "Must give away a small coin or ration to any begging NPC, or suffer +1 Stress.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Alms-Vow", "Mercy-Tax", "Pilgrim-Rule"], "Description": "Religious obligation to answer every plea for charity.", "Facet": "Unction", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Lightened Pouch", "Delayed Walk", "Soft-Hearted"], "Description": "Pickpockets and spies use beggars to slow you down.", "Facet": "Unction", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Beggar", "Refugee", "Street Urchin"], "Description": "Triggered when approached by someone asking for alms.", "Facet": "Unction", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-61",
+    "category": "culture",
+    "facet": "Valour",
+    "data": {
+      "Name": ["Front-Rank Pride", "Phalanx Front-Rank Pride", "Shield-First"],
+      "Description": "Your shield-brothers mock anyone who fights from cover; you step into the open to prove your nerve.",
+      "Bane": "Suffer -1d on Stealth or ranged attacks made from behind full cover.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Phalanx Honor", "Open-Field Code", "No-Hiding"], "Description": "Cultural scorn for skulking and ambush.", "Facet": "Valour", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Exposed Flank", "Proud Stance", "Clumsy Duck"], "Description": "You feel like a coward crouching behind a wall.", "Facet": "Valour", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Ambush", "Sniping", "Full Cover"], "Description": "Triggered when fighting from concealment.", "Facet": "Valour", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-62",
+    "category": "culture",
+    "facet": "Valour",
+    "data": {
+      "Name": ["Champion's Call", "Tournament Champion's Call", "Name-Before-Steel"],
+      "Description": "In your lists, striking an unwarned foe is murder; you announce yourself before swinging.",
+      "Bane": "Cannot gain surprise-round bonuses against sentient foes unless you pass a Willpower roll.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Chivalric Code", "Fair-Warning", "Lists-Law"], "Description": "Honourable compulsion to give foes a chance to draw.", "Facet": "Valour", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Loud Challenge", "Lost Surprise", "Drawn Guard"], "Description": "Your war-cry alerts the entire room.", "Facet": "Valour", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Backstab", "Surprise Attack", "Sleeping Guard"], "Description": "Triggered when attempting to strike an unaware enemy.", "Facet": "Valour", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-63",
+    "category": "culture",
+    "facet": "Valour",
+    "data": {
+      "Name": ["Banner-Rescue", "Standard-Bearer's Rescue", "No-One-Left"],
+      "Description": "Your company's motto is etched on your skin: no comrade is left in enemy hands.",
+      "Bane": "Must attempt to rescue a captured or downed ally even if the tactical odds are hopeless.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Comrade-Oath", "Company-Bond", "Rescue-Law"], "Description": "Unbreakable loyalty that overrides self-preservation.", "Facet": "Valour", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Reckless Charge", "Trapped", "Heroic Folly"], "Description": "You run back into the jaws of death.", "Facet": "Valour", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Captured Ally", "Hostage", "Downed Friend"], "Description": "Triggered when a companion is taken or left behind.", "Facet": "Valour", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-64",
+    "category": "culture",
+    "facet": "Wyrd",
+    "data": {
+      "Name": ["Thread-Counter", "Norn-Cult Thread-Counter", "Omen-Bound"],
+      "Description": "Your weavers read fate in spilled salt, cracked eggs, and crows; bad omens paralyze your initiative.",
+      "Bane": "Whenever you witness a traditional bad omen, suffer -1d on your next major roll.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Fatalism", "Omen-Lore", "Spindle-Dread"], "Description": "Deep belief that bad signs cannot be defied.", "Facet": "Wyrd", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Shaken Nerve", "Hesitant Hand", "Doom-Watch"], "Description": "You wait for the ax to fall instead of moving.", "Facet": "Wyrd", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Black Crow", "Spilled Salt", "Broken Mirror"], "Description": "Triggered by classic ill omens in the environment.", "Facet": "Wyrd", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-65",
+    "category": "culture",
+    "facet": "Wyrd",
+    "data": {
+      "Name": ["Witch-Mark Whisper", "Fen-Witch Whisper", "Strange-Speech"],
+      "Description": "Raised in fog-bound fens, you mutter to invisible spirits; townsfolk assume you are cursing them.",
+      "Bane": "Suffer -1d on social rolls in superstitious villages; locals may accuse you of hexing.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Fen-Superstition", "Spirit-Mutter", "Hedge-Custom"], "Description": "Uncanny habits that unsettle settled folk.", "Facet": "Wyrd", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Cold Stare", "Crossed Fingers", "Hostile Mob"], "Description": "Villagers reach for iron when you speak.", "Facet": "Wyrd", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Rural Village", "Market Square", "Inn"], "Description": "Triggered when speaking among superstitious commoners.", "Facet": "Wyrd", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-66",
+    "category": "culture",
+    "facet": "Wyrd",
+    "data": {
+      "Name": ["Borrowed-Fate", "Fey-Pact Borrowed-Fate", "Salt-Circle"],
+      "Description": "Your ancestors struck a bargain with the fair folk; you cannot cross running water without tossing a pin.",
+      "Bane": "Must pause to cast a small metal token into any river or stream before crossing, or suffer +1 Stress.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Fey-Geas", "Stream-Toll", "Old-Bargain"], "Description": "An inherited superstition tied to running water.", "Facet": "Wyrd", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Ford-Delay", "Wet Boots", "Uneasy Crossing"], "Description": "Rushing across a bridge without the toll feels perilous.", "Facet": "Wyrd", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["River Ford", "Stone Bridge", "Creek"], "Description": "Triggered when crossing running water.", "Facet": "Wyrd", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-67",
+    "category": "culture",
+    "facet": "Yonder",
+    "data": {
+      "Name": ["Horizon-Itch", "Wayfarer's Horizon-Itch", "Restless-Sole"],
+      "Description": "Your caravan-folk never stay in one town past the third moon; lingering makes you anxious and rash.",
+      "Bane": "After staying in the same settlement for more than three days, suffer -1d on patience and downtime rolls.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Wanderlust", "Caravan-Clock", "Road-Fever"], "Description": "Cultural restlessness when stationary too long.", "Facet": "Yonder", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Packed Bag", "Pacing", "Short Temper"], "Description": "You itch to leave even when the job isn't done.", "Facet": "Yonder", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Extended Stay", "City Downtime", "Siege"], "Description": "Triggered when remaining in one place for several days.", "Facet": "Yonder", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-68",
+    "category": "culture",
+    "facet": "Yonder",
+    "data": {
+      "Name": ["Star-Chart Hubris", "Navigator's Star-Chart Hubris", "Sky-Reliance"],
+      "Description": "Your sea-captains navigate by constellations alone; under thick clouds or underground, you lose your bearings.",
+      "Bane": "Suffer -1d on Navigation and Survival rolls when the sky is obscured or underground.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Celestial Habit", "Astrolabe-Mind", "Sky-Anchor"], "Description": "Dependence on overhead stars for orientation.", "Facet": "Yonder", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Lost Bearings", "Wrong Turn", "Blind March"], "Description": "Without the stars, every tunnel looks the same.", "Facet": "Yonder", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Overcast Sky", "Deep Cavern", "Fog Bank"], "Description": "Triggered when navigating without a clear view of the sky.", "Facet": "Yonder", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-69",
+    "category": "culture",
+    "facet": "Yonder",
+    "data": {
+      "Name": ["Foreign-Tongue Pride", "Cosmopolitan Tongue Pride", "Accent-Slip"],
+      "Description": "Raised in a polyglot port, you sprinkle foreign idioms into speech, accidentally confusing rural locals.",
+      "Bane": "Suffer -1d on clear communication with isolated or monolithic communities.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Port-Pidgin", "Wanderer's Slang", "Polyglot Habit"], "Description": "Mixed vocabulary that baffles homebound folk.", "Facet": "Yonder", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Blank Stares", "Misunderstood", "Slow Translation"], "Description": "Locals think you are speaking gibberish or mocking them.", "Facet": "Yonder", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Isolated Hamlet", "Simple Farmer", "Local Idiom"], "Description": "Triggered when speaking with insular communities.", "Facet": "Yonder", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-70",
+    "category": "culture",
+    "facet": "Zeal",
+    "data": {
+      "Name": ["Crusader's Tunnel-Vision", "Crusader's Tunnel-Vision", "Holy-Blindness"],
+      "Description": "Your order's fervor burns away nuance; once you declare a target wicked, you ignore collateral risk.",
+      "Bane": "Suffer -1d on Perception rolls to spot traps or ambushes while pursuing a sworn enemy.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Righteous Fervor", "Crusade-Focus", "Blind-Charge"], "Description": "Single-minded pursuit of a condemned foe.", "Facet": "Zeal", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Sprung Trap", "Overextended", "Ignored Warning"], "Description": "You walk straight into snares while chasing evil.", "Facet": "Zeal", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Sworn Enemy", "Pursuit", "Righteous Cause"], "Description": "Triggered when chasing or fighting an ideological foe.", "Facet": "Zeal", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-71",
+    "category": "culture",
+    "facet": "Zeal",
+    "data": {
+      "Name": ["Sermon-Compulsion", "Street-Preacher's Compulsion", "Loud-Faith"],
+      "Description": "Your sect commands you to testify when falsehood is spoken; you cannot stay silent in tense negotiations.",
+      "Bane": "Must pass a Willpower roll or interrupt whenever an NPC tells a blatant lie or blasphemes.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Testimony Duty", "Truth-Shout", "Preacher's Habit"], "Description": "Compulsion to publicly rebuke falsehood.", "Facet": "Zeal", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Blown Bluff", "Ruined Diplomacy", "Outburst"], "Description": "You ruin your own party's delicate lies.", "Facet": "Zeal", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Blatant Lie", "Blasphemy", "Crooked Deal"], "Description": "Triggered when someone lies or mocks your creed nearby.", "Facet": "Zeal", "ID": 0 } }
+      ]
+    }
+  },
+  {
+    "id": "T13-NE-HITCH-CULTURE-72",
+    "category": "culture",
+    "facet": "Zeal",
+    "data": {
+      "Name": ["Martyr's Recklessness", "Martyr-Cult Recklessness", "Unshielded-Chest"],
+      "Description": "Your hymns praise those who die without flinching; you refuse to dodge blows meant for weaker allies.",
+      "Bane": "Suffer -1d on defense rolls whenever you are standing between an enemy and a wounded companion.",
+      "Proficiencies": [
+        { "Type": "HitchType", "Prof": { "Name": ["Martyrdom Ethos", "Living-Shield", "Self-Sacrifice"], "Description": "Cultural glorification of absorbing harm for others.", "Facet": "Zeal", "ID": 0 } },
+        { "Type": "Gnarl", "Prof": { "Name": ["Unblocked Blow", "Staggered", "Bleeding"], "Description": "You take the hit square rather than step aside.", "Facet": "Zeal", "ID": 0 } },
+        { "Type": "Trigger", "Prof": { "Name": ["Wounded Ally", "Bodyguarding", "Last Stand"], "Description": "Triggered when protecting a vulnerable companion.", "Facet": "Zeal", "ID": 0 } }
+      ]
+    }
+  }
+]

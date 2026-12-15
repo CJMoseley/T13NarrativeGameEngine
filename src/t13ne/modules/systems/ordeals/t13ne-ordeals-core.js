@@ -238,12 +238,108 @@ export class Ordeal {
         return this.rounds[this.rounds.length - 1];
     }
 
-    // ... (Other methods like resolveAction, resolveObstacle, etc. would be here, 
-    // updated to use this.gameEngine.getModule instead of T13NE.getModule)
-    
-    // For brevity in this diff, I'm including the key structural changes. 
-    // The full implementation would include all methods from the original file, 
-    // with T13NE references updated to this.gameEngine.
+    /**
+     * Resolves an action taken by a participant during the current round/stage.
+     * @param {object} actor - The acting character.
+     * @param {object|string} action - The action descriptor or name.
+     * @param {object} [target=null] - Optional target entity or obstacle.
+     * @param {object} [options={}] - Additional resolution options (e.g. facet, diceCount, cards).
+     * @returns {object} Resolution result.
+     */
+    resolveAction(actor, action, target = null, options = {}) {
+        const round = this.getCurrentRound();
+        const stage = this.getCurrentStage();
+        const Tests = this.gameEngine ? this.gameEngine.getModule('Tests') : null;
+
+        const actionName = typeof action === 'string' ? action : (action?.name || action?.Type || 'Action');
+        let testResult = options.testResult || null;
+
+        if (!testResult && Tests && typeof Tests.performTest === 'function') {
+            testResult = Tests.performTest({
+                character: actor,
+                facet: options.facet || action?.Suggested_Facets?.[0] || null,
+                difficulty: stage?.difficulty ?? options.difficulty ?? 0,
+                ...options
+            });
+        }
+
+        const success = testResult ? Boolean(testResult.success ?? testResult.passed ?? (testResult.total >= (stage?.difficulty ?? 0))) : true;
+        const entry = {
+            actorId: actor?.id || actor?.name || 'unknown',
+            action: actionName,
+            targetId: target?.id || target?.name || null,
+            success,
+            testResult
+        };
+
+        if (round) {
+            if (!Array.isArray(round.actions)) {
+                round.actions = [];
+            }
+            round.actions.push(entry);
+        }
+
+        Logger.message(`Ordeal ${this.id}: ${entry.actorId} resolved '${actionName}' (${success ? 'Success' : 'Failure'}).`);
+        return entry;
+    }
+
+    /**
+     * Resolves an obstacle in the current stage.
+     * @param {object} actor - The character attempting to overcome the obstacle.
+     * @param {object} obstacle - The Obstacle instance or descriptor.
+     * @param {object} [options={}] - Additional resolution options.
+     * @returns {object} Obstacle resolution result.
+     */
+    resolveObstacle(actor, obstacle, options = {}) {
+        const stage = this.getCurrentStage();
+        const result = this.resolveAction(actor, obstacle?.name || 'Obstacle', obstacle, {
+            difficulty: obstacle?.difficulty ?? stage?.difficulty ?? 0,
+            ...options
+        });
+
+        if (result.success && obstacle) {
+            if (typeof obstacle.resolve === 'function') {
+                obstacle.resolve();
+            } else {
+                obstacle.isResolved = true;
+            }
+        }
+
+        return {
+            ...result,
+            obstacleResolved: Boolean(obstacle?.isResolved || result.success)
+        };
+    }
+
+    /**
+     * Completes the Ordeal, marking it inactive and transitioning its state machine if present.
+     * @returns {object} Summary of the completed ordeal.
+     */
+    completeOrdeal() {
+        this.isActive = false;
+        const currentRound = this.getCurrentRound();
+        if (currentRound && typeof currentRound.end === 'function') {
+            currentRound.end();
+        }
+        const currentStage = this.getCurrentStage();
+        if (currentStage) {
+            currentStage.isComplete = true;
+        }
+        if (this.stateMachine && typeof this.stateMachine.transition === 'function') {
+            const state = this.stateMachine.getState();
+            if (state !== 'Complete' && state !== 'Finished') {
+                this.stateMachine.transition('FINISH');
+            }
+        }
+        Logger.message(`Ordeal ${this.id}: Completed.`);
+        return {
+            id: this.id,
+            type: this.type,
+            stakes: this.stakes,
+            isActive: this.isActive,
+            stagesCompleted: this.stages.filter(s => s.isComplete).length
+        };
+    }
     
     advanceStage() {
         if (this.stateMachine && this.stateMachine.getState() === 'StageEnd') {

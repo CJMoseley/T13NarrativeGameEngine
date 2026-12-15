@@ -28,24 +28,29 @@ class T13NE_Referee {
         this.heartbeatRate = 5000; // Default 5 seconds
         this.isProcessing = false;
         this.vttManager = null;
+        this.activeOrdeals = new Set();
+        this.houseRules = {};
     }
 
 
-    async initialize(t13ne) {
+    async initialize(t13ne, options = {}) {
         if (this.initialized) return;
         this.t13ne = t13ne;
-        this.vttManager = t13ne.getVTTManager();
+        this.vttManager = t13ne?.getVTTManager ? t13ne.getVTTManager() : null;
 
         // Initialize Worker Pool
         this.workerPool = new WorkerPool('referee', new URL('./t13neworkers.js', import.meta.url), 1);
 
-        // Load priming data
-        try {
-            const CodexLoader = (await import("../codex/CodexLoader.js")).default;
-            this.primingData = await CodexLoader.getData('other', 'wormhole_racers_priming.json');
-            Logger.message('T13NE_Referee: Priming data loaded for ' + this.primingData?.game);
-        } catch (e) {
-            Logger.warn('T13NE_Referee: Failed to load priming data.', e);
+        // Load priming data only if explicitly configured
+        const primingFile = options.primingFile || t13ne?.config?.primingFile || null;
+        if (primingFile) {
+            try {
+                const CodexLoader = (await import("../codex/CodexLoader.js")).default;
+                this.primingData = await CodexLoader.getData('other', primingFile);
+                Logger.message('T13NE_Referee: Priming data loaded for ' + this.primingData?.game);
+            } catch (e) {
+                Logger.warn('T13NE_Referee: Failed to load priming data.', e);
+            }
         }
 
         this.initialized = true;
@@ -125,13 +130,94 @@ class T13NE_Referee {
     }
 
     /**
-     * Starts a VTT Ordeal.
+     * Starts a VTT Ordeal and registers it as active for the rule-change guard.
      * @param {Ordeal} ordeal
      */
     startVTTOrdeal(ordeal) {
+        const ordealId = ordeal?.id || ordeal?.name || `ordeal-${Date.now()}`;
+        this.beginOrdeal(ordealId);
         if (this.vttManager) {
             this.vttManager.startOrdeal(ordeal);
         }
+    }
+
+    beginOrdeal(ordealId) {
+        this.activeOrdeals.add(String(ordealId));
+    }
+
+    endOrdeal(ordealId) {
+        this.activeOrdeals.delete(String(ordealId));
+    }
+
+    isOrdealActive() {
+        return this.activeOrdeals.size > 0;
+    }
+
+    /**
+     * Mid-Ordeal rule-change guard: blocks house-rule mutations while an Ordeal is active.
+     * @param {string} ruleKey
+     * @param {*} newValue
+     * @returns {object} { allowed: boolean, reason?: string, ruleKey?: string, value?: * }
+     */
+    proposeRuleChange(ruleKey, newValue) {
+        if (this.isOrdealActive()) {
+            const reason = 'Rule changes are blocked during an active Ordeal.';
+            this.logChronicle({
+                type: 'Mechanical',
+                source: 'Referee',
+                message: `Blocked rule change '${ruleKey}': ${reason}`
+            });
+            return { allowed: false, reason };
+        }
+        this.houseRules[ruleKey] = newValue;
+        this.logChronicle({
+            type: 'Mechanical',
+            source: 'Referee',
+            message: `Rule '${ruleKey}' updated.`
+        });
+        return { allowed: true, ruleKey, value: newValue };
+    }
+
+    /**
+     * Multi-Plot Adjudicator: orders concurrent plots by urgency/rank/stakes
+     * and detects character or location contention.
+     * @param {Array<object>} plots
+     * @returns {object} { orderedPlots, conflicts, activePlot }
+     */
+    adjudicatePlots(plots = []) {
+        if (!Array.isArray(plots) || plots.length === 0) {
+            return { orderedPlots: [], conflicts: [], activePlot: null };
+        }
+
+        const rankWeight = { Campaign: 4, Arc: 3, Act: 2, Scene: 1 };
+        const orderedPlots = [...plots].sort((a, b) => {
+            const urgA = (a.urgency ?? 0) + (rankWeight[a.Rank] || 0);
+            const urgB = (b.urgency ?? 0) + (rankWeight[b.Rank] || 0);
+            return urgB - urgA;
+        });
+
+        const conflicts = [];
+        const seenLocations = new Map();
+        for (const plot of orderedPlots) {
+            const loc = plot.location || plot.Location;
+            if (loc) {
+                if (seenLocations.has(loc)) {
+                    conflicts.push({
+                        type: 'LocationContention',
+                        location: loc,
+                        plots: [seenLocations.get(loc), plot.Name || plot.id]
+                    });
+                } else {
+                    seenLocations.set(loc, plot.Name || plot.id);
+                }
+            }
+        }
+
+        return {
+            orderedPlots,
+            conflicts,
+            activePlot: orderedPlots[0] || null
+        };
     }
 
     /**
@@ -389,8 +475,6 @@ class T13NE_Referee {
         // 5. Mark as fully resolved (Mechanical Cleanup)
         backstoryPlot.isActive = false;
         backstoryPlot.isResolved = true; // Mark as done
-
-        T13LoreManager.gainLore(character, lore);
 
         // Add to character's history log if exists
         if (!character.history) character.history = [];

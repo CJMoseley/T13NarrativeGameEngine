@@ -133,6 +133,7 @@ My understanding of the system is now more complete. I will use this knowledge t
   - **Race Ordeal Stages** (`env.course.sections` / `env.getActiveObstacles()`)
   - **Gravitational Sources & Song/Wiring Subharmonics** (`env.gravitationalSources`, `env.song.bpm`).
 - **Galactic Geography First**: Physical/spatial geography (stars, planets, black holes, and the real appearance of any system a wormhole passes through) is formed by the game's actual galactic geography and informed by T13—never inverted or overridden by T13. If a system looks a certain way and the wormhole passes through it, that exact system is what appears there.
+- **Assign Ordeal Cards from a Hand**: Where possible, play the T13 Ordeal to conform to the Galactic Geography by dealing a hand and assigning the best-fitting card (matching suit/value to the real spatial feature—such as a Black Hole, Binary Star, Ringed Planet, or high-instability pinch) rather than drawing blindly from the top of the deck.
 
 ## 11. Canonical T13 Module Registry (Single Source of Truth — Do Not Duplicate)
 Before writing any new mechanic, calculator, enum, table, or factory, check this registry and extend or delegate to the canonical module:

@@ -1,11 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+function rewriteRelativeImports(source, modulePath) {
+    return source.replace(/from\s+(['"])(\.\.?\/[^'"]+)\1/g,
+        (_, quote, spec) => `from ${quote}${pathToFileURL(path.resolve(path.dirname(modulePath), spec)).href}${quote}`);
+}
 
 test('changing lines use the logical values of the source hexagrams', async () => {
-    const source = await readFile('src/t13ne/modules/mechanics/t13ne-iching.js', 'utf8');
-    const code = source.replace(/import (\w+) from [^;]+;/g,
-        (_, name) => `const ${name} = globalThis.__ichingTestModules.${name};`);
+    const ichingPath = path.resolve('src/t13ne/modules/mechanics/t13ne-iching.js');
+    const source = await readFile(ichingPath, 'utf8');
+    const code = rewriteRelativeImports(
+        source.replace(/import (\w+) from [^;]+;/g,
+            (_, name) => `const ${name} = globalThis.__ichingTestModules.${name};`),
+        ichingPath
+    );
     globalThis.__ichingTestModules = {
         CodexLoader: {}, T13Dice: {}, Logger: { message() {}, warn() {}, error() {} }
     };
@@ -45,9 +56,13 @@ test('changing lines use the logical values of the source hexagrams', async () =
         assert.equal(changing.unchangingPower, null);
         assert.equal(changing.changingLines.length, 6);
 
-        const tapestrySource = await readFile('src/t13ne/modules/world/T13Tapestry.js', 'utf8');
-        const tapestryCode = tapestrySource.replace(/import (\w+) from [^;]+;/g,
-            (_, name) => `const ${name} = globalThis.__ichingTestModules.${name};`);
+        const tapestryPath = path.resolve('src/t13ne/modules/world/T13Tapestry.js');
+        const tapestrySource = await readFile(tapestryPath, 'utf8');
+        const tapestryCode = rewriteRelativeImports(
+            tapestrySource.replace(/import (\w+) from [^;]+;/g,
+                (_, name) => `const ${name} = globalThis.__ichingTestModules.${name};`),
+            tapestryPath
+        );
         class FacetWeb {
             constructor(data) { this.Stats = data.Stats; }
             static buildStats() { return stats; }

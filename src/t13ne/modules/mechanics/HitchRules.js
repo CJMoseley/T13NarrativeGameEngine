@@ -25,6 +25,55 @@ async function resolveFacet(record, selection, facets, role) {
     return facet;
 }
 
+export const HITCH_BANE_CAPS = Object.freeze({
+    Standard: 40,
+    Epic: 82
+});
+
+export function clampHitchBane(bane, { epic = false } = {}) {
+    const cap = epic ? HITCH_BANE_CAPS.Epic : HITCH_BANE_CAPS.Standard;
+    const val = Math.max(0, Math.trunc(Number(bane) || 0));
+    return Math.min(cap, val);
+}
+
+export function calculateWoeExcess(prevBane, facetBoon) {
+    const prev = Number(prevBane) || 0;
+    const boon = Number(facetBoon) || 0;
+    return Math.max(0, prev - boon);
+}
+
+export function reduceHitchBaneWithChi(bane, chiSpent = 0, { epic = false } = {}) {
+    const previousBane = clampHitchBane(bane, { epic });
+    const spent = Math.max(0, Math.trunc(Number(chiSpent) || 0));
+    const remainingBane = Math.max(0, previousBane - spent);
+    return {
+        previousBane,
+        chiSpent: spent,
+        remainingBane,
+        resolved: remainingBane === 0
+    };
+}
+
+export function mutateHitchGnarlState(hitchState = {}, { action = 'add', gnarl = null, tier = hitchState?.tier || 'Flaw' } = {}) {
+    const current = Array.isArray(hitchState?.gnarls) ? [...hitchState.gnarls] : [];
+    let nextGnarls = current;
+    if (action === 'add' && gnarl !== null && gnarl !== undefined) {
+        nextGnarls = [...current, gnarl];
+    } else if (action === 'remove' && gnarl !== null && gnarl !== undefined) {
+        nextGnarls = current.filter(g => g !== gnarl);
+    } else if (action === 'clear') {
+        nextGnarls = [];
+    }
+    const validation = validateHitchTierGnarls(tier, nextGnarls);
+    return {
+        ...hitchState,
+        tier,
+        gnarls: nextGnarls,
+        valid: validation.valid,
+        cap: validation.cap
+    };
+}
+
 export const HITCH_TIER_GNARL_CAPS = Object.freeze({
     Quirk: 1,
     Flaw: 2,
@@ -69,6 +118,23 @@ export function calculateHitchCompensation({ charType = 'Hero', tier = 'Flaw', b
     const isWoe = String(tier || '').toLowerCase() === 'woe';
     if (normType.includes('neechie')) {
         return { chi: 0, twists: 0, yarn: 0, reason: 'Neechies cannot have Hitches.' };
+    }
+    if (normType.includes('bulmäs') || normType.includes('bulmas')) {
+        return isWoe
+            ? { chi: 0, twists: Math.max(1, ruins), yarn: 0, reason: `${charType} Woe compensation: +${ruins} Twists` }
+            : { chi: Math.max(1, marks), twists: 0, yarn: 0, reason: `${charType} Hitch compensation: +${marks} Chi` };
+    }
+    if (normType.includes('demon twist') || normType.includes('demontwist')) {
+        const twists = Math.max(1, isWoe ? ruins : marks);
+        return { chi: 0, twists, yarn: 0, reason: `${charType} compensation: +${twists} Twists` };
+    }
+    if (normType.includes('færy yarn') || normType.includes('faery yarn')) {
+        const yarn = Math.max(1, isWoe ? marks : bane);
+        return { chi: 0, twists: 0, yarn, reason: `${charType} compensation: +${yarn} Yarn` };
+    }
+    if (normType.includes('force-of-nature') || normType.includes('force of nature')) {
+        const twists = Math.max(1, bane);
+        return { chi: 0, twists, yarn: 0, reason: `${charType} compensation: +${twists} Twists` };
     }
     if (normType.includes('extra') || normType.includes('vex') || normType.includes('chorus') || normType.includes('cast')) {
         return isWoe

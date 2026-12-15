@@ -8,6 +8,11 @@ import T13NE_Sway from "./t13ne-sway.js";
 import T13NE_Stress from "./t13ne-stress.js";
 import T13NE_Resources from "./t13ne-resources.js";
 import { getDifficultyModifiers } from './FacetRuleEffects.js';
+import {
+    rollDiceSpec,
+    calculateChi as calculateChiRule,
+    getBoonFromValue as getBoonFromValueRule
+} from './T13TestRules.js';
 
 /**
  * Module for handling T13NE Tests (Value, Card Draw, Dice).
@@ -48,24 +53,7 @@ class T13NE_Tests {
      */
     rollDiceString(diceStr) {
         if (!diceStr) return 0;
-        const match = diceStr.match(/(\d+)d(\d+)(?:([+-])(\d+))?/);
-        if (match) {
-            const num = parseInt(match[1], 10);
-            const sides = parseInt(match[2], 10);
-            const op = match[3] || '+';
-            const mod = match[4] ? parseInt(match[4], 10) : 0;
-
-            let total = 0;
-            for (let i = 0; i < num; i++) {
-                total += T13Dice.RNG(1, sides);
-            }
-
-            if (op === '+') total += mod;
-            else total -= mod;
-
-            return total;
-        }
-        return 0;
+        return rollDiceSpec(diceStr, (min, max) => T13Dice.RNG(min, max)).score;
     }
 
     /**
@@ -75,25 +63,7 @@ class T13NE_Tests {
      * @returns {number}
      */
     calculateChi(score, potency = 'Intrepid') {
-        switch (potency) {
-            case 'Banal':
-                // Banal: Score is treated as Value, convert to Boon to get Chi.
-                // "converting 66 points of Yin would generate 13 points of Chi"
-                return this.getBoonFromValue(score);
-            case 'Bold':
-                // Bold: Score is equivalent to Chi (1:1)
-                return score;
-            case 'Monstrous':
-                // Monstrous: Score is equivalent to Yarn
-                return Number(T13Boons.getBoonValue(score));
-            case 'Twisted':
-                // Twisted: Score is equivalent to Twists 
-                return Number(T13Boons.getBoonValue(T13Boons.getBoonValue(score)));
-            case 'Intrepid':
-            default:
-                // Intrepid: Score is halved to create Chi
-                return Math.floor(score / 2);
-        }
+        return calculateChiRule(score, potency);
     }
 
     /**
@@ -103,15 +73,7 @@ class T13NE_Tests {
      * @returns {number}
      */
     getBoonFromValue(value) {
-        if (value <= 0) return 0;
-        let boon = 0;
-        // Iteratively find the boon that produces this value (or close to it)
-        // Optimization: Could use binary search or lookup table for speed
-        while (T13Boons.getBoonValue(boon + 1) <= value) {
-            boon++;
-            if (boon > 200) break; // Safety break
-        }
-        return boon;
+        return getBoonFromValueRule(value);
     }
 
     /**

@@ -45,6 +45,7 @@ Certain Story Modules unlock corridor bio-hazards and armed interceptors (**Corr
 - **Phantom Corridor Echo**: Disorienting mirage signatures echoing false harmonics—trust your live audio intervals over visual ghost markers.
 - **Blockade Siege Dreadnought**: Armored warship sweeping lane chokepoints during wartime corridors.
 - **Rogue Salvage Harvester**: Autonomous cutter patrolling wreckage lanes and grappling loose hull plating.
+- **Bulmäs (Deep-Corridor Wormhole Interactions)**: **Bulmäs** can also interact directly with wormholes in Wormhole Racers—especially as **Space Whales** or in **Vermis (Dragon) form**, warping corridor acoustics and spatial lanes.
 
 ---
 

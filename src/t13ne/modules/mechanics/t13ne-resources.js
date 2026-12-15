@@ -177,7 +177,7 @@ class T13NE_Resources {
     }
 
     /**
-     * Converts Sway between types based on T13 rules (Mercurial, FÃ¦ry, Transferable, Fixed).
+     * Converts Sway between types based on T13 rules (Mercurial, Færy, Transferable, Fixed).
      * @param {object} character 
      * @param {string} fromType - e.g. 'Sway:Wealth', 'Chi', 'Yang'
      * @param {string} toType - e.g. 'Sway:Health', 'Chi', 'Yin'
@@ -215,7 +215,7 @@ class T13NE_Resources {
         if (mode === 'Mercurial') {
             // Free conversion between everything
             resultAmount = amount;
-        } else if (mode === 'FÃ¦ry') {
+        } else if (mode === 'Færy' || mode === 'F&aelig;ry') {
             // Same Tao is free
             if (fromTao === toTao && fromTao !== 'Balance') {
                 resultAmount = amount;
@@ -295,6 +295,282 @@ class T13NE_Resources {
 
         Logger.message(`T13NE_Resources: Trade completed between ${charA.name} and ${charB.name}.`);
         return true;
+    }
+
+    /**
+     * Spends Score from a Sway Cache with the mandatory -2 access fee.
+     * @param {object} cache - Sway Cache object.
+     * @param {number} amount - Amount of Sway to spend.
+     * @returns {object} Result with success, spent, fee, remaining.
+     */
+    spendFromSwayCache(cache, amount) {
+        const fee = 2;
+        if (!cache || cache.type !== 'SwayCache' || !Number.isFinite(amount) || amount <= 0) {
+            return { success: false, spent: 0, fee, remaining: cache?.score ?? 0, reason: 'Invalid Sway Cache or amount.' };
+        }
+        const totalCost = amount + fee;
+        if (cache.score < totalCost) {
+            return { success: false, spent: 0, fee, remaining: cache.score, reason: 'Insufficient Sway Cache score (including -2 access fee).' };
+        }
+        cache.score -= totalCost;
+        return { success: true, spent: amount, fee, remaining: cache.score };
+    }
+
+    /**
+     * Uses a Sway Cache in either 'proficiency' or 'score' mode, never both.
+     * @param {object} cache - Sway Cache object.
+     * @param {'proficiency'|'score'} mode - Usage mode.
+     * @returns {object}
+     */
+    useSwayCache(cache, mode = 'score') {
+        if (!cache || cache.type !== 'SwayCache') {
+            throw new TypeError('Invalid Sway Cache.');
+        }
+        if (mode === 'proficiency') {
+            return { mode: 'proficiency', proficiency: cache.proficiency, facet: cache.facet, scoreBonus: 0 };
+        }
+        if (mode === 'score') {
+            return { mode: 'score', proficiency: null, facet: cache.facet, scoreBonus: cache.score };
+        }
+        throw new TypeError(`Invalid Sway Cache mode '${mode}'; must be 'proficiency' or 'score'.`);
+    }
+
+    /**
+     * Resolves a Resource Attack against a target's resource.
+     * Suited cards deal 2 Sway per Pip; unsuited cards deal 1 Sway per Pip.
+     * @param {object} attacker
+     * @param {object} target
+     * @param {object} options
+     * @returns {object}
+     */
+    resolveResourceAttack(attacker, target, options = {}) {
+        const {
+            attackResource = 'Sway:Burden',
+            targetResource = 'Sway:Burden',
+            cards = [],
+            cost = 0,
+            suited = false,
+            attackSuit = null,
+            targetSuit = null
+        } = options;
+
+        if (cost > 0 && attacker?.swayAccount) {
+            if (!attacker.swayAccount.spend(attackResource, cost)) {
+                return { success: false, damage: 0, actualLoss: 0, overflow: 0, reason: 'Insufficient Sway for Resource Attack.' };
+            }
+        }
+
+        let damage = 0;
+        for (const card of cards) {
+            const pips = Number(card?.pips) || 0;
+            const isSuited = Boolean(
+                suited ||
+                card?.suited ||
+                (attackSuit && card?.suit === attackSuit) ||
+                (targetSuit && card?.suit === targetSuit)
+            );
+            damage += pips * (isSuited ? 2 : 1);
+        }
+
+        let actualLoss = damage;
+        let remaining = 0;
+        if (target?.swayAccount) {
+            const available = target.swayAccount.getBalance(targetResource);
+            actualLoss = Math.min(available, damage);
+            if (actualLoss > 0) {
+                target.swayAccount.spend(targetResource, actualLoss);
+            }
+            remaining = target.swayAccount.getBalance(targetResource);
+        }
+
+        return {
+            success: true,
+            damage,
+            actualLoss,
+            overflow: Math.max(0, damage - actualLoss),
+            targetResource,
+            remaining
+        };
+    }
+
+    /**
+     * Applies damage to a character's Incarna Sway (e.g., Health / Sway:Nature).
+     * Losing all Incarna Sway triggers an extra Mortal Wound and renders the character unconscious.
+     * @param {object} character
+     * @param {number} damage
+     * @param {object} options
+     * @returns {object}
+     */
+    applyIncarnaDamage(character, damage, options = {}) {
+        const incarnaResource = options.incarnaResource || character?.incarnaSwayKey || 'Sway:Nature';
+        const dmg = Math.max(0, Number(damage) || 0);
+        let lost = 0;
+        let remaining = 0;
+
+        if (character?.swayAccount) {
+            const current = character.swayAccount.getBalance(incarnaResource);
+            lost = Math.min(current, dmg);
+            if (lost > 0) character.swayAccount.spend(incarnaResource, lost);
+            remaining = character.swayAccount.getBalance(incarnaResource);
+        } else {
+            const current = Math.max(0, Number(character?.incarnaSway) || 0);
+            lost = Math.min(current, dmg);
+            remaining = current - lost;
+            if (character) character.incarnaSway = remaining;
+        }
+
+        const zeroed = remaining === 0;
+        return {
+            damage: dmg,
+            lost,
+            remaining,
+            unconscious: zeroed,
+            extraMortalWoundTriggered: zeroed,
+            woundPipsEquivalent: lost
+        };
+    }
+
+    /**
+     * Spends Incarna Sway (as Chi) to heal or accumulate healing on a Wound.
+     * @param {object} character
+     * @param {object} wound
+     * @param {number} amount
+     * @param {object} options
+     * @returns {object}
+     */
+    healWoundWithIncarna(character, wound, amount, options = {}) {
+        const incarnaResource = options.incarnaResource || character?.incarnaSwayKey || 'Sway:Nature';
+        const healAmt = Math.max(0, Number(amount) || 0);
+        if (character?.swayAccount && healAmt > 0) {
+            if (!character.swayAccount.spend(incarnaResource, healAmt)) {
+                return { success: false, healed: 0, storedHealing: wound?.storedHealing || 0, completed: false };
+            }
+        }
+        wound.storedHealing = (wound.storedHealing || 0) + healAmt;
+        const required = wound.healCost ?? (wound.severity === 'Mortal' ? 43 : 24);
+        return {
+            success: true,
+            healed: healAmt,
+            storedHealing: wound.storedHealing,
+            required,
+            completed: wound.storedHealing >= required
+        };
+    }
+
+    /**
+     * Replenishes a Resource Sway from Chi.
+     * Difficulty equals the amount of Resource Sway needed to reach maxAmount.
+     * @param {object} character
+     * @param {string} resourceName
+     * @param {number} chiSpent
+     * @param {object} options
+     * @returns {object}
+     */
+    replenishResource(character, resourceName, chiSpent, options = {}) {
+        const maxAmount = options.maxAmount ?? 13;
+        const current = character?.swayAccount
+            ? character.swayAccount.getBalance(resourceName)
+            : (options.current ?? 0);
+        const needed = Math.max(0, maxAmount - current);
+        const difficulty = options.difficulty ?? needed;
+        const rollTotal = options.rollTotal ?? 0;
+        const succeeded = rollTotal >= difficulty;
+
+        let gained = 0;
+        if (succeeded) {
+            const rawGain = options.useBoonValue
+                ? T13Boons.getBoonValue(chiSpent)
+                : chiSpent * 2;
+            gained = options.capAtMax === false ? rawGain : Math.min(needed, rawGain);
+        } else if (chiSpent >= 1) {
+            const fallbackGain = chiSpent === 1 ? 1 : Math.floor(chiSpent / 2);
+            gained = Math.min(needed, fallbackGain);
+        }
+
+        if (character?.swayAccount) {
+            if (chiSpent > 0) character.swayAccount.spend('Chi', chiSpent);
+            if (gained > 0) character.swayAccount.add(resourceName, gained);
+        }
+
+        return {
+            succeeded,
+            difficulty,
+            rollTotal,
+            chiSpent,
+            gained,
+            currentAfter: current + gained
+        };
+    }
+
+    /**
+     * Evaluates whether a Payment Action should trigger on the current step/roll.
+     * Supports 'random' (digit sum 1 or 10), 'regular' (interval), and 'sequence' (phase list),
+     * plus skipping the next payment if an early payment was made.
+     * @param {object} schedule
+     * @param {object} context
+     * @returns {{ trigger: boolean, skippedByEarlyPayment: boolean }}
+     */
+    shouldTriggerPayment(schedule = {}, context = {}) {
+        if (context.earlyPaymentMade) {
+            return { trigger: false, skippedByEarlyPayment: true };
+        }
+        const type = schedule.type || 'regular';
+        let trigger = false;
+        if (type === 'random') {
+            const n = Math.abs(Math.trunc(Number(context.rollResult) || 0));
+            const digitSum = String(n).split('').reduce((sum, ch) => sum + Number(ch), 0);
+            trigger = digitSum === 1 || digitSum === 10;
+        } else if (type === 'regular') {
+            const interval = Math.max(1, Number(schedule.interval) || 1);
+            const step = Number(context.step) || 0;
+            trigger = step > 0 && step % interval === 0;
+        } else if (type === 'sequence') {
+            const phases = Array.isArray(schedule.phases) ? schedule.phases : [];
+            trigger = phases.includes(context.phase);
+        }
+        return { trigger, skippedByEarlyPayment: false };
+    }
+
+    /**
+     * Optional Rule 1: Survival Drain of 1 (or specified) Facet Sway.
+     */
+    applySurvivalDrain(character, resourceName, amount = 1) {
+        const drainAmt = Math.max(0, Number(amount) || 0);
+        if (!character?.swayAccount) {
+            return { drained: 0, remaining: 0 };
+        }
+        const available = character.swayAccount.getBalance(resourceName);
+        const drained = Math.min(available, drainAmt);
+        if (drained > 0) character.swayAccount.spend(resourceName, drained);
+        return { drained, remaining: character.swayAccount.getBalance(resourceName) };
+    }
+
+    /**
+     * Optional Rule 2: Spreads resource damage exceeding half of current resource
+     * to another Sway resource (2-for-1) or Chi (Super-Value of overflow Boon).
+     */
+    resolveDamageSpread(currentResource, damage, { payInChi = false } = {}) {
+        const half = Math.floor((Number(currentResource) || 0) / 2);
+        const dmg = Math.max(0, Number(damage) || 0);
+        if (dmg <= half) {
+            return { spread: false, primaryLoss: dmg, overflow: 0, secondaryCost: 0, chiCost: 0 };
+        }
+        const overflow = dmg - half;
+        return {
+            spread: true,
+            primaryLoss: half,
+            overflow,
+            secondaryCost: payInChi ? 0 : overflow * 2,
+            chiCost: payInChi ? overflow * overflow : 0
+        };
+    }
+
+    /**
+     * Optional Rule 3: Checks if a single-blow resource loss exceeds Facet Score, causing Staggered (+1 GRT).
+     */
+    checkResourceStagger(loss, facetScore) {
+        const staggered = (Number(loss) || 0) > (Number(facetScore) || 0);
+        return { staggered, grtPenalty: staggered ? 1 : 0 };
     }
 }
 

@@ -514,14 +514,36 @@ export const SET_NARRATIVE_MEANINGS = Object.freeze({
     14: 'Aces signify beginnings, meetings, alliances and unions.'
 });
 
-export function getUnlockedNarrativeTricks(maxTrickSize = 0) {
-    if (maxTrickSize < 2) return [];
-    const unlocked = ['Advantage', 'Promise'];
-    if (maxTrickSize >= 3) unlocked.push('Karmic Shift', 'Plight');
+export function getUnlockedNarrativeTricks(maxTrickSize = 0, { hasTwoPair = false, cardCount = 0 } = {}) {
+    if (maxTrickSize < 1 && cardCount < 1) return [];
+    if (maxTrickSize < 2) return ['Bury'];
+    const unlocked = ['Bury', 'Advantage', 'Promise'];
+    if (maxTrickSize >= 3 || hasTwoPair) unlocked.push('Karmic Shift');
+    if (maxTrickSize >= 3) unlocked.push('Plight');
     if (maxTrickSize >= 4) unlocked.push('Discord');
     if (maxTrickSize >= 6) unlocked.push('Geas');
     if (maxTrickSize >= 9) unlocked.push('Schism');
     return unlocked;
+}
+
+export function resolveBuryTrick(cards = []) {
+    return {
+        trickType: 'Bury',
+        buriedCount: Array.isArray(cards) ? cards.length : 0,
+        cardIds: Array.isArray(cards) ? cards.map((c, idx) => c?.id || `bury-${idx}`) : []
+    };
+}
+
+export function resolveGeasLore(cards = [], { quest = null, lore = null, doomedHitch = null } = {}) {
+    const list = Array.isArray(cards) ? cards : [];
+    return {
+        trickType: 'Geas',
+        valid: list.length >= 6,
+        cardCount: list.length,
+        quest,
+        lore,
+        doomedHitch
+    };
 }
 
 /**
@@ -546,7 +568,7 @@ export function detectOrdealTricks(playedCards = [], wildCards = [], { trumpSuit
 
     const effectivePips = (entry) => {
         let p = entry.meta.pips;
-        if (allowTrumpShift && trumpSuit && entry.meta.suit.toLowerCase() === String(trumpSuit).toLowerCase() && p <= 10) {
+        if (allowTrumpShift && trumpSuit && entry.meta.suit.toLowerCase() === String(trumpSuit).toLowerCase() && p < 14) {
             p = Math.min(14, p + 2);
         }
         return p;
@@ -622,9 +644,9 @@ export function detectOrdealTricks(playedCards = [], wildCards = [], { trumpSuit
                         break;
                     }
                 }
-                const usedWilds = wildcards.slice(0, wildcards.length - remainingWilds + remainingWilds);
+                const usedWilds = wildcards;
                 const runCards = [...runEntries, ...usedWilds];
-                if (runCards.length >= 3 && runEntries.length >= 2) {
+                if (runCards.length >= 3 && runEntries.length >= 1) {
                     tricks.push({
                         kind: 'Run',
                         type: 'Run',
@@ -651,11 +673,14 @@ export function detectOrdealTricks(playedCards = [], wildCards = [], { trumpSuit
     }
 
     const maxTrickSize = tricks.reduce((max, t) => Math.max(max, t.count), 0);
+    const rankSetCount = tricks.filter(t => t.kind === 'RankSet' && t.count >= 2).length;
+    const hasTwoPair = rankSetCount >= 2;
     return {
         tricks,
         maxTrickSize,
+        hasTwoPair,
         wildPoolTrickValid,
-        unlockedNarrativeTricks: getUnlockedNarrativeTricks(maxTrickSize)
+        unlockedNarrativeTricks: getUnlockedNarrativeTricks(maxTrickSize, { hasTwoPair, cardCount: combined.length })
     };
 }
 

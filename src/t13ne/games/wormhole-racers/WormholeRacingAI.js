@@ -11,6 +11,12 @@
 import { computeCanonicalGeometry, deriveGeometryBehaviorWeights } from '../../modules/mechanics/T13GeometryRuntime.js';
 import { deriveIChingFromFacets, deriveIChingBehaviorBiases } from '../../modules/mechanics/T13IChingRuntime.js';
 import { SHIPS_ROSTER_NAMES_DEFAULT } from './aiRosterDefaults.js';
+import {
+    COMPETENCY_TIERS,
+    getCompetencyTierConfig,
+    senseWormholeRays,
+    NeuralRacerPolicy
+} from './NeuralRacerPolicy.js';
 
 function clampUnit(v, fallback = 0.5) {
     const n = Number(v);
@@ -121,16 +127,48 @@ export function deriveRacerAIProfile({
     };
 }
 
+export const RACING_LINES = Object.freeze({
+    APEX_GROOVE: 'apex_groove',
+    HIGH_BANK: 'high_bank',
+    SLIPSTREAM: 'slipstream',
+    DEFENSIVE_HOLD: 'defensive_hold',
+    RECOVERY: 'recovery'
+});
+
 export class WormholeRacerAIController {
     constructor(options = {}) {
         this.profile = options.profile || deriveRacerAIProfile(options);
         this.modifiers = { ...this.profile.modifiers };
         this.styleLabel = this.profile.styleLabel;
+        this.competencyTier = COMPETENCY_TIERS[options.competencyTier] ? options.competencyTier : 'pro';
+        this.tierConfig = getCompetencyTierConfig(this.competencyTier);
+        this.aiBrain = ['tactical', 'neural', 'hybrid'].includes(options.aiBrain) ? options.aiBrain : 'tactical';
+        this.neuralPolicy = options.neuralPolicy || new NeuralRacerPolicy({
+            seed: this.profile.internalSeeds?.geometryNumber || 1337
+        });
         this._jumpHoldTimer = 0;
         this._jumpCooldown = 0;
         this._retuneCooldown = 0;
         this._fireCooldown = 0;
+        this._reactionTimer = 0;
+        this._cachedControls = null;
+        this._vyingPhase = 0;
         this._preferredTheta = Number.isFinite(options.preferredTheta) ? options.preferredTheta : 0;
+    }
+
+    setCompetencyTier(tier) {
+        if (COMPETENCY_TIERS[tier]) {
+            this.competencyTier = tier;
+            this.tierConfig = getCompetencyTierConfig(tier);
+        }
+        return this.tierConfig;
+    }
+
+    setAIBrain(brain) {
+        if (['tactical', 'neural', 'hybrid'].includes(brain)) {
+            this.aiBrain = brain;
+        }
+        return this.aiBrain;
     }
 
     applyModifierOverrides(partial = {}) {
@@ -161,19 +199,40 @@ export class WormholeRacerAIController {
         allowWeapons = false
     } = {}) {
         const m = this.modifiers;
+        const tierCfg = this.tierConfig || getCompetencyTierConfig(this.competencyTier);
         this._jumpCooldown = Math.max(0, this._jumpCooldown - dt);
         this._retuneCooldown = Math.max(0, this._retuneCooldown - dt);
         this._fireCooldown = Math.max(0, this._fireCooldown - dt);
+        this._vyingPhase += dt * 3.2;
 
         if (!flight || !env) {
-            return { thrust: 0.78, rollInput: 0, compressShield: false };
+            return {
+                thrust: 0.78,
+                rollInput: 0,
+                compressShield: false,
+                racingLine: RACING_LINES.APEX_GROOVE,
+                tactic: 'cruise',
+                distortionBurst: false,
+                heatSinkActive: false,
+                competencyTier: this.competencyTier,
+                aiBrain: this.aiBrain
+            };
+        }
+
+        // Reaction delay simulation for lower tiers
+        if (tierCfg.reactionDelay > 0 && this._cachedControls) {
+            this._reactionTimer += dt;
+            if (this._reactionTimer < tierCfg.reactionDelay) {
+                return { ...this._cachedControls };
+            }
+            this._reactionTimer = 0;
         }
 
         const navSync = crewDynamics?.interactionSummary?.stationSync?.pilotNavigatorSync ?? 1.0;
         const resolvedNav = navDirective || crewDynamics?.lastNavDirective || null;
 
         // 1. Planning lookahead along tunnel progression u (extended when Navigator sync is high)
-        const lookahead = (0.03 + m.planning * 0.09) * (0.85 + 0.15 * navSync);
+        const lookahead = Math.max(tierCfg.retuneLookahead, (0.03 + m.planning * 0.09) * (0.85 + 0.15 * navSync));
         const curState = env.getStateAt(flight.u);
         const aheadState = env.getStateAt(Math.min(1, flight.u + lookahead));
 
@@ -231,7 +290,7 @@ export class WormholeRacerAIController {
             compressShield = true;
         }
 
-        // 3. Evaluate nearby rival proximity (aggression vs cooperation vs defense)
+        // 3. Evaluate nearby rival proximity: Holding vs Vying tactics & racing-line selection
         let rivalNear = null;
         const candidates = [
             ...(playerFlight && playerFlight !== flight ? [playerFlight] : []),
@@ -245,43 +304,125 @@ export class WormholeRacerAIController {
             }
         }
 
+        let racingLine = RACING_LINES.APEX_GROOVE;
+        let tactic = 'cruise';
+        let vyingAction = null;
         let shieldTuningMode = 'neutral';
         let fireTurret = false;
-        if (rivalNear) {
-            if (m.cooperation >= 0.7 && rivalNear.du > 0.005) {
-                // Cooperative drafter aligns theta behind leader + attractive tuning
-                targetTheta = rivalNear.flight.theta;
-                shieldTuningMode = 'attractive';
-            } else if (m.aggression >= 0.68) {
-                shieldTuningMode = 'harmonic_interference';
-                if (allowWeapons && this._fireCooldown <= 0) {
+
+        if (flight.inHarmony === false && (flight.harmonyScore ?? 1) < 0.4) {
+            racingLine = RACING_LINES.RECOVERY;
+            tactic = 'recovery';
+        } else if (rivalNear) {
+            const rivalAhead = rivalNear.du > 0.004;
+            const rivalBehind = rivalNear.du < -0.004;
+            const sideBySide = Math.abs(rivalNear.du) <= 0.008;
+
+            if (rivalBehind && (m.defense >= 0.55 || m.cooperation < 0.5)) {
+                // Holding: inside-line defense + pace control
+                racingLine = RACING_LINES.DEFENSIVE_HOLD;
+                tactic = 'holding';
+                targetTheta = Number.isFinite(curState?.apexTheta) ? curState.apexTheta : this._preferredTheta;
+                shieldTuningMode = 'repulsive';
+            } else if (sideBySide || (rivalAhead && m.aggression >= 0.55)) {
+                // Vying: side-by-side overtake duel, fake-out switch, or shield-bump challenge
+                tactic = 'vying';
+                if (m.riskTaking >= 0.65 && Math.sin(this._vyingPhase) > 0.35) {
+                    vyingAction = 'fake_out';
+                    racingLine = RACING_LINES.HIGH_BANK;
+                    targetTheta = rivalNear.flight.theta + Math.PI * 0.45;
+                } else if (sideBySide && m.aggression >= 0.68) {
+                    vyingAction = 'shield_bump';
+                    racingLine = RACING_LINES.HIGH_BANK;
+                    targetTheta = rivalNear.flight.theta;
+                    shieldTuningMode = 'harmonic_interference';
+                } else {
+                    vyingAction = 'overtake_duel';
+                    racingLine = RACING_LINES.HIGH_BANK;
+                    targetTheta = rivalNear.flight.theta + 0.55;
+                }
+                if (allowWeapons && m.aggression >= 0.68 && this._fireCooldown <= 0) {
                     fireTurret = true;
                     this._fireCooldown = 1.6 - m.aggression * 0.7;
                 }
-            } else if (m.defense >= 0.68) {
-                shieldTuningMode = 'repulsive';
+            } else if (rivalAhead) {
+                // Slipstream drafting behind leader
+                racingLine = RACING_LINES.SLIPSTREAM;
+                tactic = 'cruise';
+                targetTheta = rivalNear.flight.theta;
+                shieldTuningMode = 'attractive';
             }
-        } else if (allowWeapons && obstacleAhead && m.aggression >= 0.62 && this._fireCooldown <= 0) {
-            fireTurret = true;
-            this._fireCooldown = 1.2;
+        } else {
+            if (m.riskTaking >= 0.68 && !obstacleAhead) {
+                racingLine = RACING_LINES.HIGH_BANK;
+            } else {
+                racingLine = RACING_LINES.APEX_GROOVE;
+                if (tierCfg.apexAssist > 0 && Number.isFinite(curState?.apexTheta)) {
+                    const apexDiff = normalizeAngleDiff(curState.apexTheta, targetTheta);
+                    targetTheta += apexDiff * tierCfg.apexAssist;
+                }
+            }
+            if (allowWeapons && obstacleAhead && m.aggression >= 0.62 && this._fireCooldown <= 0) {
+                fireTurret = true;
+                this._fireCooldown = 1.2;
+            }
         }
 
-        // 4. Proactive engine retuning when harmony drops or key change approaches (planning)
+        // 4. Proactive vs reactive harmonic retuning strategy
         let retuneDelta = 0;
         const keyChangeSoon = aheadState && curState && aheadState.mode !== curState.mode;
-        if (this._retuneCooldown <= 0 && (flight.harmonyScore < 0.65 || (m.planning >= 0.65 && keyChangeSoon))) {
+        const canProactive = tierCfg.retuneLookahead >= 0.05 && m.planning >= 0.45;
+        const harmonyThreshold = canProactive ? 0.72 : 0.52;
+        if (this._retuneCooldown <= 0 && ((flight.harmonyScore ?? 1) < harmonyThreshold || (canProactive && keyChangeSoon))) {
             retuneDelta = 1;
             this._retuneCooldown = 0.85 - m.planning * 0.45;
         }
 
-        // 5. Dynamic thrust & power allocation from aggression + defense + harmony state
-        const baseThrust = 0.72 + m.aggression * 0.22 + m.riskTaking * 0.08 - m.defense * 0.06;
+        // 5. Distortion burst / heat-sink management
+        const heatRatio = Number.isFinite(flight.heatRatio)
+            ? flight.heatRatio
+            : (Number.isFinite(flight.distortionHeat) ? flight.distortionHeat : 0);
+        const heatSinkActive = heatRatio >= tierCfg.heatDiscipline;
+        const distortionBurst = !heatSinkActive && !obstacleAhead && (tactic === 'vying' || (m.aggression >= 0.65 && heatRatio < 0.45));
+
+        // 6. Dynamic thrust, steering & neural/hybrid brain blending
+        const baseThrust = (0.72 + m.aggression * 0.22 + m.riskTaking * 0.08 - m.defense * 0.06) * tierCfg.targetSpeedFactor;
         const harmonyAdjust = flight.inHarmony === false ? -0.14 * m.defense : 0.05;
-        const thrust = clampUnit(baseThrust + harmonyAdjust, 0.78);
+        const heatAdjust = heatSinkActive ? -0.08 : (distortionBurst ? 0.06 : 0);
+        let thrust = clampUnit(baseThrust + harmonyAdjust + heatAdjust, 0.78);
 
         const thetaDiff = normalizeAngleDiff(targetTheta, flight.theta);
         const steerGain = (0.65 + m.precision * 0.55) * (0.8 + 0.2 * navSync);
-        const rollInput = Math.max(-1, Math.min(1, thetaDiff * steerGain));
+        let rollInput = Math.max(-1, Math.min(1, thetaDiff * steerGain));
+
+        // Apply competency-tier steering noise & realistic mistakes for lower tiers
+        if (tierCfg.steeringNoise > 0) {
+            const noise = Math.sin(elapsedTime * 7.3 + (flight.u || 0) * 19.1) * tierCfg.steeringNoise;
+            rollInput = Math.max(-1, Math.min(1, rollInput + noise));
+        }
+        if (tierCfg.mistakeRate > 0 && Math.sin(elapsedTime * 2.9 + (flight.u || 0) * 11.7) > (1 - tierCfg.mistakeRate * 2)) {
+            rollInput = Math.max(-1, Math.min(1, -rollInput * 0.65));
+            thrust = clampUnit(thrust - 0.15, 0.5);
+        }
+
+        let neuralOutput = null;
+        if (this.aiBrain === 'neural' || this.aiBrain === 'hybrid') {
+            const rays = senseWormholeRays(flight, env, candidates);
+            neuralOutput = this.neuralPolicy.forward(rays);
+            if (this.aiBrain === 'neural') {
+                rollInput = neuralOutput.steer;
+                thrust = neuralOutput.throttle;
+                compressShield = neuralOutput.jumpCompress > 0.55;
+                if (retuneDelta === 0 && neuralOutput.retuneStep !== 0) {
+                    retuneDelta = neuralOutput.retuneStep;
+                }
+            } else {
+                // hybrid: blend tactical & neural
+                rollInput = Math.max(-1, Math.min(1, rollInput * 0.65 + neuralOutput.steer * 0.35));
+                thrust = clampUnit(thrust * 0.7 + neuralOutput.throttle * 0.3, 0.78);
+                compressShield = compressShield || neuralOutput.jumpCompress > 0.65;
+            }
+        }
 
         const powerAllocation = {
             drive: Number((0.36 + m.aggression * 0.16).toFixed(2)),
@@ -304,17 +445,27 @@ export class WormholeRacerAIController {
             crew.fireTurret({ theta: flight.theta, power: 0.6 + m.aggression * 0.4 });
         }
 
-        return {
+        const result = {
             thrust,
             rollInput,
             compressShield,
             laneId: chosenLane.id,
+            racingLine,
+            tactic,
+            vyingAction,
+            distortionBurst,
+            heatSinkActive,
+            competencyTier: this.competencyTier,
+            aiBrain: this.aiBrain,
+            neuralOutput,
             retuneDelta: engHandledByStationAI ? 0 : retuneDelta,
             shieldTuningMode,
             fireTurret: gunHandledByStationAI ? false : fireTurret,
             powerAllocation,
             requestedPower: powerAllocation
         };
+        this._cachedControls = result;
+        return result;
     }
 }
 
@@ -323,5 +474,6 @@ export { SHIPS_ROSTER_NAMES_DEFAULT };
 export default {
     deriveRacerAIProfile,
     WormholeRacerAIController,
+    RACING_LINES,
     SHIPS_ROSTER_NAMES_DEFAULT
 };

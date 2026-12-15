@@ -115,64 +115,64 @@ The codebase has diverged into two parallel layers:
 ## 4. Prioritized Implementation Todo List
 
 ### P0 — Critical Runtime Crashes, Broken Lookups & Logic Inversions
-- [ ] Fix `t13ne-ordeals-core.js` (`Ordeal`): restore truncated `resolveAction`, `resolveObstacle`, `completeOrdeal()` (called by `OrdealStateMachine` & `T13NE_YarnTangling`).
-- [ ] Fix `T13SessionRules.js:807-809`: invert 0-Proficiency guard so Phase 1 is blocked and Phase 2+ is allowed, and support Half-Card halved Pips.
-- [ ] Fix `t13ne-stress.js:156-190, 205-227`: rewrite `rollShock` to roll actual Boon Die, match `shockDice.json` string `Roll` + `Type` keys, respect `Maximum` (no relief +1 Stress/Shock), apply `+1 GRT` / `applyStressCard` / `Over Stress` Drama Die; fix `card.data.Trauma` / `card.data.Stress` access and record Distress in `applyStressCard`.
-- [ ] Fix `t13ne-sway.js:150, 166`: replace `T13Boons.getBoonFromValue` with `getBoonReduced`, fix `convert()` to use largest row `<= amount`, and point `getSizeDescription` at `sway_sizes.json` / `sway_durations.json`.
-- [ ] Fix `t13ne-boon.js:191`: fix `getBoonReduced` for `value > 1_000_000` (replace `3 * Math.log2(boon)` with binary/iterative search over `getBoonValue`).
-- [ ] Fix `T13MonsterSystem.js:58`: replace broken `boonToValue` / `boonToScore` >41 polynomial with `T13Boons.getBoonValue` / `getBoonReduced`.
-- [ ] Fix `t13ne-plots.js:887-967` (`T13Plot.resolve`): fix `Reversion` (promote +1 Rank & carry over Yarn), `Rejection` (remove double promotion), `Revelation` (allow as valid Resolution), and `Revolution` (actually swap Dominant & Pressed sides).
-- [ ] Fix `T13SessionDramaCards.js:885-893`: stop `Yarn:ManipulateReality` from adding free `extraChi`/`extraYin`/`extraYang` to caster on Færy Yarn spend.
-- [ ] Fix `t13ne-social-ordeals.js:49-61, 134-140, 233-236`: fix Wolf (`-2/-1`) & Sustained (`+2/+1`) & Perfect/Nemesis Zeroth Impression values, fix `socialOrdealActions.json` (`Type`/`Suggested_Facets`) lookup, and fix Histrionic Stress relief loop.
-- [ ] Fix `t13ne-chars.js` (`export class SeededRNG`) and `t13ne-archetypes.js:3-4` (`../../../T13NE.js`, `../../../core/Logger.js`).
-- [ ] Fix `T13NE.js:407`: pass `this` to `this.modules.Catalysts.initialize(this)`.
-- [ ] Fix `t13ne-commands.js:412` & `t13ne-CharacterArc.js:86`: implement `setAndApplyPitch` and fix `'T13NE_Music'` module key.
-- [ ] Fix `T13SessionRules.js:260, 1321`: support 12-pair `Array` in `getFacetBoonOnCharacter` and read `facetweb?.Stats` in `IChing:Calculate`.
-- [ ] Fix `T13SwayAccount.js:97` & `t13ne-resources.js:218`: replace `'FÃ¦ry'` mojibake with `'Færy'` (and handle `'F&aelig;ry'` / `'Transferrable'`).
-- [ ] Fix `T13SessionRules.js:144-171`: hydrate `buildStandardSessionDeck` with real `cards.json` / `individual/*.json` `data` and `'Red Joker'`/`'Black Joker'` names.
-- [ ] Fix `t13ne-gamestate.js:42, 69-71, 109-119, 209-238`: fix `Tension.getSceneSuspense()` crash, `characterArcs` -> `arcs`, TDZ `GameModule`, `swayAccount` -> `sway`, `knotData` reconstruction, and full `Annex`/`Hitch`/`Descendant` hydration.
-- [ ] Fix `SwayCosting.js:111-118, 271-302`: fix `Ubiquitous`, `Everyday`, and `Unique` Commonality pricing (pay `baseChi` *as* Banal/Intrepid/Yarn rather than looking up `chiToSway(baseChi)`).
+- [x] Fix `t13ne-ordeals-core.js` (`Ordeal`): restore truncated `resolveAction`, `resolveObstacle`, `completeOrdeal()` (called by `OrdealStateMachine` & `T13NE_YarnTangling`).
+- [x] Fix `T13SessionRules.js:807-809`: invert 0-Proficiency guard so Phase 1 is blocked and Phase 2+ is allowed, and support Half-Card halved Pips.
+- [x] Fix `t13ne-stress.js:156-190, 205-227`: rewrite `rollShock` to roll actual Boon Die, match `shockDice.json` string `Roll` + `Type` keys, respect `Maximum` (no relief +1 Stress/Shock), apply `+1 GRT` / `applyStressCard` / `Over Stress` Drama Die; fix `card.data.Trauma` / `card.data.Stress` access and record Distress in `applyStressCard`.
+- [x] Fix `t13ne-sway.js:150, 166`: replace `T13Boons.getBoonFromValue` with `getBoonReduced`, fix `convert()` to use largest row `<= amount`, and point `getSizeDescription` at `sway_sizes.json` / `sway_durations.json`.
+- [x] Fix `t13ne-boon.js:191`: fix `getBoonReduced` for `value > 1_000_000` (replace `3 * Math.log2(boon)` with binary/iterative search over `getBoonValue`).
+- [x] Fix `T13MonsterSystem.js:58`: replace broken `boonToValue` / `boonToScore` >41 polynomial with `T13Boons.getBoonValue` / `getBoonReduced`.
+- [x] Fix `t13ne-plots.js:887-967` (`T13Plot.resolve`): fix `Reversion` (promote +1 Rank & carry over Yarn), `Rejection` (remove double promotion), `Revelation` (allow as valid Resolution), and `Revolution` (actually swap Dominant & Pressed sides).
+- [x] Fix `T13SessionDramaCards.js:885-893`: stop `Yarn:ManipulateReality` from adding free `extraChi`/`extraYin`/`extraYang` to caster on Færy Yarn spend.
+- [x] Fix `t13ne-social-ordeals.js:49-61, 134-140, 233-236`: fix Wolf (`-2/-1`) & Sustained (`+2/+1`) & Perfect/Nemesis Zeroth Impression values, fix `socialOrdealActions.json` (`Type`/`Suggested_Facets`) lookup, and fix Histrionic Stress relief loop.
+- [x] Fix `t13ne-chars.js` (`export class SeededRNG`) and `t13ne-archetypes.js:3-4` (`../../../T13NE.js`, `../../../core/Logger.js`).
+- [x] Fix `T13NE.js:407`: pass `this` to `this.modules.Catalysts.initialize(this)`.
+- [x] Fix `t13ne-commands.js:412` & `t13ne-CharacterArc.js:86`: implement `setAndApplyPitch` and fix `'T13NE_Music'` module key.
+- [x] Fix `T13SessionRules.js:260, 1321`: support 12-pair `Array` in `getFacetBoonOnCharacter` and read `facetweb?.Stats` in `IChing:Calculate`.
+- [x] Fix `T13SwayAccount.js:97` & `t13ne-resources.js:218`: replace `'FÃ¦ry'` mojibake with `'Færy'` (and handle `'F&aelig;ry'` / `'Transferrable'`).
+- [x] Fix `T13SessionRules.js:144-171`: hydrate `buildStandardSessionDeck` with real `cards.json` / `individual/*.json` `data` and `'Red Joker'`/`'Black Joker'` names.
+- [x] Fix `t13ne-gamestate.js:42, 69-71, 109-119, 209-238`: fix `Tension.getSceneSuspense()` crash, `characterArcs` -> `arcs`, TDZ `GameModule`, `swayAccount` -> `sway`, `knotData` reconstruction, and full `Annex`/`Hitch`/`Descendant` hydration.
+- [x] Fix `SwayCosting.js:111-118, 271-302`: fix `Ubiquitous`, `Everyday`, and `Unique` Commonality pricing (pay `baseChi` *as* Banal/Intrepid/Yarn rather than looking up `chiToSway(baseChi)`).
 
 ### P1 — Codex, Proficiency, Annex, Knot & Package Persistence Integrity
-- [ ] Create a canonical Proficiency normalizer (`unwrapProficiency(rec)`) and update `t13ne-knots.js`, `t13ne-knots-UI.js`, `t13ne-annexes.js`, `t13ne-threads.js` to handle both wrapped Core `{ id, prof: { Name, Description, Tags } }` and flat records, plus `String(p.id)` Map keys.
-- [ ] Normalize Facet IDs <-> names in `CodexLibrarian._indexProficiency()` and `T13NE_Facets.getFacet()`, and fix `CodexLibrarian._calculateGeometry()` digraph & UTF-8 normalization.
-- [ ] Fix `CodexScribe.js`, `CodexLibrary.js`, `CodexLibrarian.js`, `CodexLoader.js`: eliminate hardcoded `/plugins/t13ne/` paths (support `base: './'` & Node), expose `saveGame`/`loadEntity`, fix `createKnot` string-ID `NaN` path & Core immutability check, sync `CodexDB.saveFile` & `CodexLibrary.cache` keys, and handle corrupt custom records gracefully.
-- [ ] Fix `KnotWork` default `tags.facets` (`[]` instead of `['All Facets']`), enforce **name-based Skill identity (no synthetic Skill IDs)** and **automatic dual-parent-Facet Proficiency synthesis** (`[rootFacet, channelFacet]`) on Skill creation, fix `Annex.create` `sourceAnnex` restoration, `SuperKnot.saveAsProficiency` `descendants`, and `KnotsUI.createAnnexFromWorkbench` persistence.
-- [ ] Fix `T13PackageManager.js`: require `checksum` on import, validate before re-normalizing in `savePackageToCodex`, add `loadPackageFromCodex` / `listPackagesFromCodex`, and load `proficiencies`/`ruleComponents`/`annexes`/`plots` in `previewPackageInIsolatedSession`.
-- [ ] Fix `T13ProficiencyWidget.js` (support Proficiency objects + real `description`) and `T13AnnexWidget.js` (`annexType` + relative `/media/` path).
-- [ ] Sync `src/t13ne/data/cards/cards.json` with `individual/*.json` (`Yarn.Significator.Diegetic_Character`, `Yarn.Diegetic_Gain`, `Age.Diegetic_Description`).
+- [x] Create a canonical Proficiency normalizer (`unwrapProficiency(rec)`) and update `t13ne-knots.js`, `t13ne-knots-UI.js`, `t13ne-annexes.js`, `t13ne-threads.js` to handle both wrapped Core `{ id, prof: { Name, Description, Tags } }` and flat records, plus `String(p.id)` Map keys.
+- [x] Normalize Facet IDs <-> names in `CodexLibrarian._indexProficiency()` and `T13NE_Facets.getFacet()`, and fix `CodexLibrarian._calculateGeometry()` digraph & UTF-8 normalization.
+- [x] Fix `CodexScribe.js`, `CodexLibrary.js`, `CodexLibrarian.js`, `CodexLoader.js`: eliminate hardcoded `/plugins/t13ne/` paths (support `base: './'` & Node), expose `saveGame`/`loadEntity`, fix `createKnot` string-ID `NaN` path & Core immutability check, sync `CodexDB.saveFile` & `CodexLibrary.cache` keys, and handle corrupt custom records gracefully.
+- [x] Fix `KnotWork` default `tags.facets` (`[]` instead of `['All Facets']`), enforce **name-based Skill identity (no synthetic Skill IDs)** and **automatic dual-parent-Facet Proficiency synthesis** (`[rootFacet, channelFacet]`) on Skill creation, fix `Annex.create` `sourceAnnex` restoration, `SuperKnot.saveAsProficiency` `descendants`, and `KnotsUI.createAnnexFromWorkbench` persistence.
+- [x] Fix `T13PackageManager.js`: require `checksum` on import, validate before re-normalizing in `savePackageToCodex`, add `loadPackageFromCodex` / `listPackagesFromCodex`, and load `proficiencies`/`ruleComponents`/`annexes`/`plots` in `previewPackageInIsolatedSession`.
+- [x] Fix `T13ProficiencyWidget.js` (support Proficiency objects + real `description`) and `T13AnnexWidget.js` (`annexType` + relative `/media/` path).
+- [x] Sync `src/t13ne/data/cards/cards.json` with `individual/*.json` (`Yarn.Significator.Diegetic_Character`, `Yarn.Diegetic_Gain`, `Age.Diegetic_Description`).
 
 ### P2 — Core Mechanics Completion
-- [ ] Implement Strained Die `-strains` roll penalty, `-1` auto-FL, Strain relief (Chi/Hearts/Rest), and Sway-boost `+1 Strain` optional rule; wire `resolveStrain` into `T13SessionRules.js`.
-- [ ] Implement Shocked Die/Character lockout, Chi/Unconsciousness/Style Reserve Shock relief, and `Stress:Add`/`Stress:Strain`/`Shock:Roll`/`Shock:Relieve` session commands.
-- [ ] Implement Proficiency Die type by Character Type/Age/Craft Glow (`d4`/`d6`/`d8`/`d10`/`d12`), double-applicable Proficiencies, Crisis Redeal, 4-Chi Autosave Chronolith, and Crisis Annexing.
-- [ ] Fix Dice Pool SL/FL math (`passes === 1` -> +1 SL, mixed-pool FLs/stalemate), Single Roll `>` boundary, `Twisted` Potency scaling, Extra Dice cost table, Card Draw boost caps, and Value Test Difficulty->Value lookup & multi-FLs.
-- [ ] Implement Sway spend (`±1/±2/±5/±10`) on Dice Rolls, Tao Sway storage caps (`Facet Boon + Scale`), Hero/YT Tao Gain scaling, and Direct Facet Sway Difficulty table.
-- [ ] Fix `T13GeometryRuntime.js` (`tidyName` before Facade/Soul, initial digraphs, Nascent/Facade Stressor rule) and `T13IChingRuntime.js` (multi-award gains, 64 Unchanging powers).
-- [ ] Complete `Modelling-Resources.js` (Sway Cache `-2` fee & Prof-OR-Score, Resource Attacks, Incarna health/wounds, Replenishment, Payment scheduler, 3 optional rules).
-- [ ] Complete `T13AnnexRules.js` (Pattern sub-annex counts/ratios, Rook Incarna auto-rules, `TrophyProgressionSystem` fixes) and implement executable handlers for Facet Tangles/Umbrals/Nimbeds/Edges/Glows/SL/FL and Descendant Edges/Glows.
+- [x] Implement Strained Die `-strains` roll penalty, `-1` auto-FL, Strain relief (Chi/Hearts/Rest), and Sway-boost `+1 Strain` optional rule; wire `resolveStrain` into `T13SessionRules.js`.
+- [x] Implement Shocked Die/Character lockout, Chi/Unconsciousness/Style Reserve Shock relief, and `Stress:Add`/`Stress:Strain`/`Shock:Roll`/`Shock:Relieve` session commands.
+- [x] Implement Proficiency Die type by Character Type/Age/Craft Glow (`d4`/`d6`/`d8`/`d10`/`d12`), double-applicable Proficiencies, Crisis Redeal, 4-Chi Autosave Chronolith, and Crisis Annexing.
+- [x] Fix Dice Pool SL/FL math (`passes === 1` -> +1 SL, mixed-pool FLs/stalemate), Single Roll `>` boundary, `Twisted` Potency scaling, Extra Dice cost table, Card Draw boost caps, and Value Test Difficulty->Value lookup & multi-FLs.
+- [x] Implement Sway spend (`±1/±2/±5/±10`) on Dice Rolls, Tao Sway storage caps (`Facet Boon + Scale`), Hero/YT Tao Gain scaling, and Direct Facet Sway Difficulty table.
+- [x] Fix `T13GeometryRuntime.js` (`tidyName` before Facade/Soul, initial digraphs, Nascent/Facade Stressor rule) and `T13IChingRuntime.js` (multi-award gains, 64 Unchanging powers).
+- [x] Complete `Modelling-Resources.js` (Sway Cache `-2` fee & Prof-OR-Score, Resource Attacks, Incarna health/wounds, Replenishment, Payment scheduler, 3 optional rules).
+- [x] Complete `T13AnnexRules.js` (Pattern sub-annex counts/ratios, Rook Incarna auto-rules, `TrophyProgressionSystem` fixes) and implement executable handlers for Facet Tangles/Umbrals/Nimbeds/Edges/Glows/SL/FL and Descendant Edges/Glows.
 
 ### P3 — Ordeals, Action Spaces, Wounds, Stakes, Hitches & Twists Completion
-- [ ] Implement 6 POIS modes, 4 Round-Stage flow modes, per-Annex RT, 5 Motion Types, 7 Reach Actions, 8 Engagement States, 7 Action Space models + Open/Closed/Confined terrain math.
-- [ ] Implement 6 non-linear Stage graphs (`Forking`, `Pyramid`, `Block`, `Tree-of-Life`, `Geo-Map`), full Tide of Battle evaluation, and Stage Phase limits.
-- [ ] Complete Snap-fire (canonical `getBoonReduced`, 4 bid currencies, Suit tie-breaking, per-Phase flip, Snap-Failure execution) and Yarn-Tangling (Discard draw, 1-Yarn blind bet, Bust full-Ordeal elimination, Knock-Out backlash).
-- [ ] Complete Wounds (Soak-layer engine, 11 Healing Modes, Freshness action triggers, per-card Size Shift + collateral cards, Psych Wounds) and Stakes (per-card Soul +1d6, Paradoxical Wildcard bonus Distract, Phase limits, Blended/Custom Stakes).
-- [ ] Complete Narrative Tricks (Two Pair -> Karmic Shift, Trump J–K shift, Bury, Geas Lore), Hitches (Gnarl state mutation, Woe excess `prevBane - facetBoon`, Bane caps 40/82, Bulmäs compensation), and Twists (28 cap, storage on Hitches, 6 Twist effects, Nightmare Fuel/Form/Refuelling).
-- [ ] Complete Death & Immortality (15 Afterlife mechanics, Chronolith/Quantum Dodge, `Character:Die`/`AvoidDeath`), Stress (all-or-nothing Chi, Stressed Die spend, Overstressed bleed, Dramatic Stress Limit), and Distress/Trauma (slot limits, 54-card effect handlers).
+- [x] Implement 6 POIS modes, 4 Round-Stage flow modes, per-Annex RT, 5 Motion Types, 7 Reach Actions, 8 Engagement States, 7 Action Space models + Open/Closed/Confined terrain math.
+- [x] Implement 6 non-linear Stage graphs (`Forking`, `Pyramid`, `Block`, `Tree-of-Life`, `Geo-Map`), full Tide of Battle evaluation, and Stage Phase limits.
+- [x] Complete Snap-fire (canonical `getBoonReduced`, 4 bid currencies, Suit tie-breaking, per-Phase flip, Snap-Failure execution) and Yarn-Tangling (Discard draw, 1-Yarn blind bet, Bust full-Ordeal elimination, Knock-Out backlash).
+- [x] Complete Wounds (Soak-layer engine, 11 Healing Modes, Freshness action triggers, per-card Size Shift + collateral cards, Psych Wounds) and Stakes (per-card Soul +1d6, Paradoxical Wildcard bonus Distract, Phase limits, Blended/Custom Stakes).
+- [x] Complete Narrative Tricks (Two Pair -> Karmic Shift, Trump J–K shift, Bury, Geas Lore), Hitches (Gnarl state mutation, Woe excess `prevBane - facetBoon`, Bane caps 40/82, Bulmäs compensation), and Twists (28 cap, storage on Hitches, 6 Twist effects, Nightmare Fuel/Form/Refuelling).
+- [x] Complete Death & Immortality (15 Afterlife mechanics, Chronolith/Quantum Dodge, `Character:Die`/`AvoidDeath`), Stress (all-or-nothing Chi, Stressed Die spend, Overstressed bleed, Dramatic Stress Limit), and Distress/Trauma (slot limits, 54-card effect handlers).
 
 ### P4 — Narrative, Plots, Drama, Tension, Character Arcs, Tapestries & Referee Completion
-- [ ] Complete `Creating-Characters` (Alternates, Half-Boon, PC Types, Full Unjoined 2x Chi, Vex/Chorus caps) & `Character-Arcs` (13 Compositions, Extended Intervals 13–19, Blues Notes, 24 Tones, 7 Tempos).
-- [ ] Complete `Character-Catalysts` (Self-Preservation Score, Dark/Shadow consent guards) & `Characters-and-Plots` (14 Rival Generators, 45 Archetypes, Hook enforcement).
-- [ ] Complete `Plots-in-T13` (direct-sum Conflict Total + 3 Conflict Annexes, 21 Embodiments) & `Plot-Descendants` (Yarn accounting, Distinction/Reputation/Legend Lore formulas, MacGuffins/Coupons/Devices).
-- [ ] Complete `Subplots` (Rogue poll/bidding, auto-decay, Logues, Weft Recoiling/Picking) & `Drama` (Dramatic Challenges, 9-tier Narrative Hazards, Break Tension drop).
-- [ ] Complete `Tension` (3-tier Scene/Act/Plot hierarchy, Pull propagation, 1..6 normalization, Conflict FLs/Stress/Monster projection) & `Tapestries` (world-building doc, 7 Chronological Event Tiers, Chronoliths).
-- [ ] Complete `Narrative-Weaving` (multi-side braiding, 52-card Hook/Revelation pools, 13 Rules of the Loom) & `Yarn-Tellers` (real Yarn deduction in `t13ne-yarntelling.js`, 24 Facet Narration Techniques).
-- [ ] Wire `Embedded-Facet-Conflicts` (harmonic base), `Types-of-Games` (mechanical enforcement of all 4 axes), `Referees-Rules` (mid-Ordeal guard, Multi-Plot Adjudicator, remove `gainLore` duplicate), and `Coping-With-Players` (29 Play Types, Session Zero wizard).
+- [x] Complete `Creating-Characters` (Alternates, Half-Boon, PC Types, Full Unjoined 2x Chi, Vex/Chorus caps) & `Character-Arcs` (13 Compositions, Extended Intervals 13–19, Blues Notes, 24 Tones, 7 Tempos).
+- [x] Complete `Character-Catalysts` (Self-Preservation Score, Dark/Shadow consent guards) & `Characters-and-Plots` (14 Rival Generators, 45 Archetypes, Hook enforcement).
+- [x] Complete `Plots-in-T13` (direct-sum Conflict Total + 3 Conflict Annexes, 21 Embodiments) & `Plot-Descendants` (Yarn accounting, Distinction/Reputation/Legend Lore formulas, MacGuffins/Coupons/Devices).
+- [x] Complete `Subplots` (Rogue poll/bidding, auto-decay, Logues, Weft Recoiling/Picking) & `Drama` (Dramatic Challenges, 9-tier Narrative Hazards, Break Tension drop).
+- [x] Complete `Tension` (3-tier Scene/Act/Plot hierarchy, Pull propagation, 1..6 normalization, Conflict FLs/Stress/Monster projection) & `Tapestries` (world-building doc, 7 Chronological Event Tiers, Chronoliths).
+- [x] Complete `Narrative-Weaving` (multi-side braiding, 52-card Hook/Revelation pools, 13 Rules of the Loom) & `Yarn-Tellers` (real Yarn deduction in `t13ne-yarntelling.js`, 24 Facet Narration Techniques).
+- [x] Wire `Embedded-Facet-Conflicts` (harmonic base), `Types-of-Games` (mechanical enforcement of all 4 axes), `Referees-Rules` (mid-Ordeal guard, Multi-Plot Adjudicator, remove `gainLore` duplicate), and `Coping-With-Players` (29 Play Types, Session Zero wizard).
 
 ### P5 — Data Normalization, Legacy Deprecation & Verification Suite
-- [ ] Reconcile `chiClass.json`, `facetSwayPotencyTypes.json`, `facetSwayConversionTypes.json`, `cardspreads.json`, and `Success-and-Failure-Levels.md` template gaps.
-- [ ] Retire or delegate legacy singletons (`t13ne-tests.js`, `t13ne-drama.js`, `t13ne-wounds.js`, `t13ne-ordeals-core.js`) to the authoritative Stage 2 session modules.
-- [ ] Add automated Node unit tests for every P0–P4 fix.
+- [x] Reconcile `chiClass.json`, `facetSwayPotencyTypes.json`, `facetSwayConversionTypes.json`, `cardspreads.json`, and `Success-and-Failure-Levels.md` template gaps.
+- [x] Retire or delegate legacy singletons (`t13ne-tests.js`, `t13ne-drama.js`, `t13ne-wounds.js`, `t13ne-ordeals-core.js`) to the authoritative Stage 2 session modules.
+- [x] Add automated Node unit tests for every P0–P4 fix.
 
 ---
 
@@ -193,7 +193,7 @@ The codebase has diverged into two parallel layers:
 
 ### 6.1 Unimplemented Systems in `wordpress_legacy/` & `docs/rules/`
 
-> **Dedicated Tracker:** See [`T13UnimplementedFeaturesTodo.md`](file:///D:/GIthubreps/t13nge/T13NarrativeGameEngine/docs/architecture/T13UnimplementedFeaturesTodo.md) for the full phased breakdown of unimplemented core systems, Composite/Nested Descendants (`T13CompositeDescendant.js`), the ≥100/Facet Hitches pool, and Engine-to-T13 Authoring Bridge helpers (`T13AtmosphericBridge.js`).
+> **Unimplemented Features Tracker:** All items in `T13UnimplementedFeaturesTodo.md` (Workstreams A–D and the curated 336-Hitch pool across 24 Facets) have been completed and the file has been retired.
 Out of **102 static tables** in `wordpress_legacy/includes/class-t13-ne-types.php` and **57 RulePages** in `class-t13-ne-rules.php`, the following canonical systems are **unimplemented** or **stub-only** in JS:
 - [ ] **Spinners** (`types.json` #18, `class-t13-ne-custompost.php:239`) — Random-table Weaver for generating Patterns/NPCs/Names/Treasure.
 - [ ] **Atmospherics (Full Ambient Location/Facet Stressors)** — Drama Pool `Atmospheric` (roll `1`) is implemented in `T13SessionDramaCards.js`, but ambient Location/Facet Atmospherics (`stress.notes`) and Dramatic Challenges / 9-tier Narrative Hazards are missing.

@@ -357,6 +357,49 @@ export function calculateChi(score, potency = 'Intrepid') {
     }
 }
 
+export const PROFICIENCY_DIE_LADDER = Object.freeze([4, 6, 8, 10, 12]);
+
+export function getProficiencyDieSides({
+    characterType = 'Mortal Adult',
+    age = null,
+    craftGlow = 0,
+    proficiencyDieSides = null
+} = {}) {
+    if (proficiencyDieSides != null && Number.isFinite(Number(proficiencyDieSides))) {
+        return Math.max(4, Math.trunc(Number(proficiencyDieSides)));
+    }
+    let baseIdx = 1; // Mortal Adult -> d6
+    const typeStr = String(characterType || '').toLowerCase();
+    if (typeStr.includes('child') || (age !== null && age !== undefined && Number(age) < 18)) {
+        baseIdx = 0; // Child -> d4
+    } else if (typeStr.includes('immortal')) {
+        baseIdx = 2; // Immortal Beings -> d8
+    }
+    const glowSteps = Math.max(0, Math.trunc(Number(craftGlow) || 0));
+    const finalIdx = Math.min(PROFICIENCY_DIE_LADDER.length - 1, baseIdx + glowSteps);
+    return PROFICIENCY_DIE_LADDER[finalIdx];
+}
+
+export const EXTRA_DICE_COST_TABLE = Object.freeze({
+    facet: { sway: 2, chi: 1, yarn: 1 },
+    skill: { sway: 4, chi: 2, yarn: 1 },
+    talent: { sway: 10, chi: 5, yarn: 2 },
+    power: { sway: 14, chi: 7, yarn: 2 },
+    trophy: { sway: 16, chi: 8, yarn: 3 },
+    'super-annex': { sway: 24, chi: 12, yarn: 4 },
+    monolith: { sway: 24, chi: 12, yarn: 4 },
+    location: { sway: 24, chi: 12, yarn: 4 },
+    'real estate': { sway: 32, chi: 16, yarn: 5 },
+    pact: { sway: 32, chi: 16, yarn: 5 },
+    artefact: { sway: 42, chi: 21, yarn: 6 },
+    province: { sway: 42, chi: 21, yarn: 6 }
+});
+
+export function getExtraDiceCost(sourceType = 'Facet') {
+    const key = String(sourceType || 'Facet').trim().toLowerCase();
+    return EXTRA_DICE_COST_TABLE[key] || EXTRA_DICE_COST_TABLE.facet;
+}
+
 export function scaleDifficultyForPotency(baseDifficulty = 0, potency = 'Intrepid') {
     const d = Number(baseDifficulty) || 0;
     switch (String(potency || 'Intrepid').toLowerCase()) {
@@ -368,6 +411,10 @@ export function scaleDifficultyForPotency(baseDifficulty = 0, potency = 'Intrepi
             return d;
         case 'monstrous':
             return Math.max(1, Number(T13Boons.getBoonReduced(d)) || 0);
+        case 'twisted': {
+            const once = Number(T13Boons.getBoonReduced(d)) || 0;
+            return Math.max(1, Number(T13Boons.getBoonReduced(once)) || 0);
+        }
         default:
             return d * 2;
     }
@@ -454,6 +501,12 @@ export function resolveDiceTest(params = {}) {
         boon = 13,
         mainDieStr = null,
         proficiencies = 1,
+        characterType = 'Mortal Adult',
+        age = null,
+        craftGlow = 0,
+        proficiencyDieSides = null,
+        freeAnnexSlots = 1,
+        crisisCardCount = 0,
         descendantBoon = null,
         descendantDieStr = null,
         strainDice = [],
@@ -487,8 +540,18 @@ export function resolveDiceTest(params = {}) {
     const diceResults = [{ type: 'Main', str: resolvedMainStr, rolls: mainRoll.rolls, sides: mainRoll.sides, score: mainDieScore }];
     const details = [...alignment.reasons, `Main Die (${resolvedMainStr}): ${mainDieScore}`];
 
-    const profCount = Array.isArray(proficiencies) ? proficiencies.length : Math.max(0, Math.trunc(Number(proficiencies) || 0));
+    const profCount = Array.isArray(proficiencies)
+        ? proficiencies.reduce((sum, p) => {
+            if (p && typeof p === 'object') {
+                if (p.applicable === false) return sum;
+                return sum + (p.doubleApplicable || p.double ? 2 : (Number(p.weight) || 1));
+            }
+            return sum + 1;
+        }, 0)
+        : Math.max(0, Math.trunc(Number(proficiencies) || 0));
+    const profSides = getProficiencyDieSides({ characterType, age, craftGlow, proficiencyDieSides });
     let profScore = 0;
+    let profDiceCount = 0;
     let crisis = false;
 
     if (profCount === 0) {
@@ -496,23 +559,23 @@ export function resolveDiceTest(params = {}) {
         diceResults[0].score = mainDieScore;
         details.push('No Proficiencies (0): Main Score Halved');
     } else if (profCount >= 2) {
-        const numDice = profCount === 2 ? 1 : profCount === 3 ? 2 : 3;
+        profDiceCount = profCount === 2 ? 1 : profCount === 3 ? 2 : 3;
         const profRolls = [];
         let ones = 0;
-        let sixes = 0;
-        for (let i = 0; i < numDice; i++) {
-            const r = rngInt(1, 6);
+        let maxes = 0;
+        for (let i = 0; i < profDiceCount; i++) {
+            const r = rngInt(1, profSides);
             profRolls.push(r);
             profScore += r;
             if (r === 1) ones++;
-            if (r === 6) sixes++;
+            if (r === profSides) maxes++;
         }
         if (isRuleEnabled(ruleSettings, 'diceProficiencyCrisis')) {
-            if (ones === numDice) crisis = 'Snake Eyes';
-            else if (sixes === numDice) crisis = 'Boxcars';
+            if (ones === profDiceCount) crisis = 'Snake Eyes';
+            else if (maxes === profDiceCount) crisis = 'Boxcars';
         }
-        diceResults.push({ type: 'Proficiency', str: `${numDice}d6`, rolls: profRolls, sides: 6, score: profScore });
-        details.push(`Proficiency Dice (${numDice}d6): ${profScore} [${profRolls.join(', ')}]`);
+        diceResults.push({ type: 'Proficiency', str: `${profDiceCount}d${profSides}`, rolls: profRolls, sides: profSides, score: profScore });
+        details.push(`Proficiency Dice (${profDiceCount}d${profSides}): ${profScore} [${profRolls.join(', ')}]`);
     }
 
     let descScore = 0;
@@ -567,9 +630,16 @@ export function resolveDiceTest(params = {}) {
         }
         if (passes > 0) {
             success = true;
-            baseLevel = Math.max(1, passes - 1);
-            successLevels += passes - 1;
-            resultType = passes >= 3 ? 'Superior Success' : passes === 2 ? 'Complete Success' : 'Moderate Success';
+            baseLevel = Math.max(1, passes);
+            successLevels += passes;
+            if (fails > 0) {
+                failureLevels += fails;
+            }
+            if (fails > 0 && passes === fails) {
+                resultType = 'Borderline/Stalemate';
+            } else {
+                resultType = passes >= 3 ? 'Superior Success' : passes === 2 ? 'Complete Success' : 'Moderate Success';
+            }
         } else {
             success = false;
             baseLevel = Math.max(1, fails);
@@ -665,6 +735,7 @@ export function resolveDiceTest(params = {}) {
     }
 
     // Proficiency Crisis rules (docs/rules/Test-Dice.md) - shared across Single Roll and Pool
+    let crisisEffects = null;
     if (crisis && isRuleEnabled(ruleSettings, 'diceProficiencyCrisis')) {
         details.push(`Proficiency Crisis: ${crisis}`);
         if (success) {
@@ -682,6 +753,31 @@ export function resolveDiceTest(params = {}) {
                 resultType = 'Borderline/Stalemate';
             }
         }
+        const totalCrisisUnits = profDiceCount + Math.max(0, Math.trunc(Number(crisisCardCount) || 0));
+        const slots = Math.max(0, Math.trunc(Number(freeAnnexSlots) || 0));
+        crisisEffects = {
+            redeal: {
+                triggered: true,
+                keepCards: 1,
+                ordealPoolsAffected: false
+            },
+            autosaveChronolith: {
+                triggered: true,
+                type: 'Save',
+                chiPerUnit: 4,
+                units: totalCrisisUnits,
+                chiStored: totalCrisisUnits * 4
+            },
+            annexing: {
+                triggered: true,
+                canCombineProficiencies: true,
+                freeAnnexSlots: slots,
+                fallbackDescendant: slots === 0
+                    ? { allowed: true, nonPhysicalOnly: true, halfPrice: true }
+                    : null
+            }
+        };
+        details.push(`Crisis Redeal (keep 1 card), 4-Chi Autosave Chronolith (${crisisEffects.autosaveChronolith.chiStored} Chi), and Crisis Annexing`);
     }
 
     // Annex Critical/Fumble hooks (Annexes.md: Key Nimbed Sharp -> max roll crit; Gossamer Tangle -> 1 fumble)
@@ -736,6 +832,7 @@ export function resolveDiceTest(params = {}) {
         failureLevels,
         resultType,
         crisis,
+        crisisEffects,
         critical,
         fumble,
         numerology,
@@ -761,6 +858,8 @@ export function resolveCardDrawTest(params = {}) {
         stressGain = 0,
         strainGain = 0,
         shockGain = 0,
+        maxStress = Infinity,
+        maxStrain = Infinity,
         annex = null,
         ruleSettings = null,
         facetConfig = undefined
@@ -816,21 +915,26 @@ export function resolveCardDrawTest(params = {}) {
         }
     }
 
-    if (chiSpend > 0) {
-        total += chiSpend;
-        details.push(`Chi Spend (+${chiSpend})`);
+    const effectiveChi = Math.max(0, Number(chiSpend) || 0);
+    const effectiveStress = Math.min(Math.max(0, Number(stressGain) || 0), Math.max(0, Number(maxStress)));
+    const effectiveStrain = Math.min(Math.max(0, Number(strainGain) || 0), Math.max(0, Number(maxStrain)));
+    const effectiveShock = Math.min(1, Math.max(0, Number(shockGain) || 0));
+
+    if (effectiveChi > 0) {
+        total += effectiveChi;
+        details.push(`Chi Spend (+${effectiveChi})`);
     }
-    if (stressGain > 0) {
-        total += stressGain;
-        details.push(`Stress Gained (+${stressGain})`);
+    if (effectiveStress > 0) {
+        total += effectiveStress;
+        details.push(`Stress Gained (+${effectiveStress})`);
     }
-    if (strainGain > 0) {
-        total += strainGain * 2;
-        details.push(`Strain Gained (+${strainGain * 2})`);
+    if (effectiveStrain > 0) {
+        total += effectiveStrain * 2;
+        details.push(`Strain Gained (+${effectiveStrain * 2})`);
     }
-    if (shockGain > 0) {
-        total += shockGain * 5;
-        details.push(`Shock Gained (+${shockGain * 5})`);
+    if (effectiveShock > 0) {
+        total += effectiveShock * 5;
+        details.push(`Shock Gained (+${effectiveShock * 5})`);
     }
 
     // Card Draw Tests do NOT produce Borderline/Stalemate: total >= difficulty is a clean Pass.
@@ -907,6 +1011,7 @@ export function resolveValueTest(params = {}) {
         actorValue = null,
         opponentValue = null,
         difficulty = 0,
+        difficultyAsBoon = false,
         method = 'direct',
         geometry = null,
         annex = null,
@@ -926,7 +1031,9 @@ export function resolveValueTest(params = {}) {
         resolvedActorValue = T13Boons.getBoonValue((Number(boon) || 0) + (Number(scaleModifier) || 0));
     }
 
-    const targetValue = Number(opponentValue ?? difficulty ?? 0) || 0;
+    const targetValue = opponentValue !== null && opponentValue !== undefined
+        ? (Number(opponentValue) || 0)
+        : (difficultyAsBoon ? T13Boons.getBoonValue(Number(difficulty) || 0) : (Number(difficulty) || 0));
     const details = [];
     let successLevels = 0;
     let failureLevels = 0;
@@ -984,9 +1091,11 @@ export function resolveValueTest(params = {}) {
                 mult++;
             }
         } else if (!result.success && chance > 0) {
-            if (roll >= chance * 2) {
+            let mult = 2;
+            while (roll >= chance * mult && chance * mult <= 100) {
                 result.failureLevels++;
-                result.details.push(`Multiple of ${chance}% (+1 Failure Level)`);
+                result.details.push(`Multiple ${mult}x of ${chance}% (+1 Failure Level)`);
+                mult++;
             }
         }
 

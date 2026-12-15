@@ -35,6 +35,24 @@ export const AFTERLIFE_TYPES = Object.freeze([
     'Undeath'
 ]);
 
+export const AFTERLIFE_COSMOLOGIES = Object.freeze({
+    'The End': { isDead: true, resultingIncarna: null, entityType: 'Oblivion', canReturn: false, retainsMemories: false, sideStep: false },
+    'Spirit': { isDead: true, resultingIncarna: 'Awe', entityType: 'Spirit', canReturn: true, retainsMemories: true, sideStep: false },
+    'Reincarnation': { isDead: true, resultingIncarna: 'Nature', entityType: 'Reincarnated', canReturn: true, retainsMemories: false, sideStep: false },
+    'Purgatory': { isDead: true, resultingIncarna: 'Awe', entityType: 'Penitent', canReturn: true, retainsMemories: true, sideStep: false },
+    'Paradise': { isDead: true, resultingIncarna: 'Virtue', entityType: 'Blessed', canReturn: false, retainsMemories: true, sideStep: false },
+    'Hell': { isDead: true, resultingIncarna: 'Sin', entityType: 'Damned', canReturn: false, retainsMemories: true, sideStep: false },
+    'Underworld': { isDead: true, resultingIncarna: 'Awe', entityType: 'Shade', canReturn: true, retainsMemories: true, sideStep: false },
+    'Shades': { isDead: true, resultingIncarna: 'Quiet', entityType: 'Shadow', canReturn: true, retainsMemories: false, sideStep: false },
+    'Fae Otherworld': { isDead: true, resultingIncarna: 'Enigma', entityType: 'Changeling', canReturn: true, retainsMemories: false, sideStep: false },
+    'Bulmas Cycle': { isDead: true, resultingIncarna: 'Wyrd', entityType: 'Cycled', canReturn: true, retainsMemories: false, sideStep: false },
+    'Cyberwraith': { isDead: true, resultingIncarna: 'Orthodox', entityType: 'DigitalGhost', canReturn: true, retainsMemories: true, sideStep: false },
+    'Nephillim Cradle': { isDead: true, resultingIncarna: 'Dominion', entityType: 'Nephillim', canReturn: true, retainsMemories: true, sideStep: false },
+    'Quantum Immortality': { isDead: false, resultingIncarna: null, entityType: 'Living', canReturn: true, retainsMemories: true, sideStep: true },
+    'Living Death': { isDead: true, resultingIncarna: 'Miasma', entityType: 'Revenant', canReturn: true, retainsMemories: true, sideStep: false },
+    'Undeath': { isDead: true, resultingIncarna: 'Burden', entityType: 'Undead', canReturn: true, retainsMemories: true, sideStep: false }
+});
+
 export const STYLE_RESERVE_RULES = Object.freeze({
     Elegant: { facet: 'Awe', bonusDomain: ['movement', 'perception', 'ranged', 'dodge'], forbidden: ['soak', 'heal', 'melee'], minCardsPerPlay: 1, maxCardsPerPlay: Infinity, pipBonus: 1 },
     Descendant: { facet: 'Burden', bonusDomain: ['soak', 'carrying', 'prop_use'], forbidden: [], minCardsPerPlay: 1, maxCardsPerPlay: Infinity, pipBonus: 1 },
@@ -82,11 +100,55 @@ export class DeathAndImmortalitySystem {
         return { ok: true, hitch, formationFacet, isDead: true };
     }
 
-    static attemptAvoidDeath(character, method = 'chi_negation', { chiCost = 3, ruleSettings = null } = {}) {
+    static attemptAvoidDeath(character, method = 'chi_negation', { chiCost = 3, anchor = null, ruleSettings = null } = {}) {
         if (!isRuleEnabled(ruleSettings, 'deathAndImmortality')) {
             return { ok: false, disabled: true, survived: false };
         }
         if (!character) return { ok: false, survived: false, error: 'CHARACTER_REQUIRED' };
+
+        if (method === 'quantum_dodge') {
+            if (character.quantumCharges !== undefined) {
+                if (character.quantumCharges <= 0) {
+                    return { ok: false, survived: false, error: 'NO_QUANTUM_CHARGES' };
+                }
+                character.quantumCharges -= 1;
+            }
+            character.isDead = false;
+            character.quantumBranch = (character.quantumBranch || 0) + 1;
+            return {
+                ok: true,
+                survived: true,
+                method,
+                remainedAliveViaSideStep: true,
+                branchShifted: true,
+                quantumBranch: character.quantumBranch
+            };
+        }
+
+        if (method === 'chronolith_reload' || method === 'chronolith') {
+            const targetAnchor = anchor || character.chronolithAnchor;
+            if (!targetAnchor) {
+                return { ok: false, survived: false, error: 'NO_CHRONOLITH_ANCHOR' };
+            }
+            if (character.chronolithCharges !== undefined) {
+                if (character.chronolithCharges <= 0) {
+                    return { ok: false, survived: false, error: 'NO_CHRONOLITH_CHARGES' };
+                }
+                character.chronolithCharges -= 1;
+            }
+            if (targetAnchor.hp !== undefined) character.hp = targetAnchor.hp;
+            if (targetAnchor.chi !== undefined) character.chi = targetAnchor.chi;
+            if (Array.isArray(targetAnchor.hitches)) character.hitches = [...targetAnchor.hitches];
+            character.isDead = false;
+            return {
+                ok: true,
+                survived: true,
+                method,
+                reloadedFromChronolith: true,
+                restoredAnchor: targetAnchor
+            };
+        }
+
         const currentChi = Number(character.chi ?? character.storedChi ?? 0);
         const cost = Math.max(1, Math.trunc(Number(chiCost) || 1));
         if (currentChi < cost) {
@@ -114,22 +176,26 @@ export class DeathAndImmortalitySystem {
         }
         if (!character) return { ok: false, error: 'CHARACTER_REQUIRED' };
         const effectiveAfterlife = AFTERLIFE_TYPES.includes(afterlifeType) ? afterlifeType : 'The End';
+        const cosmology = AFTERLIFE_COSMOLOGIES[effectiveAfterlife];
+
         const chiBurst = Math.max(0, Number(character.chi ?? character.storedChi ?? 0));
         const swayBurst = Math.max(0, Number(character.taoSway ?? 0)) + Math.max(0, Number(character.facetSway ?? 0));
+        const rawBurstValue = Math.max(1, Math.round(chiBurst + swayBurst + (deathAction ? 5 : 0)));
+        const yarnBurstBoon = T13Boons.getBoonReduced(rawBurstValue);
         const totalYarnBurst = Math.max(1, Math.round(chiBurst + swayBurst * 0.5 + (deathAction ? 5 : 0)));
 
-        character.isDead = true;
+        character.isDead = cosmology.isDead;
         if (character.chi !== undefined) character.chi = 0;
         if (character.storedChi !== undefined) character.storedChi = 0;
 
-        let newIncarna = character.incarna || character.formationFacet || 'Nature';
-        if (effectiveAfterlife === 'Spirit' || effectiveAfterlife === 'Underworld' || effectiveAfterlife === 'Purgatory') {
-            newIncarna = 'Awe';
-        } else if (effectiveAfterlife === 'Cyberwraith') {
-            newIncarna = 'Orthodox';
-        } else if (effectiveAfterlife === 'Quantum Immortality') {
-            character.isDead = false;
-        }
+        const newIncarna = cosmology.resultingIncarna || character.incarna || character.formationFacet || 'Nature';
+        character.afterlifeState = {
+            type: effectiveAfterlife,
+            entityType: cosmology.entityType,
+            canReturn: cosmology.canReturn,
+            retainsMemories: cosmology.retainsMemories,
+            resultingIncarna: newIncarna
+        };
 
         const deathWishEffect = deathAction
             ? { failureLevelsAddedToOpposition: Math.max(1, Math.floor(totalYarnBurst / 3)), delayRounds: 1 }
@@ -138,9 +204,12 @@ export class DeathAndImmortalitySystem {
         return {
             ok: true,
             afterlifeType: effectiveAfterlife,
+            cosmology,
             yarnBurst: totalYarnBurst,
+            yarnBurstBoon,
+            rawBurstValue,
             resultingIncarna: newIncarna,
-            remainedAliveViaSideStep: effectiveAfterlife === 'Quantum Immortality',
+            remainedAliveViaSideStep: cosmology.sideStep,
             deathWishEffect
         };
     }

@@ -118,6 +118,22 @@ class T13NE_NarrativeTricks {
             });
         }
 
+        // Two Pair -> Karmic Shift
+        const pairTricks = tricks.filter(t => t.type === 'Pair');
+        if (pairTricks.length >= 2) {
+            tricks.push({
+                type: 'Two Pair',
+                rank: `${pairTricks[0].rank}+${pairTricks[1].rank}`,
+                cards: [...pairTricks[0].cards, ...pairTricks[1].cards],
+                trumpMatched: pairTricks.some(t => t.trumpMatched),
+                narrativeMeaning: 'Dual-rank resonance triggers Karmic Shift.',
+                narrativeTrickType: 'Karmic Shift',
+                alternateNarrativeTrickType: null,
+                narrativeEffectDescription: 'Karmic Shift on both Target and Player.',
+                description: `Two Pair (${pairTricks[0].rank}s & ${pairTricks[1].rank}s) -> Karmic Shift.`
+            });
+        }
+
         // Canonical 9+ Schism / 6+ Geas / 4+ Discord composite Tricks when full Narrative Tricks enabled
         if (fullTricksEnabled && combined.length >= 4 && tricks.every(t => t.cards.length < combined.length)) {
             const unlock = resolveCanonicalTrickUnlock(combined.length);

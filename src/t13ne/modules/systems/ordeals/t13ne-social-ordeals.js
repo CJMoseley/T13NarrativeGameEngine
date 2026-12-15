@@ -120,13 +120,13 @@ class T13NE_SocialOrdeals {
      * @param {object} options - Additional options for the test.
      */
     async performSocialAction(actor, target, actionName, options = {}) {
-        const actionData = this.actions.find(a => a.Name === actionName);
+        const actionData = this.actions.find(a => a.Type === actionName || a.Name === actionName);
 
         const Tests = T13NE.getModule('Tests');
         if (!Tests) return { success: false, message: "Tests module not loaded." };
 
         // Determine Facet from actionData or options, default to Dominion
-        const facet = options.facet || (actionData ? actionData.Facet : 'Dominion');
+        const facet = options.facet || actionData?.Suggested_Facets?.[0] || actionData?.Facet || 'Dominion';
 
         // Difficulty might be based on Target's Social Defence or Impression
         // Default difficulty 10 if not specified
@@ -217,11 +217,15 @@ class T13NE_SocialOrdeals {
             // Implies target gains (reliefAmount + 1).
 
             // Relieve actor
-            // Simplified: relieve from first available overstressed die
             if (actor.stressState) {
+                let remaining = reliefAmount;
                 for (const dieId in actor.stressState) {
-                    if (reliefAmount <= 0) break;
-                    await Stress.relieveStress(actor, dieId, reliefAmount);
+                    if (remaining <= 0) break;
+                    const currentStress = actor.stressState[dieId]?.stress || 0;
+                    if (currentStress <= 0) continue;
+                    const toRelieve = Math.min(remaining, currentStress);
+                    await Stress.relieveStress(actor, dieId, toRelieve);
+                    remaining -= toRelieve;
                 }
             }
 

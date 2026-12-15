@@ -19,6 +19,12 @@ import WasmManager from "../../wasm/WasmManager.js";
 
 import { SuperKnot } from "../mechanics/t13ne-knots.js";
 
+export const PLOT_EMBODIMENTS = Object.freeze([
+    'Antagonist', 'Catalyst', 'Guardian', 'Herald', 'Mentor', 'Shadow', 'Trickster',
+    'Ally', 'Threshold', 'Artifact', 'Sanctuary', 'Maze', 'Prophecy', 'Betrayal',
+    'Sacrifice', 'Revelation', 'Reversal', 'Catastrophe', 'Redemption', 'Legacy', 'Nexus'
+]);
+
 /**
  * Represents a single Plot instance.
  * Acts as a character-like T13 Narrative Daemon hooking Embodiments and driving Conflicts.
@@ -52,6 +58,12 @@ class T13Plot extends SuperKnot {
         this.ratchets = data.Ratchets || []; // Array of ratchet definitions
         this.significator = data.Significator || null;
         this.conflictBoons = {}; // Stores calculated boons for the conflict sides
+        this.conflictAnnexes = data.conflictAnnexes || { escalation: 0, stakes: 0, fallout: 0 };
+        this.embodiments = Array.isArray(data.embodiments) ? [...data.embodiments] : [];
+        this.descendantYarn = data.descendantYarn || {};
+        this.roguePollHistory = [];
+        this.isDormant = Boolean(data.isDormant);
+        this.logues = Array.isArray(data.logues) ? [...data.logues] : [];
         this.location = data.Location || null;
         this.goal = data.Goal || "To resolve the conflict.";
         this.narrativeStructure = null;
@@ -880,19 +892,13 @@ class T13Plot extends SuperKnot {
 
     /**
      * Resolves the Plot (ends it, changes its rank, handles success/failure).
-     * @param {string} type - The resolution type (e.g., 'Resolution', 'Revolution').
-     * NOTE: For 'Revelation' (Lore gains), use reveal() instead.
+     * @param {string} type - The resolution type (e.g., 'Resolution', 'Revolution', 'Revelation').
      */
     async resolve(type) {
-        if (type === 'Revelation') {
-            Logger.warn(`Plot ${this.Name}: 'Revelation' is not a resolution type. Use reveal() for Lore gains.`);
-            return;
-        }
-
         const Resolutions = await CodexLoader.getData('plotResolutions');
         const resData = Resolutions.find(r => r.Type === type);
 
-        if (!resData) {
+        if (!resData && type !== 'Revelation') {
             Logger.warn(`Plot ${this.Name}: Unknown resolution type '${type}'.`);
             return;
         }
@@ -902,6 +908,7 @@ class T13Plot extends SuperKnot {
         let payoutMultiplier = 1;
         let rankChange = 0;
         let returnPlot = false;
+        let carryOverYarn = false;
         let spawnSubplotType = null;
         let conflictReversal = false;
 
@@ -912,8 +919,11 @@ class T13Plot extends SuperKnot {
                 returnPlot = true;
                 conflictReversal = true;
                 break;
-            // Revelation removed - uses reveal()
-
+            case 'Revelation':
+                payoutMultiplier = 1;
+                rankChange = 0;
+                returnPlot = false;
+                break;
             case 'Rejection':
                 payoutMultiplier = 0;
                 rankChange = 1; // Promotes (harder)
@@ -922,8 +932,9 @@ class T13Plot extends SuperKnot {
                 break;
             case 'Reversion':
                 payoutMultiplier = 0;
-                rankChange = -1; // Demotes
+                rankChange = 1; // Promotes +1 Rank
                 returnPlot = true;
+                carryOverYarn = true;
                 break;
             case 'Revocation':
                 payoutMultiplier = 0.5;
@@ -953,19 +964,16 @@ class T13Plot extends SuperKnot {
 
             // In a real system, this might schedule the plot to return or mutate it immediately
             this.Rank = newRank;
-            this.yarnPoints = 5; // Reset Yarn
-            this.yarnCards = []; // Clear hand
-
-            if (conflictReversal && this.Conflict && this.Conflict.Sides) {
-                // Swap Dominant and Pressed
-                // Simplified: Just log it for now
-                Logger.message(`Plot ${this.Name}: Conflict reversed.`);
+            if (!carryOverYarn) {
+                this.yarnPoints = 5; // Reset Yarn
+                this.yarnCards = []; // Clear hand
             }
 
-            // Promote/Demote
-            if (rankChange !== 0) {
-                if (rankChange > 0) this.promotePlot();
-                // Demotion logic would go here if needed, usually just reduces scope
+            if (conflictReversal && this.Conflict && this.Conflict.Sides) {
+                const dom = this.Conflict.Sides.Dominant;
+                this.Conflict.Sides.Dominant = this.Conflict.Sides.Pressed;
+                this.Conflict.Sides.Pressed = dom;
+                Logger.message(`Plot ${this.Name}: Conflict reversed.`);
             }
         } else {
             Logger.message(`Plot ${this.Name}: Defeated/Resolved. Removing from active plots.`);
@@ -1447,6 +1455,121 @@ class T13Plot extends SuperKnot {
         }
 
         return data;
+    }
+
+    setConflictAnnex(annexKey, value) {
+        if (!['escalation', 'stakes', 'fallout'].includes(annexKey)) {
+            throw new Error(`Invalid conflict annex: ${annexKey}`);
+        }
+        this.conflictAnnexes[annexKey] = Number(value || 0);
+        return this.getConflictTotal();
+    }
+
+    getConflictTotal() {
+        const sideSum = Object.values(this.conflictBoons || {}).reduce((sum, val) => sum + Number(val || 0), 0);
+        const annexSum = ['escalation', 'stakes', 'fallout'].reduce(
+            (sum, key) => sum + Number(this.conflictAnnexes?.[key] || 0),
+            0
+        );
+        return {
+            sideSum,
+            annexSum,
+            total: sideSum + annexSum,
+            annexes: { ...this.conflictAnnexes }
+        };
+    }
+
+    attachEmbodiment(embodiment, target = null) {
+        if (!PLOT_EMBODIMENTS.includes(embodiment)) {
+            throw new Error(`Unknown embodiment: ${embodiment}`);
+        }
+        const entry = { type: embodiment, target, attachedAt: Date.now() };
+        this.embodiments.push(entry);
+        return entry;
+    }
+
+    getEmbodiments() {
+        return [...this.embodiments];
+    }
+
+    accountDescendantYarn(descendantId, delta = 0) {
+        const id = String(descendantId || 'unknown');
+        const amount = Number(delta || 0);
+        this.descendantYarn[id] = Number(this.descendantYarn[id] || 0) + amount;
+        this.yarnPoints = Math.max(0, Number(this.yarnPoints || 0) - amount);
+        return this.getDescendantYarnLedger();
+    }
+
+    getDescendantYarnLedger() {
+        const totalAllocated = Object.values(this.descendantYarn).reduce((sum, v) => sum + Number(v || 0), 0);
+        return {
+            plotYarn: this.yarnPoints,
+            descendants: { ...this.descendantYarn },
+            totalAllocated
+        };
+    }
+
+    runRoguePoll(bids = []) {
+        const normalized = bids.map((b, idx) => ({
+            bidderId: b.bidderId || b.characterId || `bidder-${idx + 1}`,
+            amount: Number(b.amount ?? b.yarnBid ?? 0),
+            option: b.option ?? b.choice ?? null
+        }));
+        let winner = null;
+        for (const bid of normalized) {
+            if (!winner || bid.amount > winner.amount) {
+                winner = bid;
+            }
+        }
+        const record = {
+            winner: winner ? winner.bidderId : null,
+            winningBid: winner ? winner.amount : 0,
+            option: winner ? winner.option : null,
+            totalBids: normalized.length,
+            bids: normalized,
+            timestamp: Date.now()
+        };
+        this.roguePollHistory.push(record);
+        return record;
+    }
+
+    applyAutoDecay(cycles = 1, rate = 1) {
+        const prev = Number(this.tensionLevel || 0);
+        const decayAmount = Math.max(0, Number(cycles || 0)) * Math.max(0, Number(rate || 0));
+        this.tensionLevel = Math.max(0, prev - decayAmount);
+        const decayedBy = prev - this.tensionLevel;
+        if (this.tensionLevel === 0) {
+            this.isDormant = true;
+        }
+        this.memory.events.push({
+            type: 'auto-decay',
+            decayedBy,
+            tensionLevel: this.tensionLevel,
+            timestamp: Date.now()
+        });
+        return {
+            tensionLevel: this.tensionLevel,
+            decayedBy,
+            isDormant: this.isDormant
+        };
+    }
+
+    recordLogue(type, content, { speakerId = null, sceneId = null } = {}) {
+        const entry = {
+            id: `logue-${Date.now()}-${this.logues.length + 1}`,
+            type: String(type || 'Prologue'),
+            content: String(content || ''),
+            speakerId,
+            sceneId,
+            timestamp: Date.now()
+        };
+        this.logues.push(entry);
+        return entry;
+    }
+
+    getLogues(type = null) {
+        if (!type) return [...this.logues];
+        return this.logues.filter(l => l.type === type);
     }
 }
 

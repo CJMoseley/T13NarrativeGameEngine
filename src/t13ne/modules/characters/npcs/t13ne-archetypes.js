@@ -1,11 +1,90 @@
 ﻿import { Character, SeededRNG } from "../t13ne-chars.js";
 import { PersonalityAnnex, Hitch } from "../../mechanics/t13ne-knots.js";
-import T13NE from '../../T13NE.js';
-import Logger from "../../core/Logger.js";
+import T13NE from '../../../T13NE.js';
+import Logger from "../../../core/Logger.js";
+
+export const NARRATIVE_ARCHETYPES = [
+    { id: 1, name: 'The Hero', hook: 'Must answer the call to protect or overcome' },
+    { id: 2, name: 'The Mentor', hook: 'Must guide, test, or sacrifice for the pupil' },
+    { id: 3, name: 'The Threshold Guardian', hook: 'Must test worthiness before passage' },
+    { id: 4, name: 'The Herald', hook: 'Must deliver the catalyst of change' },
+    { id: 5, name: 'The Shapeshifter', hook: 'Must keep allegiance and motives ambiguous' },
+    { id: 6, name: 'The Shadow', hook: 'Must embody the repressed or opposing force' },
+    { id: 7, name: 'The Ally', hook: 'Must stand beside the protagonist at cost' },
+    { id: 8, name: 'The Trickster', hook: 'Must disrupt order and expose folly' },
+    { id: 9, name: 'The Innocent', hook: 'Must preserve faith despite corruption' },
+    { id: 10, name: 'The Orphan', hook: 'Must seek belonging and survive abandonment' },
+    { id: 11, name: 'The Warrior', hook: 'Must confront opposition through discipline' },
+    { id: 12, name: 'The Caregiver', hook: 'Must nurture and shield others first' },
+    { id: 13, name: 'The Seeker', hook: 'Must pursue truth beyond the known' },
+    { id: 14, name: 'The Lover', hook: 'Must pursue devotion, passion, or union' },
+    { id: 15, name: 'The Destroyer', hook: 'Must tear down what has grown stagnant' },
+    { id: 16, name: 'The Creator', hook: 'Must bring enduring form into being' },
+    { id: 17, name: 'The Ruler', hook: 'Must impose order and bear responsibility' },
+    { id: 18, name: 'The Magician', hook: 'Must transform reality through hidden law' },
+    { id: 19, name: 'The Sage', hook: 'Must seek objective wisdom and clarity' },
+    { id: 20, name: 'The Jester', hook: 'Must speak truth through irreverence' },
+    { id: 21, name: 'The Rebel', hook: 'Must defy unjust authority or convention' },
+    { id: 22, name: 'The Explorer', hook: 'Must chart the unknown and refuse confinement' },
+    { id: 23, name: 'The Martyr', hook: 'Must suffer or yield for a higher cause' },
+    { id: 24, name: 'The Scapegoat', hook: 'Must bear the blame of the collective' },
+    { id: 25, name: 'The Tyrant', hook: 'Must dominate to stave off chaos' },
+    { id: 26, name: 'The Tempter', hook: 'Must offer forbidden shortcuts at a price' },
+    { id: 27, name: 'The Foil', hook: 'Must mirror and contrast the protagonist' },
+    { id: 28, name: 'The Confidant', hook: 'Must hold secrets and counsel' },
+    { id: 29, name: 'The Catalyst', hook: 'Must accelerate events by mere presence' },
+    { id: 30, name: 'The Nemesis', hook: 'Must pursue reckoning without compromise' },
+    { id: 31, name: 'The Outcast', hook: 'Must operate outside accepted society' },
+    { id: 32, name: 'The Prodigy', hook: 'Must carry extraordinary gift and burden' },
+    { id: 33, name: 'The Veteran', hook: 'Must reckon with the weight of past battles' },
+    { id: 34, name: 'The Zealot', hook: 'Must pursue conviction without doubt' },
+    { id: 35, name: 'The Pragmatist', hook: 'Must choose what works over what is pure' },
+    { id: 36, name: 'The Idealist', hook: 'Must hold the world to an unbroken standard' },
+    { id: 37, name: 'The Opportunist', hook: 'Must seize advantage from shifting tides' },
+    { id: 38, name: 'The Guardian', hook: 'Must hold the line for what is entrusted' },
+    { id: 39, name: 'The Weaver', hook: 'Must connect disparate threads of fate' },
+    { id: 40, name: 'The Witness', hook: 'Must observe and record what transpires' },
+    { id: 41, name: 'The Heir', hook: 'Must claim or refuse an inherited mantle' },
+    { id: 42, name: 'The Exile', hook: 'Must seek return or forge a new home' },
+    { id: 43, name: 'The Arbiter', hook: 'Must weigh competing claims impartially' },
+    { id: 44, name: 'The Harbinger', hook: 'Must foreshadow imminent upheaval' },
+    { id: 45, name: 'The Sovereign', hook: 'Must embody the ultimate stake of the realm' }
+];
 
 export class Archetype extends Character {
     constructor(codexLoader, data) {
         super(codexLoader, data);
+        this.narrativeArchetype = data.narrativeArchetype || null;
+        this.hook = data.hook || data.narrativeArchetype?.hook || null;
+    }
+
+    static getAllArchetypes() {
+        return NARRATIVE_ARCHETYPES;
+    }
+
+    static getArchetypeByName(name) {
+        if (!name) return null;
+        const q = String(name).toLowerCase();
+        return NARRATIVE_ARCHETYPES.find(a => a.name.toLowerCase() === q || a.name.toLowerCase().includes(q)) || null;
+    }
+
+    static enforceHook(archetype, actionContext = {}) {
+        const hook = archetype?.hook || archetype?.narrativeArchetype?.hook;
+        if (!hook) {
+            return { enforced: false, hook: null, consequence: 'No Narrative Archetype Hook defined.' };
+        }
+        if (actionContext.violatesHook === true || actionContext.hookIgnored === true) {
+            return {
+                enforced: false,
+                hook,
+                consequence: `Hook violated ('${hook}'): triggers Narrative Stress or Catalyst complication.`
+            };
+        }
+        return { enforced: true, hook, consequence: null };
+    }
+
+    enforceHook(actionContext = {}) {
+        return Archetype.enforceHook(this, actionContext);
     }
 
     static async generate(codexLoader, options = {}) {

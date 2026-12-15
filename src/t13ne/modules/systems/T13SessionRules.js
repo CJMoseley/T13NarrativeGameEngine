@@ -9,10 +9,13 @@
  * - Hitches, Wounds & Sway Persistence (`Hitch:Evaluate`, `Wound:Apply`, `Wound:UpdateState`, `Sway:Adjust`)
  */
 
+import standardCardsData from '../../data/cards/cards.json' with { type: 'json' };
 import T13Boons from '../mechanics/t13ne-boon.js';
+import T13Stress from '../mechanics/t13ne-stress.js';
 import {
     SUIT_ID_BY_NAME,
     SUIT_NAME_BY_ID,
+    defaultDiceForBoon,
     doesCardMatchFacetSpec,
     getFacetCriticalFumble,
     getFacetMeta,
@@ -47,6 +50,7 @@ import {
     triggerFaceDownWyrdTarotOnAction
 } from './T13SessionDramaCards.js';
 import { registerGainSystem } from './T13SessionGains.js';
+import { TENSION_LEVEL_NAMES } from './T13AtmosphericBridge.js';
 import { suitTheme, sumPips } from './ordeals/t13ne-ordeal-rules.js';
 import { stageDifficultyRatio } from './ordeals/t13ne-stage-difficulty.js';
 
@@ -138,6 +142,31 @@ export function getStakesRule(stakesName = 'Low') {
     return STAKES_RULES[key] || null;
 }
 
+export function getTensionBand(level) {
+    const n = Math.trunc(Number(level));
+    if (!Number.isFinite(n) || n < 1 || n > 12) return null;
+    if (n <= 4) return 'Tension';
+    if (n <= 8) return 'Pressure';
+    return 'Suspense';
+}
+
+export function getTensionInfo(level) {
+    const n = Math.trunc(Number(level));
+    if (!Number.isFinite(n) || n < 1 || n > 12) return null;
+    return {
+        level: n,
+        name: TENSION_LEVEL_NAMES[n],
+        band: getTensionBand(n)
+    };
+}
+
+let _cachedCardsData = null;
+function getStandardCardsData() {
+    if (_cachedCardsData) return _cachedCardsData;
+    _cachedCardsData = Array.isArray(standardCardsData) ? standardCardsData : [];
+    return _cachedCardsData;
+}
+
 /**
  * Builds `deckCount` standard 54-card Yarn/Ordeal decks (52 suited + 2 Wildcards).
  */
@@ -145,26 +174,39 @@ export function buildStandardSessionDeck(deckCount = 1) {
     const count = Math.max(1, Math.trunc(deckCount));
     const suits = ['Diamonds', 'Hearts', 'Clubs', 'Spades'];
     const faceNames = { 11: 'Jack', 12: 'Queen', 13: 'King', 14: 'Ace' };
+    const cardsData = getStandardCardsData();
+    const bySuitAndPips = new Map();
+    for (const entry of cardsData) {
+        const sId = Number(entry.Suit);
+        const p = Number(entry.Pips);
+        if (Number.isFinite(sId) && Number.isFinite(p)) {
+            bySuitAndPips.set(`${sId}:${p}`, entry);
+        }
+    }
+    const redJokerData = cardsData.find(e => e.Card === 'Red Joker' || (Number(e.Suit) === 0 && String(e.Card).toLowerCase().includes('red'))) || null;
+    const blackJokerData = cardsData.find(e => e.Card === 'Black Joker' || (Number(e.Suit) === 0 && String(e.Card).toLowerCase().includes('black'))) || null;
     const cards = [];
 
     for (let d = 0; d < count; d++) {
         const deckId = `base-${d}`;
         for (const suit of suits) {
+            const suitId = SUIT_ID_BY_NAME[suit];
             for (let pips = 2; pips <= 14; pips++) {
                 const label = faceNames[pips] || String(pips);
                 cards.push({
                     id: `${deckId}-${suit.toLowerCase()}-${pips}`,
                     name: `${label} of ${suit}`,
                     suit,
-                    suitId: SUIT_ID_BY_NAME[suit],
+                    suitId,
                     pips,
-                    sourceDeckId: deckId
+                    sourceDeckId: deckId,
+                    data: bySuitAndPips.get(`${suitId}:${pips}`) || null
                 });
             }
         }
         cards.push(
-            { id: `${deckId}-wildcard-1`, name: 'Joker (Light)', suit: 'Wildcard', suitId: 0, pips: 15, sourceDeckId: deckId },
-            { id: `${deckId}-wildcard-2`, name: 'Joker (Shadow)', suit: 'Wildcard', suitId: 0, pips: 15, sourceDeckId: deckId }
+            { id: `${deckId}-wildcard-1`, name: 'Red Joker', suit: 'Wildcard', suitId: 0, pips: 15, sourceDeckId: deckId, data: redJokerData },
+            { id: `${deckId}-wildcard-2`, name: 'Black Joker', suit: 'Wildcard', suitId: 0, pips: 15, sourceDeckId: deckId, data: blackJokerData }
         );
     }
     return cards;
@@ -258,7 +300,17 @@ function getFacetBoonOnCharacter(character, facetName) {
     const meta = getFacetMeta(facetName);
     const key = meta?.FacetName || facetName;
     const stats = character?.facetweb?.Stats;
-    if (stats && !Array.isArray(stats) && typeof stats === 'object') {
+    if (Array.isArray(stats)) {
+        for (const pair of stats) {
+            if (!pair || typeof pair !== 'object') continue;
+            if ((pair.Facet_Name === key || pair.Facet === key) && pair.Facet_Boon !== undefined) {
+                return Number(pair.Facet_Boon);
+            }
+            if ((pair.Antifacet_Name === key || pair.Antifacet === key) && pair.Antifacet_Boon !== undefined) {
+                return Number(pair.Antifacet_Boon);
+            }
+        }
+    } else if (stats && typeof stats === 'object') {
         if (stats[key]?.Boon !== undefined) return Number(stats[key].Boon);
         if (typeof stats[key] === 'number') return stats[key];
     }
@@ -274,13 +326,81 @@ function ensureCharacterSway(character) {
     return character.sway;
 }
 
+export function ensureCharacterStressBucket(character, dieId, boon = 13) {
+    if (!character.stressState || typeof character.stressState !== 'object') {
+        character.stressState = {};
+    }
+    const limits = character.stressLimits?.dice?.[dieId]
+        || T13Stress.parseDiceLimits(defaultDiceForBoon(boon));
+    if (!character.stressState[dieId]) {
+        character.stressState[dieId] = {
+            stress: 0,
+            strains: 0,
+            shocks: 0,
+            maxStress: limits.maxStress,
+            stressStrainLimit: limits.stressStrainLimit
+        };
+    } else {
+        if (character.stressState[dieId].maxStress === undefined) {
+            character.stressState[dieId].maxStress = limits.maxStress;
+        }
+        if (character.stressState[dieId].stressStrainLimit === undefined) {
+            character.stressState[dieId].stressStrainLimit = limits.stressStrainLimit;
+        }
+    }
+    return character.stressState[dieId];
+}
+
+export function mutateCharacterStressState(character, dieId, { boon = 13, stressDelta = 0, strainDelta = 0, shockDelta = 0 } = {}) {
+    const bucket = ensureCharacterStressBucket(character, dieId, boon);
+    let pendingShocks = shockDelta;
+
+    if (stressDelta > 0) {
+        if (bucket.stress >= bucket.maxStress) {
+            pendingShocks += stressDelta;
+        } else {
+            bucket.stress += stressDelta;
+            if (bucket.stress > bucket.maxStress) {
+                const overflow = bucket.stress - bucket.maxStress;
+                bucket.stress = bucket.maxStress;
+                pendingShocks += overflow;
+            }
+        }
+    } else if (stressDelta < 0) {
+        bucket.stress = Math.max(0, bucket.stress + stressDelta);
+    }
+
+    if (strainDelta > 0) {
+        for (let i = 0; i < strainDelta; i++) {
+            if (bucket.strains >= bucket.stressStrainLimit) {
+                pendingShocks += 1;
+            } else {
+                bucket.strains += 1;
+            }
+        }
+    } else if (strainDelta < 0) {
+        bucket.strains = Math.max(0, bucket.strains + strainDelta);
+    }
+
+    if (pendingShocks !== 0) {
+        bucket.shocks = Math.max(0, (bucket.shocks || 0) + pendingShocks);
+    }
+
+    return bucket;
+}
+
 function makeErr(code, message) {
     const err = new Error(message);
     err.code = code;
     return err;
 }
 
-export function registerStage2Commands(session) {
+export function registerStage2Commands(session, deps = {}) {
+    const {
+        mountChildDescendant,
+        unmountChildDescendant,
+        applyHealingToCompositeTarget
+    } = deps;
     registerStage26Commands(session, { drawFromSessionDeck, ensureSessionDeck });
     registerGainSystem(session);
 
@@ -315,14 +435,30 @@ export function registerStage2Commands(session) {
             const annex = resolveAnnexForTest(character, opts);
             const facetName = resolveActiveFacetForTest({ facet: opts.facet || 'Awe', annex });
             const boon = opts.boon ?? annex?.boon ?? getFacetBoonOnCharacter(character, facetName);
+            const activeDieId = opts.dieId || (annex?.name ? `Annex:${annex.name}` : `Facet:${facetName}`);
             const rngInt = (min, max) => s.nextInt(min, max);
             let dramaTrigger = null;
+
+            if (character) {
+                if (character.shocked === true || character.unconscious === true) {
+                    throw makeErr('CHARACTER_SHOCKED', `Character '${character.id}' is Shocked or Unconscious and cannot perform Tests.`);
+                }
+                const activeStressBucket = character.stressState?.[activeDieId] || character.stressState?.[`Facet:${facetName}`];
+                if (activeStressBucket && (activeStressBucket.shocks || 0) > 0) {
+                    throw makeErr('DIE_SHOCKED', `Die '${activeDieId}' is Shocked (${activeStressBucket.shocks} Shocks) and cannot be used until relieved or rolled.`);
+                }
+            }
 
             let result;
             if (testType === 'dice') {
                 if (!isRuleEnabled(rules, 'diceTests')) {
                     throw makeErr('RULE_DISABLED', 'Dice Tests are disabled in the current Session rule settings.');
                 }
+                const strainBucket = character?.stressState?.[activeDieId] || character?.stressState?.[`Facet:${facetName}`];
+                const activeStrains = strainBucket?.strains || 0;
+                const strainScorePenalty = activeStrains > 0 ? -activeStrains : 0;
+                const strainFlPenalty = activeStrains > 0 ? -1 : 0;
+
                 result = resolveDiceTest({
                     facet: opts.facet || facetName,
                     trumpFacet: opts.trumpFacet ?? null,
@@ -338,12 +474,21 @@ export function registerStage2Commands(session) {
                     pool: opts.pool ?? false,
                     difficultyEffects: opts.difficultyEffects,
                     geometry: opts.geometry ?? character?.geometry ?? null,
-                    scoreBonus: opts.scoreBonus ?? 0,
+                    scoreBonus: (opts.scoreBonus ?? 0) + strainScorePenalty,
                     annex,
                     ruleSettings: rules,
                     facetConfig: opts.facetConfig ?? rules.facetConfig ?? null,
                     rngInt
                 });
+                if (strainFlPenalty !== 0) {
+                    result.finalLevel = (result.finalLevel ?? 0) + strainFlPenalty;
+                    result.strainScorePenalty = strainScorePenalty;
+                    result.strainFlPenalty = strainFlPenalty;
+                }
+                if (character && opts.swayBoost && rules.swayBoostStrain !== false) {
+                    mutateCharacterStressState(character, activeDieId, { boon, strainDelta: 1 });
+                    result.swayBoostStrainApplied = true;
+                }
             } else if (testType === 'card') {
                 if (!isRuleEnabled(rules, 'cardTests')) {
                     throw makeErr('RULE_DISABLED', 'Card Draw Tests are disabled in the current Session rule settings.');
@@ -378,12 +523,13 @@ export function registerStage2Commands(session) {
                         }
                         sway.Chi -= opts.chiSpend;
                     }
-                    if (!character.stressState) character.stressState = {};
                     const key = `Facet:${facetName}`;
-                    if (!character.stressState[key]) character.stressState[key] = { stress: 0, strains: 0, shocks: 0 };
-                    character.stressState[key].stress += opts.stressGain || 0;
-                    character.stressState[key].strains += opts.strainGain || 0;
-                    character.stressState[key].shocks += opts.shockGain || 0;
+                    mutateCharacterStressState(character, key, {
+                        boon,
+                        stressDelta: opts.stressGain || 0,
+                        strainDelta: opts.strainGain || 0,
+                        shockDelta: opts.shockGain || 0
+                    });
                     if (payload.autoAddDramaDie !== false && isRuleEnabled(rules, 'dramaCards') && (opts.stressGain || opts.strainGain || opts.shockGain)) {
                         dramaTrigger = pushCharacterDramaDie(s, state, {
                             type: 'Character',
@@ -804,8 +950,8 @@ export function registerStage2Commands(session) {
 
             const rules = state.ruleSettings || createRuleSettings('full');
             const actionType = payload.actionType || 'full';
-            if (isRuleEnabled(rules, 'ordealZeroProficiencyRule') && participant.phaseRestriction === 1 && ordeal.phaseNumber > 1) {
-                throw makeErr('ZERO_PROFICIENCY_PHASE_RESTRICTED', `Participant '${participantId}' has 0 Proficiencies and may only play in Phase 1.`);
+            if (isRuleEnabled(rules, 'ordealZeroProficiencyRule') && participant.phaseRestriction === 1 && ordeal.phaseNumber === 1) {
+                throw makeErr('ZERO_PROFICIENCY_PHASE_RESTRICTED', `Participant '${participantId}' has 0 Proficiencies and is blocked in Phase 1 (may play in Phase 2+).`);
             }
             if (participant.grt > 0 && !payload.spendStrain) {
                 throw makeErr('IN_GRT', `Participant '${participantId}' has ${participant.grt} GRT remaining.`);
@@ -954,6 +1100,9 @@ export function registerStage2Commands(session) {
                     const cId = c.suitId ?? SUIT_ID_BY_NAME[String(c.suit)] ?? 0;
                     if (cId === tId || cId === 0) totalPips += 2;
                 }
+            }
+            if (isRuleEnabled(rules, 'ordealZeroProficiencyRule') && participant.hasHalfCard) {
+                totalPips = Math.floor(totalPips / 2);
             }
 
             // Facet / Annex Critical & Fumble card detection on played cards
@@ -1318,7 +1467,7 @@ export function registerStage2Commands(session) {
                 throw makeErr('ICHING_EXISTS', 'Existing saved Character I-Ching is preserved unless forceRecalculate is true.');
             }
 
-            const pairs = payload.statPairs ?? character.facetweb?.StatPairs;
+            const pairs = payload.statPairs ?? character.facetweb?.StatPairs ?? character.facetweb?.Stats;
             const hexagrams = payload.hexagrams;
             if (!Array.isArray(pairs) || pairs.length !== 12) {
                 throw makeErr('INVALID_STAT_PAIRS', 'IChing:Calculate requires 12 Facet pairs.');
@@ -1418,6 +1567,11 @@ export function registerStage2Commands(session) {
                 throw makeErr('INVALID_DESCENDANT', 'Descendant:Register requires a descendant with an id.');
             }
             const desc = normalizeDescendantData(raw);
+            if (Array.isArray(raw.mountSlots)) desc.mountSlots = clone(raw.mountSlots);
+            if (Array.isArray(raw.mountedDescendants)) desc.mountedDescendants = clone(raw.mountedDescendants);
+            if (Array.isArray(raw.contents)) desc.contents = clone(raw.contents);
+            if (Array.isArray(raw.subLocations)) desc.subLocations = clone(raw.subLocations);
+            if (Array.isArray(raw.wounds)) desc.wounds = clone(raw.wounds);
             if (raw.creatorId ?? raw.creator) {
                 desc.creatorId = String(raw.creatorId ?? raw.creator);
             }
@@ -1881,6 +2035,352 @@ export function registerStage2Commands(session) {
 
             emit('Sway:Adjusted', { characterId: character.id, currency, delta, balance: next }, 'public');
             return { characterId: character.id, currency, balance: next };
+        }
+    });
+
+    // -------------------------------------------------------------------------
+    // 2.7 Tension, Pressure and Suspense (Levels 1-12)
+    // -------------------------------------------------------------------------
+    session.registerCommand('Tension:SetLevel', {
+        roles: ['referee', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const level = Math.trunc(Number(payload.level));
+            if (!Number.isFinite(level) || level < 1 || level > 12) {
+                throw makeErr('INVALID_TENSION_LEVEL', `Tension level must be an integer between 1 and 12 (got '${payload.level}').`);
+            }
+            if (!state.drama) state.drama = { tensionLevel: 1 };
+            const previousLevel = Number(state.drama.tensionLevel ?? 1);
+            const info = getTensionInfo(level);
+            state.drama.tensionLevel = info.level;
+            state.drama.tensionName = info.name;
+            state.drama.tensionBand = info.band;
+
+            emit('Tension:Changed', {
+                previousLevel,
+                level: info.level,
+                name: info.name,
+                band: info.band,
+                reason: payload.reason ?? null
+            }, 'public');
+
+            return { previousLevel, ...info };
+        }
+    });
+
+    session.registerCommand('Tension:Adjust', {
+        roles: ['referee', 'system'],
+        handler: ({ state, payload, emit }) => {
+            const delta = Math.trunc(Number(payload.delta ?? 0));
+            if (!Number.isFinite(delta) || delta === 0) {
+                throw makeErr('INVALID_TENSION_DELTA', 'Tension:Adjust requires a non-zero finite integer delta.');
+            }
+            if (!state.drama) state.drama = { tensionLevel: 1 };
+            const previousLevel = Number(state.drama.tensionLevel ?? 1);
+            const nextLevel = Math.max(1, Math.min(12, previousLevel + delta));
+            const info = getTensionInfo(nextLevel);
+            state.drama.tensionLevel = info.level;
+            state.drama.tensionName = info.name;
+            state.drama.tensionBand = info.band;
+
+            emit('Tension:Changed', {
+                previousLevel,
+                level: info.level,
+                delta,
+                name: info.name,
+                band: info.band,
+                reason: payload.reason ?? null
+            }, 'public');
+
+            return { previousLevel, delta, ...info };
+        }
+    });
+
+    // -------------------------------------------------------------------------
+    // 2.8 Composite Descendant Mount / Unmount / Repair
+    // -------------------------------------------------------------------------
+    session.registerCommand('Descendant:Mount', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const parentId = String(payload.parentId ?? '');
+            const parent = state.descendants?.[parentId] ?? state.locations?.[parentId];
+            if (!parent) throw makeErr('NOT_FOUND', `Parent '${parentId}' not found.`);
+
+            const childId = payload.childId ? String(payload.childId) : String(payload.child?.id ?? '');
+            const child = state.descendants?.[childId] ?? (payload.child ? clone(payload.child) : null);
+            if (!child) throw makeErr('NOT_FOUND', `Child descendant '${childId}' not found.`);
+
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            if (!isAuthority && parent.ownerActorId && parent.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own parent '${parentId}'.`);
+            }
+
+            const { child: mounted, slot } = mountChildDescendant(parent, child, {
+                slotId: payload.slotId ?? null,
+                zone: payload.zone ?? null,
+                allowEqualSize: Boolean(payload.allowEqualSize)
+            });
+
+            if (state.descendants && child.id) {
+                state.descendants[child.id] = child;
+            }
+
+            const resolvedSlotId = mounted?.mountedSlotId ?? slot?.id ?? payload.slotId ?? null;
+
+            emit('Descendant:Mounted', {
+                parentId,
+                childId: mounted?.id ?? child.id,
+                slotId: resolvedSlotId,
+                zone: mounted?.zone ?? payload.zone ?? null
+            }, 'public');
+
+            return { parent: clone(parent), child: clone(mounted), slotId: resolvedSlotId };
+        }
+    });
+
+    session.registerCommand('Descendant:Unmount', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const parentId = String(payload.parentId ?? '');
+            const parent = state.descendants?.[parentId] ?? state.locations?.[parentId];
+            if (!parent) throw makeErr('NOT_FOUND', `Parent '${parentId}' not found.`);
+
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            if (!isAuthority && parent.ownerActorId && parent.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own parent '${parentId}'.`);
+            }
+
+            const targetKey = String(payload.childIdOrSlotId ?? payload.childId ?? payload.slotId ?? '');
+            const unmountRes = unmountChildDescendant(parent, targetKey);
+            const unmounted = unmountRes?.detachedChild ?? unmountRes?.unmounted ?? unmountRes?.child ?? null;
+
+            emit('Descendant:Unmounted', {
+                parentId,
+                childId: unmounted?.id ?? null,
+                slotId: payload.slotId ?? null
+            }, 'public');
+
+            return { parent: clone(parent), unmounted: clone(unmounted) };
+        }
+    });
+
+    session.registerCommand('Descendant:RepairWound', {
+        roles: ['referee', 'player', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const descendantId = String(payload.descendantId ?? payload.parentId ?? '');
+            const root = state.descendants?.[descendantId] ?? state.locations?.[descendantId];
+            if (!root) throw makeErr('NOT_FOUND', `Descendant '${descendantId}' not found.`);
+
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            if (!isAuthority && root.ownerActorId && root.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own descendant '${descendantId}'.`);
+            }
+
+            const attemptOptions = payload.attemptOptions && typeof payload.attemptOptions === 'object'
+                ? payload.attemptOptions
+                : {};
+
+            const { target, result } = applyHealingToCompositeTarget(root, {
+                targetChildId: payload.targetChildId ?? null,
+                slotId: payload.slotId ?? null,
+                woundId: payload.woundId ?? null,
+                mode: payload.mode ?? 'Repair',
+                ...attemptOptions
+            });
+
+            emit('Descendant:WoundRepaired', {
+                descendantId,
+                targetId: target.id,
+                woundId: payload.woundId ?? null,
+                mode: payload.mode ?? 'Repair',
+                success: Boolean(result?.success)
+            }, 'public');
+
+            return { target: clone(target), result: clone(result) };
+        }
+    });
+
+    // ------------------------------------------------------------------------
+    // 2.5 Stress, Strain & Shock Commands
+    // ------------------------------------------------------------------------
+
+    session.registerCommand('Stress:Add', {
+        roles: ['player', 'referee', 'system'],
+        handler: ({ session: s, state, actorId, actorRole, payload, emit }) => {
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            const character = state.characters?.[payload.characterId];
+            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            if (!isAuthority && character.ownerActorId && character.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own character '${character.id}'.`);
+            }
+            const dieId = String(payload.dieId || 'Facet:Awe');
+            const amount = Number(payload.amount ?? 1);
+            if (!Number.isFinite(amount) || amount <= 0) {
+                throw makeErr('INVALID_AMOUNT', 'Stress amount must be positive.');
+            }
+            const boon = payload.boon ?? getFacetBoonOnCharacter(character, dieId.replace(/^Facet:/, ''));
+            const bucket = mutateCharacterStressState(character, dieId, { boon, stressDelta: amount });
+            const rules = state.ruleSettings || createRuleSettings('full');
+            if (payload.autoAddDramaDie !== false && isRuleEnabled(rules, 'dramaCards')) {
+                pushCharacterDramaDie(s, state, {
+                    type: 'Character',
+                    source: character.name || character.id,
+                    characterId: character.id,
+                    plotId: payload.plotId ?? null
+                }, emit);
+            }
+            emit('Stress:Added', { characterId: character.id, dieId, amount, state: clone(bucket) }, 'public');
+            return { characterId: character.id, dieId, state: clone(bucket) };
+        }
+    });
+
+    session.registerCommand('Stress:Strain', {
+        roles: ['player', 'referee', 'system'],
+        handler: ({ session: s, state, actorId, actorRole, payload, emit }) => {
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            const character = state.characters?.[payload.characterId];
+            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            if (!isAuthority && character.ownerActorId && character.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own character '${character.id}'.`);
+            }
+            const dieId = String(payload.dieId || 'Facet:Awe');
+            const boon = payload.boon ?? getFacetBoonOnCharacter(character, dieId.replace(/^Facet:/, ''));
+            const bucket = ensureCharacterStressBucket(character, dieId, boon);
+            const stressSpent = Number(payload.stressSpent ?? bucket.stress ?? 0);
+            if (stressSpent <= 0 || bucket.stress < stressSpent) {
+                throw makeErr('INSUFFICIENT_STRESS', `Insufficient stress on '${dieId}' (have ${bucket.stress}, need ${stressSpent}).`);
+            }
+            const rollResult = payload.rollResult !== undefined ? Number(payload.rollResult) : s.nextInt(1, 6);
+            T13Stress.resolveStrain(character, dieId, stressSpent, rollResult);
+            emit('Stress:Strained', { characterId: character.id, dieId, stressSpent, rollResult, state: clone(bucket) }, 'public');
+            return { characterId: character.id, dieId, stressSpent, rollResult, state: clone(bucket) };
+        }
+    });
+
+    session.registerCommand('Stress:RelieveStrain', {
+        roles: ['player', 'referee', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            const character = state.characters?.[payload.characterId];
+            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            if (!isAuthority && character.ownerActorId && character.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own character '${character.id}'.`);
+            }
+            const dieId = String(payload.dieId || 'Facet:Awe');
+            const method = String(payload.method || 'chi').toLowerCase();
+            const boon = payload.boon ?? getFacetBoonOnCharacter(character, dieId.replace(/^Facet:/, ''));
+            const bucket = ensureCharacterStressBucket(character, dieId, boon);
+            const amount = Number(payload.amount ?? (method === 'rest' ? bucket.strains : 1));
+            if (amount <= 0) {
+                return { characterId: character.id, dieId, method, relieved: 0, state: clone(bucket) };
+            }
+
+            if (method === 'chi') {
+                const sway = ensureCharacterSway(character);
+                if ((sway.Chi || 0) < amount) {
+                    throw makeErr('INSUFFICIENT_SWAY', `Need ${amount} Chi to relieve ${amount} Strain.`);
+                }
+                sway.Chi -= amount;
+            } else if (method === 'hearts') {
+                const hand = state.privateHands?.[character.id] || [];
+                let cardIdx = -1;
+                if (payload.cardId) {
+                    cardIdx = hand.findIndex(c => c.id === payload.cardId && /heart/i.test(c.suit || ''));
+                } else {
+                    cardIdx = hand.findIndex(c => /heart/i.test(c.suit || ''));
+                }
+                if (cardIdx === -1 && !payload.heartsSpent) {
+                    throw makeErr('INSUFFICIENT_HEARTS', 'Need a Hearts card to relieve Strain via Hearts.');
+                }
+                if (cardIdx !== -1) {
+                    const [discarded] = hand.splice(cardIdx, 1);
+                    if (state.deck?.discardPile) state.deck.discardPile.push(discarded);
+                    if (state.publicHandCounts) state.publicHandCounts[character.id] = hand.length;
+                }
+            } else if (method !== 'rest') {
+                throw makeErr('INVALID_METHOD', `Unsupported Strain relief method '${method}'.`);
+            }
+
+            const before = bucket.strains;
+            mutateCharacterStressState(character, dieId, { boon, strainDelta: -amount });
+            const relieved = before - bucket.strains;
+            emit('Stress:StrainRelieved', { characterId: character.id, dieId, method, relieved, state: clone(bucket) }, 'public');
+            return { characterId: character.id, dieId, method, relieved, state: clone(bucket) };
+        }
+    });
+
+    session.registerCommand('Shock:Roll', {
+        roles: ['player', 'referee', 'system'],
+        handler: ({ session: s, state, actorId, actorRole, payload, emit }) => {
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            const character = state.characters?.[payload.characterId];
+            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            if (!isAuthority && character.ownerActorId && character.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own character '${character.id}'.`);
+            }
+            const dieId = String(payload.dieId || 'Facet:Awe');
+            const bucket = character.stressState?.[dieId];
+            if (!bucket || (bucket.shocks || 0) <= 0) {
+                throw makeErr('NO_SHOCKS', `Die '${dieId}' has no Shocks to roll.`);
+            }
+            const providedRolls = Array.isArray(payload.rolls) ? payload.rolls : null;
+            const results = [];
+            let clearShocks = true;
+            for (let i = 0; i < bucket.shocks; i++) {
+                const roll = providedRolls && providedRolls[i] !== undefined ? Number(providedRolls[i]) : s.nextInt(1, 6);
+                let rollCategory = (roll % 2 === 1) ? 'Odd' : 'Even';
+                if (roll > (bucket.stress || 0)) rollCategory = 'Over Stress';
+                else if (roll === 1) rollCategory = 'Minimum';
+                else if (roll === 6) rollCategory = 'Maximum';
+
+                if (rollCategory === 'Maximum') clearShocks = false;
+                results.push({ roll, rollCategory });
+            }
+            if (clearShocks) bucket.shocks = 0;
+            emit('Shock:Rolled', { characterId: character.id, dieId, results, cleared: clearShocks, state: clone(bucket) }, 'public');
+            return { characterId: character.id, dieId, results, cleared: clearShocks, state: clone(bucket) };
+        }
+    });
+
+    session.registerCommand('Shock:Relieve', {
+        roles: ['player', 'referee', 'system'],
+        handler: ({ state, actorId, actorRole, payload, emit }) => {
+            const isAuthority = actorRole === 'referee' || actorRole === 'system';
+            const character = state.characters?.[payload.characterId];
+            if (!character) throw makeErr('NOT_FOUND', `Character '${payload.characterId}' not found.`);
+            if (!isAuthority && character.ownerActorId && character.ownerActorId !== actorId) {
+                throw makeErr('FORBIDDEN', `Actor '${actorId}' does not own character '${character.id}'.`);
+            }
+            const dieId = String(payload.dieId || 'Facet:Awe');
+            const method = String(payload.method || 'chi').toLowerCase();
+            const boon = payload.boon ?? getFacetBoonOnCharacter(character, dieId.replace(/^Facet:/, ''));
+            const bucket = ensureCharacterStressBucket(character, dieId, boon);
+            const amount = Number(payload.amount ?? (method === 'unconsciousness' ? bucket.shocks : 1));
+
+            if (method === 'chi') {
+                const sway = ensureCharacterSway(character);
+                if ((sway.Chi || 0) < amount) {
+                    throw makeErr('INSUFFICIENT_SWAY', `Need ${amount} Chi to relieve ${amount} Shock.`);
+                }
+                sway.Chi -= amount;
+                mutateCharacterStressState(character, dieId, { boon, shockDelta: -amount });
+            } else if (method === 'unconsciousness') {
+                character.unconscious = true;
+                character.shocked = false;
+                mutateCharacterStressState(character, dieId, { boon, shockDelta: -(bucket.shocks || 0) });
+            } else if (method === 'stylereserve' || method === 'style_reserve') {
+                const reserve = state.styleReserves?.[character.id] || character.styleReserve || [];
+                if (reserve.length < amount) {
+                    throw makeErr('INSUFFICIENT_STYLE_RESERVE', `Need ${amount} Style Reserve card(s) to relieve Shock.`);
+                }
+                const removed = reserve.splice(0, amount);
+                if (state.deck?.discardPile) state.deck.discardPile.push(...removed);
+                mutateCharacterStressState(character, dieId, { boon, shockDelta: -amount });
+            } else {
+                throw makeErr('INVALID_METHOD', `Unsupported Shock relief method '${method}'.`);
+            }
+
+            emit('Shock:Relieved', { characterId: character.id, dieId, method, state: clone(bucket) }, 'public');
+            return { characterId: character.id, dieId, method, state: clone(bucket) };
         }
     });
 }

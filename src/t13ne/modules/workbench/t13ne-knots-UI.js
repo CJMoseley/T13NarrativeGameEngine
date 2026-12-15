@@ -4,6 +4,7 @@ import UI from './t13ne-UI.js';
 import { TIE } from '../mechanics/t13ne-knots.js';
 import { calculateAnnexBoon, calculateAnnexChiCost, calculateAnnexRTandGRT, evaluateNimbedProgression } from '../mechanics/T13AnnexRules.js';
 import { isSafeProficiencyId } from '../codex/ProficiencyIdentity.js';
+import { unwrapProficiency } from '../codex/ProficiencyNormalizer.js';
 
 /**
  * T13NE Knots UI Module
@@ -129,8 +130,8 @@ class KnotsUI {
         if (suggestions.length > 0) {
             for (const suggestion of suggestions) {
                 for (const profIdentifier of suggestion.proficiencies) {
-                    const prof = await Threads.getProficiency(profIdentifier);
-                    if (prof) this.profCache.set(prof.id, prof);
+                    const prof = unwrapProficiency(await Threads.getProficiency(profIdentifier));
+                    if (prof) this.profCache.set(String(prof.id), prof);
                     if (prof) suggestedContainer.appendChild(this.createProficiencyDraggable(prof));
                 }
             }
@@ -140,8 +141,8 @@ class KnotsUI {
         const manifest = await T13NE.getModule('Codex')._getOrBuildProficiencyManifest();
         const recentProfIds = Object.keys(manifest.paths).slice(-20).reverse();
         for (const id of recentProfIds) {
-            const prof = await Threads.getProficiency(id);
-            if (prof) this.profCache.set(prof.id, prof);
+            const prof = unwrapProficiency(await Threads.getProficiency(id));
+            if (prof) this.profCache.set(String(prof.id), prof);
             if (prof) libraryContainer.appendChild(this.createProficiencyDraggable(prof));
         }
     }
@@ -361,10 +362,17 @@ class KnotsUI {
         this.workbench.nimbeds.forEach(p => addProfSlot(p, TIE.NIMBED | TIE.THREAD));
 
         const newAnnex = await AnnexFactory.create({ name, description, proficiencies });
+        if (typeof newAnnex.saveAsProficiency === 'function' && !newAnnex.proficiencyId) {
+            await newAnnex.saveAsProficiency();
+        }
 
         if (this.character) {
-            if (!this.character.subAnnexes) this.character.subAnnexes = [];
-            this.character.subAnnexes.push(newAnnex);
+            if (typeof this.character.addSubAnnex === 'function') {
+                this.character.addSubAnnex(newAnnex);
+            } else {
+                if (!this.character.subAnnexes) this.character.subAnnexes = [];
+                this.character.subAnnexes.push(newAnnex);
+            }
             UI.notify(`Annex "${newAnnex.name}" created and added to ${this.character.name}.`, 'success');
 
             // Clear workbench

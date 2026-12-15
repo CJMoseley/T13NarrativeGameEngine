@@ -66,7 +66,7 @@ class T13NE_GameState {
                 sourceDeckIds: Array.from(CardsAPI.deck.sourceDecks.keys())
             },
             tensionState: {
-                scene: Tension.getSceneSuspense(),
+                scene: typeof Tension.getSceneSuspense === 'function' ? Tension.getSceneSuspense() : Tension.currentSceneSuspense,
                 act: Tension.currentActSuspense,
                 plot: Tension.currentPlotSuspense
             },
@@ -106,17 +106,19 @@ class T13NE_GameState {
         const data = { ...knot };
 
         // Convert complex objects to IDs or serializable data
-        data.knot = knot.knot.serialize(); // Use the Knot's own serializer
-        data.swayAccount = knot.swayAccount.getAllBalances();
+        data.knot = knot.knot ? knot.knot.serialize() : null; // Use the Knot's own serializer
+        data.sway = knot.sway
+            ? (typeof knot.sway.getAllBalances === 'function' ? knot.sway.getAllBalances() : knot.sway)
+            : (knot.swayAccount && typeof knot.swayAccount.getAllBalances === 'function' ? knot.swayAccount.getAllBalances() : {});
         data.facetweb = knot.facetweb; // Assumes T13Tapestry is serializable
         data.psychosocialSpace = knot.psychosocialSpace; // Assumes this is serializable
 
         // Replace object references with IDs
         data.masterAnnex = knot.masterAnnex ? knot.masterAnnex.proficiencyId || knot.masterAnnex.name : null;
-        data.subAnnexes = knot.subAnnexes.map(a => a.proficiencyId || a.name);
-        data.hitches = knot.hitches.map(h => h.proficiencyId || h.name);
-        data.descendants = knot.descendants.map(d => d.proficiencyId || d.name);
-        data.characterArcs = knot.characterArcs.map(a => a.id);
+        data.subAnnexes = (knot.subAnnexes || []).map(a => a.proficiencyId || a.name);
+        data.hitches = (knot.hitches || []).map(h => h.proficiencyId || h.name);
+        data.descendants = (knot.descendants || []).map(d => d.proficiencyId || d.name);
+        data.arcs = (knot.arcs || knot.characterArcs || []).map(a => a?.id ?? a);
 
         // Serialize State Machines
         if (knot.stateMachine && typeof knot.stateMachine.serialize === 'function') {
@@ -167,6 +169,7 @@ class T13NE_GameState {
         const Tension = this.t13ne.getModule('Tension');
         const Drama = this.t13ne.getModule('Drama');
         const StateMachine = this.t13ne.getModule('StateMachine');
+        const GameModule = this.t13ne.getModule('Game');
 
         // 1. Reset current game state
         if (Plots) Plots.plots = [];
@@ -222,10 +225,44 @@ class T13NE_GameState {
 
         // 4. Reconstruct Characters
         if (state.characters && Referee) {
+            const { Character } = await import("../characters/t13ne-chars.js");
+            const { Descendant } = await import("../characters/t13ne-descendants.js");
+            const { Annex, Hitch } = await import("../mechanics/t13ne-knots.js");
+            const Codex = this.t13ne.getModule('Codex');
+
+            const hydrateProficiency = (entry, Ctor) => {
+                if (!entry) return null;
+                if (entry instanceof Ctor) return entry;
+                if (typeof entry === 'string') {
+                    const existing = GameModule?.getEntity?.(entry);
+                    if (existing) return existing;
+                    return new Ctor({ name: entry, proficiencyId: entry }, this.t13ne);
+                }
+                return new Ctor(entry, this.t13ne);
+            };
+
             for (const cData of state.characters) {
                 try {
-                    const { Character } = await import("../characters/t13ne-chars.js");
-                    const char = new Character(this.t13ne.getModule('Codex'), cData);
+                    const rawSway = cData.sway || cData.swayAccount;
+                    const hydratedData = {
+                        ...cData,
+                        knotData: cData.knotData || cData.knot || [],
+                        sway: rawSway && !Array.isArray(rawSway) && typeof rawSway === 'object' ? Object.entries(rawSway) : rawSway,
+                        arcs: cData.arcs || cData.characterArcs || []
+                    };
+                    const char = new Character(Codex, hydratedData);
+                    if (cData.masterAnnex) {
+                        char.masterAnnex = hydrateProficiency(cData.masterAnnex, Annex);
+                    }
+                    if (Array.isArray(cData.subAnnexes)) {
+                        char.subAnnexes = cData.subAnnexes.map(a => hydrateProficiency(a, Annex)).filter(Boolean);
+                    }
+                    if (Array.isArray(cData.hitches)) {
+                        char.hitches = cData.hitches.map(h => hydrateProficiency(h, Hitch)).filter(Boolean);
+                    }
+                    if (Array.isArray(cData.descendants)) {
+                        char.descendants = cData.descendants.map(d => hydrateProficiency(d, Descendant)).filter(Boolean);
+                    }
                     Referee.addCharacter(char);
                     GameModule?.registerEntity(char);
                 } catch (e) {
@@ -235,7 +272,6 @@ class T13NE_GameState {
         }
 
         // 5. Reconstruct Tapestries
-        const GameModule = this.t13ne.getModule('Game');
         if (state.tapestries && GameModule) {
             const T13Tapestry = (await import("../world/T13Tapestry.js")).default;
             for (const tData of state.tapestries) {

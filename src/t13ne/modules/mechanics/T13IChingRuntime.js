@@ -355,6 +355,35 @@ export function activateUnchangingPower(ichingInput, context = {}) {
 }
 
 /**
+ * Returns the Unchanging Edge Power for a given Hexagram number (1..64).
+ * @param {number} hexNumber
+ * @returns {{ hexagramNumber: number, hexagramName: string, unchangingRule: string }|null}
+ */
+export function getUnchangingPower(hexNumber) {
+    const num = Math.trunc(Number(hexNumber) || 0);
+    if (num < 1 || num > 64) return null;
+    const rec = HEXAGRAMS[num - 1];
+    if (!rec?.Hexagram) return null;
+    return {
+        hexagramNumber: rec.Hexagram.Number,
+        hexagramName: rec.Hexagram.Name,
+        unchangingRule: rec.Hexagram.Unchanging || null
+    };
+}
+
+/**
+ * Lists all 64 Unchanging Edge Powers across the canonical I-Ching Hexagrams.
+ * @returns {Array<{ hexagramNumber: number, hexagramName: string, unchangingRule: string }>}
+ */
+export function listAllUnchangingPowers() {
+    return HEXAGRAMS.map(rec => ({
+        hexagramNumber: rec.Hexagram.Number,
+        hexagramName: rec.Hexagram.Name,
+        unchangingRule: rec.Hexagram.Unchanging || null
+    }));
+}
+
+/**
  * Maps Upper/Lower Trigrams + Changing-Line count into normalized NPC/AI behavior modifiers.
  */
 export function deriveIChingBehaviorBiases(ichingInput) {
@@ -417,6 +446,8 @@ export default {
     normalizeCharacterIChing,
     evaluateIChingGains,
     activateUnchangingPower,
+    getUnchangingPower,
+    listAllUnchangingPowers,
     deriveIChingBehaviorBiases,
     buildIChingProfileFromIndices,
     hexagramIndexForLogical

@@ -281,10 +281,12 @@ export function computeCanonicalGeometry(nameInput = 'Unnamed', options = {}) {
         activeGeometry = dualAlternative;
     }
 
-    const facade = calculateValue(String(fullname).replace(/[\saeiouy]+/gi, ''));
-    const soul = calculateValue(String(fullname).replace(/[\sbcdfghjklmnpqrstvwxz]+/gi, ''));
-    const trimmedFull = String(fullname).trim();
-    const nascent = calculateValue(trimmedFull.slice(0, 1) || tidyName(fullname).slice(0, 1));
+    const tidiedFull = tidyName(fullname);
+    const facade = calculateValue(tidiedFull.replace(/[\saeiouy]+/gi, ''));
+    const soul = calculateValue(tidiedFull.replace(/[\sbcdfghjklmnpqrstvwxz]+/gi, ''));
+    const nascentSource = tidiedFull || String(fullname).trim();
+    const initialDigraph = /^(th|ch|sh)/i.test(nascentSource) ? nascentSource.slice(0, 2) : nascentSource.slice(0, 1);
+    const nascent = calculateValue(initialDigraph);
     const len = akaNums.length ? fullname.length : commonName.length;
 
     const harmonics = computeCanonicalHarmonics(activeGeometry, soul, facade, nascent, len, akaNums);
@@ -470,7 +472,7 @@ export function evaluateGeometryChiGain(profileOrName, eventTags = [], {
 
         const stressActive = role === 'Primary'
             || role === 'Soul'
-            || role === 'Nascent'
+            || (role === 'Nascent' && !stressed)
             || (role === 'Ghost' && shadowActive);
 
         const mult = aspect.attunementMultiplier || 1;
@@ -676,6 +678,108 @@ export function deriveGeometryBehaviorWeights(profileOrName) {
     return base;
 }
 
+function resolveKeySemitone(key) {
+    if (key === undefined || key === null || key === '') return 0;
+    if (typeof key === 'number' && Number.isFinite(key)) {
+        return ((Math.trunc(key) % 12) + 12) % 12;
+    }
+    const raw = String(key).trim();
+    if (/^-?\d+$/.test(raw)) {
+        return ((Math.trunc(Number(raw)) % 12) + 12) % 12;
+    }
+    const norm = raw
+        .toLowerCase()
+        .replace(/♯/g, '#')
+        .replace(/♭/g, 'b')
+        .replace(/&sharp;/g, '#')
+        .replace(/&flat;/g, 'b');
+    const idx = KEYS.findIndex(k => {
+        const kName = String(k.Key || '')
+            .toLowerCase()
+            .replace(/&sharp;/g, '#')
+            .replace(/&flat;/g, 'b');
+        const kAlt = String(k.Alt || '')
+            .toLowerCase()
+            .replace(/&sharp;/g, '#')
+            .replace(/&flat;/g, 'b');
+        return kName === norm || kAlt === norm;
+    });
+    return idx >= 0 ? idx : 0;
+}
+
+function resolveModeEntry(mode) {
+    if (!mode) return null;
+    if (typeof mode === 'object' && Array.isArray(mode.ModalNumbers)) {
+        return mode;
+    }
+    const norm = String(mode).trim().toLowerCase();
+    if (!norm) return null;
+    return TONAL_MODES.find(m => {
+        const typeNorm = String(m.Type || '').toLowerCase();
+        return typeNorm === norm || typeNorm.split('/').some(part => part.trim() === norm);
+    }) || null;
+}
+
+/**
+ * Evaluates canonical resonance bonuses and penalties for a crew member
+ * working in a given musical Key & Mode, using Zeroth Impressions
+ * harmonic interval consonance/dissonance logic.
+ */
+export function evaluateCrewModeResonance(crewNameOrGeometry, { key, mode, rootSemitone } = {}) {
+    const profile = typeof crewNameOrGeometry === 'object' && crewNameOrGeometry?.GeoHarmonics
+        ? crewNameOrGeometry
+        : computeCanonicalGeometry(crewNameOrGeometry);
+
+    const crewTone = Number(profile.GeoHarmonics?.key ?? 0);
+    const crewSemitone = ((Math.trunc(crewTone) % 12) + 12) % 12;
+
+    const targetRootSemitone = Number.isFinite(Number(rootSemitone))
+        ? ((Math.trunc(Number(rootSemitone)) % 12) + 12) % 12
+        : resolveKeySemitone(key);
+
+    const modeData = resolveModeEntry(mode);
+    const relativeSemitone = ((crewSemitone - targetRootSemitone) % 12 + 12) % 12;
+
+    const interval = getCanonicalInterval(crewSemitone, targetRootSemitone);
+    const intervalEffect = Number(interval?.Interval?.Effect) || 0;
+    const intervalName = interval?.Interval?.Name || 'Unison';
+
+    let inMode = null;
+    let modeAdjustment = 0;
+    if (modeData && Array.isArray(modeData.ModalNumbers)) {
+        inMode = modeData.ModalNumbers.includes(relativeSemitone)
+            || (relativeSemitone === 0 && modeData.ModalNumbers.includes(12));
+        modeAdjustment = inMode ? 1 : -2;
+    }
+
+    const resonanceScore = intervalEffect + modeAdjustment;
+    let classification = 'Neutral';
+    if (resonanceScore >= 4) classification = 'Perfect Resonance';
+    else if (resonanceScore >= 1) classification = 'Harmonic Resonance';
+    else if (resonanceScore <= -4) classification = 'Wolf / Nemesis Dissonance';
+    else if (resonanceScore < 0) classification = 'Dissonant';
+
+    return {
+        crewName: profile.Name,
+        geometryNumber: profile.GeometryNumber,
+        crewSemitone,
+        crewKey: getCanonicalKey(crewSemitone).Key?.Key || 'C',
+        targetRootSemitone,
+        targetKey: getCanonicalKey(targetRootSemitone).Key?.Key || 'C',
+        targetMode: modeData ? modeData.Type : null,
+        relativeSemitone,
+        inMode,
+        intervalName,
+        intervalSemitones: interval?.Interval?.Interval ?? relativeSemitone,
+        intervalEffect,
+        modeAdjustment,
+        resonanceScore,
+        classification,
+        isBonus: resonanceScore > 0,
+        isPenalty: resonanceScore < 0
+    };
+}
+
 export default {
     DUAL_GEOMETRY_REDUCED,
     computeCanonicalGeometry,
@@ -684,6 +788,7 @@ export default {
     evaluateGeometryChiGain,
     calculateCanonicalImpression,
     deriveGeometryBehaviorWeights,
+    evaluateCrewModeResonance,
     getCanonicalInterval,
     getCanonicalKey
 };

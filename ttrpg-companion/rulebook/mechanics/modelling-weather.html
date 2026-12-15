@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="T13 Narrative Engine Rules - Modelling Weather">
+    <title>Modelling Weather - T13 Rules</title>
+    <link rel="stylesheet" href="../css/rules.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jura:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script type="module" src="../js/rule-components.js"></script>
+</head>
+<body class="t13-rules-page">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <header>
+        <div class="header-inner">
+            <div class="t13-logo" aria-hidden="true"></div>
+            <h1>T13 Narrative Engine</h1>
+        </div>
+    </header>
+    <div class="main-container">
+        <aside class="sidebar">
+            <nav class="rule-nav" aria-label="Rulebook Navigation"><ul><li><a href="../index.html">Home</a></li></ul></nav>
+        </aside>
+        <main id="main-content" class="rule-content">
+            <article>
+                <header class="article-header">
+                    <h2>Modelling Weather</h2>
+                </header>
+                <section class="rule-body">
+                    <p>Weather is complex stuff, especially across the whole Omniverse; there are planets out there where it hails diamonds, or rains molten metal, and that's without crazy Fantasy stuff — we know these places exist within our own universe.</p>
+                    <p>Weather is a complex, chaotic system, and it is almost impossible to calculate a true system that is completely predictive. So instead, we generally use random tables and cycles.</p>
+                    <h3>Simple Weather Table (1d10 — Seasonal)</h3>
+                    <div class="table-container"><table class="rule-table"><thead><tr><th>Roll</th><th>Winter</th><th>Spring</th><th>Summer</th><th>Autumn</th><th>Weird</th></tr></thead><tbody><tr><td>1</td><td>Ice</td><td>Light Snow</td><td>—</td><td>—</td><td>—</td></tr><tr><td>2</td><td>Freeze</td><td>Mist</td><td>—</td><td>—</td><td>—</td></tr><tr><td>3</td><td>Frost</td><td>Frost</td><td>—</td><td>—</td><td>—</td></tr><tr><td>4</td><td>Crisp</td><td>Warming</td><td>—</td><td>—</td><td>—</td></tr><tr><td>5</td><td>Cool</td><td>Overcast</td><td>—</td><td>—</td><td>—</td></tr><tr><td>6</td><td>Mist</td><td>Drizzle</td><td>—</td><td>—</td><td>—</td></tr><tr><td>7</td><td>Light Snow</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr><td>8</td><td>Heavy Snow</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr><td>9</td><td>Blizzard</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr><td>10</td><td>White-Out</td><td>—</td><td>—</td><td>—</td><td>—</td></tr></tbody></table></div>
+                    <h3>Simple Weather Table (1d10 — Detailed)</h3>
+                    <div class="table-container"><table class="rule-table"><thead><tr><th>Roll</th><th>Temperature / Precipitation Type</th><th>Cloud Cover</th><th>Precipitation</th><th>Wind</th><th>Weird</th></tr></thead><tbody><tr><td>1</td><td>Bleak / Solid (Ice Pellets / Snow / Ice)</td><td>Clear Skies: 0% Cover</td><td>Parched</td><td>Still: The air is too still allowing smells and warmth to build up.</td><td>Insect Swarms: Locusts, flies, flying ants, something like that.</td></tr><tr><td>2</td><td>Freezing / Solid (Snow / Ice)</td><td>High Cirrus: 1–10% Cover</td><td>Dry</td><td>Light Air: Smoke drifts and ripples appear on water, but you will probably not feel it.</td><td>Strange precipitation: Rains of blood, fish, frogs, jelly, petals and sand.</td></tr><tr><td>3</td><td>Cold / Solid (Frost / Snow / Ice Pellets / Hail)</td><td>Haze: 11–20% Cover</td><td>Dew / Frost</td><td>Gentle Breeze: You will feel the wind, leaves rustle.</td><td>Noctilucent Clouds / Aurora: Strange lights in the sky.</td></tr><tr><td>4</td><td>Cool / Liquid (Dew / Sleet / Hail)</td><td>Mists and Haze: 21–30% Cover</td><td>Heavy Dew / Hoar Frost</td><td>Fresh: You can fly a flag or a kite.</td><td>Tornado, Whirlwind, Waterspout: A twister, a swirling vortex of wind, cloud, and dust or water.</td></tr><tr><td>5</td><td>Average / Liquid (Rain)</td><td>Fluffy clouds: 31–60%</td><td>Morning and Evening Mists</td><td>Breezy: Enough wind that you'd want a coat.</td><td>Heat Burst: Sudden rising of temperature after a storm.</td></tr><tr><td>6</td><td>Comfortable / Liquid (Rain)</td><td>Broken Clouds: 61–80%</td><td>Spitting / Spotting (light drops of rain / flakes of snow)</td><td>Windy: Strong steady wind that shakes large branches.</td><td>Heat Inversion: Hot air trapped over cold air.</td></tr><tr><td>7</td><td>Warm / Liquid (Rain)</td><td>Layered Clouds: 81–100% Cover High</td><td>Drizzle (falling mists of rain or snow crystals)</td><td>Gusting: Strong winds, whole trees shake, buffeting.</td><td>Firestorm: Often started by lightning. May include fire twisters.</td></tr><tr><td>8</td><td>Hot / Vapour (Humidity / Virga / Mist)</td><td>Foggy: 100% Cover Low</td><td>Showers (Sporadic rains of varying intensity)</td><td>Gale: Walking is made difficult, huge waves and twigs and branches may snap from trees.</td><td>Dust storms: Haboobs, dust devils and sandstorms, lots of wind and tiny flying stones.</td></tr><tr><td>9</td><td>Sweltering / Gas (Humidity / Smoke / Toxic / Steam)</td><td>Overcast: 100% Cover Mid and High</td><td>Rain (Continuous rain over several hours)</td><td>Storm: Huge waves and storm surges, trees uprooted, buildings damaged.</td><td>Thunderstorms: Lightning and thunder. Mostly the rumbles and shocks.</td></tr><tr><td>10</td><td>Burning / Plasma (Fire, lightning, burning liquids)</td><td>Dark Skies: 100% Cover thickest cloud</td><td>Torrential Rain (Heavy downpours of water, cloud burst and rainstorms, often causes localised flooding)</td><td>Hurricane: Widespread damage and destruction.</td><td>St. Elmo's Fire: A coronal discharge from a tall pointed object such as a spire or mast. Often precedes a lightning strike or volcanic eruption.</td></tr></tbody></table></div>
+                </section>
+            </article>
+        </main>
+    </div>
+</body>
+</html>

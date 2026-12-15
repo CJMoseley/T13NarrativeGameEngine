@@ -1,6 +1,53 @@
 ﻿﻿import CodexLoader from "../codex/CodexLoader.js";
 import Logger from "../../core/Logger.js";
 
+export const CHARACTER_COMPOSITIONS = [
+    { name: 'Solo', voices: 1, bars: 4, description: 'Single-character internal arc.' },
+    { name: 'Duet', voices: 2, bars: 8, description: 'Two-character mirrored or contrasting arc.' },
+    { name: 'Trio', voices: 3, bars: 12, description: 'Three-voice dramatic triangle.' },
+    { name: 'Quartet', voices: 4, bars: 16, description: 'Four-voice ensemble arc.' },
+    { name: 'Quintet', voices: 5, bars: 20, description: 'Five-voice party arc.' },
+    { name: 'Sextet', voices: 6, bars: 24, description: 'Six-voice hexagrammatic arc.' },
+    { name: 'Septet', voices: 7, bars: 28, description: 'Seven-voice tempo-aligned arc.' },
+    { name: 'Octet', voices: 8, bars: 32, description: 'Eight-voice double-quartet arc.' },
+    { name: 'Nonet', voices: 9, bars: 36, description: 'Nine-voice grand arc.' },
+    { name: 'Dectet', voices: 10, bars: 40, description: 'Ten-voice decadic arc.' },
+    { name: 'Undectet', voices: 11, bars: 44, description: 'Eleven-voice threshold arc.' },
+    { name: 'Duodectet', voices: 12, bars: 48, description: 'Twelve-voice zodiacal/facet arc.' },
+    { name: 'Tredecet', voices: 13, bars: 52, description: 'Thirteen-voice T13 master composition.' }
+];
+
+export const EXTENDED_INTERVALS = {
+    13: { interval: 13, name: 'Minor Ninth', effect: 'Dissonant Revelation', description: 'Sharp tension across octave boundary.' },
+    14: { interval: 14, name: 'Major Ninth', effect: 'Expansive Growth', description: 'Elevated resonance beyond the octave.' },
+    15: { interval: 15, name: 'Minor Tenth', effect: 'Melancholic Echo', description: 'Deepened emotional shadow over an octave.' },
+    16: { interval: 16, name: 'Major Tenth', effect: 'Radiant Triumph', description: 'Harmonic elevation and clarity.' },
+    17: { interval: 17, name: 'Perfect Eleventh', effect: 'Suspended Destiny', description: 'Open-ended momentum seeking resolution.' },
+    18: { interval: 18, name: 'Augmented Eleventh', effect: 'Catalytic Rupture', description: 'Compound tritone forcing dramatic change.' },
+    19: { interval: 19, name: 'Perfect Twelfth', effect: 'Sovereign Resonance', description: 'Compound fifth anchoring the arc.' }
+};
+
+export const BLUES_NOTES = [
+    { degree: 'b3', semitones: 3, name: 'Blue Third', effect: 'Bittersweet Grit', description: 'Bends major certainty into soulful resilience.' },
+    { degree: 'b5', semitones: 6, name: 'Blue Fifth', effect: 'Shadow Pivot', description: 'Introduces perilous ambiguity and turning-point tension.' },
+    { degree: 'b7', semitones: 10, name: 'Blue Seventh', effect: 'Unresolved Yearning', description: 'Sustains dramatic hunger across beats.' }
+];
+
+export const TWENTY_FOUR_TONES = [
+    'C', 'C+', 'C#', 'D-', 'D', 'D+', 'D#', 'E-', 'E', 'E+', 'F', 'F+',
+    'F#', 'G-', 'G', 'G+', 'G#', 'A-', 'A', 'A+', 'A#', 'B-', 'B', 'B+'
+];
+
+export const COMPOSITION_TEMPOS = [
+    { name: 'Largo', bpmRange: [40, 60], beatsPerBar: 4, narrativePace: 'Glacial' },
+    { name: 'Adagio', bpmRange: [60, 76], beatsPerBar: 4, narrativePace: 'Measured' },
+    { name: 'Andante', bpmRange: [76, 108], beatsPerBar: 4, narrativePace: 'Walking' },
+    { name: 'Moderate', bpmRange: [108, 120], beatsPerBar: 4, narrativePace: 'Steady' },
+    { name: 'Allegro', bpmRange: [120, 156], beatsPerBar: 4, narrativePace: 'Brisk' },
+    { name: 'Vivace', bpmRange: [156, 176], beatsPerBar: 3, narrativePace: 'Lively' },
+    { name: 'Presto', bpmRange: [176, 208], beatsPerBar: 2, narrativePace: 'Frenetic' }
+];
+
 /**
  * Represents a specific Character Arc instance.
  */
@@ -250,6 +297,10 @@ class T13NE_CharacterArcModule {
      * @returns {string} Description of effect
      */
     getEffectForInterval(interval) {
+        if (EXTENDED_INTERVALS[interval]) {
+            const ext = EXTENDED_INTERVALS[interval];
+            return { Name: ext.name, Effect: ext.effect, Description: ext.description, Interval: interval };
+        }
         if (!this.intervals || !this.characterEffects) {
             Logger.warn('CharacterArc module data not fully loaded for getEffectForInterval.');
             return { Name: 'Unknown', Description: 'Module data not loaded.' };
@@ -280,6 +331,74 @@ class T13NE_CharacterArcModule {
         if (!this.progressions || this.progressions.length === 0) return null;
         // Find a progression where the name starts with the provided name, case-insensitive
         return this.progressions.find(p => p.data.Name.toLowerCase().startsWith(progressionName.toLowerCase()))?.data || null;
+    }
+
+    /**
+     * Sets the pitch on a character's arc and applies the indexed effect.
+     * @param {object} target - The character/entity owning the arc.
+     * @param {string} arcId - The arc identifier.
+     * @param {number|string} pitch - The pitch value to set.
+     * @param {number} [effectIndex=0] - The effect index to apply.
+     * @returns {Promise<object>} Result object.
+     */
+    async setAndApplyPitch(target, arcId, pitch, effectIndex = 0) {
+        if (!target) {
+            return { success: false, error: 'Target character is required.' };
+        }
+        const arcs = Array.isArray(target.arcs) ? target.arcs : (Array.isArray(target.characterArcs) ? target.characterArcs : []);
+        const arc = arcs.find(a => a && (a.id === arcId || a.arcId === arcId || a.name === arcId));
+        if (!arc) {
+            return { success: false, error: `Arc '${arcId}' not found on target.` };
+        }
+        arc.pitch = pitch;
+        const idx = Number.isFinite(Number(effectIndex)) ? Math.trunc(Number(effectIndex)) : 0;
+        const effect = Array.isArray(arc.effects) ? (arc.effects[idx] ?? null) : null;
+        return {
+            success: true,
+            arcId: arc.id ?? arc.arcId ?? arcId,
+            pitch,
+            effectIndex: idx,
+            effect
+        };
+    }
+
+    getAllCompositions() {
+        return this.compositions && this.compositions.length >= 13 ? this.compositions : CHARACTER_COMPOSITIONS;
+    }
+
+    getCompositionType(name) {
+        return this.getAllCompositions().find(c => (c.name || c.Name || '').toLowerCase() === String(name).toLowerCase()) || null;
+    }
+
+    getAllTempos() {
+        return this.tempos && this.tempos.length >= 7 ? this.tempos : COMPOSITION_TEMPOS;
+    }
+
+    getTempo(name) {
+        return this.getAllTempos().find(t => (t.name || t.Name || '').toLowerCase() === String(name).toLowerCase()) || null;
+    }
+
+    get24Tones() {
+        return [...TWENTY_FOUR_TONES];
+    }
+
+    calculateQuarterToneInterval(tone1, tone2) {
+        const idx1 = TWENTY_FOUR_TONES.indexOf(tone1);
+        const idx2 = TWENTY_FOUR_TONES.indexOf(tone2);
+        if (idx1 === -1 || idx2 === -1) return 0;
+        let diff = idx2 - idx1;
+        if (diff < 0) diff += 24;
+        return diff;
+    }
+
+    isBluesNote(key, pitch) {
+        const interval = this.calculateInterval(key, pitch);
+        return BLUES_NOTES.some(b => b.semitones === interval);
+    }
+
+    getBluesNoteEffect(key, pitch) {
+        const interval = this.calculateInterval(key, pitch);
+        return BLUES_NOTES.find(b => b.semitones === interval) || null;
     }
 }
 

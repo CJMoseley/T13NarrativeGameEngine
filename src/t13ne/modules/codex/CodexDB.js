@@ -26,7 +26,7 @@ class CodexDB {
                     const knotStore = db.createObjectStore('knots', { keyPath: 'id' });
                     knotStore.createIndex('type', 'type', { unique: false });
                     // MultiEntry index for tags allows searching by individual tags
-                    knotStore.createIndex('tags', 'tags', { unique: false, multiEntry: true });
+                    knotStore.createIndex('tags', '_tagsIndex', { unique: false, multiEntry: true });
                 }
                 if (!db.objectStoreNames.contains('customProficiencies')) {
                     db.createObjectStore('customProficiencies', { keyPath: 'id' });
@@ -261,7 +261,7 @@ class CodexDB {
 
                     // Skip private properties or internal state that shouldn't be persisted if they start with underscore
                     // but we keep some critical ones. This is a heuristic.
-                    if (typeof keyStr === 'string' && keyStr.startsWith('_') && !['_id', '_type', '_rev', '_data'].includes(keyStr)) {
+                    if (typeof keyStr === 'string' && keyStr.startsWith('_') && !['_id', '_type', '_rev', '_data', '_ratchetStates'].includes(keyStr)) {
                         continue;
                     }
 

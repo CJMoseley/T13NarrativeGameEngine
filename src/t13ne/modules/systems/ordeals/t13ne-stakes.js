@@ -43,6 +43,152 @@ class T13NE_Stakes {
     getWildPoolSize(name) {
         return wildPoolSize(this.getStake(name));
     }
+
+    applySoulStakeBonus(cards, options) {
+        return applySoulStakeBonus(cards, options);
+    }
+
+    resolveParadoxicalWildcard(options) {
+        return resolveParadoxicalWildcard(options);
+    }
+
+    checkPhaseLimit(options) {
+        return checkPhaseLimit(options);
+    }
+
+    createBlendedStake(stakes, options) {
+        return createBlendedStake(stakes, options);
+    }
+
+    createCustomStake(config) {
+        return createCustomStake(config);
+    }
+}
+
+/**
+ * Applies Soul Stakes per-card +1d6 bonus to each card.
+ * Accepts an optional `rolls` array (1-6) or `rng` function for deterministic testing.
+ */
+export function applySoulStakeBonus(cards = [], {
+    stakeName = 'Soul',
+    rolls = null,
+    rng = () => Math.floor(Math.random() * 6) + 1
+} = {}) {
+    const isSoul = String(stakeName || '').toLowerCase().includes('soul');
+    const list = Array.isArray(cards) ? cards : [];
+    const bonusRolls = [];
+
+    const updatedCards = list.map((card, idx) => {
+        if (!isSoul) {
+            return { ...card, soulBonus: 0, totalPips: Number(card?.pips) || 0 };
+        }
+        const rawRoll = Array.isArray(rolls) && rolls[idx] !== undefined ? Number(rolls[idx]) : Number(rng());
+        const d6 = Math.max(1, Math.min(6, Math.trunc(rawRoll) || 1));
+        bonusRolls.push(d6);
+        const basePips = Number(card?.pips) || 0;
+        return {
+            ...card,
+            soulBonus: d6,
+            totalPips: basePips + d6
+        };
+    });
+
+    return {
+        stakeName,
+        applied: isSoul,
+        bonusRolls,
+        totalBonusPips: bonusRolls.reduce((s, r) => s + r, 0),
+        cards: updatedCards
+    };
+}
+
+/**
+ * Resolves a Paradoxical Wildcard trigger, inflicting a bonus Distract (Level 1) Wound.
+ */
+export function resolveParadoxicalWildcard({
+    triggered = false,
+    wildcardCard = null,
+    targetId = null
+} = {}) {
+    if (!triggered) {
+        return { triggered: false, bonusWound: null };
+    }
+
+    return {
+        triggered: true,
+        wildcardCard,
+        bonusWound: {
+            id: `paradox-distract-${targetId || 'target'}`,
+            level: 1,
+            name: 'Distracting',
+            pips: 2,
+            freshness: 'Fresh',
+            source: 'Paradoxical Wildcard',
+            targetId
+        }
+    };
+}
+
+/**
+ * Checks whether the current phase has reached or exceeded its Stake Phase limit.
+ */
+export function checkPhaseLimit({
+    phase = 1,
+    actionsTaken = 0,
+    phaseLimit = 3
+} = {}) {
+    const limit = Math.max(1, Math.trunc(Number(phaseLimit) || 1));
+    const taken = Math.max(0, Math.trunc(Number(actionsTaken) || 0));
+    const remaining = Math.max(0, limit - taken);
+    return {
+        phase,
+        actionsTaken: taken,
+        phaseLimit: limit,
+        remaining,
+        exceeded: taken >= limit
+    };
+}
+
+/**
+ * Blends two or more stake definitions into a single composite Stake.
+ */
+export function createBlendedStake(stakes = [], { name = 'Blended' } = {}) {
+    const valid = (Array.isArray(stakes) ? stakes : []).filter(Boolean);
+    if (valid.length === 0) {
+        return createCustomStake({ name });
+    }
+    const maxWildPool = Math.max(...valid.map(s => Number(s.wildPoolSize ?? s.Wild_Pool ?? 0) || 0));
+    const maxPhaseLimit = Math.max(...valid.map(s => Number(s.phaseLimit ?? 3) || 3));
+    const soulBonusPerCard = valid.some(s => Boolean(s.soulBonusPerCard) || String(s.name || s.Name || '').toLowerCase() === 'soul');
+
+    return {
+        name,
+        isBlended: true,
+        components: valid.map(s => s.name || s.Name || 'Custom'),
+        wildPoolSize: maxWildPool,
+        phaseLimit: maxPhaseLimit,
+        soulBonusPerCard
+    };
+}
+
+/**
+ * Creates a Custom Stake configuration with explicit overrides.
+ */
+export function createCustomStake({
+    name = 'Custom',
+    wildPoolSize: pool = 1,
+    phaseLimit = 3,
+    soulBonusPerCard = false,
+    paradoxicalWildcard = true
+} = {}) {
+    return {
+        name: String(name || 'Custom'),
+        isCustom: true,
+        wildPoolSize: Math.max(0, Math.trunc(Number(pool) || 0)),
+        phaseLimit: Math.max(1, Math.trunc(Number(phaseLimit) || 1)),
+        soulBonusPerCard: Boolean(soulBonusPerCard),
+        paradoxicalWildcard: Boolean(paradoxicalWildcard)
+    };
 }
 
 export default new T13NE_Stakes();

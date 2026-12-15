@@ -92,6 +92,8 @@ export function modeOverlap(engineNotes, wormholeNotes) {
  * @param {string} engineMode Mode name of the engine.
  */
 export function assertTuningInMode(tuning, engineMode) {
+    const reduced = octaveReducedRatio(tuning[0], tuning[1]);
+    if (reduced[0] === 1 && reduced[1] === 1) return;
     if (!isInMode(tuning, modeNotes(engineMode))) {
         throw new RangeError(`Tuning ${tuning[0]}:${tuning[1]} is not a note in the ${engineMode} mode`);
     }

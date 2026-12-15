@@ -324,4 +324,94 @@ export class ShipFactory {
             throw e;
         }
     }
+
+    /**
+     * Headless-safe visual attachment of composite Descendant mountSlots onto a shipGroup
+     * (either a THREE.Group or a plain mock scene object).
+     * @param {object} shipGroup
+     * @param {object} compositeDescendant
+     * @param {object} [options]
+     * @returns {Array<object>} Resolved mount slot attachment descriptors.
+     */
+    attachCompositeMountSlots(shipGroup, compositeDescendant, options = {}) {
+        const attachments = resolveCompositeMountSlotAttachments(compositeDescendant);
+        if (!shipGroup || typeof shipGroup !== 'object') {
+            return attachments;
+        }
+
+        if (!shipGroup.userData || typeof shipGroup.userData !== 'object') {
+            shipGroup.userData = {};
+        }
+        shipGroup.userData.mountSlotAttachments = attachments;
+
+        const resolveModel = typeof options.resolveModel === 'function' ? options.resolveModel : null;
+        if (options.attachVisuals !== false && resolveModel) {
+            for (const att of attachments) {
+                if (!att.mountedChildId) continue;
+                const childModel = resolveModel(att.mountedChild, att);
+                if (!childModel) continue;
+
+                if (childModel.position && typeof childModel.position.set === 'function') {
+                    childModel.position.set(att.position.x, att.position.y, att.position.z);
+                } else if (childModel.position && typeof childModel.position === 'object') {
+                    childModel.position.x = att.position.x;
+                    childModel.position.y = att.position.y;
+                    childModel.position.z = att.position.z;
+                }
+
+                if (!childModel.userData || typeof childModel.userData !== 'object') {
+                    childModel.userData = {};
+                }
+                childModel.userData.mountedSlotId = att.slotId;
+                childModel.userData.mountedChildId = att.mountedChildId;
+
+                if (typeof shipGroup.add === 'function') {
+                    shipGroup.add(childModel);
+                } else if (Array.isArray(shipGroup.children)) {
+                    shipGroup.children.push(childModel);
+                }
+            }
+        }
+
+        return attachments;
+    }
+}
+
+/**
+ * Pure, headless-safe resolver mapping composite mountSlots and mountedDescendants
+ * into visual attachment descriptors.
+ * @param {object} compositeDescendant
+ * @returns {Array<object>}
+ */
+export function resolveCompositeMountSlotAttachments(compositeDescendant) {
+    if (!compositeDescendant || typeof compositeDescendant !== 'object') return [];
+    const slots = Array.isArray(compositeDescendant.mountSlots) ? compositeDescendant.mountSlots : [];
+    const mounted = Array.isArray(compositeDescendant.mountedDescendants) ? compositeDescendant.mountedDescendants : [];
+
+    return slots.map((slot, index) => {
+        const slotId = String(slot.id ?? `slot-${index}`);
+        const child = mounted.find(c => String(c.mountedSlotId ?? '') === slotId) || null;
+        const pos = slot.position ?? slot.offset ?? { x: 0, y: 0, z: 0 };
+        const rot = slot.rotation ?? { x: 0, y: 0, z: 0 };
+
+        return {
+            slotId,
+            slotName: slot.name ?? slotId,
+            zone: slot.zone ?? null,
+            occupied: Boolean(child),
+            mountedChildId: child?.id ?? null,
+            mountedChildName: child?.name ?? null,
+            mountedChild: child,
+            position: {
+                x: Number(pos.x ?? 0),
+                y: Number(pos.y ?? 0),
+                z: Number(pos.z ?? 0)
+            },
+            rotation: {
+                x: Number(rot.x ?? 0),
+                y: Number(rot.y ?? 0),
+                z: Number(rot.z ?? 0)
+            }
+        };
+    });
 }

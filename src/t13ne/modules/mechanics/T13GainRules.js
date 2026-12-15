@@ -255,13 +255,173 @@ export function applyStoredChiCap(currentChi = 0, deltaChi = 0, maxStoredChi = I
     };
 }
 
+export const SWAY_SPEND_OPTIONS = Object.freeze([1, 2, 5, 10]);
+
+export const DIRECT_FACET_SWAY_DIFFICULTY_TABLE = Object.freeze({
+    1: 13,
+    2: 26,
+    5: 65,
+    10: 130
+});
+
+/**
+ * Resolves the Difficulty for a Direct Facet Sway action for a given Sway amount (1, 2, 5, or 10).
+ * @param {number} swayAmount
+ * @returns {number|null}
+ */
+export function getDirectFacetSwayDifficulty(swayAmount) {
+    const abs = Math.abs(Math.trunc(Number(swayAmount) || 0));
+    if (!SWAY_SPEND_OPTIONS.includes(abs)) return null;
+    return DIRECT_FACET_SWAY_DIFFICULTY_TABLE[abs];
+}
+
+/**
+ * Applies a Sway spend (±1, ±2, ±5, ±10) to a Dice Roll total.
+ * @param {number} rollTotal
+ * @param {number} swayDelta - Signed Sway delta (±1, ±2, ±5, ±10)
+ * @param {{ availableSway?: number }} [options]
+ * @returns {{ valid: boolean, reason?: string, originalRoll: number, swaySpent: number, delta: number, modifiedRoll: number, remainingSway: number }}
+ */
+export function resolveSwaySpendOnRoll(rollTotal = 0, swayDelta = 0, options = {}) {
+    const originalRoll = Number(rollTotal) || 0;
+    const delta = Math.trunc(Number(swayDelta) || 0);
+    const cost = Math.abs(delta);
+    const availableSway = options?.availableSway !== undefined ? Math.max(0, Number(options.availableSway) || 0) : Infinity;
+
+    if (!SWAY_SPEND_OPTIONS.includes(cost)) {
+        return {
+            valid: false,
+            reason: `Invalid Sway spend "${swayDelta}". Allowed magnitudes: ±1, ±2, ±5, ±10.`,
+            originalRoll,
+            swaySpent: 0,
+            delta: 0,
+            modifiedRoll: originalRoll,
+            remainingSway: availableSway
+        };
+    }
+
+    if (availableSway < cost) {
+        return {
+            valid: false,
+            reason: `Insufficient Sway: need ${cost}, have ${availableSway}.`,
+            originalRoll,
+            swaySpent: 0,
+            delta: 0,
+            modifiedRoll: originalRoll,
+            remainingSway: availableSway
+        };
+    }
+
+    return {
+        valid: true,
+        originalRoll,
+        swaySpent: cost,
+        delta,
+        modifiedRoll: originalRoll + delta,
+        remainingSway: Number.isFinite(availableSway) ? availableSway - cost : Infinity
+    };
+}
+
+/**
+ * Computes Tao Sway storage cap: Facet Boon + Scale.
+ * @param {object} character
+ * @param {{ facetBoon?: number, scale?: number }} [options]
+ * @returns {number}
+ */
+export function getTaoSwayStorageCap(character = {}, options = {}) {
+    const facetBoon = Number.isFinite(Number(options?.facetBoon)) && Number(options.facetBoon) > 0
+        ? Number(options.facetBoon)
+        : (Number.isFinite(Number(character?.facetBoon)) && Number(character.facetBoon) > 0
+            ? Number(character.facetBoon)
+            : getPersonalityBoon(character));
+    const scale = Number.isFinite(Number(options?.scale))
+        ? Number(options.scale)
+        : (Number(character?.scale ?? character?.Scale ?? 0) || 0);
+    return Math.max(1, facetBoon + scale);
+}
+
+/**
+ * Caps a Tao Sway delta against the Facet Boon + Scale storage cap.
+ * @param {number} currentSway
+ * @param {number} deltaSway
+ * @param {number} maxStoredSway
+ * @returns {{ awarded: number, nextBalance: number, overflow: number, capped: boolean, maxStoredSway: number }}
+ */
+export function applyTaoSwayCap(currentSway = 0, deltaSway = 0, maxStoredSway = Infinity) {
+    const res = applyStoredChiCap(currentSway, deltaSway, maxStoredSway);
+    return {
+        awarded: res.awarded,
+        nextBalance: res.nextBalance,
+        overflow: res.overflow,
+        capped: res.capped,
+        maxStoredSway: res.maxStoredChi
+    };
+}
+
+/**
+ * Resolves Hero (Mid PC) / Yarn-Teller (High PC) Tao Gain scaling.
+ * @param {object} character
+ * @param {'Tao:Yin'|'Tao:Yang'|'Yin'|'Yang'} [rawCurrency='Tao:Yin']
+ * @param {{ rngInt?: Function|null, mode?: 'score'|'roll'|'yarn-roll', personalityBoon?: number|null }} [options]
+ * @returns {{ currency: string, amount: number, chiClass: string, personalityBoon: number, method: string, diceRoll?: object }}
+ */
+export function resolveTaoGainAmount(character = {}, rawCurrency = 'Tao:Yin', options = {}) {
+    const currency = normalizeGainCurrency(rawCurrency);
+    const chiClass = resolveChiClass(character);
+    const pBoon = Number.isFinite(Number(options?.personalityBoon)) && Number(options.personalityBoon) > 0
+        ? Number(options.personalityBoon)
+        : getPersonalityBoon(character);
+    const mode = String(options?.mode || 'score').toLowerCase();
+    const rngInt = typeof options?.rngInt === 'function' ? options.rngInt : null;
+
+    if (chiClass === 'High PC') {
+        if (mode === 'yarn-roll' && rngInt) {
+            const spec = defaultDiceForBoon(pBoon);
+            const rolled = rollDiceSpec(spec, rngInt);
+            return {
+                currency,
+                amount: Math.max(1, rolled.score),
+                chiClass,
+                personalityBoon: pBoon,
+                method: 'yt-tao-die-roll',
+                diceRoll: rolled
+            };
+        }
+        return { currency, amount: Math.max(1, pBoon), chiClass, personalityBoon: pBoon, method: 'yt-tao-boon' };
+    }
+    if (chiClass === 'Mid PC') {
+        if (mode === 'roll' && rngInt) {
+            const spec = defaultDiceForBoon(pBoon);
+            const rolled = rollDiceSpec(spec, rngInt);
+            return {
+                currency,
+                amount: Math.max(1, rolled.score),
+                chiClass,
+                personalityBoon: pBoon,
+                method: 'hero-tao-die-roll',
+                diceRoll: rolled
+            };
+        }
+        const score = Math.max(1, Number(T13Boons.getBoonReduced(pBoon)) || 1);
+        return { currency, amount: score, chiClass, personalityBoon: pBoon, method: 'hero-tao-score' };
+    }
+    return { currency, amount: 1, chiClass, personalityBoon: pBoon, method: 'standard-tao' };
+}
+
 export default {
     CHI_CLASS_SPECS,
+    SWAY_SPEND_OPTIONS,
+    DIRECT_FACET_SWAY_DIFFICULTY_TABLE,
     normalizeGainCurrency,
     resolveChiClass,
     getPersonalityBoon,
     getMasterAnnexMaxRoll,
     getMaxStoredChi,
+    getTaoSwayStorageCap,
+    applyTaoSwayCap,
+    getDirectFacetSwayDifficulty,
+    resolveSwaySpendOnRoll,
     resolveStandardGainAmount,
+    resolveTaoGainAmount,
     applyStoredChiCap
 };

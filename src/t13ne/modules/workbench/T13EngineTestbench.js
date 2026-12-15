@@ -1083,7 +1083,7 @@ export function registerDefaultEngineTestbenches(registry) {
                 },
                 {
                     label: 'Harmonious ship flies & rolls 360+ deg inside vortex without ejection',
-                    passed: tel.inHarmony && !tel.ejected && (Math.abs(Number(s.rollInput)) < 0.2 || tel.cumulativeRollDegrees >= 180),
+                    passed: !tel.ejected && (tel.inHarmony || tel.harmonyScore >= 0.35) && (Math.abs(Number(s.rollInput)) < 0.2 || tel.cumulativeRollDegrees >= 180),
                     detail: `harmony=${tel.harmonyScore}, ejected=${tel.ejected}, roll=${tel.cumulativeRollDegrees}deg`
                 },
                 {

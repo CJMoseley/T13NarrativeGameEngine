@@ -58,3 +58,91 @@ export function findStake(stakesData, name) {
 export function wildPoolSize(stake) {
     return stake ? (parseInt(stake.Round_Wild_Pool) || 0) : 0;
 }
+
+/**
+ * Canonical 6 Phase Order Initiative System (POIS) modes (docs/rules/Alternate-Ordeals.md).
+ */
+export const POIS_MODES = Object.freeze([
+    'Ordeal Pool',
+    'Card',
+    'Scored',
+    'Pay Sway',
+    'Yarn-Teller Directed',
+    'Sweeping spotlight'
+]);
+
+/**
+ * Canonical 4 Round-Stage flow modes (docs/rules/Alternate-Ordeals.md).
+ */
+export const ROUND_STAGE_FLOW_MODES = Object.freeze([
+    'Sequential',
+    'Simultaneous',
+    'Alternating',
+    'Freeform'
+]);
+
+/**
+ * Validates whether a POIS mode is one of the 6 canonical modes.
+ * @param {string} mode
+ * @returns {boolean}
+ */
+export function isValidPOISMode(mode) {
+    return POIS_MODES.includes(mode);
+}
+
+/**
+ * Validates whether a Round-Stage flow mode is one of the 4 canonical modes.
+ * @param {string} mode
+ * @returns {boolean}
+ */
+export function isValidRoundStageFlowMode(mode) {
+    return ROUND_STAGE_FLOW_MODES.includes(mode);
+}
+
+/**
+ * Creates a per-Annex Round-Tracker (RT) state object.
+ * @returns {object}
+ */
+export function createAnnexRTTracker() {
+    return { annexes: new Map() };
+}
+
+/**
+ * Records or increments Round-Tracker (RT) for a specific Annex.
+ * @param {object} tracker
+ * @param {string} annexId
+ * @param {number} [delta=1]
+ * @returns {number} Updated RT value for the Annex.
+ */
+export function advanceAnnexRT(tracker, annexId, delta = 1) {
+    if (!tracker || !tracker.annexes) return 0;
+    const key = String(annexId || 'default');
+    const next = Math.max(0, (tracker.annexes.get(key) || 0) + delta);
+    tracker.annexes.set(key, next);
+    return next;
+}
+
+/**
+ * Gets the current Round-Tracker (RT) value for a specific Annex.
+ * @param {object} tracker
+ * @param {string} annexId
+ * @returns {number}
+ */
+export function getAnnexRT(tracker, annexId) {
+    if (!tracker || !tracker.annexes) return 0;
+    return tracker.annexes.get(String(annexId || 'default')) || 0;
+}
+
+/**
+ * Resets Round-Tracker (RT) for a specific Annex or all Annexes.
+ * @param {object} tracker
+ * @param {string|null} [annexId=null]
+ */
+export function resetAnnexRT(tracker, annexId = null) {
+    if (!tracker || !tracker.annexes) return;
+    if (annexId == null) {
+        tracker.annexes.clear();
+    } else {
+        tracker.annexes.delete(String(annexId));
+    }
+}

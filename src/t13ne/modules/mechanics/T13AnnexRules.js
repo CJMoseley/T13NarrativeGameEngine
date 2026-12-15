@@ -541,14 +541,66 @@ export function validatePatternSubAnnexes(patternAnnex = {}, subAnnexes = []) {
     const list = Array.isArray(subAnnexes) ? subAnnexes : [];
     const errors = [];
 
+    const counts = {
+        total: list.length,
+        lowerRank: 0,
+        equalOrHigherRank: 0,
+        byType: {}
+    };
+
     for (const sub of list) {
         const subType = sub?.type || sub?.annexType || 'Skill';
         const subRank = PATTERN_TYPE_RANK[subType] ?? 1;
+        counts.byType[subType] = (counts.byType[subType] || 0) + 1;
         if (masterType !== 'Super-Annex' && !String(masterType).startsWith('Super-') && subRank >= masterRank) {
+            counts.equalOrHigherRank += 1;
             errors.push(`Sub-Annex '${sub?.name || subType}' (${subType}) must be lower rank than Master Annex (${masterType}).`);
+        } else {
+            counts.lowerRank += 1;
         }
     }
-    return { valid: errors.length === 0, errors };
+
+    const minSubAnnexes = Number.isFinite(patternAnnex.minSubAnnexes) ? patternAnnex.minSubAnnexes : 0;
+    const maxSubAnnexes = Number.isFinite(patternAnnex.maxSubAnnexes) ? patternAnnex.maxSubAnnexes : Infinity;
+    if (counts.total < minSubAnnexes) {
+        errors.push(`Pattern requires at least ${minSubAnnexes} sub-annex(es), found ${counts.total}.`);
+    }
+    if (counts.total > maxSubAnnexes) {
+        errors.push(`Pattern allows at most ${maxSubAnnexes} sub-annex(es), found ${counts.total}.`);
+    }
+
+    const lowerRankRatio = counts.total > 0 ? counts.lowerRank / counts.total : 1;
+    return {
+        valid: errors.length === 0,
+        errors,
+        counts,
+        ratios: {
+            lowerRankRatio,
+            equalOrHigherRatio: counts.total > 0 ? counts.equalOrHigherRank / counts.total : 0
+        }
+    };
+}
+
+/**
+ * Evaluates Rook Incarna auto-rules:
+ * Rook Incarna grants automatic structural/defense bonuses based on Rook Boon/Score.
+ */
+export function evaluateRookIncarnaAutoRules(character = {}, options = {}) {
+    const rookBoon = resolveFacetBoonValue(character.boons || character.Boons || {}, 'Rook', options);
+    const rookScore = Number(T13Boons.getBoonReduced(rookBoon)) || 0;
+    const isRookIncarna = Boolean(
+        character.incarna === 'Rook' ||
+        character.Incarna === 'Rook' ||
+        options.incarna === 'Rook'
+    );
+    return {
+        active: isRookIncarna,
+        rookBoon,
+        rookScore,
+        autoArmourBonus: isRookIncarna ? rookScore : 0,
+        autoStabilityBonus: isRookIncarna ? Math.max(1, Math.floor(rookScore / 2)) : 0,
+        immuneToDisplacement: isRookIncarna && rookBoon >= 13
+    };
 }
 
 /**
@@ -720,6 +772,7 @@ export default {
     calculateAnnexRTandGRT,
     evaluateAnnexUnderWounds,
     validatePatternSubAnnexes,
+    evaluateRookIncarnaAutoRules,
     calculateDescendantCost,
     calculateSizeShift,
     lookupLocationSizeLabel,

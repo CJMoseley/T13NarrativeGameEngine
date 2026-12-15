@@ -173,6 +173,11 @@ export class SilentOrdealPool {
         return drawn;
     }
 
+    /** Convenience method to draw a single card (or `null` if empty). */
+    drawCard() {
+        return this.draw(1)[0] || null;
+    }
+
     /**
      * Automatically selects and plays the highest-scoring `playCount` cards from `hand`.
      */
@@ -408,7 +413,7 @@ function applyWoundToComponent(comp, { stakes, cards, totalPips, damageType, wou
         totalPips,
         limitPips: maxPips
     });
-    const finalLevel = Math.min(7, Math.max(summary.level, summary.level + woundLevelBoost));
+    const finalLevel = Math.min(7, Math.max(1, summary.level + woundLevelBoost));
     const woundSpec = WOUND_LEVELS[finalLevel] || WOUND_LEVELS[summary.level];
     const hpLoss = WOUND_HP_DAMAGE[finalLevel] ?? 10;
 

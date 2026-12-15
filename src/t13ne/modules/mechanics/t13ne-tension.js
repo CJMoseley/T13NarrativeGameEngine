@@ -6,6 +6,11 @@ class T13NE_Tension {
     constructor() {
         this.initialized = false;
         this.tensionLevel = 0;
+        this.tiers = {
+            scene: 0,
+            act: 0,
+            plot: 0
+        };
     }
 
     async initialize(t13ne) {
@@ -20,19 +25,98 @@ class T13NE_Tension {
     }
 
     setPlotSuspense(level) {
-        this._updateTension(level);
+        this.tiers.plot = this._clampRaw(level);
+        this._updateTension(Math.max(this.tiers.scene, this.tiers.act, this.tiers.plot));
     }
 
     setSceneSuspense(level) {
-        this._updateTension(level);
+        this.tiers.scene = this._clampRaw(level);
+        this._updateTension(Math.max(this.tiers.scene, this.tiers.act, this.tiers.plot));
     }
 
     setActSuspense(level) {
-        this._updateTension(level);
+        this.tiers.act = this._clampRaw(level);
+        this._updateTension(Math.max(this.tiers.scene, this.tiers.act, this.tiers.plot));
+    }
+
+    getTierSuspense(tier) {
+        const key = String(tier || '').toLowerCase();
+        return this.tiers[key] ?? 0;
+    }
+
+    getHierarchyState() {
+        return {
+            scene: this.tiers.scene,
+            act: this.tiers.act,
+            plot: this.tiers.plot,
+            effective: this.tensionLevel,
+            normalized: this.normalizeTensionLevel(this.tensionLevel)
+        };
+    }
+
+    /**
+     * Propagates a Pull delta from a tier upward through the 3-tier hierarchy (Scene -> Act -> Plot).
+     */
+    propagatePull(sourceTier = 'scene', delta = 1, { cascade = true } = {}) {
+        const key = String(sourceTier || 'scene').toLowerCase();
+        const step = Number(delta || 0);
+        if (!['scene', 'act', 'plot'].includes(key)) {
+            throw new Error(`Invalid tension tier: ${sourceTier}`);
+        }
+
+        this.tiers[key] = this._clampRaw(this.tiers[key] + step);
+
+        if (cascade && step !== 0) {
+            const sign = Math.sign(step);
+            const mag = Math.abs(step);
+            if (key === 'scene') {
+                const actDelta = sign * Math.max(1, Math.floor(mag / 2));
+                this.tiers.act = this._clampRaw(this.tiers.act + actDelta);
+                const plotDelta = sign * Math.floor(Math.abs(actDelta) / 2);
+                if (plotDelta !== 0) {
+                    this.tiers.plot = this._clampRaw(this.tiers.plot + plotDelta);
+                }
+            } else if (key === 'act') {
+                const plotDelta = sign * Math.max(1, Math.floor(mag / 2));
+                this.tiers.plot = this._clampRaw(this.tiers.plot + plotDelta);
+            }
+        }
+
+        this._updateTension(Math.max(this.tiers.scene, this.tiers.act, this.tiers.plot));
+        return this.getHierarchyState();
     }
 
     getTensionLevel() {
         return this.tensionLevel;
+    }
+
+    /**
+     * Normalizes raw tension (0..11) to 1..6 scale.
+     * @param {number} level
+     * @returns {number}
+     */
+    normalizeTensionLevel(level = this.tensionLevel) {
+        return Math.max(1, Math.min(6, Math.ceil(Number(level || 0) / 2) || 1));
+    }
+
+    /**
+     * Projects Conflict Force Levels (FLs), Stress, and Monster threat from tension.
+     */
+    projectConflictMetrics(level = this.tensionLevel, options = {}) {
+        const rawLevel = this._clampRaw(level);
+        const normalizedLevel = this.normalizeTensionLevel(rawLevel);
+        const baseFL = Number(options.baseFL || 0);
+        const baseStress = Number(options.baseStress || 0);
+        const baseMonster = Number(options.baseMonster || 0);
+
+        return {
+            rawLevel,
+            normalizedLevel,
+            conflictFL: normalizedLevel + baseFL,
+            stressCap: normalizedLevel * 2 + baseStress,
+            monsterRating: normalizedLevel * 3 + baseMonster,
+            hazardTier: Math.min(9, Math.max(1, normalizedLevel + Math.floor(rawLevel / 4)))
+        };
     }
 
     /**
@@ -42,16 +126,22 @@ class T13NE_Tension {
      */
     getSuspenseData(level) {
         if (!this.tensionLevels || this.tensionLevels.length === 0) return null;
-        // The data is 1-indexed in the JSON (Tension_Level: 1..6)
-        // But our level might be 0..11. Map it to the 6 levels.
-        const normalizedLevel = Math.max(1, Math.min(6, Math.ceil(level / 2) || 1));
+        const normalizedLevel = this.normalizeTensionLevel(level);
         return this.tensionLevels.find(l => l.Tension_Level === normalizedLevel) || this.tensionLevels[0];
     }
 
+    _clampRaw(level) {
+        return Math.max(0, Math.min(11, Number(level || 0)));
+    }
+
     _updateTension(level) {
-        this.tensionLevel = Math.max(0, Math.min(11, level));
+        this.tensionLevel = this._clampRaw(level);
         Logger.message(`T13NE_Tension: Tension updated to ${this.tensionLevel}`);
-        EventBus.emit('tension:update', { level: this.tensionLevel });
+        EventBus.emit('tension:update', {
+            level: this.tensionLevel,
+            normalized: this.normalizeTensionLevel(this.tensionLevel),
+            tiers: { ...this.tiers }
+        });
     }
 }
 
