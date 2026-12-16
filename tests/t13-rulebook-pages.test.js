@@ -75,7 +75,7 @@ describe('T13 Missing Rulebook Pages', () => {
             );
 
             assert.ok(
-                indexContent.includes(page.title) || indexContent.toLowerCase().includes(page.md.replace(/\.md$/i, '').toLowerCase()),
+                indexContent.includes(page.title) || indexContent.toLowerCase().includes(path.basename(page.md, '.md').toLowerCase()),
                 `rulebook/index.html does not index ${page.title}`
             );
         });

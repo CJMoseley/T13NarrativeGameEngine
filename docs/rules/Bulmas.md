@@ -11,3 +11,7 @@
 ## Bulmäs in the World
 
 Across worlds (including planetary settings), Bulmäs typically adopt a **theriocephalic or humanoid form**, and—alongside the full list of entities on the **Sway Table** (`sway_characters.json`: **Eelafin / Eelané, Fæ, Goblins, Giants, Ettins, Ogres, Dæmons, Immortals, Cambions, Neechies**, etc.)—they can be present on **any planet** while **rarely revealing their true nature**.
+
+## Types of Bulmäs
+
+*Author note: The specific types of Bulmäs and their detailed rules are to be authored here.*
