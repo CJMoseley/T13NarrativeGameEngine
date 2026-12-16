@@ -189,7 +189,8 @@ function pickCoherentArchetype(personaName, archetypePool, prng) {
 function formatSkillDiscipline(skill) {
     const full = String(skill?.fullName || '');
     const m = full.match(/\b([A-Za-z]+)\s+Skill\s+Annex$/i);
-    return m ? `${skill.name} (${m[1]})` : skill.name;
+    if (!m || m[1].toLowerCase() === 'undefined') return skill.name;
+    return `${skill.name} (${m[1]})`;
 }
 
 function resolveGeometry(num) {
@@ -280,7 +281,10 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         number: rawHex?.Hexagram?.Number || 1,
         name: rawHex?.Hexagram?.Name || 'The Creative',
         text: rawHex?.Hexagram?.Hexagram_Text || '',
-        gains: (rawHex?.Hexagram_Character?.Gains || []).map(g => ({ type: g.Type, condition: g.Condition }))
+        gains: [
+            ...(rawHex?.Hexagram_Character?.Gains || []),
+            ...(rawHex?.Hexagram_Character?.LineGains || []).slice(0, 2)
+        ].map(g => ({ type: g.Type, condition: stripHtml(g.Condition) }))
     };
 
     const facetHitches = CORE_HITCHES_DATA.filter(h =>
@@ -338,7 +342,12 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         tags: { facets: [personaFacet.FacetName, coreFacet.FacetName] }
     });
 
-    const definedSkills = allSkills.filter(s => s?.name && !FACET_NAMES_LOWER.has(String(s.name).toLowerCase()));
+    const definedSkills = allSkills.filter(s =>
+        s?.name &&
+        !/undefined/i.test(String(s.name)) &&
+        !/undefined/i.test(String(s.fullName || '')) &&
+        !FACET_NAMES_LOWER.has(String(s.name).toLowerCase())
+    );
     const genreEraSkills = definedSkills.filter(s =>
         matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
     );
@@ -370,10 +379,22 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const rival = index === 1 ? pickFrom(rivalPool, prng) : null;
     const rivalClause = rival && leadChar ? ` (${rival.Type} counterpart to ${leadChar.name}.)` : '';
 
+    const cleanDrive = (txt) => stripHtml(txt).replace(/^Gain\s+(Chi|Yang|Yin|Stress)\s*(when|by)?\s*/i, '').trim();
+    const byType = (t) => hex.gains.filter(g => String(g.type).toLowerCase() === t).map(g => g.condition).filter(Boolean);
+    const drives = {
+        goal: `${geometry.goal}: ${geometry.goalDescription}`.trim(),
+        gift: `${geometry.gift}: ${geometry.giftDescription}`.trim(),
+        chi: [cleanDrive(persona.gainChi), cleanDrive(geometry.chi), ...byType('chi')].filter(Boolean),
+        yang: [cleanDrive(geometry.yang), ...byType('yang')].filter(Boolean),
+        yin: [cleanDrive(geometry.yin), ...byType('yin')].filter(Boolean),
+        stress: [persona.avoid, cleanDrive(geometry.stress), ...byType('stress')].filter(Boolean)
+    };
+
     return {
         name: full,
         t13Name,
         geometry,
+        drives,
         chemistry: '',
         role,
         statblock,
@@ -834,12 +855,23 @@ if (typeof document !== 'undefined') {
                 strong.textContent = `${ch.name} — ${ch.persona.name}`;
                 const meta = document.createElement('div');
                 meta.className = 'char-meta';
-                meta.textContent = `Geometry: ${ch.geometry.name} (Goal: ${ch.geometry.goal}, Gift: ${ch.geometry.gift}) · Traits: ${ch.adjectives.join(', ')} · I-Ching: ${ch.iching.label} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}${ch.chemistry ? ' · ' + ch.chemistry : ''}`;
+                meta.textContent = `Traits: ${ch.adjectives.join(', ')} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}`;
                 const p = document.createElement('p');
                 p.textContent = ch.motivation;
+                const drivesEl = document.createElement('div');
+                drivesEl.className = 'char-meta';
+                drivesEl.style.marginTop = '0.4rem';
+                drivesEl.textContent = [
+                    `Goal: ${ch.drives.goal}`,
+                    `Gift: ${ch.drives.gift}`,
+                    `Chi Gains: ${ch.drives.chi.slice(0, 2).join(' | ')}`,
+                    `Yang / Yin: ${ch.drives.yang[0] || '—'} / ${ch.drives.yin[0] || '—'}`,
+                    `Stressors: ${ch.drives.stress.slice(0, 2).join(' | ')}`
+                ].join(' · ');
                 card.appendChild(strong);
                 card.appendChild(meta);
                 card.appendChild(p);
+                card.appendChild(drivesEl);
                 castEl.appendChild(card);
             }
         }
@@ -1005,16 +1037,18 @@ if (typeof document !== 'undefined') {
                     `Plot Motifs: ${(story.motifs || [story.motif]).join(', ')}`,
                     `Characters:\n${story.characters.map(c => [
                         `- ${c.name} (${c.persona.name}, ${c.role})`,
-                        `  Geometry: ${c.geometry.name} — Goal: ${c.geometry.goal} (${c.geometry.goalDescription}) | Gift: ${c.geometry.gift} (${c.geometry.giftDescription})`,
-                        `  Geometry Triggers: ${c.geometry.chi} | ${c.geometry.stress}${c.chemistry ? ' | ' + c.chemistry : ''}`,
                         `  Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
+                        `  Goal: ${c.drives.goal}`,
+                        `  Gift: ${c.drives.gift}`,
                         `  Motivation: ${c.persona.motivation}`,
-                        `  Avoids / Stressors: ${c.persona.avoid}`,
                         `  Shadow: ${c.persona.shadow}`,
+                        `  Collated Chi Gains: ${c.drives.chi.join('; ')}`,
+                        `  Collated Yang / Yin Gains: Yang when ${c.drives.yang.join('; ')} | Yin when ${c.drives.yin.join('; ')}`,
+                        `  Collated Stressors & Avoids: ${c.drives.stress.join('; ')}`,
                         `  Core (${c.core.name}): ${c.core.text}`,
-                        `  I-Ching (${c.iching.name}): ${c.iching.text} Gains: ${(c.iching.gains || []).map(g => `${g.type} when ${g.condition}`).join('; ')}`,
+                        `  I-Ching (${c.iching.name}): ${c.iching.text}`,
                         `  Skills: ${c.skills.map(s => s.name).join(', ')} | Talent: ${c.talent.name} | Power: ${c.power.name}`,
-                        `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}`
+                        `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}${c.chemistry ? ' | ' + c.chemistry : ''}`
                     ].join('\n')).join('\n')}`,
                     `First Impressions Grid (directional initial attitudes, -10 to +10; show how these alter over the story):\n${story.impressionsGrid.names.map((n, i) =>
                         `- ${n} toward: ${story.impressionsGrid.names.map((m, j) => i === j ? null : `${m}: ${story.impressionsGrid.matrix[i][j].Value} (${impressionTone(story.impressionsGrid.matrix[i][j].Value)})`).filter(Boolean).join(', ')}`
