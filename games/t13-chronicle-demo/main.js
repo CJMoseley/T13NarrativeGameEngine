@@ -368,10 +368,11 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         ].map(g => ({ type: g.Type, condition: stripHtml(g.Condition) }))
     };
 
-    const facetHitches = CORE_HITCHES_DATA.filter(h =>
+    const livingHitches = CORE_HITCHES_DATA.filter(h => h.category !== 'death');
+    const facetHitches = livingHitches.filter(h =>
         (h.data?.Proficiencies || []).some(p => p.Prof?.Facet === personaFacet.FacetName || p.Prof?.Facet === coreFacet.FacetName)
     );
-    const hitchPool = facetHitches.length >= 3 ? facetHitches : CORE_HITCHES_DATA;
+    const hitchPool = facetHitches.length >= 3 ? facetHitches : livingHitches;
     const hitchCount = 2 + (Math.floor(prng.nextDouble() * 2) % 2); // 2 or 3 hitches
     const hitches = [];
     const usedHitchIds = new Set();
