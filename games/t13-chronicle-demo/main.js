@@ -382,7 +382,7 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         const picked = pickFrom(avail.length ? avail : hitchPool, prng);
         if (picked) {
             usedHitchIds.add(picked.id);
-            const hName = picked.data?.Name?.[0] || 'Old Debt';
+            const hName = String(picked.data?.Name?.[0] || 'Old Debt').replace(/([a-z])([A-Z])/g, '$1 $2');
             const hDesc = stripHtml(picked.data?.Description || '');
             const hBane = Number(picked.data?.Bane) || 13;
             hitches.push({
