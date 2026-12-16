@@ -12,11 +12,25 @@ import {
     ERA_TAXONOMY,
     SCOPE_TAXONOMY
 } from '../../src/t13ne/modules/codex/T13TagTaxonomy.js';
+import { CARDS_DATA } from '../../src/t13ne/modules/codex/CodexData.js';
+import ProcGen from '../../src/t13ne/procgen/ProcGen.js';
+import { T13NameGenerator } from '../../src/t13ne/modules/ai/T13NameGenerator.js';
+import AIService from '../../src/t13ne/modules/ai/AIService.js';
 
-/**
- * T13 Chronicle / Story Maker powered by T13NE core & narrative systems.
- * Intentionally has zero imports from any wormhole-racers game code.
- */
+const SCENE_COUNTS_BY_RANK = {
+    Scene: 1,
+    Act: 3,
+    'Sub-Plot': 3,
+    Story: 4,
+    Chapter: 4,
+    Arc: 5,
+    Volume: 5,
+    Epic: 6,
+    Cycle: 6
+};
+
+const CAST_ROLES = ['Protagonist', 'Antagonist', 'Confidante', 'Rival', 'Patron'];
+
 function getTapestries() {
     return (T13Tapestry.mystats || []).map(t => ({
         name: t.Name,
@@ -25,44 +39,123 @@ function getTapestries() {
     }));
 }
 
-function buildChapters(plot) {
-    const sig = plot.significator || {};
-    const sides = plot.conflict?.sides || {};
-    const age = plot.socialAge?.ageType || 'Unknown Age';
-    const ctx = plot.chronicleContext || {};
-    const descendants = Array.isArray(plot.plotDescendants) ? plot.plotDescendants : [];
+function stripHtml(str) {
+    return String(str || '')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&apos;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
 
-    return [
-        {
-            id: 'ch-1',
-            title: `Opening & Significator (${plot.Rank} · ${plot.scope})`,
-            summary: [
-                `Title: ${plot.name}`,
-                `Tapestry: ${ctx.tapestry || 'Universal'} | World / Universe: ${ctx.world || 'World'}`,
-                `Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
-                `Social Age: ${age}`,
-                `Significator: ${sig.yarnName || 'Unknown Yarn Card'} (${sig.facet || 'Awe'})`,
-                sig.historyDescription || sig.plotText || plot.description || 'A new thread opens in the chronicle.'
-            ].join('\n')
-        },
-        {
-            id: 'ch-2',
-            title: 'Conflict Forces',
-            summary: [
-                `Dominant: ${sides.Dominant?.facet || '—'}`,
-                `Pressed:  ${sides.Pressed?.facet || '—'}`,
-                `Above:    ${sides.Above?.facet || '—'}`,
-                `Below:    ${sides.Below?.facet || '—'}`
-            ].join('\n')
-        },
-        {
-            id: 'ch-3',
-            title: `Resolution & Plot Descendants (${descendants.length})`,
-            summary: descendants.length
-                ? descendants.map((d, i) => `${i + 1}. ${d.name || d.type || 'Pact'} (${d.pactType || d.rank || 'Descendant'})`).join('\n')
-                : 'The conflict settles as the chronicle closes.'
+function drawDistinctYarnCards(count, prng) {
+    const pool = (CARDS_DATA || []).filter(c => c && c.Yarn);
+    if (!pool.length) return [];
+    const chosen = [];
+    const used = new Set();
+    let guard = 0;
+    while (chosen.length < count && guard < pool.length * 3) {
+        guard += 1;
+        const idx = Math.floor(prng.nextDouble() * pool.length) % pool.length;
+        if (!used.has(idx) || used.size >= pool.length) {
+            used.add(idx);
+            chosen.push(pool[idx]);
         }
-    ];
+    }
+    return chosen;
+}
+
+function buildStory(plot, context, seed) {
+    const prng = ProcGen.create32PRNG(seed);
+    const nameGen = new T13NameGenerator();
+    const sceneCount = SCENE_COUNTS_BY_RANK[plot.Rank] || 4;
+    const castCount = Math.min(5, Math.max(3, sceneCount));
+    const locationCount = Math.min(3, Math.max(2, Math.ceil(sceneCount / 2)));
+
+    const cards = drawDistinctYarnCards(castCount + locationCount + sceneCount, prng);
+    const castCards = cards.slice(0, castCount);
+    const locCards = cards.slice(castCount, castCount + locationCount);
+    const sceneCards = cards.slice(castCount + locationCount);
+
+    const characters = castCards.map((card, i) => {
+        const first = nameGen.generateProceduralLatinName(`${seed}:char-first:${i}`);
+        const last = nameGen.generateProceduralLatinName(`${seed}:char-last:${i}`);
+        const npc = card.Yarn?.NPC || {};
+        const diegetic = stripHtml(card.Yarn?.Significator?.Diegetic_Character || npc.Description || '');
+        return {
+            name: `${first} ${last}`,
+            role: CAST_ROLES[i] || 'Supporting',
+            archetype: npc.Archetype || card.Yarn?.Yarn_Name || 'Wanderer',
+            description: diegetic || 'A figure drawn into the unfolding events.'
+        };
+    });
+
+    const locations = locCards.map((card, i) => {
+        const name = nameGen.generateProceduralLatinName(`${seed}:loc:${i}`);
+        const atmosphere = stripHtml(
+            card.Yarn?.Revelations?.About_Description ||
+            card.Yarn?.History_Description ||
+            card.Yarn?.Yarn_Description ||
+            ''
+        );
+        return {
+            name,
+            atmosphere: atmosphere || `A notable setting within ${context.world}.`
+        };
+    });
+
+    const lead = characters[0];
+    const rival = characters[1] || lead;
+    const ally = characters[2] || lead;
+
+    const scenes = sceneCards.map((card, i) => {
+        const loc = locations[i % locations.length];
+        const yarn = card.Yarn || {};
+        const beatTheme = yarn.Yarn_Name || `Chapter ${i + 1}`;
+        const hookText = stripHtml(yarn.Hook_Description || yarn.Yarn_Description || '');
+        const situationText = stripHtml(yarn.Situation_Description || '');
+        const frayText = stripHtml(yarn.Fray_Description || '');
+        const snagText = stripHtml(yarn.Snag_Description || '');
+        const sweepText = stripHtml(yarn.Sweeping_Text || '');
+        const solutionText = stripHtml(yarn.Solution_Description || '');
+
+        let paragraphs;
+        if (i === 0) {
+            paragraphs = [
+                `In ${loc.name}, ${lead.name} (${lead.role}, ${lead.archetype}) steps into a ${context.genre} tale set during the ${context.era} era of ${context.world}. ${loc.atmosphere}`,
+                hookText || situationText || `Word spreads of ${beatTheme}, drawing ${rival.name} into motion.`
+            ];
+        } else if (i === sceneCount - 1) {
+            paragraphs = [
+                `The threads converge at ${loc.name}, where ${lead.name}, ${ally.name}, and ${rival.name} face the consequences of ${beatTheme}.`,
+                sweepText || solutionText || snagText || `At last, the struggle across ${context.world} reaches its turning point.`
+            ];
+        } else {
+            paragraphs = [
+                `At ${loc.name}, ${lead.name} and ${ally.name} confront ${rival.name} amid rising tension.`,
+                [situationText, frayText, snagText].filter(Boolean).slice(0, 2).join(' ') || `Events around ${beatTheme} complicate their path.`
+            ];
+        }
+
+        return {
+            id: `ch-${i + 1}`,
+            title: `${loc.name} — ${beatTheme}`,
+            location: loc.name,
+            featuredCharacters: [lead.name, rival.name],
+            summary: paragraphs.join('\n\n')
+        };
+    });
+
+    return {
+        title: plot.name,
+        subtitle: `${context.tapestry} · ${context.world} · ${context.genre} · ${context.era}`,
+        characters,
+        locations,
+        scenes
+    };
 }
 
 export function createChronicleDemo(initialOptions = {}) {
@@ -82,14 +175,16 @@ export function createChronicleDemo(initialOptions = {}) {
     const buildSeed = (baseSeed) =>
         `${baseSeed || 'chronicle-1'}|${context.tapestry}|${context.world}|${context.genre}|${context.era}`;
 
+    let currentSeed = buildSeed(initialOptions.seed || 'chronicle-1');
     let plot = createHistoricalPlot({
         rank: initialOptions.rank || 'Story',
         scope: initialOptions.scope || 'World',
         name: initialOptions.title || 'Chronicle Plot',
-        seed: buildSeed(initialOptions.seed || 'chronicle-1')
+        seed: currentSeed
     });
     plot.chronicleContext = { ...context };
-    let chapters = buildChapters(plot);
+    let story = buildStory(plot, context, currentSeed);
+    let chapters = story.scenes;
     let index = 0;
 
     function currentChapter() {
@@ -112,14 +207,16 @@ export function createChronicleDemo(initialOptions = {}) {
         if (era) context.era = era;
 
         const baseSeed = (seed && seed.trim()) || `chronicle-${Date.now()}`;
+        currentSeed = buildSeed(baseSeed);
         plot = createHistoricalPlot({
             rank: rank || plot.Rank || 'Story',
             scope: scope || plot.scope || 'World',
             name: (title && title.trim()) || 'Chronicle Plot',
-            seed: buildSeed(baseSeed)
+            seed: currentSeed
         });
         plot.chronicleContext = { ...context };
-        chapters = buildChapters(plot);
+        story = buildStory(plot, context, currentSeed);
+        chapters = story.scenes;
         index = 0;
         bus.emit('chronicle:plot', plot);
         bus.emit('chronicle:chapter', currentChapter());
@@ -134,6 +231,7 @@ export function createChronicleDemo(initialOptions = {}) {
         advance,
         generatePlot,
         getPlot: () => plot,
+        getStory: () => story,
         getContext: () => ({ ...context }),
         getTapestries,
         getGenres: () => GENRE_TAXONOMY.entries,
@@ -159,7 +257,12 @@ if (typeof document !== 'undefined') {
     const titleEl = document.getElementById('plot-title');
     const seedEl = document.getElementById('plot-seed');
     const newSeedBtn = document.getElementById('new-seed-btn');
-    const summaryEl = document.getElementById('plot-summary');
+    const aiNarrateBtn = document.getElementById('ai-narrate-btn');
+    const aiStatusEl = document.getElementById('ai-narrate-status');
+    const headingEl = document.getElementById('story-heading');
+    const subtitleEl = document.getElementById('story-subtitle');
+    const castEl = document.getElementById('story-cast');
+    const locationsEl = document.getElementById('story-locations');
     const logEl = document.getElementById('chronicle-log');
 
     if (tapestryEl) {
@@ -205,7 +308,7 @@ if (typeof document !== 'undefined') {
 
     if (rankEl) {
         rankEl.innerHTML = '';
-        for (const [rankName, meta] of Object.entries(PLOT_RANKS)) {
+        for (const rankName of Object.keys(PLOT_RANKS)) {
             const opt = document.createElement('option');
             opt.value = rankName;
             opt.textContent = rankName;
@@ -216,7 +319,7 @@ if (typeof document !== 'undefined') {
 
     if (scopeEl) {
         scopeEl.innerHTML = '';
-        for (const [scopeName, boon] of Object.entries(SCOPE_MAX_BOONS)) {
+        for (const scopeName of Object.keys(SCOPE_MAX_BOONS)) {
             const opt = document.createElement('option');
             opt.value = scopeName;
             opt.textContent = scopeName;
@@ -225,27 +328,61 @@ if (typeof document !== 'undefined') {
         }
     }
 
-    const renderPlotSummary = (plot) => {
-        if (!summaryEl || !plot) return;
-        const sides = plot.conflict?.sides || {};
-        const ctx = plot.chronicleContext || {};
-        summaryEl.textContent = [
-            `Plot: ${plot.name} [${plot.Rank} · ${plot.scope}]`,
-            `Tapestry: ${ctx.tapestry || 'Universal'} | World: ${ctx.world || 'World'} | Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
-            `Social Age: ${plot.socialAge?.ageType || 'Unknown'} | Significator: ${plot.significator?.yarnName || 'Unknown Yarn Card'} (${plot.significator?.facet || 'Awe'})`,
-            `Forces: ${sides.Dominant?.facet || '—'} vs. ${sides.Pressed?.facet || '—'} (Above: ${sides.Above?.facet || '—'} · Below: ${sides.Below?.facet || '—'})`
-        ].join('\n');
-    };
+    const renderStory = () => {
+        const story = demo.getStory();
+        if (headingEl) headingEl.textContent = story.title;
+        if (subtitleEl) subtitleEl.textContent = story.subtitle;
 
-    const renderChronicle = () => {
-        if (!logEl) return;
-        const all = demo.getChapters();
-        logEl.textContent = all
-            .map((ch, idx) => `=== ${idx + 1}. ${ch.title} ===\n${ch.summary}`)
-            .join('\n\n');
+        if (castEl) {
+            castEl.innerHTML = '';
+            for (const ch of story.characters) {
+                const card = document.createElement('div');
+                card.className = 'story-item';
+                const strong = document.createElement('strong');
+                strong.textContent = `${ch.name} — ${ch.role} (${ch.archetype})`;
+                const p = document.createElement('p');
+                p.textContent = ch.description;
+                card.appendChild(strong);
+                card.appendChild(p);
+                castEl.appendChild(card);
+            }
+        }
+
+        if (locationsEl) {
+            locationsEl.innerHTML = '';
+            for (const loc of story.locations) {
+                const card = document.createElement('div');
+                card.className = 'story-item';
+                const strong = document.createElement('strong');
+                strong.textContent = loc.name;
+                const p = document.createElement('p');
+                p.textContent = loc.atmosphere;
+                card.appendChild(strong);
+                card.appendChild(p);
+                locationsEl.appendChild(card);
+            }
+        }
+
+        if (logEl) {
+            logEl.innerHTML = '';
+            story.scenes.forEach((scene, idx) => {
+                const section = document.createElement('section');
+                section.className = 'scene-block';
+                const h3 = document.createElement('h3');
+                h3.textContent = `Scene ${idx + 1}: ${scene.title}`;
+                section.appendChild(h3);
+                scene.summary.split('\n\n').forEach((para) => {
+                    const p = document.createElement('p');
+                    p.textContent = para;
+                    section.appendChild(p);
+                });
+                logEl.appendChild(section);
+            });
+        }
     };
 
     const regenerate = () => {
+        if (aiStatusEl) aiStatusEl.textContent = '';
         demo.generatePlot({
             tapestry: tapestryEl?.value,
             world: worldEl?.value,
@@ -258,13 +395,8 @@ if (typeof document !== 'undefined') {
         });
     };
 
-    demo.bus.on('chronicle:plot', (plot) => {
-        renderPlotSummary(plot);
-        renderChronicle();
-    });
-
-    renderPlotSummary(demo.getPlot());
-    renderChronicle();
+    demo.bus.on('chronicle:plot', renderStory);
+    renderStory();
 
     [tapestryEl, worldEl, genreEl, eraEl, rankEl, scopeEl].forEach((el) => {
         if (el) el.addEventListener('change', regenerate);
@@ -276,6 +408,49 @@ if (typeof document !== 'undefined') {
         newSeedBtn.addEventListener('click', () => {
             if (seedEl) seedEl.value = `chronicle-${Math.random().toString(36).slice(2, 8)}`;
             regenerate();
+        });
+    }
+
+    if (aiNarrateBtn) {
+        aiNarrateBtn.addEventListener('click', async () => {
+            let savedAi = {};
+            try {
+                savedAi = (JSON.parse(localStorage.getItem('T13NE_CONFIG') || '{}').ai) || {};
+            } catch (e) {
+                savedAi = {};
+            }
+            if (savedAi.provider !== 'ollama') {
+                if (aiStatusEl) {
+                    aiStatusEl.innerHTML = 'Local Ollama is not active. Configure it on the <a href="../index.html" style="color:#9dc1ff;">T13 Home page</a> first.';
+                }
+                return;
+            }
+            const story = demo.getStory();
+            if (aiStatusEl) aiStatusEl.textContent = 'Narrating with Local Ollama...';
+            aiNarrateBtn.disabled = true;
+            try {
+                AIService.configure(savedAi);
+                const prompt = [
+                    `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}".`,
+                    `Characters:\n${story.characters.map(c => `- ${c.name} (${c.role}, ${c.archetype}): ${c.description}`).join('\n')}`,
+                    `Locations:\n${story.locations.map(l => `- ${l.name}: ${l.atmosphere}`).join('\n')}`,
+                    `Scene Beats:\n${story.scenes.map((s, i) => `Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
+                    `Write clear, engaging prose with Scene headings.`
+                ].join('\n\n');
+                const prose = await AIService.generateText(prompt, { retries: 1 });
+                if (logEl) {
+                    logEl.innerHTML = '';
+                    const pre = document.createElement('div');
+                    pre.className = 'ai-prose';
+                    pre.textContent = prose;
+                    logEl.appendChild(pre);
+                }
+                if (aiStatusEl) aiStatusEl.textContent = `Narrated using ${savedAi.model || 'Ollama'}.`;
+            } catch (err) {
+                if (aiStatusEl) aiStatusEl.textContent = `Ollama narration failed: ${err.message}`;
+            } finally {
+                aiNarrateBtn.disabled = false;
+            }
         });
     }
 }

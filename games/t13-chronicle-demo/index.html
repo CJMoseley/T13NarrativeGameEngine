@@ -11,10 +11,10 @@
             color: #e6e8ef;
             margin: 0;
             padding: 2rem;
-            line-height: 1.5;
+            line-height: 1.55;
         }
         main {
-            max-width: 780px;
+            max-width: 820px;
             margin: 0 auto;
             background: #1b1e29;
             border: 1px solid #2d3245;
@@ -23,25 +23,17 @@
         }
         .topbar {
             display: flex;
-            justify-content: space-between;
+            justify-content: flex-end;
             align-items: center;
-            gap: 1rem;
-            margin-bottom: 0.75rem;
+            margin-bottom: 0.5rem;
         }
         .back-link {
             color: #9dc1ff;
             text-decoration: none;
             font-size: 0.9rem;
         }
-        h1 { margin: 0.25rem 0 0.5rem; font-size: 1.45rem; }
-        .badge {
-            display: inline-block;
-            font-size: 0.75rem;
-            padding: 0.2rem 0.55rem;
-            border-radius: 999px;
-            background: #27304a;
-            color: #9dc1ff;
-        }
+        h1 { margin: 0 0 0.4rem; font-size: 1.5rem; }
+        h2 { margin: 1.4rem 0 0.6rem; font-size: 1.05rem; color: #9dc1ff; text-transform: uppercase; letter-spacing: 0.05em; }
         .controls {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -71,7 +63,8 @@
         .actions {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.6rem;
+            align-items: center;
+            gap: 0.65rem;
             margin-top: 1rem;
         }
         button {
@@ -91,14 +84,74 @@
             opacity: 0.55;
             cursor: default;
         }
-        .panel {
-            margin-top: 1rem;
-            padding: 1rem;
-            background: #12141c;
-            border-radius: 6px;
-            border: 1px solid #262a3a;
-            white-space: pre-wrap;
+        .status-text {
+            font-size: 0.88rem;
+            color: #9dc1ff;
+        }
+        .story-header {
+            margin-top: 1.5rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid #2d3245;
+        }
+        .story-header h2 {
+            margin: 0;
+            font-size: 1.3rem;
+            text-transform: none;
+            letter-spacing: normal;
+            color: #ffffff;
+        }
+        .story-subtitle {
+            margin-top: 0.25rem;
+            color: #9aa4bd;
             font-size: 0.92rem;
+        }
+        .story-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 0.75rem;
+        }
+        .story-item {
+            background: #12141c;
+            border: 1px solid #262a3a;
+            border-radius: 6px;
+            padding: 0.75rem 0.9rem;
+            font-size: 0.9rem;
+        }
+        .story-item strong {
+            display: block;
+            color: #e6e8ef;
+            margin-bottom: 0.25rem;
+        }
+        .story-item p {
+            margin: 0;
+            color: #b4bdd4;
+        }
+        .scene-block {
+            background: #12141c;
+            border: 1px solid #262a3a;
+            border-radius: 6px;
+            padding: 1rem 1.15rem;
+            margin-bottom: 0.85rem;
+        }
+        .scene-block h3 {
+            margin: 0 0 0.5rem;
+            font-size: 1.05rem;
+            color: #ffffff;
+        }
+        .scene-block p {
+            margin: 0 0 0.6rem;
+            color: #d5dcf0;
+        }
+        .scene-block p:last-child {
+            margin-bottom: 0;
+        }
+        .ai-prose {
+            background: #12141c;
+            border: 1px solid #262a3a;
+            border-radius: 6px;
+            padding: 1rem 1.15rem;
+            white-space: pre-wrap;
+            color: #e6e8ef;
         }
     </style>
 </head>
@@ -148,10 +201,23 @@
 
         <div class="actions">
             <button id="new-seed-btn" class="secondary" type="button">New Seed</button>
+            <button id="ai-narrate-btn" type="button">Narrate with Local AI</button>
+            <span id="ai-narrate-status" class="status-text" role="status" aria-live="polite"></span>
         </div>
 
-        <div id="plot-summary" class="panel">Generating plot...</div>
-        <div id="chronicle-log" class="panel">Initializing chronicle...</div>
+        <div class="story-header">
+            <h2 id="story-heading">Chronicle Plot</h2>
+            <div id="story-subtitle" class="story-subtitle"></div>
+        </div>
+
+        <h2>Characters</h2>
+        <div id="story-cast" class="story-grid"></div>
+
+        <h2>Locations</h2>
+        <div id="story-locations" class="story-grid"></div>
+
+        <h2>Scenes</h2>
+        <div id="chronicle-log">Initializing chronicle...</div>
     </main>
     <script type="module" src="./main.js"></script>
 </body>
