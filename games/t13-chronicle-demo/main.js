@@ -419,7 +419,7 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         talent,
         power,
         annexes: [...skills, talent],
-        motivation: `${adjectives.join(', ')} ${persona.name} (${role}). ${persona.motivation.split('.')[0]}. Skilled in ${skills.map(s => s.name).join(', ')}; hindered by ${hitches.map(h => h.name).join(', ')}.${rivalClause}`
+        motivation: `${persona.motivation}${rivalClause}`
     };
 }
 
@@ -869,8 +869,8 @@ if (typeof document !== 'undefined') {
                     `Stressors: ${ch.drives.stress.slice(0, 2).join(' | ')}`
                 ].join(' · ');
                 card.appendChild(strong);
-                card.appendChild(meta);
                 card.appendChild(p);
+                card.appendChild(meta);
                 card.appendChild(drivesEl);
                 castEl.appendChild(card);
             }
