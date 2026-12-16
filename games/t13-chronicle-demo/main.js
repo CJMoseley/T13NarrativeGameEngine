@@ -186,16 +186,90 @@ function pickCoherentArchetype(personaName, archetypePool, prng) {
     return chosen || { Type: 'Cast', Description: '' };
 }
 
-function formatSkillWithProficiencies(skill) {
+const _facetAnnexProfCache = new Map();
+
+function parseFacetAnnexProfs(text) {
+    const raw = String(text || '');
+    if (!raw.includes(':')) return [];
+    return raw.split(':').slice(1).join(':').split('/').map(s => s.trim()).filter(Boolean);
+}
+
+function getFacetAnnexProfs(facet, kind = 'root') {
+    const key = `${facet?.FacetIndex}:${kind}`;
+    if (_facetAnnexProfCache.has(key)) return _facetAnnexProfCache.get(key);
+    const list = parseFacetAnnexProfs(kind === 'root' ? facet?.Annex_Root_Text : facet?.Annex_Channel_Text);
+    _facetAnnexProfCache.set(key, list);
+    return list;
+}
+
+const SKILL_DOMAIN_AFFINITY = [
+    { re: /sabotage|wreck|demolition|ruin|blight|destroy|atrocity|murder|sloth/i, prefs: ['Evil', 'Criminal', 'Nefarious', 'Sinister', 'Destructive', 'Malignant', 'Shatter', 'Crash', 'Break', 'Destroy', 'Undermine', 'Corrupt', 'Kill'] },
+    { re: /commerce|trade|market|bank|accounting|haggling|finance|treasury|tithe|charity|greed|luxury|appraisal/i, prefs: ['Financial', 'Wealth', 'Ownership', 'Materialistic', 'Managerial', 'Mutual', 'Political', 'Buy', 'Finance', 'Purchase', 'Supply', 'Accumulate', 'Afford', 'Provide'] },
+    { re: /transport|logistics|pilot|drive|ride|travel|navigation|astronavigation|range|distance|charge|haste|running/i, prefs: ['Vehicular', 'Motorised', 'Mobile', 'Transported', 'Travelled', 'Powered', 'Speeding', 'Spatial', 'Cartographic', 'Drive', 'Pilot', 'Travel', 'Carry', 'Convey', 'Move', 'Propel', 'Accelerate', 'Ride', 'Fly', 'Supply'] },
+    { re: /stealth|spy|espionage|infiltrat|smuggl|undercover|assassin|camouflage|secrecy|obscur|disguise|deception|conspiracy|trapping/i, prefs: ['Secret', 'Secretive', 'Deceptive', 'Obscure', 'Subtle', 'Silent', 'Masked', 'Conceal', 'Hide', 'Ambush', 'Smuggle', 'Sneak', 'Cloak', 'Mislead', 'Deceive', 'Disguise'] },
+    { re: /heal|medicine|surgery|restoration|cure|first-aid|regeneration|rejuvenation|recovery|herbal/i, prefs: ['Medical', 'Clinical', 'Surgical', 'Regenerative', 'Therapeutic', 'Herbal', 'Botanical', 'Heal', 'Cure', 'Treat', 'Medicate', 'Regenerate', 'Rejuvenate', 'Diagnose', 'Mend'] },
+    { re: /combat|melee|war|fencing|archery|brawling|skirmish|siege|weapon|duel|guerrilla|athletics|martial/i, prefs: ['Armed', 'Combative', 'Warlike', 'Military', 'Tactical', 'Athletic', 'Armoured', 'Violent', 'Attack', 'Battle', 'Shoot', 'Oppose', 'Parry', 'Defend', 'Guard', 'Strike', 'Engage'] },
+    { re: /diplomacy|politics|etiquette|propaganda|oratory|leadership|governance|bureaucracy|legislation|law|contract|jurisdiction|protocol|ceremony|management/i, prefs: ['Political', 'Social', 'Communal', 'Managerial', 'Formal', 'Legal', 'Official', 'Authorised', 'Command', 'Govern', 'Lead', 'Manage', 'Treaty', 'Accord', 'Influence', 'Legislate', 'Adjudicate', 'Organise', 'Convince'] },
+    { re: /mechanics|engineering|craft|masonry|architecture|construction|maintenance|repair|clockwork|armoring|tailoring|weaving|woodworking|alchemy|science|research|invention|modification|design|customization/i, prefs: ['Technological', 'Artisanal', 'Complex', 'Precise', 'Skilled', 'Specialized', 'Practised', 'Motorised', 'Build', 'Create', 'Repair', 'Fix', 'Maintain', 'Manufacture', 'Devise', 'Tinker', 'Tool', 'Weave', 'Synthesise'] },
+    { re: /investigat|forensics|analysis|logic|cryptography|scouting|tracking|perception|insight|diagnosis|audit/i, prefs: ['Perceptive', 'Logical', 'Insightful', 'Acute', 'Clever', 'Empirical', 'Investigate', 'Detect', 'Discover', 'Uncover', 'Probe', 'Search', 'Locate', 'Identify', 'Solve', 'Verify', 'Scout'] },
+    { re: /performance|comedy|poetry|satire|parody|mimicry|mockery|irony|sarcasm|wit|oratory|preaching|evangelism|ritual|theology|prayer/i, prefs: ['Aesthetic', 'Creative', 'Humorous', 'Satirical', 'Mimetic', 'Religious', 'Devout', 'Spiritual', 'Perform', 'Entertain', 'Express', 'Inspire', 'Charm', 'Mock', 'Satirise', 'Preach', 'Pray', 'Speak'] }
+];
+
+function pickSkillProficiency(candidates, skillName, altName, prng) {
+    if (!candidates.length) return '';
+    const target = `${skillName || ''} ${altName || ''}`.toLowerCase();
+    const stemMatch = candidates.find(c => {
+        const stem = c.toLowerCase().slice(0, 4);
+        return stem.length >= 4 && target.includes(stem);
+    });
+    if (stemMatch) return stemMatch;
+
+    const candLower = new Map(candidates.map(c => [c.toLowerCase(), c]));
+    for (const { re, prefs } of SKILL_DOMAIN_AFFINITY) {
+        if (re.test(target)) {
+            for (const p of prefs) {
+                const hit = candLower.get(p.toLowerCase());
+                if (hit) return hit;
+            }
+        }
+    }
+
+    const filtered = candidates.filter(c => !/^(Awful|Bad|Boring|Dull)$/i.test(c));
+    const pool = filtered.length ? filtered : candidates;
+    return pickFrom(pool, prng) || candidates[0];
+}
+
+function resolveSkillProficiencies(skill, prng) {
     const facets = skill?.tags?.facets || [];
     const rootFacet = FACETS[Number(facets[0])];
     const channelFacet = FACETS[Number(facets[1])];
-    if (rootFacet && channelFacet) {
-        const rootProf = rootFacet.Core || rootFacet.FacetName;
-        const rootInit = rootFacet.FacetInitial || rootFacet.FacetName.charAt(0);
-        const channelProf = channelFacet.Action || channelFacet.FacetName;
-        const channelInit = channelFacet.FacetInitial || channelFacet.FacetName.charAt(0);
-        return `${skill.name} ("${rootProf}" (${rootInit}), "${channelProf}" (${channelInit}))`;
+    const proficiencies = [];
+    if (rootFacet) {
+        const rootCands = getFacetAnnexProfs(rootFacet, 'root');
+        const rootProf = pickSkillProficiency(rootCands, skill?.name, skill?.altName, prng) || rootFacet.Annex_Root || rootFacet.FacetName;
+        proficiencies.push({
+            name: rootProf,
+            facet: rootFacet.FacetName,
+            initial: rootFacet.FacetInitial || rootFacet.FacetName.charAt(0),
+            role: 'Root'
+        });
+    }
+    if (channelFacet) {
+        const chanCands = getFacetAnnexProfs(channelFacet, 'channel');
+        const chanProf = pickSkillProficiency(chanCands, skill?.name, skill?.altName, prng) || channelFacet.Annex_Channel || channelFacet.FacetName;
+        proficiencies.push({
+            name: chanProf,
+            facet: channelFacet.FacetName,
+            initial: channelFacet.FacetInitial || channelFacet.FacetName.charAt(0),
+            role: 'Channel'
+        });
+    }
+    return proficiencies;
+}
+
+function formatSkillWithProficiencies(skill, proficiencies) {
+    if (proficiencies.length >= 2) {
+        return `${skill.name} ("${proficiencies[0].name}" (${proficiencies[0].initial}), "${proficiencies[1].name}" (${proficiencies[1].initial}))`;
     }
     return skill.name;
 }
@@ -369,28 +443,9 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.name !== skill1?.name), prng) || skill1;
     const skill3 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.knot_id !== skill2?.knot_id && s.name !== skill1?.name && s.name !== skill2?.name), prng) || skill2;
     const skills = [skill1, skill2, skill3].filter(Boolean).map(s => {
-        const facets = s?.tags?.facets || [];
-        const rootFacet = FACETS[Number(facets[0])];
-        const channelFacet = FACETS[Number(facets[1])];
-        const proficiencies = [];
-        if (rootFacet) {
-            proficiencies.push({
-                name: rootFacet.Core || rootFacet.FacetName,
-                facet: rootFacet.FacetName,
-                initial: rootFacet.FacetInitial || rootFacet.FacetName.charAt(0),
-                role: 'Root'
-            });
-        }
-        if (channelFacet) {
-            proficiencies.push({
-                name: channelFacet.Action || channelFacet.FacetName,
-                facet: channelFacet.FacetName,
-                initial: channelFacet.FacetInitial || channelFacet.FacetName.charAt(0),
-                role: 'Channel'
-            });
-        }
+        const proficiencies = resolveSkillProficiencies(s, prng);
         return {
-            name: formatSkillWithProficiencies(s),
+            name: formatSkillWithProficiencies(s, proficiencies),
             rawName: s.name,
             proficiencies,
             description: s.description || ''
