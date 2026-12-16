@@ -15,6 +15,8 @@ import {
     matchesT13TagFilter
 } from '../../src/t13ne/modules/codex/T13TagTaxonomy.js';
 import { FACETS, CARDS_DATA } from '../../src/t13ne/modules/codex/CodexData.js';
+import CodexLoader from '../../src/t13ne/modules/codex/CodexLoader.js';
+import { PersonalityAnnex, Hitch } from '../../src/t13ne/modules/mechanics/t13ne-knots.js';
 import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
 import NAME_SOUNDS from '../../src/t13ne/data/json/naming/nameSounds.json' with { type: 'json' };
 import { HEXAGRAMS } from '../../src/t13ne/modules/mechanics/iching-hexagrams.js';
@@ -223,18 +225,52 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const hitches = [];
     const usedHitchIds = new Set();
     const hitchTiers = ['Quirk', 'Flaw', 'Quirk'];
+    const hitchInstances = [];
     for (let h = 0; h < hitchCount; h++) {
         const avail = hitchPool.filter(x => !usedHitchIds.has(x.id));
         const picked = pickFrom(avail.length ? avail : hitchPool, prng);
         if (picked) {
             usedHitchIds.add(picked.id);
+            const hName = picked.data?.Name?.[0] || 'Old Debt';
+            const hDesc = stripHtml(picked.data?.Description || '');
+            const hBane = Number(picked.data?.Bane) || 13;
             hitches.push({
-                name: picked.data?.Name?.[0] || 'Old Debt',
+                name: hName,
                 tier: hitchTiers[h] || 'Quirk',
-                description: stripHtml(picked.data?.Description || '')
+                bane: hBane,
+                description: hDesc
             });
+            hitchInstances.push(new Hitch(CodexLoader, {
+                name: hName,
+                description: hDesc,
+                bane: hBane,
+                tags: { facets: [personaFacet.FacetName, coreFacet.FacetName] }
+            }));
         }
     }
+
+    const boons = statblock.slice(0, 12).map(s => s.boon);
+    let tapestryStats;
+    try {
+        tapestryStats = T13Tapestry.setStats(0, boons, [hex.number - 1, hex.number - 1], 0, '%', 'Character');
+    } catch {
+        tapestryStats = {
+            Name: full,
+            Hex: [hex.number - 1, hex.number - 1],
+            Scale: 0,
+            Stats: T13Tapestry.defaultStatblock.Stats
+        };
+    }
+    const facetweb = new T13Tapestry(tapestryStats);
+    const personalityAnnex = new PersonalityAnnex(CodexLoader, {
+        name: `${full}'s Personality`,
+        description: `Persona: ${persona.name}, Core: ${core.name}`,
+        personas: [persona.name],
+        cores: [core.name],
+        hitches: hitches.map(h => h.name),
+        statblock: tapestryStats,
+        tags: { facets: [personaFacet.FacetName, coreFacet.FacetName] }
+    });
 
     const genreEraSkills = allSkills.filter(s =>
         matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
@@ -271,6 +307,9 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         t13Name,
         role,
         statblock,
+        facetweb,
+        personalityAnnex,
+        hitchInstances,
         adjectives,
         persona,
         core,
