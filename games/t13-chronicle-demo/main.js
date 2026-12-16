@@ -353,14 +353,24 @@ function weaveChronicleStory(plot, context, seed) {
         return hand.shift() || centralCard;
     };
 
-    const motif = cleanKeyword(centralCard?.Yarn?.History || centralCard?.Yarn?.Situation, 'an unbroken oath');
-    const objective = cleanKeyword(plot.plotDescendants?.[0]?.name || centralCard?.Yarn?.Gain, 'the contested charter');
+    const allSkills = Object.values(BASE_SKILLS_DATA || {});
+    const settingSkills = allSkills.filter(s =>
+        matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
+    );
+    const motifPool = settingSkills.length >= 3 ? settingSkills : allSkills;
+    const motifCount = ['Epic', 'Cycle'].includes(plot.Rank) ? 3 : (['Arc', 'Volume'].includes(plot.Rank) ? 2 : 1);
+    const motifs = [];
+    for (let m = 0; m < motifCount; m++) {
+        const picked = pickFrom(motifPool.filter(s => !motifs.includes(s.name)), prng);
+        if (picked?.name) motifs.push(picked.name);
+    }
+    const motif = motifs[0] || 'Resolve';
+    const objective = plot.plotDescendants?.[0]?.name || 'control of the territory';
 
     // 2. Build real T13 Characters (Persona, Core, I-Ching, Hitch, Annexes, Geometry)
     const castCount = CAST_COUNT_BY_RANK[plot.Rank] || 4;
     const archetypePool = Array.isArray(NARRATIVE_ARCHETYPES_DATA) ? [...NARRATIVE_ARCHETYPES_DATA] : [];
     const rivalPool = Array.isArray(RIVALS_DATA) ? RIVALS_DATA : [];
-    const allSkills = Object.values(BASE_SKILLS_DATA || {});
 
     const characters = [];
     for (let i = 0; i < castCount; i++) {
@@ -513,14 +523,11 @@ function weaveChronicleStory(plot, context, seed) {
         );
     }
 
-    const loreRumor = `Whispers across ${context.world} link ${motif} to ${objective}.`;
-
     return {
         title: plot.name,
         subtitle: `${context.tapestry} · ${context.world} · ${context.genre} · ${context.era}`,
+        motifs,
         motif,
-        descendant: objective,
-        loreRumor,
         subPlots,
         structure,
         characters,
@@ -744,9 +751,7 @@ if (typeof document !== 'undefined') {
         if (elementsEl) {
             elementsEl.innerHTML = '';
             const items = [
-                { label: 'Recurring Motif', text: story.motif },
-                { label: 'Key Objective', text: story.descendant },
-                { label: 'Rumor & Lore', text: story.loreRumor }
+                { label: 'Plot Motifs', text: (story.motifs || [story.motif]).join(', ') }
             ];
             if (story.subPlots.length) {
                 items.push({ label: 'Sub-Plots', text: story.subPlots.join(' · ') });
@@ -843,7 +848,7 @@ if (typeof document !== 'undefined') {
                 AIService.configure(savedAi);
                 const prompt = [
                     `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}". Do not mention cards, rules, or game mechanics.`,
-                    `Recurring Motif: ${story.motif}\nCentral Objective: ${story.descendant}`,
+                    `Plot Motifs: ${(story.motifs || [story.motif]).join(', ')}`,
                     `Characters:\n${story.characters.map(c => [
                         `- ${c.name} (${c.persona.name}, ${c.role})`,
                         `  Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
