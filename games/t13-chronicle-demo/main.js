@@ -186,6 +186,20 @@ function pickCoherentArchetype(personaName, archetypePool, prng) {
     return chosen || { Type: 'Cast', Description: '' };
 }
 
+function formatSkillWithProficiencies(skill) {
+    const facets = skill?.tags?.facets || [];
+    const rootFacet = FACETS[Number(facets[0])];
+    const channelFacet = FACETS[Number(facets[1])];
+    if (rootFacet && channelFacet) {
+        const rootProf = rootFacet.Core || rootFacet.FacetName;
+        const rootInit = rootFacet.FacetInitial || rootFacet.FacetName.charAt(0);
+        const channelProf = channelFacet.Action || channelFacet.FacetName;
+        const channelInit = channelFacet.FacetInitial || channelFacet.FacetName.charAt(0);
+        return `${skill.name} ("${rootProf}" (${rootInit}), "${channelProf}" (${channelInit}))`;
+    }
+    return skill.name;
+}
+
 function resolveGeometry(num) {
     const list = GEOMETRY_CODEX?.geometries || [];
     const n = Number(num) || 0;
@@ -354,11 +368,34 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const skill1 = pickFrom(skillPool, prng);
     const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.name !== skill1?.name), prng) || skill1;
     const skill3 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.knot_id !== skill2?.knot_id && s.name !== skill1?.name && s.name !== skill2?.name), prng) || skill2;
-    const skills = [skill1, skill2, skill3].filter(Boolean).map(s => ({
-        name: s.name,
-        rawName: s.name,
-        description: s.description || ''
-    }));
+    const skills = [skill1, skill2, skill3].filter(Boolean).map(s => {
+        const facets = s?.tags?.facets || [];
+        const rootFacet = FACETS[Number(facets[0])];
+        const channelFacet = FACETS[Number(facets[1])];
+        const proficiencies = [];
+        if (rootFacet) {
+            proficiencies.push({
+                name: rootFacet.Core || rootFacet.FacetName,
+                facet: rootFacet.FacetName,
+                initial: rootFacet.FacetInitial || rootFacet.FacetName.charAt(0),
+                role: 'Root'
+            });
+        }
+        if (channelFacet) {
+            proficiencies.push({
+                name: channelFacet.Action || channelFacet.FacetName,
+                facet: channelFacet.FacetName,
+                initial: channelFacet.FacetInitial || channelFacet.FacetName.charAt(0),
+                role: 'Channel'
+            });
+        }
+        return {
+            name: formatSkillWithProficiencies(s),
+            rawName: s.name,
+            proficiencies,
+            description: s.description || ''
+        };
+    });
 
     const talent = {
         name: `${personaFacet.Annex_Channel || 'Focused'} ${coreFacet.Annex_Root || 'Craft'}`,
