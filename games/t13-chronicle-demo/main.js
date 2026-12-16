@@ -21,7 +21,7 @@ import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
 import T13Geometry from '../../src/t13ne/modules/world/t13ne-geometry.js';
 import NAME_SOUNDS from '../../src/t13ne/data/json/naming/nameSounds.json' with { type: 'json' };
 import { HEXAGRAMS } from '../../src/t13ne/modules/mechanics/iching-hexagrams.js';
-import NAMES_LIST from '../../updatedgeometry/names-list.json' with { type: 'json' };
+import NAMES_LIST from '../../src/t13ne/data/json/naming/names-list.json' with { type: 'json' };
 import CORE_HITCHES_DATA from '../../src/t13ne/data/json/hitches/core_hitches.json' with { type: 'json' };
 import BASE_SKILLS_DATA from '../../src/t13ne/data/json/annexes/base_skills.json' with { type: 'json' };
 import NARRATIVE_ARCHETYPES_DATA from '../../src/t13ne/data/json/narrative/NarrativeArchetypes.json' with { type: 'json' };

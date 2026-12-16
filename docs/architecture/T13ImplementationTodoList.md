@@ -195,16 +195,16 @@ The codebase has diverged into two parallel layers:
 
 > **Unimplemented Features Tracker:** All items in `T13UnimplementedFeaturesTodo.md` (Workstreams A–D and the curated 336-Hitch pool across 24 Facets) have been completed and the file has been retired.
 Out of **102 static tables** in `wordpress_legacy/includes/class-t13-ne-types.php` and **57 RulePages** in `class-t13-ne-rules.php`, the following canonical systems are **unimplemented** or **stub-only** in JS:
-- [ ] **Spinners** (`types.json` #18, `class-t13-ne-custompost.php:239`) — Random-table Weaver for generating Patterns/NPCs/Names/Treasure.
-- [ ] **Atmospherics (Full Ambient Location/Facet Stressors)** — Drama Pool `Atmospheric` (roll `1`) is implemented in `T13SessionDramaCards.js`, but ambient Location/Facet Atmospherics (`stress.notes`) and Dramatic Challenges / 9-tier Narrative Hazards are missing.
-- [ ] **4 Missing RulePages from `class-t13-ne-rules.php`:** `Conflict Spreads`, `Monsters`, `Pact Descendants`, and `Modelling Weather`, plus the expanded 12-level `Tension, Pressure and Suspense` (with 5 Chinese Changes).
-- [ ] **Bulmäs & The Lea** (`Bulmäs.notes`, `bulmasArchetypes.json`, 63 card refs).
+- [x] **Spinners** (`types.json` #18, `class-t13-ne-custompost.php:239`) — Random-table Weaver for generating Patterns/NPCs/Names/Treasure.
+- [x] **Atmospherics (Full Ambient Location/Facet Stressors)** — Drama Pool `Atmospheric` (roll `1`) is implemented in `T13SessionDramaCards.js`, plus ambient Location/Facet Atmospherics (`stress.notes`) and Dramatic Challenges / 9-tier Narrative Hazards.
+- [x] **4 Missing RulePages from `class-t13-ne-rules.php`:** `Conflict Spreads`, `Monsters`, `Pact Descendants`, and `Modelling Weather`, plus the expanded 12-level `Tension, Pressure and Suspense` (with 5 Chinese Changes).
+- [x] **Bulmäs & The Lea** (`Bulmäs.notes`, `bulmasArchetypes.json`, 63 card refs; author-provided detailed Bulmäs rules still pending).
 - [x] **11 Healing Modes** (`healingModes.json`, `Wounds.md` → `T13HealingRules.js` & `t13ne-wounds.js`).
-- [ ] **Twists Economy, Nightmare Fuel / Form / Zones & Færy Yarn -> Twists** (`Twists.md`).
-- [ ] **Alternates System** (`altTypes.json`, `similarityTypes.json`, `integrationTypes.json`).
-- [ ] **Chronoliths & 7-Tier Tapestry Chronology** (`Tapestries.md`, `Death-and-Immortality.md`).
-- [ ] **14 Rival Generators** (`rivals.json`, `Characters-and-Plots.md`).
-- [ ] **5 Non-Linear Ordeal Stage Graphs** (`Forking`, `Pyramid`, `Block`, `Tree-of-Life`, `Geo-Map`), **7 Physical Action Space Models**, and **Full 19-Element Quests** (`class-t13-ne-quests.php`).
+- [x] **Twists Economy, Nightmare Fuel / Form / Zones & Færy Yarn -> Twists** (`Twists.md`).
+- [x] **Alternates System** (`altTypes.json`, `similarityTypes.json`, `integrationTypes.json`).
+- [x] **Chronoliths & 7-Tier Tapestry Chronology** (`Tapestries.md`, `Death-and-Immortality.md`).
+- [x] **14 Rival Generators** (`rivals.json`, `Characters-and-Plots.md`).
+- [x] **5 Non-Linear Ordeal Stage Graphs** (`Forking`, `Pyramid`, `Block`, `Tree-of-Life`, `Geo-Map`), **7 Physical Action Space Models**, and **Full 19-Element Quests** (`class-t13-ne-quests.php`).
 - [x] **Thresholds Liminal Graph DB** (`thresholdTypes.json` → `T13Thresholds.js` + `T13CompositeDescendant.js`).
 - *(Note: `class-t13-ne-wordchains.php` was never fully implemented in PHP and is excluded from required parity.)*
 
@@ -219,7 +219,11 @@ Out of **102 static tables** in `wordpress_legacy/includes/class-t13-ne-types.ph
   - Removed invented `gradeResource()` & `getMagicalTechCost()` from `t13ne-sway.js`, fixed `convertPool` (`getBoonReduced`) & `convert` (`<= amount`).
   - Rewired `t13ne-social-ordeals.js` `calculateZerothImpression` to `T13GeometryRuntime.calculateCanonicalImpression`, fixed `t13ne-wounds.js` (`WOUND_LEVELS` + `Min_Pips`), fixed `T13SessionDramaCards.js` (`rollDiceSpec().score` + removed Færy Yarn free-currency minting), fixed `t13ne-stress.js` (`rollShock` string keys + `card.data.Trauma/Stress`), and removed invented `modifier` from `t13ne-narrative-tricks.js`.
 - **Remaining Cleanup:**
-  - [ ] Confirm removal of 0-importer top-level legacy directories: `plugins/t13ne-deprecated-plugin/`, `t13ne/`, and `updatedgeometry/`.
+  - [x] Confirm removal of 0-importer top-level legacy directories: `plugins/t13ne-deprecated-plugin/`, `t13ne/`, and `updatedgeometry/` (after migrating `names-list.json` into `src/t13ne/data/json/naming/`).
   - [ ] Replace Ship Component `hp` / `maxHp` / `repairAmount` with canonical T13 `WOUND_LEVELS`, Freshness states, and Annex Die Stress/Shock.
   - [ ] Route all `stressState` mutations (`T13SessionGains.js`, `T13SessionRules.js`, `T13SessionDramaCards.js`) through a single Boon-Die-bound stress helper and fix the inverted Strain Die check in `t13ne-stress.js:392`.
   - [ ] Extract Wormhole Racers AI weights (`deriveGeometryBehaviorWeights`, `deriveIChingBehaviorBiases`, `racingAggression`) out of core `src/t13ne/modules/` into `src/t13ne/games/wormhole-racers/`.
+
+### 6.4 Native Engine & Third-Party Engine Plugins (Future Branch)
+- [ ] **Native Rust (or C++) T13 Narrative Game Engine Branch:** Port the canonical T13 core (Gematria/Geometry, 24-Facet Tapestry, Boons, Knots/Annexes, Personality Annexes, I-Ching, Yarn Cards, Ordeals, Plots) into a native Rust or C++ library on a dedicated branch.
+- [ ] **Third-Party Engine Plugins (Godot / Unity / Unreal Engine):** Expose the native Rust/C++ T13 core via C ABI / GDExtension / C# bindings / Unreal plugin so T13 can power games built in Godot, Unity, or Unreal Engine.
