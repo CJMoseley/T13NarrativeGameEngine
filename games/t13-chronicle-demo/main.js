@@ -41,7 +41,7 @@ function buildChapters(plot) {
                 `Tapestry: ${ctx.tapestry || 'Universal'} | World / Universe: ${ctx.world || 'World'}`,
                 `Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
                 `Social Age: ${age}`,
-                `Significator Card: ${sig.cardKey || 'N/A'} (${sig.facet || 'Awe'})`,
+                `Significator: ${sig.yarnName || 'Unknown Yarn Card'} (${sig.facet || 'Awe'})`,
                 sig.historyDescription || sig.plotText || plot.description || 'A new thread opens in the chronicle.'
             ].join('\n')
         },
@@ -159,7 +159,6 @@ if (typeof document !== 'undefined') {
     const scopeEl = document.getElementById('conflict-scope');
     const titleEl = document.getElementById('plot-title');
     const seedEl = document.getElementById('plot-seed');
-    const generateBtn = document.getElementById('generate-btn');
     const newSeedBtn = document.getElementById('new-seed-btn');
     const advanceBtn = document.getElementById('advance-btn');
     const summaryEl = document.getElementById('plot-summary');
@@ -235,7 +234,7 @@ if (typeof document !== 'undefined') {
         summaryEl.textContent = [
             `Plot: ${plot.name} [${plot.Rank} · ${plot.scope}]`,
             `Tapestry: ${ctx.tapestry || 'Universal'} | World: ${ctx.world || 'World'} | Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
-            `Social Age: ${plot.socialAge?.ageType || 'Unknown'} | Significator: ${plot.significator?.cardKey || 'N/A'} (${plot.significator?.facet || 'Awe'})`,
+            `Social Age: ${plot.socialAge?.ageType || 'Unknown'} | Significator: ${plot.significator?.yarnName || 'Unknown Yarn Card'} (${plot.significator?.facet || 'Awe'})`,
             `Conflict Spread: Dominant ${sides.Dominant?.boon ?? '—'} > Pressed ${sides.Pressed?.boon ?? '—'} (Above ${sides.Above?.boon ?? '—'} / Below ${sides.Below?.boon ?? '—'})`
         ].join('\n');
     };
@@ -272,9 +271,11 @@ if (typeof document !== 'undefined') {
     renderPlotSummary(demo.getPlot());
     renderChapter(demo.currentChapter());
 
-    if (generateBtn) generateBtn.addEventListener('click', regenerate);
     [tapestryEl, worldEl, genreEl, eraEl, rankEl, scopeEl].forEach((el) => {
         if (el) el.addEventListener('change', regenerate);
+    });
+    [titleEl, seedEl].forEach((el) => {
+        if (el) el.addEventListener('input', regenerate);
     });
     if (newSeedBtn) {
         newSeedBtn.addEventListener('click', () => {
