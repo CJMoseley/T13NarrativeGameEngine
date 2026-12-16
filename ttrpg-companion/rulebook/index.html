@@ -641,7 +641,7 @@
             { pattern: /\bFacet Sway\b/g, slug: 'facet-sway', tooltip: 'Sway tied to specific Facets and their opposed Anti-Facets.' },
             { pattern: /\bSway\b/g, slug: 'sway', tooltip: 'Measure of influence, potency, and scale across Tao, Facets, and material domains.' },
             { pattern: /\bChi\b/g, slug: 'chi', tooltip: 'Personal spiritual/heroic energy spent on Gifts, Extra Dice, and saving throws.' },
-            { pattern: /\bYarn\b/g, slug: 'yarn', tooltip: 'Narrative threads earned through roleplay and spent to weave story truth.' },
+            { pattern: /\bYarn\b/g, slug: 'yarn', tooltip: 'Super-condensed Sway above Chi that directly manipulates reality, history, and physical or narrative laws.' },
             { pattern: /\bTwists?\b/g, slug: 'twists', tooltip: 'Sudden narrative reversals and complications triggered during play.' },
             { pattern: /\bCard Spreads?\b/g, slug: 'card-spreads', tooltip: 'Structured tarot/card layouts used to resolve complex situations and quests.' },
             { pattern: /\bConflict Spreads?\b/g, slug: 'conflict-spreads', tooltip: 'Specialized card spreads for resolving multi-party conflicts.' },
@@ -706,6 +706,27 @@
             { pattern: /\bOmniverse\b/g, tooltip: 'The totality of all worlds, timelines, and realities modelled by T13.' }
         ];
 
+        const _tooltipCache = new Map();
+        function getCanonicalRuleTooltip(slug, fallback) {
+            if (_tooltipCache.has(slug)) return _tooltipCache.get(slug);
+            const rule = rulesDb.find((r) => r.slug === slug);
+            if (!rule || !rule.description) {
+                _tooltipCache.set(slug, fallback);
+                return fallback;
+            }
+            const tmp = document.createElement('div');
+            tmp.innerHTML = rule.description;
+            const firstP = tmp.querySelector('p');
+            const raw = (firstP ? firstP.textContent : tmp.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!raw) {
+                _tooltipCache.set(slug, fallback);
+                return fallback;
+            }
+            const sentence = raw.match(/^.{20,180}?[.!?](?=\s|$)/)?.[0] || (raw.length > 180 ? `${raw.slice(0, 177).trim()}...` : raw);
+            _tooltipCache.set(slug, sentence);
+            return sentence;
+        }
+
         function linkifyRuleBody(container, currentSlug) {
             const availableSlugs = new Set(rulesDb.map((r) => r.slug));
             const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
@@ -748,11 +769,12 @@
                     if (m.slug) {
                         el.href = `#${m.slug}`;
                         el.className = 'inline-rule-link';
+                        el.dataset.tooltip = getCanonicalRuleTooltip(m.slug, m.tooltip);
                     } else {
                         el.className = 'rule-term';
                         el.tabIndex = 0;
+                        el.dataset.tooltip = m.tooltip;
                     }
-                    el.dataset.tooltip = m.tooltip;
                     el.textContent = m.label;
                     frag.appendChild(el);
                     blockSeen.add(m.key);
