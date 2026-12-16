@@ -165,6 +165,29 @@
             white-space: pre-wrap;
             color: #e6e8ef;
         }
+        .impressions-wrap {
+            overflow-x: auto;
+        }
+        .impressions-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            background: #12141c;
+            border: 1px solid #262a3a;
+        }
+        .impressions-table th,
+        .impressions-table td {
+            border: 1px solid #262a3a;
+            padding: 0.45rem 0.6rem;
+            text-align: left;
+        }
+        .impressions-table th {
+            color: #9dc1ff;
+            background: #171a26;
+        }
+        .imp-pos { color: #5eead4; }
+        .imp-neg { color: #f87171; }
+        .imp-neu { color: #8fa4cc; }
     </style>
 </head>
 <body>
@@ -224,6 +247,9 @@
 
         <h2>Dramatis Personae</h2>
         <div id="story-cast" class="story-grid"></div>
+
+        <h2>First Impressions</h2>
+        <div id="impressions-grid" class="impressions-wrap"></div>
 
         <h2>Locations</h2>
         <div id="story-locations" class="story-grid"></div>

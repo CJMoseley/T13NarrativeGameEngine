@@ -18,6 +18,7 @@ import { FACETS, CARDS_DATA, GEOMETRY_CODEX } from '../../src/t13ne/modules/code
 import CodexLoader from '../../src/t13ne/modules/codex/CodexLoader.js';
 import { PersonalityAnnex, Hitch } from '../../src/t13ne/modules/mechanics/t13ne-knots.js';
 import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
+import T13Geometry from '../../src/t13ne/modules/world/t13ne-geometry.js';
 import NAME_SOUNDS from '../../src/t13ne/data/json/naming/nameSounds.json' with { type: 'json' };
 import { HEXAGRAMS } from '../../src/t13ne/modules/mechanics/iching-hexagrams.js';
 import NAMES_LIST from '../../updatedgeometry/names-list.json' with { type: 'json' };
@@ -406,6 +407,25 @@ function cleanKeyword(raw, fallback = 'the contested charter') {
     return cleaned || fallback;
 }
 
+function createGeometryEngine() {
+    const unwrap = (arr) => (Array.isArray(arr) ? arr.map(x => (x && x.data && x.id ? x.data : x)) : []);
+    const geo = new T13Geometry(CodexLoader);
+    geo.Geometries = unwrap(GEOMETRY_CODEX.geometries);
+    geo.tonalModes = unwrap(GEOMETRY_CODEX.tonalModes);
+    geo.intervalRatios = unwrap(GEOMETRY_CODEX.intervalRatios);
+    geo.keys = unwrap(GEOMETRY_CODEX.keys);
+    geo.numberTypes = unwrap(GEOMETRY_CODEX.numberTypes);
+    return geo;
+}
+
+function impressionTone(val) {
+    if (val >= 5) return 'Warm';
+    if (val >= 1) return 'Respectful';
+    if (val <= -5) return 'Hostile';
+    if (val <= -1) return 'Wary';
+    return 'Neutral';
+}
+
 function weaveChronicleStory(plot, context, seed) {
     const prng = ProcGen.create32PRNG(seed);
     const deck = createPlotDeck(prng);
@@ -467,6 +487,16 @@ function weaveChronicleStory(plot, context, seed) {
             ch.chemistry = `Dissonant with ${lead.name}`;
         }
     }
+
+    const geoEngine = createGeometryEngine();
+    const { grid: impGrid, geolist } = geoEngine.calculateImpressions(characters.map(c => c.t13Name.asArray));
+    characters.forEach((ch, idx) => {
+        if (geolist[idx]) ch.harmonics = geolist[idx].Harmonics || {};
+    });
+    const impressionsGrid = {
+        names: characters.map(c => c.name),
+        matrix: impGrid
+    };
 
     // 3. Build Genre-grounded Named Locations
     const locCount = LOCATION_COUNT_BY_RANK[plot.Rank] || 2;
@@ -610,6 +640,7 @@ function weaveChronicleStory(plot, context, seed) {
         subPlots,
         structure,
         characters,
+        impressionsGrid,
         locations,
         scenes
     };
@@ -719,6 +750,7 @@ if (typeof document !== 'undefined') {
     const headingEl = document.getElementById('story-heading');
     const subtitleEl = document.getElementById('story-subtitle');
     const castEl = document.getElementById('story-cast');
+    const impressionsEl = document.getElementById('impressions-grid');
     const locationsEl = document.getElementById('story-locations');
     const elementsEl = document.getElementById('story-elements');
     const logEl = document.getElementById('chronicle-log');
@@ -810,6 +842,49 @@ if (typeof document !== 'undefined') {
                 card.appendChild(p);
                 castEl.appendChild(card);
             }
+        }
+
+        if (impressionsEl && story.impressionsGrid) {
+            const { names, matrix } = story.impressionsGrid;
+            const table = document.createElement('table');
+            table.className = 'impressions-table';
+            const thead = document.createElement('thead');
+            const hRow = document.createElement('tr');
+            const corner = document.createElement('th');
+            corner.textContent = 'From \\ To';
+            hRow.appendChild(corner);
+            names.forEach(n => {
+                const th = document.createElement('th');
+                th.textContent = n.split(' ')[0];
+                hRow.appendChild(th);
+            });
+            thead.appendChild(hRow);
+            table.appendChild(thead);
+
+            const tbody = document.createElement('tbody');
+            names.forEach((rowName, i) => {
+                const tr = document.createElement('tr');
+                const th = document.createElement('th');
+                th.textContent = rowName;
+                tr.appendChild(th);
+                names.forEach((_, j) => {
+                    const td = document.createElement('td');
+                    if (i === j) {
+                        td.textContent = '—';
+                        td.className = 'imp-neu';
+                    } else {
+                        const val = matrix?.[i]?.[j]?.Value ?? 0;
+                        const sign = val > 0 ? `+${val}` : `${val}`;
+                        td.textContent = `${sign} (${impressionTone(val)})`;
+                        td.className = val > 0 ? 'imp-pos' : (val < 0 ? 'imp-neg' : 'imp-neu');
+                    }
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            impressionsEl.innerHTML = '';
+            impressionsEl.appendChild(table);
         }
 
         if (locationsEl) {
@@ -941,6 +1016,9 @@ if (typeof document !== 'undefined') {
                         `  Skills: ${c.skills.map(s => s.name).join(', ')} | Talent: ${c.talent.name} | Power: ${c.power.name}`,
                         `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}`
                     ].join('\n')).join('\n')}`,
+                    `First Impressions Grid (directional initial attitudes, -10 to +10; show how these alter over the story):\n${story.impressionsGrid.names.map((n, i) =>
+                        `- ${n} toward: ${story.impressionsGrid.names.map((m, j) => i === j ? null : `${m}: ${story.impressionsGrid.matrix[i][j].Value} (${impressionTone(story.impressionsGrid.matrix[i][j].Value)})`).filter(Boolean).join(', ')}`
+                    ).join('\n')}`,
                     `Locations:\n${story.locations.map(l => `- ${l.name}: ${l.atmosphere}`).join('\n')}`,
                     `Scene Beats:\n${story.scenes.map((s, i) => `[${s.act}] Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
                     `Write engaging fiction prose with dialogue and sensory detail under Act and Scene headings.`
