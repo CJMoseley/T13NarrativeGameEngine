@@ -1,4 +1,4 @@
-# Bulmas
+# Bulmäs
 
 Bulmäs are animal-linked and nature-linked souls within the T13 Narrative Engine, each embodying distinct behavioural traits, strengths, weaknesses, and Lea affinities. A Character's Bulmä Archetype shapes their temperament, social tendencies, and spiritual abilities.
 

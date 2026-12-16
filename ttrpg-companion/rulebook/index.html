@@ -561,7 +561,7 @@
     <li><strong>Part III — Characters &amp; Descendants:</strong> Combine Proficiencies into Annexes and Hitches, then build Characters and Descendants.</li>
     <li><strong>Part IV — Tests, Ordeals &amp; Harm:</strong> Resolve Tests, Wounds, Stress, and full Ordeals across Action Spaces.</li>
     <li><strong>Part V — Narrative, Plots &amp; Tapestries:</strong> Weave Plots, Subplots, Drama, Tension, and Tapestries.</li>
-    <li><strong>Part VI — Referee's Toolkit &amp; Lore:</strong> Guidance on Types of Games, Coping With Players, Spinners, Atmospherics, Monsters, Bulmas, and The Lea.</li>
+    <li><strong>Part VI — Referee's Toolkit &amp; Lore:</strong> Guidance on Types of Games, Coping With Players, Spinners, Atmospherics, Monsters, Bulmäs, and The Lea.</li>
 </ol>
 `
         };
@@ -573,7 +573,7 @@
         function normalizeSlugValue(rawSlug, title) {
             const base = (rawSlug && String(rawSlug).trim())
                 ? String(rawSlug).trim().toLowerCase()
-                : String(title || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-');
+                : String(title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-');
             const cleaned = base.replace(/^-+|-+$/g, '');
             if (cleaned === 'referee-s-rules') return 'referees-rules';
             return cleaned;
@@ -685,7 +685,7 @@
             { pattern: /\bSpinners?\b/g, slug: 'spinners', tooltip: 'Weighted procedural generators for names, twists, and story elements.' },
             { pattern: /\bAtmospherics\b/g, slug: 'atmospherics', tooltip: 'Sensory mood layers and tone shifts for scenes.' },
             { pattern: /\bMonsters?\b/g, slug: 'monsters', tooltip: 'Adversaries, creatures, and monstrous Descendants.' },
-            { pattern: /\bBulmas\b/g, slug: 'bulmas', tooltip: 'Cosmic/draconic entities and their role in T13.' },
+            { pattern: /\bBulm[aä]s?\b/g, slug: 'bulmas', tooltip: 'Cosmic/draconic entities and their role in T13.' },
             { pattern: /\bThe Lea\b/g, slug: 'the-lea', tooltip: 'Mythic liminal realm and its governing rules.' }
         ];
 
