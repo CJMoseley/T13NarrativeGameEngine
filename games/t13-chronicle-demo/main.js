@@ -186,13 +186,6 @@ function pickCoherentArchetype(personaName, archetypePool, prng) {
     return chosen || { Type: 'Cast', Description: '' };
 }
 
-function formatSkillDiscipline(skill) {
-    const full = String(skill?.fullName || '');
-    const m = full.match(/\b([A-Za-z]+)\s+Skill\s+Annex$/i);
-    if (!m || m[1].toLowerCase() === 'undefined') return skill.name;
-    return `${skill.name} (${m[1]})`;
-}
-
 function resolveGeometry(num) {
     const list = GEOMETRY_CODEX?.geometries || [];
     const n = Number(num) || 0;
@@ -359,10 +352,10 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         ? facetAndSettingSkills
         : (genreEraSkills.length >= 3 ? genreEraSkills : definedSkills);
     const skill1 = pickFrom(skillPool, prng);
-    const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id), prng) || skill1;
-    const skill3 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.knot_id !== skill2?.knot_id), prng) || skill2;
+    const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.name !== skill1?.name), prng) || skill1;
+    const skill3 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.knot_id !== skill2?.knot_id && s.name !== skill1?.name && s.name !== skill2?.name), prng) || skill2;
     const skills = [skill1, skill2, skill3].filter(Boolean).map(s => ({
-        name: formatSkillDiscipline(s),
+        name: s.name,
         rawName: s.name,
         description: s.description || ''
     }));
