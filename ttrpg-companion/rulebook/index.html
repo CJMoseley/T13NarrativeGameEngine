@@ -309,6 +309,50 @@
             text-decoration-style: solid;
         }
 
+        span.rule-term {
+            color: #c4b5fd;
+            border-bottom: 1px dotted rgba(167, 139, 250, 0.7);
+            cursor: help;
+        }
+
+        a.inline-rule-link[data-tooltip],
+        span.rule-term[data-tooltip] {
+            position: relative;
+        }
+
+        a.inline-rule-link[data-tooltip]::after,
+        span.rule-term[data-tooltip]::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            left: 50%;
+            bottom: calc(100% + 8px);
+            transform: translateX(-50%);
+            width: max-content;
+            max-width: 280px;
+            padding: 8px 11px;
+            border-radius: 6px;
+            background: rgba(10, 7, 20, 0.96);
+            border: 1px solid var(--border-glow-active);
+            color: var(--text-primary);
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 400;
+            line-height: 1.35;
+            white-space: normal;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+            z-index: 50;
+        }
+
+        a.inline-rule-link[data-tooltip]:hover::after,
+        a.inline-rule-link[data-tooltip]:focus-visible::after,
+        span.rule-term[data-tooltip]:hover::after,
+        span.rule-term[data-tooltip]:focus-visible::after {
+            opacity: 1;
+        }
+
         .rule-pager {
             display: flex;
             justify-content: space-between;
@@ -535,26 +579,78 @@
         }
 
         const INLINE_LINK_TERMS = [
-            { pattern: /\bFacet Folio\b/g, slug: 'facet-folio' },
-            { pattern: /\bFacets?\b/g, slug: 'facet-folio' },
-            { pattern: /\bBoons?\b/g, slug: 'boons' },
-            { pattern: /\bProficiencies\b/g, slug: 'proficiencies' },
-            { pattern: /\bAnnexes\b/g, slug: 'annexes' },
-            { pattern: /\bHitches\b/g, slug: 'hitches' },
-            { pattern: /\bPact Descendants?\b/g, slug: 'pact-descendants' },
-            { pattern: /\bPlot Descendants?\b/g, slug: 'plot-descendants' },
-            { pattern: /\bDescendants?\b/g, slug: 'patterns-extras-descendants' },
-            { pattern: /\bYarn-Tellers?\b/g, slug: 'yarn-tellers-weavers-and-plots' },
-            { pattern: /\bCharacters?\b/g, slug: 'creating-characters' },
-            { pattern: /\bPlots?\b/g, slug: 'plots-in-t13' },
-            { pattern: /\bOrdeals?\b/g, slug: 'ordeals' },
-            { pattern: /\bTapestries\b/g, slug: 'tapestries' },
-            { pattern: /\bNarrative Weaving\b/g, slug: 'narrative-weaving' },
-            { pattern: /\bTypes of Games\b/g, slug: 'types-of-games' },
-            { pattern: /\bCoping With Players\b/g, slug: 'coping-with-players' },
-            { pattern: /\bSpinners?\b/g, slug: 'spinners' },
-            { pattern: /\bAtmospherics\b/g, slug: 'atmospherics' },
-            { pattern: /\bDrama\b/g, slug: 'drama' }
+            { pattern: /\bFacet Folio\b/g, slug: 'facet-folio', tooltip: 'The 24 opposed Facets that model everything in the T13 Omniverse.' },
+            { pattern: /\bFacets?\b/g, slug: 'facet-folio', tooltip: 'The 24 opposed aspects of reality used to classify Characters, Annexes, and Descendants.' },
+            { pattern: /\bBoons?\b/g, slug: 'boons', tooltip: 'Logarithmic rating scale converting real-world Values into Dice Rolls and Card Draws.' },
+            { pattern: /\bGematria\b|\bGeometry\b/g, slug: 'geometry-gematria-and-numerology', tooltip: 'Name-based numerology deriving Geometry, Nascent, Facade, Soul, and Harmonic numbers.' },
+            { pattern: /\bI-Ching\b/g, slug: 'i-ching', tooltip: '64 Hexagrams and changing lines shaping fate, Character nature, and Ordeals.' },
+            { pattern: /\bTao Sway\b/g, slug: 'tao-sway', tooltip: 'Yin/Yang Sway balance governing harmony and elemental resonance.' },
+            { pattern: /\bFacet Sway\b/g, slug: 'facet-sway', tooltip: 'Sway tied to specific Facets and their opposed Anti-Facets.' },
+            { pattern: /\bSway\b/g, slug: 'sway', tooltip: 'Narrative and mechanical currency used to influence outcomes, costs, and Scale.' },
+            { pattern: /\bChi\b/g, slug: 'chi', tooltip: 'Personal spiritual/heroic energy spent on Gifts, Extra Dice, and saving throws.' },
+            { pattern: /\bYarn\b/g, slug: 'yarn', tooltip: 'Storytelling currency earned through roleplay and spent to weave narrative truth.' },
+            { pattern: /\bTwists?\b/g, slug: 'twists', tooltip: 'Sudden narrative reversals and complications triggered during play.' },
+            { pattern: /\bCard Spreads?\b/g, slug: 'card-spreads', tooltip: 'Structured tarot/card layouts used to resolve complex situations and quests.' },
+            { pattern: /\bConflict Spreads?\b/g, slug: 'conflict-spreads', tooltip: 'Specialized card spreads for resolving multi-party conflicts.' },
+            { pattern: /\bCard Draws?\b|\bCards?\b/g, slug: 'test-card-draw', tooltip: 'Drawing cards from the deck to resolve Tests, Ordeals, and Yarn Tangling.' },
+            { pattern: /\bProficiencies\b/g, slug: 'proficiencies', tooltip: 'The mimetic Threads of everything that exists or a Character can do.' },
+            { pattern: /\bSuper-Annexes\b|\bAnnexes\b/g, slug: 'annexes', tooltip: 'Knots of Proficiencies forming Skills, Talents, Powers, and Super-Annexes.' },
+            { pattern: /\bHitches\b/g, slug: 'hitches', tooltip: 'Dark shadows of Annexes: restrictions, fears, and flaws rated by Bane.' },
+            { pattern: /\bCharacter Catalysts?\b/g, slug: 'character-catalysts', tooltip: 'Drives and turning points that propel Character growth and Arcs.' },
+            { pattern: /\bPact Descendants?\b/g, slug: 'pact-descendants', tooltip: 'Shared Descendants bound to a group or Pact.' },
+            { pattern: /\bPlot Descendants?\b/g, slug: 'plot-descendants', tooltip: 'Descendants used by Referees to model Plots, Scenes, and Story forces.' },
+            { pattern: /\bDescendants?\b|\bExtras\b/g, slug: 'patterns-extras-descendants', tooltip: 'Entities modelling equipment, locations, learned things, or simple Extras.' },
+            { pattern: /\bModelling Resources\b/g, slug: 'modelling-resources', tooltip: 'Rules for tracking wealth, supplies, and material resources.' },
+            { pattern: /\bCharacter Arcs?\b/g, slug: 'character-arcs', tooltip: 'Structured progression of a Character across Stories and Tapestries.' },
+            { pattern: /\bCharacters?\b/g, slug: 'creating-characters', tooltip: 'Protagonists and NPCs built from Facets, Geometry, Annexes, and Hitches.' },
+            { pattern: /\bScores?\b|\bDice\b/g, slug: 'test-dice', tooltip: 'Rolling Dice to generate Scores against a Difficulty in a Dice Test.' },
+            { pattern: /\bStakes\b/g, slug: 'stakes', tooltip: 'What is risked and won in a Test or Ordeal.' },
+            { pattern: /\bSuccess Levels?\b|\bFailure Levels?\b/g, slug: 'success-and-failure-levels', tooltip: 'Degrees of success or failure beyond a simple pass/fail.' },
+            { pattern: /\bWounds?\b/g, slug: 'wounds', tooltip: 'Physical or structural damage tracked in Wounds and Soak.' },
+            { pattern: /\bStress\b/g, slug: 'stress', tooltip: 'Mental and emotional pressure accumulated from Strains and Shocks.' },
+            { pattern: /\bStrains?\b/g, slug: 'strains-and-straining-dice', tooltip: 'Overexertion mechanics that add Straining Dice at the cost of Stress.' },
+            { pattern: /\bShocks?\b/g, slug: 'shocks-and-shocked-dice', tooltip: 'Sudden trauma/shock responses affecting Dice and Stress.' },
+            { pattern: /\bTraumas?\b|\bDistress\b/g, slug: 'distress-and-traumas', tooltip: 'Long-term psychological scars from overwhelming Stress.' },
+            { pattern: /\bPsychosocial Action Spaces?\b/g, slug: 'psychosocial-action-spaces', tooltip: 'Non-physical Action Spaces modelling minds, dreams, and social webs.' },
+            { pattern: /\bAction Spaces?\b/g, slug: 'action-spaces', tooltip: 'Spatial models (Theatre of the Mind, Shot-Zones, Node-Maps, Battle-boards) for Ordeals.' },
+            { pattern: /\bSocial Ordeals?\b/g, slug: 'social-ordeals', tooltip: 'Structured Ordeals for persuasion, intrigue, and social conflict.' },
+            { pattern: /\bAlternate Ordeals?\b/g, slug: 'alternate-ordeals', tooltip: 'Alternative Ordeal resolution modes such as Snapfire and Yarn Tangling.' },
+            { pattern: /\bNarrative Tricks?\b/g, slug: 'narrative-tricks', tooltip: 'Tactical storytelling maneuvers used during Ordeals.' },
+            { pattern: /\bOrdeal Rounds?\b/g, slug: 'ordeal-rounds', tooltip: 'Turn and round structure within an Ordeal.' },
+            { pattern: /\bOrdeal Stages?\b/g, slug: 'ordeal-stages', tooltip: 'Multi-stage progression and Tide of Battle within an Ordeal.' },
+            { pattern: /\bOrdeals?\b/g, slug: 'ordeals', tooltip: 'High-stakes dramatic conflicts resolved with Cards, Dice, and Action Spaces.' },
+            { pattern: /\bPlot Dæmons\b|\bPlots?\b/g, slug: 'plots-in-t13', tooltip: 'Active narrative forces driving Scenes, Scenarios, and Stories.' },
+            { pattern: /\bSubplots?\b/g, slug: 'subplots', tooltip: 'Secondary storylines nested beneath a main Plot.' },
+            { pattern: /\bYarn-Tellers?\b/g, slug: 'yarn-tellers-weavers-and-plots', tooltip: 'Players or Referees who narrate scenes and weave Plots.' },
+            { pattern: /\bNarrative Weaving\b/g, slug: 'narrative-weaving', tooltip: 'Techniques for braiding Plots, Characters, and Scenes together.' },
+            { pattern: /\bDrama\b/g, slug: 'drama', tooltip: 'Dramatic pacing, tension, and emotional beats in T13.' },
+            { pattern: /\bTension\b/g, slug: 'tension', tooltip: 'Escalating pressure and suspense across a Scene or Story.' },
+            { pattern: /\bTapestries\b/g, slug: 'tapestries', tooltip: 'Campaign-level chronicle timelines and Chronolith save points.' },
+            { pattern: /\bReferees?\b/g, slug: 'referees-rules', tooltip: 'The game master who adjudicates rules, portrays NPCs, and curates the universe.' },
+            { pattern: /\bTypes of Games\b/g, slug: 'types-of-games', tooltip: 'Campaign styles from Lite and Grunt to Hero and Cosmic play.' },
+            { pattern: /\bCoping With Players\b/g, slug: 'coping-with-players', tooltip: 'Referee advice for managing player expectations and table dynamics.' },
+            { pattern: /\bSpinners?\b/g, slug: 'spinners', tooltip: 'Weighted procedural generators for names, twists, and story elements.' },
+            { pattern: /\bAtmospherics\b/g, slug: 'atmospherics', tooltip: 'Sensory mood layers and tone shifts for scenes.' },
+            { pattern: /\bMonsters?\b/g, slug: 'monsters', tooltip: 'Adversaries, creatures, and monstrous Descendants.' },
+            { pattern: /\bBulmas\b/g, slug: 'bulmas', tooltip: 'Cosmic/draconic entities and their role in T13.' },
+            { pattern: /\bThe Lea\b/g, slug: 'the-lea', tooltip: 'Mythic liminal realm and its governing rules.' }
+        ];
+
+        const GLOSSARY_TOOLTIPS = [
+            { pattern: /\bIncarna\b/g, tooltip: 'What a thing is made of — its elemental or material Facet nature.' },
+            { pattern: /\bPersona\b/g, tooltip: 'The social/personality Facet aspect of a Character or entity.' },
+            { pattern: /\bUmbrals?\b/g, tooltip: 'Hidden or shadow capabilities derived from knotted Proficiencies.' },
+            { pattern: /\bNimbeds?\b/g, tooltip: 'Radiant or manifest capabilities derived from knotted Proficiencies.' },
+            { pattern: /\bTangles?\b/g, tooltip: 'Proficiency knots that add costs, complications, or side effects to an Annex.' },
+            { pattern: /\bGnarls?\b/g, tooltip: 'Secondary complications that occur when a Hitch is triggered.' },
+            { pattern: /\bTriggers?\b/g, tooltip: 'Conditions that activate a Hitch during play.' },
+            { pattern: /\bBane\b/g, tooltip: 'The negative equivalent of a Boon, measuring how strongly a Hitch affects a Character.' },
+            { pattern: /\bThreads?\b/g, tooltip: 'Individual Proficiencies or narrative strands before they are knotted together.' },
+            { pattern: /\bKnots?\b/g, tooltip: 'Combined Threads of Proficiencies forming Annexes, Hitches, or Descendants.' },
+            { pattern: /\bSkills?\b/g, tooltip: 'Trained, learnable Annexes representing practical expertise.' },
+            { pattern: /\bTalents?\b/g, tooltip: 'Innate or natural Annexes representing gifted aptitude.' },
+            { pattern: /\bPowers?\b/g, tooltip: 'Supernatural, technological, or extraordinary Annexes.' },
+            { pattern: /\bOmniverse\b/g, tooltip: 'The totality of all worlds, timelines, and realities modelled by T13.' }
         ];
 
         function linkifyRuleBody(container, currentSlug) {
@@ -564,31 +660,49 @@
             let node;
             while ((node = walker.nextNode())) {
                 const parent = node.parentElement;
-                if (!parent || parent.closest('a, svg, code, pre, h1, h2, h3, h4, script, style')) continue;
+                if (!parent || parent.closest('a, svg, code, pre, h1, h2, h3, h4, script, style, .on-this-page, .rule-pager')) continue;
                 textNodes.push(node);
             }
+            const seenPerBlock = new WeakMap();
             for (const textNode of textNodes) {
                 const text = textNode.nodeValue;
                 if (!text || !text.trim()) continue;
-                let replaced = false;
-                const frag = document.createDocumentFragment();
-                let cursor = 0;
+                const block = textNode.parentElement.closest('p, li, td, th, div') || container;
+                if (!seenPerBlock.has(block)) seenPerBlock.set(block, new Set());
+                const blockSeen = seenPerBlock.get(block);
+
                 const matches = [];
-                for (const { pattern, slug } of INLINE_LINK_TERMS) {
+                for (const { pattern, slug, tooltip } of INLINE_LINK_TERMS) {
                     if (slug === currentSlug || !availableSlugs.has(slug)) continue;
                     pattern.lastIndex = 0;
                     const m = pattern.exec(text);
-                    if (m) matches.push({ start: m.index, end: m.index + m[0].length, label: m[0], slug });
+                    if (m) matches.push({ start: m.index, end: m.index + m[0].length, label: m[0], slug, tooltip, key: `link:${slug}` });
                 }
+                for (const { pattern, tooltip } of GLOSSARY_TOOLTIPS) {
+                    pattern.lastIndex = 0;
+                    const m = pattern.exec(text);
+                    if (m) matches.push({ start: m.index, end: m.index + m[0].length, label: m[0], slug: null, tooltip, key: `term:${m[0].toLowerCase()}` });
+                }
+
                 matches.sort((a, b) => a.start - b.start || b.end - a.end);
+                const frag = document.createDocumentFragment();
+                let cursor = 0;
+                let replaced = false;
                 for (const m of matches) {
-                    if (m.start < cursor) continue;
+                    if (m.start < cursor || blockSeen.has(m.key)) continue;
                     if (m.start > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, m.start)));
-                    const a = document.createElement('a');
-                    a.href = `#${m.slug}`;
-                    a.className = 'inline-rule-link';
-                    a.textContent = m.label;
-                    frag.appendChild(a);
+                    const el = document.createElement(m.slug ? 'a' : 'span');
+                    if (m.slug) {
+                        el.href = `#${m.slug}`;
+                        el.className = 'inline-rule-link';
+                    } else {
+                        el.className = 'rule-term';
+                        el.tabIndex = 0;
+                    }
+                    el.dataset.tooltip = m.tooltip;
+                    el.textContent = m.label;
+                    frag.appendChild(el);
+                    blockSeen.add(m.key);
                     cursor = m.end;
                     replaced = true;
                 }
