@@ -326,7 +326,7 @@ export class WormholePsychosocialAdapter {
             currentFocus: st.currentNodeName || 'Standby',
             statusLabel: DIEGETIC_TONE_LABELS[tone] || 'Steady / Ready',
             demeanor: st.currentSpaceName || 'Crew Quarter',
-            aggression: st.behavioralIntent?.racingAggression ?? 0.5,
+            aggression: st.behavioralIntent?.aggression ?? st.behavioralIntent?.racingAggression ?? 0.5,
             teamwork: st.behavioralIntent?.cooperationBias ?? 0.5
         };
     }

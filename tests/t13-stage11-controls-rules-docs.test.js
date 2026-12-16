@@ -43,9 +43,10 @@ import {
     deriveIChingFromFacets,
     normalizeCharacterIChing,
     evaluateIChingGains,
-    activateUnchangingPower,
-    deriveIChingBehaviorBiases
+    activateUnchangingPower
 } from '../src/t13ne/modules/mechanics/T13IChingRuntime.js';
+import { deriveIChingBehaviorBiases } from '../src/t13ne/games/wormhole-racers/WormholeAIBehaviorWeights.js';
+import { applyComponentWound } from '../src/t13ne/games/wormhole-racers/ShipComponentWounds.js';
 import {
     createCoreGainTriggerRegistry,
     characterHasIChingGain
@@ -277,9 +278,10 @@ test('Extended T13 Rules enforce canonical Boon->Value progression, Style card l
     );
     const flight = new WormholeFlightController(ship, env);
     const crew = new CrewStationsController(flight, {});
-    ship.components[0].hp = 40;
-    ship.components[0].maxHp = 100;
-    const repaired = crew.repairComponent(ship.components[0].instanceID, 20);
+    applyComponentWound(ship.components[0], { level: 'Crippling', pips: 12, suit: 'Spades', freshness: 'Fresh' });
+    const repaired = crew.repairComponent(ship.components[0].instanceID);
+    assert.equal(repaired.repaired, true);
+    assert.equal(repaired.wounds[0].freshness, 'Stabilized');
     assert.equal(repaired.descendantState, 'Dirty');
     assert.equal(repaired.activeWoundLevel, 'Maim');
 });

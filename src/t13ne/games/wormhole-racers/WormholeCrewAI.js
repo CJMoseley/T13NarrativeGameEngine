@@ -11,14 +11,16 @@
 
 import {
     computeCanonicalGeometry,
-    deriveGeometryBehaviorWeights,
     calculateCanonicalImpression,
     getCanonicalInterval
 } from '../../modules/mechanics/T13GeometryRuntime.js';
 import {
-    deriveIChingFromFacets,
-    deriveIChingBehaviorBiases
+    deriveIChingFromFacets
 } from '../../modules/mechanics/T13IChingRuntime.js';
+import {
+    deriveGeometryBehaviorWeights,
+    deriveIChingBehaviorBiases
+} from './WormholeAIBehaviorWeights.js';
 
 function clampUnit(v, fallback = 0.5) {
     const n = Number(v);
@@ -128,7 +130,8 @@ export function deriveCrewMemberAIProfile({
         || null;
 
     if (psIntent) {
-        if (Number.isFinite(psIntent.racingAggression)) mods.aggression = clampUnit(mods.aggression * 0.65 + psIntent.racingAggression * 0.35);
+        const aggr = psIntent.aggression ?? psIntent.racingAggression;
+        if (Number.isFinite(aggr)) mods.aggression = clampUnit(mods.aggression * 0.65 + aggr * 0.35);
         if (Number.isFinite(psIntent.cooperationBias)) mods.cooperation = clampUnit(mods.cooperation * 0.65 + psIntent.cooperationBias * 0.35);
         if (Number.isFinite(psIntent.defensiveBias)) mods.defense = clampUnit(mods.defense * 0.65 + psIntent.defensiveBias * 0.35);
     }

@@ -153,7 +153,7 @@ export class PsychosocialStateMachine {
                 fromNodeId: rec.currentNodeId,
                 toSpaceId: rec.currentSpaceId,
                 toNodeId: rec.currentNodeId,
-                behavioralIntent: { dialogueTone: 'neutral', racingAggression: 0.5, cooperationBias: 0.5, defensiveBias: 0.5, stressDelta: 0 }
+                behavioralIntent: { dialogueTone: 'neutral', aggression: 0.5, cooperationBias: 0.5, defensiveBias: 0.5, stressDelta: 0 }
             };
         }
 
@@ -237,7 +237,7 @@ export class PsychosocialStateMachine {
         const bias = activeNode?.behavioralBias || {};
         const behavioralIntent = {
             dialogueTone: bias.dialogueTone || 'steady',
-            racingAggression: bias.racingAggression ?? 0.5,
+            aggression: bias.aggression ?? 0.5,
             cooperationBias: bias.cooperationBias ?? 0.5,
             defensiveBias: bias.defensiveBias ?? 0.5,
             stressDelta: type === 'stress' || type === 'psych_throw' ? Math.max(1, Math.round(intensity)) : 0

@@ -2,8 +2,7 @@
 import T13NE from '../../T13NE.js';
 import { characterGuidance } from './t13ne-character-guidance.js';
 import {
-    normalizeCharacterIChing,
-    deriveIChingBehaviorBiases
+    normalizeCharacterIChing
 } from '../mechanics/T13IChingRuntime.js';
 
 /**
@@ -312,7 +311,7 @@ export class NPCController {
             name: Array.isArray(this.character.name) ? this.character.name[0] : this.character.name,
             geometryNumber: this.geometryData?.geometryNumber || 0
         });
-        const behaviorBiases = deriveIChingBehaviorBiases(ic);
+        const behaviorBiases = null;
 
         return {
             hexagramNumber: ic.hexagramNumber,

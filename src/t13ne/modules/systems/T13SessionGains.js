@@ -17,6 +17,7 @@ import {
 } from '../mechanics/T13GainRules.js';
 import { createCoreGainTriggerRegistry } from '../mechanics/T13GainTriggers.js';
 import { createRuleSettings, isRuleEnabled } from '../mechanics/T13RuleSettings.js';
+import { mutateCharacterStressState } from './T13SessionRules.js';
 
 function clone(value) {
     if (value === null || value === undefined || typeof value !== 'object') return value;
@@ -78,13 +79,11 @@ export function awardGainToCharacter({ session, state, character, match, event =
     let newBalance = null;
 
     if (finalCurrency === 'Stress') {
-        if (!character.stressState || typeof character.stressState !== 'object') {
-            character.stressState = {};
-        }
-        const key = 'Gain:Stress';
-        if (!character.stressState[key]) character.stressState[key] = { stress: 0, strains: 0, shocks: 0 };
-        character.stressState[key].stress += requestedAmount;
-        newBalance = character.stressState[key].stress;
+        const stressRes = mutateCharacterStressState(character, 'Gain:Stress', {
+            boon: character.boon || 13,
+            stressDelta: requestedAmount
+        });
+        newBalance = stressRes.bucket.stress;
     } else {
         const sway = ensureCharacterSway(character);
         const cur = Number(sway[finalCurrency] ?? 0) || 0;

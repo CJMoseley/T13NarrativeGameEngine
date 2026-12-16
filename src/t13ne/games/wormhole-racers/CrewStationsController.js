@@ -20,6 +20,8 @@ import {
 import { WormholeCrewDynamics } from './WormholeCrewAI.js';
 import { SilentOrdealPool, resolveShipWeaponAttack } from './WormholeCombatAndMotionEngine.js';
 
+import { getComponentOperationalRatio, treatComponentWounds } from './ShipComponentWounds.js';
+
 export class CrewStationsController {
     /**
      * @param {object} flightController Instance of WormholeFlightController
@@ -176,9 +178,7 @@ export class CrewStationsController {
 
     getComponentDescendantState(comp) {
         if (!comp) return { descendantState: 'Junk', activeWoundLevel: 'Mortal' };
-        const max = Math.max(1, Number(comp.maxHp) || 100);
-        const cur = Math.max(0, Number(comp.hp ?? max));
-        const ratio = cur / max;
+        const ratio = getComponentOperationalRatio(comp);
         if (ratio >= 0.99) return { descendantState: 'Pristine', activeWoundLevel: 'None' };
         if (ratio >= 0.75) return { descendantState: 'Like New', activeWoundLevel: 'Flesh' };
         if (ratio >= 0.5) return { descendantState: 'Dirty', activeWoundLevel: 'Maim' };
@@ -186,29 +186,22 @@ export class CrewStationsController {
         return { descendantState: 'Junk', activeWoundLevel: 'Mortal' };
     }
 
-    repairComponent(instanceID, repairAmount = 25) {
+    repairComponent(instanceID, effort = 1) {
         const comp = instanceID
             ? this.ship.components.find(c => c.instanceID === instanceID || c.id === instanceID)
-            : this.ship.components.find(c => (c.hp ?? c.maxHp ?? 100) < (c.maxHp ?? 100));
+            : this.ship.components.find(c => getComponentOperationalRatio(c) < 0.99);
         if (!comp) return { repaired: false, reason: 'NO_DAMAGED_COMPONENT' };
-        const maxHp = Math.max(1, Number(comp.maxHp) || 100);
-        comp.maxHp = maxHp;
-        const before = Number.isFinite(comp.hp) ? comp.hp : maxHp;
-        comp.hp = Math.min(maxHp, before + Math.max(1, Number(repairAmount) || 25));
-        if (Array.isArray(comp.wounds)) {
-            for (const w of comp.wounds) {
-                if (!w || w.freshness === 'Stabilized') continue;
-                w.freshness = comp.hp >= comp.maxHp ? 'Stabilized' : 'Treated';
-            }
-        }
+        const beforeRatio = getComponentOperationalRatio(comp);
+        const steps = Number(effort) >= 20 ? 2 : 1;
+        const res = treatComponentWounds(comp, { steps });
         const t13Desc = this.getComponentDescendantState(comp);
         comp.descendantState = t13Desc.descendantState;
         comp.activeWoundLevel = t13Desc.activeWoundLevel;
         return {
-            repaired: comp.hp > before,
+            repaired: res.treatedCount > 0 || res.operationalRatio > beforeRatio,
             componentId: comp.instanceID,
-            hp: comp.hp,
-            maxHp: comp.maxHp,
+            operationalRatio: res.operationalRatio,
+            wounds: res.wounds,
             descendantState: t13Desc.descendantState,
             activeWoundLevel: t13Desc.activeWoundLevel
         };

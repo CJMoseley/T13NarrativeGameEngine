@@ -44,7 +44,7 @@ class T13NE_PsychosocialSpaces {
             name: 'Thoughts and Feelings',
             description: 'Internal state processing emotions and thought.',
             facets: ['Temperament', 'Humour', 'Thoughts', 'Dreamscape', 'Broadness', 'Sickness', 'Darkness', 'Judgement'],
-            behavioralBias: { dialogueTone: 'reflective', racingAggression: 0.25, cooperationBias: 0.5, defensiveBias: 0.5 },
+            behavioralBias: { dialogueTone: 'reflective', aggression: 0.25, cooperationBias: 0.5, defensiveBias: 0.5 },
             position: { x: 0, y: 10, z: 0 }
         });
         space.addState({
@@ -52,7 +52,7 @@ class T13NE_PsychosocialSpaces {
             name: 'Intentions and Reactions',
             description: 'Acting, reacting, and moving towards goals.',
             facets: ['Wishes', 'Muscle-Memory', 'Secrets', 'Principles', 'Urges', 'Passions', 'Mental Defences', 'Drives'],
-            behavioralBias: { dialogueTone: 'decisive', racingAggression: 0.75, cooperationBias: 0.4, defensiveBias: 0.65 },
+            behavioralBias: { dialogueTone: 'decisive', aggression: 0.75, cooperationBias: 0.4, defensiveBias: 0.65 },
             position: { x: -10, y: -10, z: 0 }
         });
         space.addState({
@@ -60,7 +60,7 @@ class T13NE_PsychosocialSpaces {
             name: 'Beliefs and Education',
             description: 'Communicating beliefs, knowledge, or debating.',
             facets: ['Supernature', 'Folk', 'Masks', 'Perceptions', 'Language', 'Knowledge', 'Memories', 'Arsenal'],
-            behavioralBias: { dialogueTone: 'didactic', racingAggression: 0.35, cooperationBias: 0.75, defensiveBias: 0.4 },
+            behavioralBias: { dialogueTone: 'didactic', aggression: 0.35, cooperationBias: 0.75, defensiveBias: 0.4 },
             position: { x: 10, y: -10, z: 0 }
         });
 
@@ -91,7 +91,7 @@ class T13NE_PsychosocialSpaces {
             name: 'Content',
             description: 'Resting or idling until disturbed by pressure, sound, or wake.',
             facets: ['Quiet', 'Nature'],
-            behavioralBias: { dialogueTone: 'calm', racingAggression: 0.1, cooperationBias: 0.6, defensiveBias: 0.2 },
+            behavioralBias: { dialogueTone: 'calm', aggression: 0.1, cooperationBias: 0.6, defensiveBias: 0.2 },
             position: { x: 0, y: 10, z: 0 }
         });
         space.addState({
@@ -99,7 +99,7 @@ class T13NE_PsychosocialSpaces {
             name: 'Seeking',
             description: 'Alert and pursuing a biological or sensory goal.',
             facets: ['Key', 'Zeal'],
-            behavioralBias: { dialogueTone: 'focused', racingAggression: 0.55, cooperationBias: 0.3, defensiveBias: 0.45 },
+            behavioralBias: { dialogueTone: 'focused', aggression: 0.55, cooperationBias: 0.3, defensiveBias: 0.45 },
             position: { x: -10, y: -10, z: 0 }
         });
         space.addState({
@@ -107,7 +107,7 @@ class T13NE_PsychosocialSpaces {
             name: 'Agitated',
             description: 'Fight-flight-freeze threat response or feeding frenzy.',
             facets: ['Fury', 'Trial'],
-            behavioralBias: { dialogueTone: 'feral', racingAggression: 0.95, cooperationBias: 0.05, defensiveBias: 0.8 },
+            behavioralBias: { dialogueTone: 'feral', aggression: 0.95, cooperationBias: 0.05, defensiveBias: 0.8 },
             position: { x: 10, y: -10, z: 0 }
         });
 
@@ -139,7 +139,7 @@ class T13NE_PsychosocialSpaces {
             description: 'Calm, rational, unemotional, dry humour or recovering.',
             facets: ['Secrets', 'Masks', 'Humour', 'Dreamscape', 'Urges', 'Passions'],
             suit: 'Hearts',
-            behavioralBias: { dialogueTone: 'measured', racingAggression: 0.3, cooperationBias: 0.75, defensiveBias: 0.6 },
+            behavioralBias: { dialogueTone: 'measured', aggression: 0.3, cooperationBias: 0.75, defensiveBias: 0.6 },
             position: { x: -10, y: 10, z: 0 }
         });
         space.addState({
@@ -148,7 +148,7 @@ class T13NE_PsychosocialSpaces {
             description: 'Optimistic, curious, socially engaged, focused positive flow.',
             facets: ['Language', 'Memories', 'Perceptions', 'Sickness', 'Arsenal', 'Broadness'],
             suit: 'Spades',
-            behavioralBias: { dialogueTone: 'upbeat', racingAggression: 0.55, cooperationBias: 0.9, defensiveBias: 0.35 },
+            behavioralBias: { dialogueTone: 'upbeat', aggression: 0.55, cooperationBias: 0.9, defensiveBias: 0.35 },
             position: { x: 10, y: 10, z: 0 }
         });
         space.addState({
@@ -157,7 +157,7 @@ class T13NE_PsychosocialSpaces {
             description: 'Methodical, brooding, diligent routine, cautious or mild stress.',
             facets: ['Supernature', 'Muscle-Memory', 'Knowledge', 'Thoughts', 'Principles', 'Drives'],
             suit: 'Diamonds',
-            behavioralBias: { dialogueTone: 'guarded', racingAggression: 0.45, cooperationBias: 0.45, defensiveBias: 0.75 },
+            behavioralBias: { dialogueTone: 'guarded', aggression: 0.45, cooperationBias: 0.45, defensiveBias: 0.75 },
             position: { x: -10, y: -10, z: 0 }
         });
         space.addState({
@@ -166,7 +166,7 @@ class T13NE_PsychosocialSpaces {
             description: 'Agitated, irritable, combative, paranoid, high-stress action.',
             facets: ['Wishes', 'Folk', 'Temperament', 'Mental Defences', 'Darkness', 'Judgement'],
             suit: 'Clubs',
-            behavioralBias: { dialogueTone: 'combative', racingAggression: 0.92, cooperationBias: 0.2, defensiveBias: 0.65 },
+            behavioralBias: { dialogueTone: 'combative', aggression: 0.92, cooperationBias: 0.2, defensiveBias: 0.65 },
             position: { x: 10, y: -10, z: 0 }
         });
 
@@ -201,42 +201,42 @@ class T13NE_PsychosocialSpaces {
                 name: 'Socializing',
                 description: 'Making friends, chatting, crew banter, negotiation.',
                 facets: ['Folk', 'Masks', 'Secrets', 'Language'],
-                behavioralBias: { dialogueTone: 'gregarious', racingAggression: 0.3, cooperationBias: 0.9, defensiveBias: 0.3 }
+                behavioralBias: { dialogueTone: 'gregarious', aggression: 0.3, cooperationBias: 0.9, defensiveBias: 0.3 }
             },
             {
                 id: 'mood',
                 name: 'Mood',
                 description: 'Experiencing a reactive emotional state.',
                 facets: ['Temperament', 'Humour', 'Sickness', 'Darkness'],
-                behavioralBias: { dialogueTone: 'emotional', racingAggression: 0.55, cooperationBias: 0.45, defensiveBias: 0.5 }
+                behavioralBias: { dialogueTone: 'emotional', aggression: 0.55, cooperationBias: 0.45, defensiveBias: 0.5 }
             },
             {
                 id: 'considering',
                 name: 'Considering',
                 description: 'Weighing consequences, defending a position, or debating.',
                 facets: ['Thoughts', 'Mental Defences', 'Judgement', 'Principles'],
-                behavioralBias: { dialogueTone: 'analytical', racingAggression: 0.35, cooperationBias: 0.6, defensiveBias: 0.7 }
+                behavioralBias: { dialogueTone: 'analytical', aggression: 0.35, cooperationBias: 0.6, defensiveBias: 0.7 }
             },
             {
                 id: 'aware',
                 name: 'Aware',
                 description: 'Attuned to subtle external telemetry, intuition, or surroundings.',
                 facets: ['Perceptions', 'Supernature', 'Dreamscape', 'Arsenal'],
-                behavioralBias: { dialogueTone: 'alert', racingAggression: 0.5, cooperationBias: 0.55, defensiveBias: 0.85 }
+                behavioralBias: { dialogueTone: 'alert', aggression: 0.5, cooperationBias: 0.55, defensiveBias: 0.85 }
             },
             {
                 id: 'focused',
                 name: 'Focused',
                 description: 'Locked onto execution, muscle-memory, and technical execution.',
                 facets: ['Knowledge', 'Muscle-Memories', 'Memories', 'Broadness'],
-                behavioralBias: { dialogueTone: 'tersely_focused', racingAggression: 0.72, cooperationBias: 0.65, defensiveBias: 0.65 }
+                behavioralBias: { dialogueTone: 'tersely_focused', aggression: 0.72, cooperationBias: 0.65, defensiveBias: 0.65 }
             },
             {
                 id: 'yearning',
                 name: 'Yearning',
                 description: 'Driven by ambition, victory, or personal desire.',
                 facets: ['Urges', 'Wishes', 'Drives', 'Passions'],
-                behavioralBias: { dialogueTone: 'driven', racingAggression: 0.85, cooperationBias: 0.4, defensiveBias: 0.35 }
+                behavioralBias: { dialogueTone: 'driven', aggression: 0.85, cooperationBias: 0.4, defensiveBias: 0.35 }
             }
         ];
 
@@ -292,7 +292,7 @@ class T13NE_PsychosocialSpaces {
                 name: `${facet} Center`,
                 description: `Private psychic territory governed by ${facet}.`,
                 facets: [facet],
-                behavioralBias: { dialogueTone: idx === 0 ? 'authentic' : 'intense', racingAggression: 0.6, cooperationBias: 0.55, defensiveBias: 0.6 },
+                behavioralBias: { dialogueTone: idx === 0 ? 'authentic' : 'intense', aggression: 0.6, cooperationBias: 0.55, defensiveBias: 0.6 },
                 position: { x: Math.cos(idx) * 8, y: Math.sin(idx) * 8, z: 0 }
             });
             if (idx > 0) {

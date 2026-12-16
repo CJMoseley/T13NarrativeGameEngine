@@ -620,64 +620,6 @@ export function calculateCanonicalImpression(profileOrNameA, profileOrNameB) {
     };
 }
 
-/**
- * Derives normalized behavioral weights (0..1) from Geometry for racing AI & simulation actors.
- */
-export function deriveGeometryBehaviorWeights(profileOrName) {
-    const p = typeof profileOrName === 'object' && profileOrName?.GeoHarmonics
-        ? profileOrName
-        : computeCanonicalGeometry(profileOrName);
-    const g = p.GeometryNumber;
-
-    const base = {
-        aggression: 0.5,
-        reflexes: 0.5,
-        planning: 0.5,
-        precision: 0.5,
-        defense: 0.5,
-        riskTaking: 0.5,
-        cooperation: 0.5
-    };
-
-    switch (g) {
-        case 1: // Circle
-            base.aggression = 0.78; base.precision = 0.65; base.cooperation = 0.25; base.riskTaking = 0.7; break;
-        case 2: // Half-Moon
-            base.cooperation = 0.85; base.defense = 0.7; base.aggression = 0.3; base.planning = 0.65; break;
-        case 3: // Triangle
-            base.reflexes = 0.82; base.riskTaking = 0.68; base.precision = 0.62; base.planning = 0.45; break;
-        case 4: // Square
-            base.precision = 0.82; base.defense = 0.78; base.planning = 0.75; base.riskTaking = 0.28; break;
-        case 5: // Pentagon
-            base.riskTaking = 0.9; base.reflexes = 0.78; base.aggression = 0.72; base.defense = 0.3; break;
-        case 6: // Hexagon
-            base.planning = 0.8; base.cooperation = 0.76; base.defense = 0.68; base.precision = 0.7; break;
-        case 7: // Heptagon
-            base.planning = 0.9; base.precision = 0.84; base.aggression = 0.38; base.reflexes = 0.6; break;
-        case 8: // Octagon
-            base.aggression = 0.84; base.planning = 0.74; base.precision = 0.72; base.cooperation = 0.36; break;
-        case 9: // Nonagon
-            base.cooperation = 0.82; base.defense = 0.74; base.reflexes = 0.66; base.aggression = 0.52; break;
-        case 10: // Decagon (10/1)
-            base.aggression = 0.88; base.riskTaking = 0.82; base.precision = 0.72; base.defense = 0.34; break;
-        case 11: // Undecagon (11/2)
-            base.reflexes = 0.86; base.planning = 0.78; base.cooperation = 0.66; base.aggression = 0.42; break;
-        case 12: // Dodecagon (12/3)
-            base.cooperation = 0.78; base.reflexes = 0.76; base.precision = 0.74; base.planning = 0.72; break;
-        case 13: // Triskaidecagon (13/4)
-            base.planning = 0.84; base.riskTaking = 0.78; base.precision = 0.76; base.defense = 0.62; break;
-        default: // Void (0)
-            base.reflexes = 0.72; base.riskTaking = 0.74; base.planning = 0.55; break;
-    }
-
-    // Subtle secondary nudge from Soul Geometry (+15% blend)
-    if (p.Soul && p.Soul !== g) {
-        const soulBonus = (p.Soul % 3 === 0) ? 0.08 : -0.04;
-        base.reflexes = Math.max(0.1, Math.min(0.98, base.reflexes + soulBonus));
-    }
-    return base;
-}
-
 function resolveKeySemitone(key) {
     if (key === undefined || key === null || key === '') return 0;
     if (typeof key === 'number' && Number.isFinite(key)) {
@@ -787,7 +729,6 @@ export default {
     resolveGeometryGift,
     evaluateGeometryChiGain,
     calculateCanonicalImpression,
-    deriveGeometryBehaviorWeights,
     evaluateCrewModeResonance,
     getCanonicalInterval,
     getCanonicalKey

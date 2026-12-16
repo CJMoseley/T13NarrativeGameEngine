@@ -500,8 +500,8 @@ export class CampaignLoopController {
             ? this.playerShip.components.map(c => ({
                 instanceID: c.instanceID,
                 id: c.id,
-                hp: c.hp,
-                maxHp: c.maxHp
+                wounds: Array.isArray(c.wounds) ? c.wounds : [],
+                stressState: c.stressState || null
             }))
             : [];
 
@@ -588,8 +588,9 @@ export class CampaignLoopController {
             if (Array.isArray(saveData.shipState.components)) {
                 for (const savedComp of saveData.shipState.components) {
                     const targetComp = this.playerShip.components?.find(c => c.instanceID === savedComp.instanceID || c.id === savedComp.id);
-                    if (targetComp && Number.isFinite(savedComp.hp)) {
-                        targetComp.hp = Math.max(0, Math.min(targetComp.maxHp || savedComp.maxHp || 100, savedComp.hp));
+                    if (targetComp && Array.isArray(savedComp.wounds)) {
+                        targetComp.wounds = savedComp.wounds;
+                        if (savedComp.stressState) targetComp.stressState = savedComp.stressState;
                     }
                 }
             }

@@ -383,61 +383,6 @@ export function listAllUnchangingPowers() {
     }));
 }
 
-/**
- * Maps Upper/Lower Trigrams + Changing-Line count into normalized NPC/AI behavior modifiers.
- */
-export function deriveIChingBehaviorBiases(ichingInput) {
-    const profile = normalizeCharacterIChing(ichingInput);
-    const biases = {
-        aggression: 0,
-        reflexes: 0,
-        planning: 0,
-        precision: 0,
-        defense: 0,
-        riskTaking: 0,
-        cooperation: 0
-    };
-
-    const applyTrigram = (triName = '', weight = 0.08) => {
-        const t = String(triName).toLowerCase();
-        if (t.includes('heaven')) { biases.aggression += weight; biases.riskTaking += weight * 0.6; }
-        else if (t.includes('earth')) { biases.defense += weight; biases.cooperation += weight * 0.8; biases.aggression -= weight * 0.4; }
-        else if (t.includes('thunder')) { biases.reflexes += weight * 1.1; biases.aggression += weight * 0.7; biases.riskTaking += weight * 0.8; }
-        else if (t.includes('water')) { biases.planning += weight; biases.riskTaking += weight * 0.7; }
-        else if (t.includes('mountain')) { biases.precision += weight; biases.defense += weight; biases.riskTaking -= weight * 0.5; }
-        else if (t.includes('wind') || t.includes('wood')) { biases.planning += weight * 0.9; biases.precision += weight * 0.8; biases.cooperation += weight * 0.5; }
-        else if (t.includes('fire')) { biases.precision += weight * 0.7; biases.aggression += weight * 0.8; biases.reflexes += weight * 0.6; }
-        else if (t.includes('lake')) { biases.cooperation += weight; biases.reflexes += weight * 0.6; }
-    };
-
-    if (profile.upperTrigram) applyTrigram(profile.upperTrigram.name, 0.09);
-    if (profile.lowerTrigram) applyTrigram(profile.lowerTrigram.name, 0.07);
-
-    const lineCount = profile.changingLines.length;
-    if (lineCount === 0) {
-        // Unchanging hexagram: steady, principled, high precision & defense
-        biases.precision += 0.08;
-        biases.defense += 0.06;
-        biases.riskTaking -= 0.05;
-    } else if (lineCount >= 4) {
-        // Many changing lines: volatile, adaptive, opportunistic
-        biases.riskTaking += 0.09;
-        biases.reflexes += 0.07;
-    } else {
-        biases.planning += 0.04;
-    }
-
-    return {
-        hexagramNumber: profile.hexagramNumber,
-        hexagramName: profile.hexagramName,
-        relatingHexagramNumber: profile.relatingHexagramNumber,
-        changingLineCount: lineCount,
-        isUnchanging: profile.isUnchanging,
-        isTwisted: profile.isTwisted,
-        biases
-    };
-}
-
 export default {
     HEXAGRAMS,
     TRIGRAMS,
@@ -448,7 +393,6 @@ export default {
     activateUnchangingPower,
     getUnchangingPower,
     listAllUnchangingPowers,
-    deriveIChingBehaviorBiases,
     buildIChingProfileFromIndices,
     hexagramIndexForLogical
 };

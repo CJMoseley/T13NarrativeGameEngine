@@ -14,6 +14,10 @@ import {
     WOUND_LEVELS
 } from '../../modules/systems/T13SessionRules.js';
 import {
+    getComponentOperationalRatio,
+    applyComponentWound
+} from './ShipComponentWounds.js';
+import {
     resolveSuitDefenseEffect,
     normalizeCardMeta
 } from '../../modules/mechanics/T13CardPlayRules.js';
@@ -93,8 +97,7 @@ function createMulberry32(seed) {
 
 function toDiegeticCondition(comp) {
     if (!comp) return 'Offline';
-    const max = Math.max(1, Number(comp.maxHp) || 100);
-    const ratio = Math.max(0, Number(comp.hp ?? max)) / max;
+    const ratio = getComponentOperationalRatio(comp);
     if (ratio >= 0.99) return 'Nominal';
     if (ratio >= 0.75) return 'Scratched';
     if (ratio >= 0.45) return 'Damaged';
@@ -103,8 +106,7 @@ function toDiegeticCondition(comp) {
 }
 
 function updateComponentHealthState(comp) {
-    const max = Math.max(1, Number(comp.maxHp) || 100);
-    const ratio = Math.max(0, Number(comp.hp ?? max)) / max;
+    const ratio = getComponentOperationalRatio(comp);
     if (ratio >= 0.99) {
         comp.descendantState = 'Pristine';
         comp.activeWoundLevel = 'None';

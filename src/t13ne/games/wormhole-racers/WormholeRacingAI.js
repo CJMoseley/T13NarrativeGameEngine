@@ -8,8 +8,9 @@
  * harmonic retuning, and shield interference / weapons fire every race step.
  */
 
-import { computeCanonicalGeometry, deriveGeometryBehaviorWeights } from '../../modules/mechanics/T13GeometryRuntime.js';
-import { deriveIChingFromFacets, deriveIChingBehaviorBiases } from '../../modules/mechanics/T13IChingRuntime.js';
+import { computeCanonicalGeometry } from '../../modules/mechanics/T13GeometryRuntime.js';
+import { deriveIChingFromFacets } from '../../modules/mechanics/T13IChingRuntime.js';
+import { deriveGeometryBehaviorWeights, deriveIChingBehaviorBiases } from './WormholeAIBehaviorWeights.js';
 import { SHIPS_ROSTER_NAMES_DEFAULT } from './aiRosterDefaults.js';
 import {
     COMPETENCY_TIERS,

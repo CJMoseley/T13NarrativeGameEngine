@@ -304,8 +304,8 @@ export class ShipDesignerController {
                 instanceID: c.instanceID,
                 name: c.name,
                 usage: c.usage,
-                hp: c.hp,
-                maxHp: c.maxHp
+                wounds: Array.isArray(c.wounds) ? c.wounds : [],
+                stressState: c.stressState || null
             }))
         }));
     }

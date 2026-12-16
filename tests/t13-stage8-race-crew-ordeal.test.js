@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { applyComponentWound } from '../src/t13ne/games/wormhole-racers/ShipComponentWounds.js';
 
 import { ShipDesignerController } from '../src/t13ne/games/wormhole-racers/ShipDesignerController.js';
 import { CrewStationsController } from '../src/t13ne/games/wormhole-racers/CrewStationsController.js';
@@ -64,10 +65,11 @@ test('8.2 CrewStationsController supports Pilot, Engineer, Navigator, Gunner (wi
     const pwr = crewCtrl.setPowerAllocation({ drive: 0.6, shield: 0.3, weapons: 0.2, sensors: 0.1 });
     assert.ok(Math.abs((pwr.drive + pwr.shield + pwr.weapons + pwr.sensors) - 1) < 1e-2);
 
-    racer.components[0].hp = 40;
-    const rep = crewCtrl.repairComponent(racer.components[0].instanceID, 30);
+    applyComponentWound(racer.components[0], { level: 'Crippling', pips: 12, suit: 'Spades', freshness: 'Fresh' });
+    const rep = crewCtrl.repairComponent(racer.components[0].instanceID);
     assert.equal(rep.repaired, true);
-    assert.equal(rep.hp, 70);
+    assert.equal(rep.wounds[0].freshness, 'Stabilized');
+    assert.ok(rep.operationalRatio > 0.45);
 
     // Navigator brief
     const nav = crewCtrl.getNavigationBrief();

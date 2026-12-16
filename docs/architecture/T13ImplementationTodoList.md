@@ -220,9 +220,9 @@ Out of **102 static tables** in `wordpress_legacy/includes/class-t13-ne-types.ph
   - Rewired `t13ne-social-ordeals.js` `calculateZerothImpression` to `T13GeometryRuntime.calculateCanonicalImpression`, fixed `t13ne-wounds.js` (`WOUND_LEVELS` + `Min_Pips`), fixed `T13SessionDramaCards.js` (`rollDiceSpec().score` + removed Færy Yarn free-currency minting), fixed `t13ne-stress.js` (`rollShock` string keys + `card.data.Trauma/Stress`), and removed invented `modifier` from `t13ne-narrative-tricks.js`.
 - **Remaining Cleanup:**
   - [x] Confirm removal of 0-importer top-level legacy directories: `plugins/t13ne-deprecated-plugin/`, `t13ne/`, and `updatedgeometry/` (after migrating `names-list.json` into `src/t13ne/data/json/naming/`).
-  - [ ] Replace Ship Component `hp` / `maxHp` / `repairAmount` with canonical T13 `WOUND_LEVELS`, Freshness states, and Annex Die Stress/Shock.
-  - [ ] Route all `stressState` mutations (`T13SessionGains.js`, `T13SessionRules.js`, `T13SessionDramaCards.js`) through a single Boon-Die-bound stress helper and fix the inverted Strain Die check in `t13ne-stress.js:392`.
-  - [ ] Extract Wormhole Racers AI weights (`deriveGeometryBehaviorWeights`, `deriveIChingBehaviorBiases`, `racingAggression`) out of core `src/t13ne/modules/` into `src/t13ne/games/wormhole-racers/`.
+  - [x] Replace Ship Component `hp` / `maxHp` / `repairAmount` with canonical T13 `WOUND_LEVELS`, Freshness states, and Annex Die Stress/Shock (`ShipComponentWounds.js`).
+  - [x] Route all `stressState` mutations (`T13SessionGains.js`, `T13SessionRules.js`, `T13SessionDramaCards.js`) through `mutateCharacterStressState` (and verified `resolveStrain` `rollResult < stressSpent` matches canonical `strains-and-straining-dice.html`).
+  - [x] Extract Wormhole Racers AI weights (`deriveGeometryBehaviorWeights`, `deriveIChingBehaviorBiases`, `racingAggression`) out of core `src/t13ne/modules/` into `src/t13ne/games/wormhole-racers/WormholeAIBehaviorWeights.js`.
 
 ### 6.4 Native Engine & Third-Party Engine Plugins (Future Branch)
 - [ ] **Native Rust (or C++) T13 Narrative Game Engine Branch:** Port the canonical T13 core (Gematria/Geometry, 24-Facet Tapestry, Boons, Knots/Annexes, Personality Annexes, I-Ching, Yarn Cards, Ordeals, Plots) into a native Rust or C++ library on a dedicated branch.

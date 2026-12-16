@@ -8,6 +8,7 @@
  */
 
 import T13Boons from '../mechanics/t13ne-boon.js';
+import { mutateCharacterStressState } from './T13SessionRules.js';
 import {
     calculateTopOfPoolYarnChiDelta,
     calculateWyrdTarotHandLimit,
@@ -491,8 +492,8 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
                 const rel = dramaSpec.stressRelief === 'all' ? 999
                     : (typeof dramaSpec.stressRelief === 'number' ? dramaSpec.stressRelief : Number(payload.stressRelief ?? 0));
                 if (rel > 0 && char.stressState) {
-                    const firstBucket = Object.values(char.stressState)[0];
-                    if (firstBucket) firstBucket.stress = Math.max(0, (firstBucket.stress || 0) - rel);
+                    const firstKey = Object.keys(char.stressState)[0];
+                    if (firstKey) mutateCharacterStressState(char, firstKey, { boon: char.boon || 13, stressDelta: -rel });
                 }
             }
 
@@ -547,11 +548,11 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
             const sourceCharId = payload.triggerCharacterId || entry.sourceCharacterId || entry.originalTargetCharacterId;
             let stressReduced = 0;
             if (sourceCharId && state.characters[sourceCharId]?.stressState) {
-                const buckets = Object.values(state.characters[sourceCharId].stressState);
-                for (const b of buckets) {
-                    if ((b.stress || 0) > 0) { b.stress -= 1; stressReduced = 1; break; }
-                    if ((b.strains || 0) > 0) { b.strains -= 1; stressReduced = 1; break; }
-                    if ((b.shocks || 0) > 0) { b.shocks -= 1; stressReduced = 1; break; }
+                const sChar = state.characters[sourceCharId];
+                for (const [k, b] of Object.entries(sChar.stressState)) {
+                    if ((b.stress || 0) > 0) { mutateCharacterStressState(sChar, k, { boon: sChar.boon || 13, stressDelta: -1 }); stressReduced = 1; break; }
+                    if ((b.strains || 0) > 0) { mutateCharacterStressState(sChar, k, { boon: sChar.boon || 13, strainDelta: -1 }); stressReduced = 1; break; }
+                    if ((b.shocks || 0) > 0) { mutateCharacterStressState(sChar, k, { boon: sChar.boon || 13, shockDelta: -1 }); stressReduced = 1; break; }
                 }
             }
             entry.stressEffectCardEligible = true;
@@ -609,7 +610,7 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
                     const b = char.stressState[k];
                     if (!b || remaining <= 0) continue;
                     const take = Math.min(b.stress || 0, remaining);
-                    b.stress = Math.max(0, (b.stress || 0) - take);
+                    if (take > 0) mutateCharacterStressState(char, k, { boon: char.boon || 13, stressDelta: -take });
                     relievedTotal += take;
                     remaining -= take;
                 }
