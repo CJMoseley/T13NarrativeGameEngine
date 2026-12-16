@@ -14,7 +14,7 @@ import {
     SCOPE_TAXONOMY,
     matchesT13TagFilter
 } from '../../src/t13ne/modules/codex/T13TagTaxonomy.js';
-import { FACETS, CARDS_DATA } from '../../src/t13ne/modules/codex/CodexData.js';
+import { FACETS, CARDS_DATA, GEOMETRY_CODEX } from '../../src/t13ne/modules/codex/CodexData.js';
 import CodexLoader from '../../src/t13ne/modules/codex/CodexLoader.js';
 import { PersonalityAnnex, Hitch } from '../../src/t13ne/modules/mechanics/t13ne-knots.js';
 import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
@@ -165,33 +165,98 @@ function createPlotDeck(prng) {
     return { draw };
 }
 
+const FACET_NAMES_LOWER = new Set(FACETS.map(f => String(f.FacetName).toLowerCase()));
+
+function pickCoherentArchetype(personaName, archetypePool, prng) {
+    if (!archetypePool.length) return { Type: 'Cast', Description: '' };
+    const p = String(personaName || '').toLowerCase();
+    let preferred = [];
+    if (/healer|hallow|guardian|mentor|craft|virtu|innocent|martyr/.test(p)) {
+        preferred = ['Mentor', 'Ally', 'Confidante', 'Magna Mater', 'Innocent', 'Protagonist', 'Everyone', 'Side-kick', 'Minder'];
+    } else if (/fiend|deviant|rake|trickster|mocker|tyrant|schemer|rebel|rogue|zealot/.test(p)) {
+        preferred = ['Antagonist', 'Rival', 'Fatale', 'Janus', 'Scoundrel', 'Obsessive', 'Vice', 'Rogue', 'Fall-guy', 'Imposter', 'Wretch'];
+    } else {
+        preferred = ['Protagonist', 'Rational', 'Outsider', 'Critic', 'Foil', 'Herald', 'Patron', 'Master', 'Wit', 'Dynamic'];
+    }
+    const matching = archetypePool.filter(a => preferred.includes(a.Type));
+    const chosen = pickFrom(matching.length ? matching : archetypePool, prng);
+    const idx = archetypePool.indexOf(chosen);
+    if (idx >= 0) archetypePool.splice(idx, 1);
+    return chosen || { Type: 'Cast', Description: '' };
+}
+
+function formatSkillDiscipline(skill) {
+    const full = String(skill?.fullName || '');
+    const m = full.match(/\b([A-Za-z]+)\s+Skill\s+Annex$/i);
+    return m ? `${skill.name} (${m[1]})` : skill.name;
+}
+
+function resolveGeometry(num) {
+    const list = GEOMETRY_CODEX?.geometries || [];
+    const n = Number(num) || 0;
+    const found = list.find(g => g?.data?.Geometry === n) || list[Math.abs(n) % Math.max(1, list.length)];
+    const d = found?.data || {};
+    return {
+        number: d.Geometry ?? n,
+        name: d.Name || 'Void',
+        description: stripHtml(d.Geometry_Description || ''),
+        goal: d.Goal || 'Purposeful',
+        goalDescription: stripHtml(d.Goal_Description || ''),
+        gift: d.Gift || 'Resilient',
+        giftDescription: stripHtml(d.Gift_Description || ''),
+        chi: stripHtml(d.Chi || ''),
+        yang: stripHtml(d.Yang || ''),
+        yin: stripHtml(d.Yin || ''),
+        stress: stripHtml(d.Stress || ''),
+        suggestedPersonality: d.Suggested_Personality,
+        harmonic: Array.isArray(d.Harmonic) ? d.Harmonic : [],
+        dissonant: Array.isArray(d.Dissonant) ? d.Dissonant : [],
+        positiveTraits: Array.isArray(d.Positive_Traits) ? d.Positive_Traits : [],
+        negativeTraits: Array.isArray(d.Negative_Traits) ? d.Negative_Traits : []
+    };
+}
+
 function buildT13Character({ index, prng, context, archetypePool, rivalPool, allSkills, leadChar }) {
     const t13Name = generateRealCharacterName(prng);
     const full = t13Name.full;
+    const geometry = resolveGeometry(t13Name.geometryData?.geometryNumber);
 
-    const archIdx = archetypePool.length ? (Math.floor(prng.nextDouble() * archetypePool.length) % archetypePool.length) : -1;
-    const arch = archIdx >= 0 ? archetypePool.splice(archIdx, 1)[0] : null;
-    const role = arch?.Type || 'Cast';
-
-    const personaFacet = pickFrom(FACETS, prng) || FACETS[0];
+    const suggestedIdx = Number(geometry.suggestedPersonality);
+    const personaFacet = (Number.isInteger(suggestedIdx) && FACETS[suggestedIdx])
+        ? FACETS[suggestedIdx]
+        : (pickFrom(FACETS, prng) || FACETS[0]);
     const coreCandidates = FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex);
     const coreFacet = pickFrom(coreCandidates, prng) || personaFacet;
-    const thirdFacet = pickFrom(FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex && f.FacetIndex !== coreFacet.FacetIndex), prng) || coreFacet;
+
+    const arch = pickCoherentArchetype(personaFacet.Persona?.Name || personaFacet.FacetName, archetypePool, prng);
+    const role = arch?.Type || 'Cast';
+
+    const secondarySet = new Set();
+    while (secondarySet.size < 3) {
+        const f = pickFrom(FACETS, prng);
+        if (f && f.FacetIndex !== personaFacet.FacetIndex && f.FacetIndex !== coreFacet.FacetIndex) {
+            secondarySet.add(f.FacetIndex);
+        }
+    }
 
     const statblock = FACETS.map(f => {
-        let boon = 13;
+        let boon = 12 + (Math.floor(prng.nextDouble() * 3) % 3);
         if (f.FacetIndex === personaFacet.FacetIndex) boon = 18;
         else if (f.FacetIndex === coreFacet.FacetIndex) boon = 16;
-        else if (f.FacetIndex === thirdFacet.FacetIndex) boon = 14;
-        else if (f.FacetIndex === personaFacet.AntiFacet) boon = 10;
+        else if (secondarySet.has(f.FacetIndex)) boon = 15;
+        else if (f.FacetIndex === personaFacet.AntiFacet || f.FacetIndex === coreFacet.AntiFacet) boon = 9;
         return { facet: f, boon };
     });
 
-    const adjectives = [
-        getFacetAdjective(personaFacet, 18, 'Adjective'),
-        getFacetAdjective(coreFacet, 16, 'Adjective'),
-        getFacetAdjective(thirdFacet, 14, 'Adjective')
-    ].filter(Boolean);
+    const sortedByStrength = [...statblock].sort((a, b) => b.boon - a.boon);
+    const sortedByWeakness = [...statblock].sort((a, b) => a.boon - b.boon);
+    const traitSet = [];
+    for (const s of [...sortedByStrength.slice(0, 6), ...sortedByWeakness.slice(0, 3)]) {
+        const adj = getFacetAdjective(s.facet, s.boon, 'Adjective');
+        if (adj && !traitSet.includes(adj)) traitSet.push(adj);
+        if (traitSet.length >= 7) break;
+    }
+    const adjectives = traitSet;
 
     const persona = {
         name: personaFacet.Persona?.Name || personaFacet.FacetName,
@@ -272,7 +337,8 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         tags: { facets: [personaFacet.FacetName, coreFacet.FacetName] }
     });
 
-    const genreEraSkills = allSkills.filter(s =>
+    const definedSkills = allSkills.filter(s => s?.name && !FACET_NAMES_LOWER.has(String(s.name).toLowerCase()));
+    const genreEraSkills = definedSkills.filter(s =>
         matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
     );
     const facetAndSettingSkills = genreEraSkills.filter(s => {
@@ -281,12 +347,13 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     });
     const skillPool = facetAndSettingSkills.length >= 3
         ? facetAndSettingSkills
-        : (genreEraSkills.length >= 3 ? genreEraSkills : allSkills);
+        : (genreEraSkills.length >= 3 ? genreEraSkills : definedSkills);
     const skill1 = pickFrom(skillPool, prng);
     const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id), prng) || skill1;
     const skill3 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.knot_id !== skill2?.knot_id), prng) || skill2;
     const skills = [skill1, skill2, skill3].filter(Boolean).map(s => ({
-        name: s.name,
+        name: formatSkillDiscipline(s),
+        rawName: s.name,
         description: s.description || ''
     }));
 
@@ -305,6 +372,8 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     return {
         name: full,
         t13Name,
+        geometry,
+        chemistry: '',
         role,
         statblock,
         facetweb,
@@ -388,6 +457,16 @@ function weaveChronicleStory(plot, context, seed) {
     const lead = characters[0];
     const rival = characters[1] || lead;
     const ally = characters[2] || lead;
+
+    for (let i = 1; i < characters.length; i++) {
+        const ch = characters[i];
+        const gNum = ch.geometry?.number;
+        if (lead.geometry?.harmonic?.includes(gNum)) {
+            ch.chemistry = `Harmonic with ${lead.name}`;
+        } else if (lead.geometry?.dissonant?.includes(gNum)) {
+            ch.chemistry = `Dissonant with ${lead.name}`;
+        }
+    }
 
     // 3. Build Genre-grounded Named Locations
     const locCount = LOCATION_COUNT_BY_RANK[plot.Rank] || 2;
@@ -720,10 +799,10 @@ if (typeof document !== 'undefined') {
                 const card = document.createElement('div');
                 card.className = 'story-item';
                 const strong = document.createElement('strong');
-                strong.textContent = `${ch.name} — ${ch.persona.name} (${ch.role})`;
+                strong.textContent = `${ch.name} — ${ch.persona.name}`;
                 const meta = document.createElement('div');
                 meta.className = 'char-meta';
-                meta.textContent = `Traits: ${ch.adjectives.join(', ')} · I-Ching: ${ch.iching.label} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}`;
+                meta.textContent = `Geometry: ${ch.geometry.name} (Goal: ${ch.geometry.goal}, Gift: ${ch.geometry.gift}) · Traits: ${ch.adjectives.join(', ')} · I-Ching: ${ch.iching.label} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}${ch.chemistry ? ' · ' + ch.chemistry : ''}`;
                 const p = document.createElement('p');
                 p.textContent = ch.motivation;
                 card.appendChild(strong);
@@ -851,6 +930,8 @@ if (typeof document !== 'undefined') {
                     `Plot Motifs: ${(story.motifs || [story.motif]).join(', ')}`,
                     `Characters:\n${story.characters.map(c => [
                         `- ${c.name} (${c.persona.name}, ${c.role})`,
+                        `  Geometry: ${c.geometry.name} — Goal: ${c.geometry.goal} (${c.geometry.goalDescription}) | Gift: ${c.geometry.gift} (${c.geometry.giftDescription})`,
+                        `  Geometry Triggers: ${c.geometry.chi} | ${c.geometry.stress}${c.chemistry ? ' | ' + c.chemistry : ''}`,
                         `  Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
                         `  Motivation: ${c.persona.motivation}`,
                         `  Avoids / Stressors: ${c.persona.avoid}`,
