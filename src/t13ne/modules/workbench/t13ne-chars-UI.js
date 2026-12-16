@@ -6,6 +6,8 @@ import { facetBoonsFromStats, calculateSpeciesSize, formatHeightCm, resolveForma
 import { BODY_PLANS } from '../../procgen/avatar/BodyPlanSchema.js';
 import { SPECIES_VOICE_PRESETS } from '../audio/VoiceFXChain.js';
 import { T13_SPECIES_CATEGORIES, createSpeciesDescendant, validateSpeciesDescendant } from '../characters/T13SpeciesDescendant.js';
+import { FACETS } from '../codex/CodexData.js';
+import { synthesizeSkillAnnex } from '../mechanics/T13AnnexSynthesizer.js';
 
 /**
  * T13NE Character UI Module
@@ -618,7 +620,83 @@ class CharacterUI {
                                 <option value="Aged" ${data.ageCategory === 'Aged' ? 'selected' : ''}>Aged</option>
                             </select>
                         </div>
+                        <div class="form-group" style="margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.12);">
+                            <label>Quick Skill Annex Synthesizer (AI)</label>
+                            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.4rem; margin-bottom:0.4rem;">
+                                <input type="text" id="c-skill-root" placeholder="Root Proficiency (e.g. Evil)">
+                                <select id="c-skill-root-facet">
+                                    ${FACETS.map(f => `<option value="${f.FacetName}">${f.FacetName} (${f.FacetInitial || f.FacetName.charAt(0)})</option>`).join('')}
+                                </select>
+                                <input type="text" id="c-skill-chan" placeholder="Channel Proficiency (e.g. Shatter)">
+                                <select id="c-skill-chan-facet">
+                                    ${FACETS.map(f => `<option value="${f.FacetName}">${f.FacetName} (${f.FacetInitial || f.FacetName.charAt(0)})</option>`).join('')}
+                                </select>
+                                <input type="text" id="c-skill-genre" placeholder="Genre" value="General">
+                                <input type="text" id="c-skill-era" placeholder="Era" value="Contemporary">
+                            </div>
+                            <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; margin-bottom:0.4rem;">
+                                <button type="button" id="c-skill-ai-btn" class="btn btn-secondary">✨ AI Name &amp; Define Skill</button>
+                                <button type="button" id="c-skill-add-btn" class="btn btn-primary">Add Skill</button>
+                                <span id="c-skill-ai-status" class="text-dim" style="font-size:0.8rem;"></span>
+                            </div>
+                            <input type="text" id="c-skill-name" placeholder="Synthesized Skill Name" style="margin-bottom:0.35rem;">
+                            <textarea id="c-skill-desc" placeholder="Skill definition..." rows="2"></textarea>
+                            <ul id="c-skill-list" style="margin-top:0.4rem; font-size:0.85rem;">
+                                ${(data.synthesizedSkills || []).map(s => `<li><strong>${s.displayName || s.name}</strong>: ${s.description}</li>`).join('')}
+                            </ul>
+                        </div>
                     `,
+                    onRender: (dom, data) => {
+                        if (!Array.isArray(data.synthesizedSkills)) data.synthesizedSkills = [];
+                        const aiBtn = dom.querySelector('#c-skill-ai-btn');
+                        const addBtn = dom.querySelector('#c-skill-add-btn');
+                        const statusEl = dom.querySelector('#c-skill-ai-status');
+                        const nameEl = dom.querySelector('#c-skill-name');
+                        const descEl = dom.querySelector('#c-skill-desc');
+                        const listEl = dom.querySelector('#c-skill-list');
+
+                        let lastResult = null;
+                        if (aiBtn) {
+                            aiBtn.onclick = async () => {
+                                const rootName = dom.querySelector('#c-skill-root')?.value?.trim();
+                                const chanName = dom.querySelector('#c-skill-chan')?.value?.trim();
+                                if (!rootName || !chanName) {
+                                    if (statusEl) statusEl.textContent = 'Enter both Root and Channel Proficiencies.';
+                                    return;
+                                }
+                                aiBtn.disabled = true;
+                                if (statusEl) statusEl.textContent = 'Synthesizing...';
+                                try {
+                                    lastResult = await synthesizeSkillAnnex({
+                                        rootProf: { name: rootName, facet: dom.querySelector('#c-skill-root-facet')?.value },
+                                        channelProf: { name: chanName, facet: dom.querySelector('#c-skill-chan-facet')?.value },
+                                        genre: dom.querySelector('#c-skill-genre')?.value?.trim() || 'General',
+                                        era: dom.querySelector('#c-skill-era')?.value?.trim() || 'Contemporary'
+                                    });
+                                    if (nameEl) nameEl.value = lastResult.name;
+                                    if (descEl) descEl.value = lastResult.description;
+                                    if (statusEl) statusEl.textContent = lastResult.source === 'ai' ? 'AI synthesized.' : 'Deterministic fallback applied.';
+                                } catch (err) {
+                                    if (statusEl) statusEl.textContent = `Error: ${err.message}`;
+                                } finally {
+                                    aiBtn.disabled = false;
+                                }
+                            };
+                        }
+                        if (addBtn) {
+                            addBtn.onclick = () => {
+                                const sName = nameEl?.value?.trim();
+                                if (!sName) return;
+                                const entry = lastResult && lastResult.name === sName
+                                    ? lastResult
+                                    : { name: sName, description: descEl?.value?.trim() || '' };
+                                data.synthesizedSkills.push(entry);
+                                if (listEl) {
+                                    listEl.innerHTML = data.synthesizedSkills.map(s => `<li><strong>${s.displayName || s.name}</strong>: ${s.description}</li>`).join('');
+                                }
+                            };
+                        }
+                    },
                     onSave: (dom, data) => {
                         data.charType = dom.querySelector('#m-char-type').value;
                         data.experienceTier = dom.querySelector('#m-exp-tier').value;

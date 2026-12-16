@@ -1,5 +1,6 @@
 import Logger from './core/Logger.js';
 import T13NE from './T13NE.js';
+import { buildSkillSynthesisPrompt, synthesizeSkillAnnex } from './modules/mechanics/T13AnnexSynthesizer.js';
 
 /**
  * AuthorMain manages the standalone execution environment for T13NE tools.
@@ -34,6 +35,11 @@ class AuthorMain {
                 await T13NE.modules.ProficiencyExtractor.initialize();
             }
 
+            T13NE.modules.AnnexSynthesizer = {
+                buildSkillSynthesisPrompt,
+                synthesizeSkillAnnex
+            };
+
             this.isInitialized = true;
             Logger.message("AuthorMain: T13NE modules loaded successfully.");
             return T13NE;
@@ -60,6 +66,13 @@ class AuthorMain {
      */
     getEngine() {
         return T13NE;
+    }
+
+    /**
+     * Synthesizes a Skill Annex name and definition from two Proficiencies using AI.
+     */
+    async synthesizeSkillAnnex(options) {
+        return await synthesizeSkillAnnex(options);
     }
 
     /**

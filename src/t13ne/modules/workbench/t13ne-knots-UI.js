@@ -5,6 +5,7 @@ import { TIE } from '../mechanics/t13ne-knots.js';
 import { calculateAnnexBoon, calculateAnnexChiCost, calculateAnnexRTandGRT, evaluateNimbedProgression } from '../mechanics/T13AnnexRules.js';
 import { isSafeProficiencyId } from '../codex/ProficiencyIdentity.js';
 import { unwrapProficiency } from '../codex/ProficiencyNormalizer.js';
+import { synthesizeSkillAnnex } from '../mechanics/T13AnnexSynthesizer.js';
 
 /**
  * T13NE Knots UI Module
@@ -101,9 +102,17 @@ class KnotsUI {
                         <em>Drag proficiencies to see Annex details...</em>
                     </div>
                     <div class="workbench-controls">
+                        <div style="display:flex; gap:0.5rem; margin-bottom:0.5rem;">
+                            <input type="text" id="annex-genre-input" class="input-control" placeholder="Genre (e.g. Space Opera)" value="General">
+                            <input type="text" id="annex-era-input" class="input-control" placeholder="Era (e.g. Contemporary)" value="Contemporary">
+                        </div>
                         <input type="text" id="annex-name-input" class="input-control" placeholder="New Annex Name">
                         <textarea id="annex-desc-input" class="input-control" placeholder="Description..."></textarea>
-                        <button id="create-annex-btn" class="btn btn-primary">Create Annex</button>
+                        <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+                            <button id="ai-synthesize-annex-btn" type="button" class="btn btn-secondary">✨ AI Name &amp; Define Skill</button>
+                            <button id="create-annex-btn" class="btn btn-primary">Create Annex</button>
+                            <span id="annex-ai-status" class="text-dim" style="font-size:0.85rem;"></span>
+                        </div>
                     </div>
                 </div>
                 <div id="character-annexes" class="pane">
@@ -304,6 +313,49 @@ class KnotsUI {
 
     attachBuilderEventListeners() {
         document.getElementById('create-annex-btn').onclick = () => this.createAnnexFromWorkbench();
+
+        const aiBtn = document.getElementById('ai-synthesize-annex-btn');
+        if (aiBtn) {
+            aiBtn.onclick = async () => {
+                const statusEl = document.getElementById('annex-ai-status');
+                if (!this.workbench.root || !this.workbench.channel) {
+                    if (statusEl) statusEl.textContent = 'Assign both Root and Channel Proficiencies first.';
+                    return;
+                }
+                const rootObj = this.profCache.get(this.workbench.root) || { name: this.workbench.root };
+                const chanObj = this.profCache.get(this.workbench.channel) || { name: this.workbench.channel };
+                const genre = document.getElementById('annex-genre-input')?.value?.trim() || 'General';
+                const era = document.getElementById('annex-era-input')?.value?.trim() || 'Contemporary';
+
+                aiBtn.disabled = true;
+                if (statusEl) statusEl.textContent = 'Synthesizing Skill Annex...';
+                try {
+                    const result = await synthesizeSkillAnnex({
+                        rootProf: { name: rootObj.name, facet: rootObj.tags?.facets?.[0] ?? rootObj.facet },
+                        channelProf: { name: chanObj.name, facet: chanObj.tags?.facets?.[0] ?? chanObj.facet },
+                        genre,
+                        era
+                    });
+                    const nameInput = document.getElementById('annex-name-input');
+                    const descInput = document.getElementById('annex-desc-input');
+                    if (nameInput) nameInput.value = result.name;
+                    if (descInput) {
+                        descInput.value = result.exampleUse
+                            ? `${result.description}\n\nExample: ${result.exampleUse}`
+                            : result.description;
+                    }
+                    if (statusEl) {
+                        statusEl.textContent = result.source === 'ai'
+                            ? 'AI synthesized skill name & definition.'
+                            : 'AI unavailable — applied deterministic definition.';
+                    }
+                } catch (err) {
+                    if (statusEl) statusEl.textContent = `Synthesis failed: ${err.message}`;
+                } finally {
+                    aiBtn.disabled = false;
+                }
+            };
+        }
 
         const zones = document.querySelectorAll('.drop-zone');
         zones.forEach(zone => {
