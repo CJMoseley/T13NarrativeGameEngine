@@ -160,7 +160,6 @@ if (typeof document !== 'undefined') {
     const titleEl = document.getElementById('plot-title');
     const seedEl = document.getElementById('plot-seed');
     const newSeedBtn = document.getElementById('new-seed-btn');
-    const advanceBtn = document.getElementById('advance-btn');
     const summaryEl = document.getElementById('plot-summary');
     const logEl = document.getElementById('chronicle-log');
 
@@ -239,17 +238,12 @@ if (typeof document !== 'undefined') {
         ].join('\n');
     };
 
-    const renderChapter = (chapter) => {
-        if (logEl && chapter) {
-            const total = demo.getChapters().length;
-            const pos = demo.getChapterIndex() + 1;
-            logEl.textContent = `[${chapter.id} · ${pos}/${total}] ${chapter.title}\n\n${chapter.summary}`;
-        }
-        if (advanceBtn) {
-            const atEnd = demo.getChapterIndex() >= demo.getChapters().length - 1;
-            advanceBtn.disabled = atEnd;
-            advanceBtn.textContent = atEnd ? 'Chronicle Complete' : 'Advance Chronicle';
-        }
+    const renderChronicle = () => {
+        if (!logEl) return;
+        const all = demo.getChapters();
+        logEl.textContent = all
+            .map((ch, idx) => `=== ${idx + 1}. ${ch.title} ===\n${ch.summary}`)
+            .join('\n\n');
     };
 
     const regenerate = () => {
@@ -265,11 +259,13 @@ if (typeof document !== 'undefined') {
         });
     };
 
-    demo.bus.on('chronicle:plot', renderPlotSummary);
-    demo.bus.on('chronicle:chapter', renderChapter);
+    demo.bus.on('chronicle:plot', (plot) => {
+        renderPlotSummary(plot);
+        renderChronicle();
+    });
 
     renderPlotSummary(demo.getPlot());
-    renderChapter(demo.currentChapter());
+    renderChronicle();
 
     [tapestryEl, worldEl, genreEl, eraEl, rankEl, scopeEl].forEach((el) => {
         if (el) el.addEventListener('change', regenerate);
@@ -282,8 +278,5 @@ if (typeof document !== 'undefined') {
             if (seedEl) seedEl.value = `chronicle-${Math.random().toString(36).slice(2, 8)}`;
             regenerate();
         });
-    }
-    if (advanceBtn) {
-        advanceBtn.addEventListener('click', () => demo.advance());
     }
 }
