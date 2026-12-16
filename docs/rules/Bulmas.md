@@ -1,12 +1,12 @@
 # Bulmäs
 
-**Bulmäs** are animal-linked and nature-linked souls within T13 whose abilities, manifestations, and movement through the world are governed by the **Bulmäs effects of the Yarn-telling cards**.
+**Bulmäs** are multi-soul shapeshifting beings who walk the Lea and use the Bulmas entries on the Yarn-telling cards (`PathColour`, eligible Bulmas types, `AnimalCategory`, `Example`, `Bodypart`, and `Notes`) to reflect the local Lea and the available paths in the local Lea.
 
 ## Bulmäs Cards & The Local Lea
 
 - **Bulmäs Card Effects:** Each Yarn-telling card in the T13 deck carries a `Bulmas` entry (`PathColour`, eligible `Bulmas` types, `AnimalCategory`, `Example`, `Bodypart`, and `Notes`) for Bulmäs characters.
-- **Reflecting the Local Lea:** A Bulmäs's active cards reflect the **local Lea** and the **available paths in the local Lea**—the mythic, ecological, and geographic channels present in that place.
-- **Chosen for Location, Not Rolled Blindly:** Rather than drawing Bulmäs cards at random, they should typically be **chosen by the Referee, Yarn-Teller, or Author** so that the selected cards faithfully reflect the actual location, terrain, and Lea paths of the scene.
+- **Reflecting the Local Lea:** A Bulmäs's active cards reflect the **local Lea** and the **available paths in the local Lea**.
+- **Chosen for Location, Not Rolled Blindly:** Rather than drawing Bulmäs cards at random, the cards should typically be **chosen by the Referee, Yarn-Teller, or Author** so that the selected cards faithfully reflect the actual location and local Lea paths.
 
 ## Bulmäs in the World
 
