@@ -17,6 +17,7 @@
     "companion:build:player": "vite build -c ttrpg-companion/vite.config.js --mode player",
     "companion:build:referee": "vite build -c ttrpg-companion/vite.config.js --mode referee",
     "build:wormhole-racers": "vite build -c games/wormhole-racers/vite.config.js",
+    "build:chronicle-demo": "vite build -c games/t13-chronicle-demo/vite.config.js",
     "package:wormhole-racers": "npm run build:wormhole-racers && node scripts/package_game_zip.mjs",
     "server:install": "cd server && npm ci",
     "setup": "npm ci && npm run server:install",

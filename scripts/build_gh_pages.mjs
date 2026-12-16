@@ -31,6 +31,7 @@ run('npm run build');
 
 // 2. Build sub-apps
 run('npm run build:wormhole-racers');
+run('npm run build:chronicle-demo');
 run('npm run companion:build:player');
 run('npm run companion:build:referee');
 
@@ -42,7 +43,7 @@ if (!fs.existsSync(distBuildDir)) {
 copyDir('dist-games/wormhole-racers', 'dist-build/wormhole-racers');
 copyDir('dist-ttrpg/player', 'dist-build/vtt');
 copyDir('dist-ttrpg/referee', 'dist-build/vtt-referee');
-copyDir('games/t13-chronicle-demo', 'dist-build/chronicle-demo');
+copyDir('dist-games/chronicle-demo', 'dist-build/chronicle-demo');
 copyDir('docs', 'dist-build/docs');
 
 console.log('\nGitHub Pages bundle assembled in ./dist-build/');
