@@ -259,6 +259,96 @@
             color: var(--accent);
             text-decoration: none;
         }
+
+        .ai-panel {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            backdrop-filter: blur(8px);
+        }
+
+        .ai-panel p {
+            margin: 0 0 14px;
+            color: var(--muted);
+            font-size: 0.95rem;
+        }
+
+        .ai-panel a {
+            color: var(--accent-2);
+            font-weight: 600;
+        }
+
+        .ai-form-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .ai-field label {
+            display: block;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+
+        .ai-input {
+            width: 100%;
+            padding: 9px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: rgba(7, 10, 18, 0.85);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.92rem;
+        }
+
+        .ai-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .ai-btn {
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: rgba(102, 170, 255, 0.14);
+            color: #ffffff;
+            padding: 9px 16px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-weight: 700;
+            font-size: 0.88rem;
+        }
+
+        .ai-btn-primary {
+            background: linear-gradient(135deg, #3b82f6, #06b6d4);
+            color: #050811;
+            border-color: transparent;
+        }
+
+        .ai-status {
+            margin-top: 12px;
+            font-size: 0.88rem;
+            color: var(--accent-2);
+        }
+
+        .ai-hint {
+            margin-top: 10px;
+            font-size: 0.84rem;
+            color: var(--muted);
+        }
+
+        .ai-hint code {
+            background: rgba(102, 170, 255, 0.12);
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: var(--text);
+        }
     </style>
 </head>
 <body>
@@ -352,6 +442,43 @@
             </a>
         </section>
 
+        <h2>Local AI (Recommended for Best Performance)</h2>
+        <section class="ai-panel" aria-label="Local AI Configuration">
+            <p>
+                Running a local AI on your own machine is recommended for the best narrative performance.
+                T13NE currently connects to <a href="https://ollama.com/" target="_blank" rel="noopener">Ollama</a>
+                (a dedicated T13 local AI option is planned to replace this later).
+            </p>
+            <div class="ai-form-row">
+                <div class="ai-field">
+                    <label for="ai-provider">AI Provider</label>
+                    <select id="ai-provider" class="ai-input">
+                        <option value="ollama">Local Ollama</option>
+                        <option value="mock">Built-in Fallback (Mock)</option>
+                    </select>
+                </div>
+                <div class="ai-field">
+                    <label for="ai-base-url">Ollama Endpoint</label>
+                    <input id="ai-base-url" class="ai-input" type="url" value="http://localhost:11434" placeholder="http://localhost:11434">
+                </div>
+                <div class="ai-field">
+                    <label for="ai-model">Model</label>
+                    <input id="ai-model" class="ai-input" list="ai-model-list" placeholder="e.g. falcon3:3b">
+                    <datalist id="ai-model-list"></datalist>
+                </div>
+            </div>
+            <div class="ai-actions">
+                <button id="ai-test-btn" class="ai-btn" type="button">Test Local Ollama</button>
+                <button id="ai-save-btn" class="ai-btn ai-btn-primary" type="button">Save AI Settings</button>
+            </div>
+            <div id="ai-status" class="ai-status" role="status" aria-live="polite"></div>
+            <div class="ai-hint">
+                Note: When running from GitHub Pages (HTTPS), start Ollama with
+                <code>OLLAMA_ORIGINS=https://cjmoseley.github.io</code> so your browser allows requests to
+                <code>http://localhost:11434</code>, or run the engine locally.
+            </div>
+        </section>
+
         <h2>Architecture &amp; Resources</h2>
         <section class="pillars">
             <div class="pillar">
@@ -374,6 +501,69 @@
         </footer>
     </main>
 
+    <script>
+      (function () {
+        const providerEl = document.getElementById('ai-provider');
+        const urlEl = document.getElementById('ai-base-url');
+        const modelEl = document.getElementById('ai-model');
+        const modelListEl = document.getElementById('ai-model-list');
+        const statusEl = document.getElementById('ai-status');
+        const testBtn = document.getElementById('ai-test-btn');
+        const saveBtn = document.getElementById('ai-save-btn');
+
+        function readConfig() {
+          try {
+            return JSON.parse(localStorage.getItem('T13NE_CONFIG') || '{}') || {};
+          } catch (e) {
+            return {};
+          }
+        }
+
+        const cfg = readConfig();
+        const ai = cfg.ai || {};
+        providerEl.value = ai.provider || 'mock';
+        urlEl.value = ai.baseUrl || 'http://localhost:11434';
+        modelEl.value = ai.model || 'falcon3:3b';
+
+        saveBtn.addEventListener('click', () => {
+          const next = readConfig();
+          next.ai = {
+            ...(next.ai || {}),
+            provider: providerEl.value,
+            baseUrl: (urlEl.value || 'http://localhost:11434').replace(/\/+$/, ''),
+            model: (modelEl.value || '').trim() || 'falcon3:3b'
+          };
+          localStorage.setItem('T13NE_CONFIG', JSON.stringify(next));
+          statusEl.textContent = 'Saved AI settings to T13NE_CONFIG (' + next.ai.provider + ' / ' + next.ai.model + ').';
+        });
+
+        testBtn.addEventListener('click', async () => {
+          const baseUrl = (urlEl.value || 'http://localhost:11434').replace(/\/+$/, '');
+          statusEl.textContent = 'Testing ' + baseUrl + '/api/tags ...';
+          try {
+            const res = await fetch(baseUrl + '/api/tags');
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            const models = Array.isArray(data.models) ? data.models : [];
+            modelListEl.innerHTML = '';
+            models.forEach((m) => {
+              const opt = document.createElement('option');
+              opt.value = m.name || m.model || '';
+              if (opt.value) modelListEl.appendChild(opt);
+            });
+            if (!modelEl.value.trim() && models[0] && models[0].name) {
+              modelEl.value = models[0].name;
+            }
+            const names = models.map((m) => m.name).filter(Boolean).slice(0, 5).join(', ');
+            statusEl.textContent = models.length
+              ? 'Connected — found ' + models.length + ' local model(s): ' + names
+              : 'Connected to Ollama, but no models are pulled yet (e.g. ollama pull falcon3:3b).';
+          } catch (err) {
+            statusEl.textContent = 'Could not reach Ollama at ' + baseUrl + '. Ensure Ollama is running with OLLAMA_ORIGINS=' + window.location.origin + ' (or run locally).';
+          }
+        });
+      })();
+    </script>
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {

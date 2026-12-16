@@ -149,7 +149,35 @@
     </div>
     <div style="position:fixed; bottom:10px; right:10px; z-index:9999; pointer-events:auto; display:flex; gap:8px;">
       <button id="install-btn" class="menu-button" style="display:none;">Install App</button>
+      <button id="ai-settings-btn" class="menu-button" title="Configure Local AI (Ollama)">Local AI</button>
       <button id="referee-btn" class="menu-button" title="Referee docs and download">Referee Server</button>
+    </div>
+
+    <div id="ai-settings-modal" style="display:none; position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,0.72); pointer-events:auto; align-items:center; justify-content:center;">
+      <div style="background:#0e1424; border:1px solid #337ab7; border-radius:10px; padding:20px; width:min(460px, 92vw); color:#cce; font-family:'Jura', sans-serif;">
+        <h3 style="margin-top:0;">Local AI (Recommended for Best Performance)</h3>
+        <p style="font-size:0.9rem; color:#98a9c7; margin-top:0;">
+          Running a local AI is recommended for best performance. T13NE currently connects to
+          <a href="https://ollama.com/" target="_blank" rel="noopener" style="color:#5eead4;">Ollama</a>
+          (a dedicated T13 local AI option will replace this later).
+        </p>
+        <label style="display:block; font-size:0.8rem; margin:8px 0 4px;">Provider</label>
+        <select id="engine-ai-provider" style="width:100%; padding:8px; background:#070a12; color:#cce; border:1px solid #337ab7; border-radius:6px;">
+          <option value="ollama">Local Ollama</option>
+          <option value="mock">Built-in Fallback (Mock)</option>
+        </select>
+        <label style="display:block; font-size:0.8rem; margin:10px 0 4px;">Ollama Endpoint</label>
+        <input id="engine-ai-url" type="url" value="http://localhost:11434" style="width:100%; padding:8px; background:#070a12; color:#cce; border:1px solid #337ab7; border-radius:6px; box-sizing:border-box;">
+        <label style="display:block; font-size:0.8rem; margin:10px 0 4px;">Model</label>
+        <input id="engine-ai-model" list="engine-ai-models" placeholder="e.g. falcon3:3b" style="width:100%; padding:8px; background:#070a12; color:#cce; border:1px solid #337ab7; border-radius:6px; box-sizing:border-box;">
+        <datalist id="engine-ai-models"></datalist>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <button id="engine-ai-test" class="menu-button" style="width:auto; margin:0;" type="button">Test Local Ollama</button>
+          <button id="engine-ai-save" class="menu-button" style="width:auto; margin:0;" type="button">Save</button>
+          <button id="engine-ai-close" class="menu-button" style="width:auto; margin:0;" type="button">Close</button>
+        </div>
+        <div id="engine-ai-status" style="margin-top:10px; font-size:0.85rem; color:#5eead4;"></div>
+      </div>
     </div>
 
     <!-- Game Canvas -->
@@ -200,6 +228,85 @@
     </script>
 
     <script>
+      // Local AI (Ollama) configuration modal handler
+      (function () {
+        const modal = document.getElementById('ai-settings-modal');
+        const openBtn = document.getElementById('ai-settings-btn');
+        const closeBtn = document.getElementById('engine-ai-close');
+        const saveBtn = document.getElementById('engine-ai-save');
+        const testBtn = document.getElementById('engine-ai-test');
+        const providerEl = document.getElementById('engine-ai-provider');
+        const urlEl = document.getElementById('engine-ai-url');
+        const modelEl = document.getElementById('engine-ai-model');
+        const modelsEl = document.getElementById('engine-ai-models');
+        const statusEl = document.getElementById('engine-ai-status');
+
+        function readConfig() {
+          try {
+            return JSON.parse(localStorage.getItem('T13NE_CONFIG') || '{}') || {};
+          } catch (e) {
+            return {};
+          }
+        }
+
+        if (openBtn && modal) {
+          openBtn.addEventListener('click', () => {
+            const ai = (readConfig().ai) || {};
+            providerEl.value = ai.provider || 'mock';
+            urlEl.value = ai.baseUrl || 'http://localhost:11434';
+            modelEl.value = ai.model || 'falcon3:3b';
+            statusEl.textContent = '';
+            modal.style.display = 'flex';
+          });
+        }
+        if (closeBtn && modal) {
+          closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+        }
+        if (saveBtn) {
+          saveBtn.addEventListener('click', () => {
+            const next = readConfig();
+            const ai = {
+              ...(next.ai || {}),
+              provider: providerEl.value,
+              baseUrl: (urlEl.value || 'http://localhost:11434').replace(/\/+$/, ''),
+              model: (modelEl.value || '').trim() || 'falcon3:3b'
+            };
+            next.ai = ai;
+            localStorage.setItem('T13NE_CONFIG', JSON.stringify(next));
+            if (window.T13NE && typeof window.T13NE.setConfig === 'function') {
+              window.T13NE.setConfig({ ai });
+            }
+            statusEl.textContent = 'Saved (' + ai.provider + ' / ' + ai.model + ').';
+          });
+        }
+        if (testBtn) {
+          testBtn.addEventListener('click', async () => {
+            const baseUrl = (urlEl.value || 'http://localhost:11434').replace(/\/+$/, '');
+            statusEl.textContent = 'Testing ' + baseUrl + '/api/tags ...';
+            try {
+              const res = await fetch(baseUrl + '/api/tags');
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              const models = Array.isArray(data.models) ? data.models : [];
+              modelsEl.innerHTML = '';
+              models.forEach((m) => {
+                const opt = document.createElement('option');
+                opt.value = m.name || m.model || '';
+                if (opt.value) modelsEl.appendChild(opt);
+              });
+              if (!modelEl.value.trim() && models[0] && models[0].name) {
+                modelEl.value = models[0].name;
+              }
+              statusEl.textContent = models.length
+                ? 'Connected — found ' + models.length + ' local model(s).'
+                : 'Connected to Ollama, but no models are pulled yet.';
+            } catch (err) {
+              statusEl.textContent = 'Could not reach Ollama at ' + baseUrl + '. Ensure Ollama is running with OLLAMA_ORIGINS=' + window.location.origin + '.';
+            }
+          });
+        }
+      })();
+
       // Referee server button handler: open on-site docs
       (function () {
         const refereeBtn = document.getElementById('referee-btn');
