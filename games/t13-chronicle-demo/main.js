@@ -6,15 +6,30 @@ import {
     SCOPE_MAX_BOONS,
     createHistoricalPlot
 } from '../../src/t13ne/modules/narrative/T13HistoricalPlots.js';
+import T13Tapestry, { TAPESTRY_CHRONOLOGY_TIERS } from '../../src/t13ne/modules/world/T13Tapestry.js';
+import {
+    GENRE_TAXONOMY,
+    ERA_TAXONOMY,
+    SCOPE_TAXONOMY
+} from '../../src/t13ne/modules/codex/T13TagTaxonomy.js';
 
 /**
  * T13 Chronicle / Story Maker powered by T13NE core & narrative systems.
  * Intentionally has zero imports from any wormhole-racers game code.
  */
+function getTapestries() {
+    return (T13Tapestry.mystats || []).map(t => ({
+        name: t.Name,
+        scale: t.Scale,
+        hex: t.Hex
+    }));
+}
+
 function buildChapters(plot) {
     const sig = plot.significator || {};
     const sides = plot.conflict?.sides || {};
     const age = plot.socialAge?.ageType || 'Unknown Age';
+    const ctx = plot.chronicleContext || {};
     const descendants = Array.isArray(plot.plotDescendants) ? plot.plotDescendants : [];
 
     return [
@@ -23,6 +38,8 @@ function buildChapters(plot) {
             title: `Opening & Significator (${plot.Rank} · ${plot.scope})`,
             summary: [
                 `Title: ${plot.name}`,
+                `Tapestry: ${ctx.tapestry || 'Universal'} | World / Universe: ${ctx.world || 'World'}`,
+                `Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
                 `Social Age: ${age}`,
                 `Significator Card: ${sig.cardKey || 'N/A'} (${sig.facet || 'Awe'})`,
                 sig.historyDescription || sig.plotText || plot.description || 'A new thread opens in the chronicle.'
@@ -54,12 +71,25 @@ export function createChronicleDemo(initialOptions = {}) {
     const bus = EventBus;
     const threads = new ThreadsSystem({ get: () => null });
 
+    const tapestries = getTapestries();
+    const context = {
+        tapestry: initialOptions.tapestry || tapestries[0]?.name || 'Universal',
+        chronologyTier: initialOptions.chronologyTier || 'crux',
+        world: initialOptions.world || SCOPE_TAXONOMY.entries[0]?.name || 'World',
+        genre: initialOptions.genre || GENRE_TAXONOMY.entries[0]?.name || 'Science Fiction',
+        era: initialOptions.era || ERA_TAXONOMY.entries[0]?.name || 'Modern'
+    };
+
+    const buildSeed = (baseSeed) =>
+        `${baseSeed || 'chronicle-1'}|${context.tapestry}|${context.world}|${context.genre}|${context.era}`;
+
     let plot = createHistoricalPlot({
         rank: initialOptions.rank || 'Story',
         scope: initialOptions.scope || 'World',
         name: initialOptions.title || 'Chronicle Plot',
-        seed: initialOptions.seed || 'chronicle-1'
+        seed: buildSeed(initialOptions.seed || 'chronicle-1')
     });
+    plot.chronicleContext = { ...context };
     let chapters = buildChapters(plot);
     let index = 0;
 
@@ -76,13 +106,20 @@ export function createChronicleDemo(initialOptions = {}) {
         return chapter;
     }
 
-    function generatePlot({ rank, scope, title, seed } = {}) {
+    function generatePlot({ rank, scope, title, seed, tapestry, world, genre, era } = {}) {
+        if (tapestry) context.tapestry = tapestry;
+        if (world && world.trim()) context.world = world.trim();
+        if (genre) context.genre = genre;
+        if (era) context.era = era;
+
+        const baseSeed = (seed && seed.trim()) || `chronicle-${Date.now()}`;
         plot = createHistoricalPlot({
             rank: rank || plot.Rank || 'Story',
             scope: scope || plot.scope || 'World',
             name: (title && title.trim()) || 'Chronicle Plot',
-            seed: (seed && seed.trim()) || `chronicle-${Date.now()}`
+            seed: buildSeed(baseSeed)
         });
+        plot.chronicleContext = { ...context };
         chapters = buildChapters(plot);
         index = 0;
         bus.emit('chronicle:plot', plot);
@@ -98,6 +135,12 @@ export function createChronicleDemo(initialOptions = {}) {
         advance,
         generatePlot,
         getPlot: () => plot,
+        getContext: () => ({ ...context }),
+        getTapestries,
+        getGenres: () => GENRE_TAXONOMY.entries,
+        getEras: () => ERA_TAXONOMY.entries,
+        getWorldScopes: () => SCOPE_TAXONOMY.entries,
+        getChronologyTiers: () => TAPESTRY_CHRONOLOGY_TIERS,
         getPlotRanks: () => PLOT_RANKS,
         getConflictScopes: () => SCOPE_MAX_BOONS,
         getChapters: () => [...chapters],
@@ -107,6 +150,11 @@ export function createChronicleDemo(initialOptions = {}) {
 
 if (typeof document !== 'undefined') {
     const demo = createChronicleDemo();
+    const tapestryEl = document.getElementById('tapestry-select');
+    const worldEl = document.getElementById('world-name');
+    const worldListEl = document.getElementById('world-datalist');
+    const genreEl = document.getElementById('genre-select');
+    const eraEl = document.getElementById('era-select');
     const rankEl = document.getElementById('plot-rank');
     const scopeEl = document.getElementById('conflict-scope');
     const titleEl = document.getElementById('plot-title');
@@ -116,6 +164,47 @@ if (typeof document !== 'undefined') {
     const advanceBtn = document.getElementById('advance-btn');
     const summaryEl = document.getElementById('plot-summary');
     const logEl = document.getElementById('chronicle-log');
+
+    if (tapestryEl) {
+        tapestryEl.innerHTML = '';
+        for (const t of demo.getTapestries()) {
+            const opt = document.createElement('option');
+            opt.value = t.name;
+            opt.textContent = `${t.name} (Scale ${t.scale})`;
+            tapestryEl.appendChild(opt);
+        }
+    }
+
+    if (worldListEl) {
+        worldListEl.innerHTML = '';
+        for (const entry of demo.getWorldScopes()) {
+            const opt = document.createElement('option');
+            opt.value = entry.name;
+            worldListEl.appendChild(opt);
+        }
+    }
+
+    if (genreEl) {
+        genreEl.innerHTML = '';
+        for (const entry of demo.getGenres()) {
+            const opt = document.createElement('option');
+            opt.value = entry.name;
+            const indent = entry.depth > 0 ? '\u00A0\u00A0'.repeat(entry.depth) + '↳ ' : '';
+            opt.textContent = `${indent}${entry.name}`;
+            genreEl.appendChild(opt);
+        }
+    }
+
+    if (eraEl) {
+        eraEl.innerHTML = '';
+        for (const entry of demo.getEras()) {
+            const opt = document.createElement('option');
+            opt.value = entry.name;
+            const indent = entry.depth > 0 ? '\u00A0\u00A0'.repeat(entry.depth) + '↳ ' : '';
+            opt.textContent = `${indent}${entry.name}`;
+            eraEl.appendChild(opt);
+        }
+    }
 
     if (rankEl) {
         rankEl.innerHTML = '';
@@ -142,10 +231,11 @@ if (typeof document !== 'undefined') {
     const renderPlotSummary = (plot) => {
         if (!summaryEl || !plot) return;
         const sides = plot.conflict?.sides || {};
+        const ctx = plot.chronicleContext || {};
         summaryEl.textContent = [
             `Plot: ${plot.name} [${plot.Rank} · ${plot.scope}]`,
-            `Seed: ${plot.seed} | Social Age: ${plot.socialAge?.ageType || 'Unknown'}`,
-            `Significator: ${plot.significator?.cardKey || 'N/A'} (${plot.significator?.facet || 'Awe'})`,
+            `Tapestry: ${ctx.tapestry || 'Universal'} | World: ${ctx.world || 'World'} | Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
+            `Social Age: ${plot.socialAge?.ageType || 'Unknown'} | Significator: ${plot.significator?.cardKey || 'N/A'} (${plot.significator?.facet || 'Awe'})`,
             `Conflict Spread: Dominant ${sides.Dominant?.boon ?? '—'} > Pressed ${sides.Pressed?.boon ?? '—'} (Above ${sides.Above?.boon ?? '—'} / Below ${sides.Below?.boon ?? '—'})`
         ].join('\n');
     };
@@ -165,6 +255,10 @@ if (typeof document !== 'undefined') {
 
     const regenerate = () => {
         demo.generatePlot({
+            tapestry: tapestryEl?.value,
+            world: worldEl?.value,
+            genre: genreEl?.value,
+            era: eraEl?.value,
             rank: rankEl?.value,
             scope: scopeEl?.value,
             title: titleEl?.value,
@@ -179,8 +273,9 @@ if (typeof document !== 'undefined') {
     renderChapter(demo.currentChapter());
 
     if (generateBtn) generateBtn.addEventListener('click', regenerate);
-    if (rankEl) rankEl.addEventListener('change', regenerate);
-    if (scopeEl) scopeEl.addEventListener('change', regenerate);
+    [tapestryEl, worldEl, genreEl, eraEl, rankEl, scopeEl].forEach((el) => {
+        if (el) el.addEventListener('change', regenerate);
+    });
     if (newSeedBtn) {
         newSeedBtn.addEventListener('click', () => {
             if (seedEl) seedEl.value = `chronicle-${Math.random().toString(36).slice(2, 8)}`;
