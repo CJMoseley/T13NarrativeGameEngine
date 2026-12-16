@@ -47,13 +47,12 @@ function buildChapters(plot) {
         },
         {
             id: 'ch-2',
-            title: `Conflict Spread (Central Total: ${plot.conflict?.centralTotal ?? '—'})`,
+            title: 'Conflict Forces',
             summary: [
-                `Dominant: ${sides.Dominant?.facet || '—'} (Boon ${sides.Dominant?.boon ?? '—'})`,
-                `Pressed:  ${sides.Pressed?.facet || '—'} (Boon ${sides.Pressed?.boon ?? '—'})`,
-                `Above:    ${sides.Above?.facet || '—'} (Boon ${sides.Above?.boon ?? '—'})`,
-                `Below:    ${sides.Below?.facet || '—'} (Boon ${sides.Below?.boon ?? '—'})`,
-                `Hand Limits: ${plot.minHand}–${plot.maxHand} cards (max ${plot.maxFacetsPerSide} facets/side, ${plot.suggestedEmbodiments} suggested embodiments)`
+                `Dominant: ${sides.Dominant?.facet || '—'}`,
+                `Pressed:  ${sides.Pressed?.facet || '—'}`,
+                `Above:    ${sides.Above?.facet || '—'}`,
+                `Below:    ${sides.Below?.facet || '—'}`
             ].join('\n')
         },
         {
@@ -168,7 +167,7 @@ if (typeof document !== 'undefined') {
         for (const t of demo.getTapestries()) {
             const opt = document.createElement('option');
             opt.value = t.name;
-            opt.textContent = `${t.name} (Scale ${t.scale})`;
+            opt.textContent = t.name;
             tapestryEl.appendChild(opt);
         }
     }
@@ -209,7 +208,7 @@ if (typeof document !== 'undefined') {
         for (const [rankName, meta] of Object.entries(PLOT_RANKS)) {
             const opt = document.createElement('option');
             opt.value = rankName;
-            opt.textContent = `${rankName} (Chi ${meta.chi}, Hand ${meta.minHand}–${meta.maxHand})`;
+            opt.textContent = rankName;
             if (rankName === 'Story') opt.selected = true;
             rankEl.appendChild(opt);
         }
@@ -220,7 +219,7 @@ if (typeof document !== 'undefined') {
         for (const [scopeName, boon] of Object.entries(SCOPE_MAX_BOONS)) {
             const opt = document.createElement('option');
             opt.value = scopeName;
-            opt.textContent = `${scopeName} (Base Boon ${boon})`;
+            opt.textContent = scopeName;
             if (scopeName === 'World') opt.selected = true;
             scopeEl.appendChild(opt);
         }
@@ -234,7 +233,7 @@ if (typeof document !== 'undefined') {
             `Plot: ${plot.name} [${plot.Rank} · ${plot.scope}]`,
             `Tapestry: ${ctx.tapestry || 'Universal'} | World: ${ctx.world || 'World'} | Genre: ${ctx.genre || '—'} | Era: ${ctx.era || '—'}`,
             `Social Age: ${plot.socialAge?.ageType || 'Unknown'} | Significator: ${plot.significator?.yarnName || 'Unknown Yarn Card'} (${plot.significator?.facet || 'Awe'})`,
-            `Conflict Spread: Dominant ${sides.Dominant?.boon ?? '—'} > Pressed ${sides.Pressed?.boon ?? '—'} (Above ${sides.Above?.boon ?? '—'} / Below ${sides.Below?.boon ?? '—'})`
+            `Forces: ${sides.Dominant?.facet || '—'} vs. ${sides.Pressed?.facet || '—'} (Above: ${sides.Above?.facet || '—'} · Below: ${sides.Below?.facet || '—'})`
         ].join('\n');
     };
 
