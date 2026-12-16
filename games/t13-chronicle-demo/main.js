@@ -11,12 +11,14 @@ import T13Tapestry, { TAPESTRY_CHRONOLOGY_TIERS } from '../../src/t13ne/modules/
 import {
     GENRE_TAXONOMY,
     ERA_TAXONOMY,
-    SCOPE_TAXONOMY
+    SCOPE_TAXONOMY,
+    matchesT13TagFilter
 } from '../../src/t13ne/modules/codex/T13TagTaxonomy.js';
 import { FACETS, CARDS_DATA } from '../../src/t13ne/modules/codex/CodexData.js';
 import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
 import NAME_SOUNDS from '../../src/t13ne/data/json/naming/nameSounds.json' with { type: 'json' };
-import TRIGRAMS_DATA from '../../src/t13ne/data/json/iching/trigrams.json' with { type: 'json' };
+import HEXAGRAMS_INDEX from '../../src/t13ne/data/json/iching/hexagrams-index.json' with { type: 'json' };
+import NAMES_LIST from '../../updatedgeometry/names-list.json' with { type: 'json' };
 import CORE_HITCHES_DATA from '../../src/t13ne/data/json/hitches/core_hitches.json' with { type: 'json' };
 import BASE_SKILLS_DATA from '../../src/t13ne/data/json/annexes/base_skills.json' with { type: 'json' };
 import NARRATIVE_ARCHETYPES_DATA from '../../src/t13ne/data/json/narrative/NarrativeArchetypes.json' with { type: 'json' };
@@ -73,23 +75,32 @@ function getTapestries() {
     }));
 }
 
-function generatePhoneticName(prng, maxTier = 1) {
-    const patterns = NAME_SOUNDS.patterns || [['cvc', 'cvcv']];
-    const tier = Math.min(maxTier, patterns.length - 1);
-    const pattern = pickFrom(patterns[tier], prng) || 'cvcv';
+function generatePlaceWord(prng) {
+    const cleanConsonants = (NAME_SOUNDS.consonants || ['t', 'r', 'n', 'l', 's']).filter(c => !c.includes("'"));
+    const cleanVowels = (NAME_SOUNDS.vowels || ['a', 'e', 'i', 'o']).filter(v => v.length <= 2);
+    const patterns = ['cvcv', 'cvc', 'vcvc'];
+    const pattern = pickFrom(patterns, prng) || 'cvcv';
     let out = '';
     for (const ch of pattern) {
-        if (ch === 'c') {
-            out += pickFrom(NAME_SOUNDS.consonants, prng) || 't';
-        } else if (ch === 's') {
-            out += pickFrom(NAME_SOUNDS.start_dbl_consonants, prng) || 'st';
-        } else if (ch === 'e') {
-            out += pickFrom(NAME_SOUNDS.end_dbl_consonants, prng) || 'n';
-        } else {
-            out += pickFrom(NAME_SOUNDS.vowels, prng) || 'a';
-        }
+        out += ch === 'c'
+            ? (pickFrom(cleanConsonants, prng) || 'r')
+            : (pickFrom(cleanVowels, prng) || 'a');
     }
     return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+function generateRealCharacterName(prng) {
+    const entry = pickFrom(NAMES_LIST, prng);
+    if (Array.isArray(entry) && entry[1]) {
+        const first = String(entry[1]).trim();
+        const surnameEntry = pickFrom(NAMES_LIST, prng);
+        const aliases = String(surnameEntry?.[2] || '').split(',').map(s => s.trim()).filter(s => s && !s.includes('-') && s !== first);
+        const last = pickFrom(aliases, prng) || String(surnameEntry?.[1] || 'Vane').trim();
+        const full = first === last ? first : `${first} ${last}`;
+        return new T13Name([String(entry[0] || first).trim(), full, String(entry[2] || '').trim()]);
+    }
+    const fallback = generatePlaceWord(prng);
+    return new T13Name([fallback, fallback]);
 }
 
 function getPlaceNouns(genre = '') {
@@ -125,11 +136,9 @@ function createPlotDeck(prng) {
     return { draw };
 }
 
-function buildT13Character({ index, prng, archetypePool, rivalPool, allSkills, leadChar }) {
-    const first = generatePhoneticName(prng, 1);
-    const last = generatePhoneticName(prng, 1);
-    const full = `${first} ${last}`;
-    const t13Name = new T13Name([first, full]);
+function buildT13Character({ index, prng, context, archetypePool, rivalPool, allSkills, leadChar }) {
+    const t13Name = generateRealCharacterName(prng);
+    const full = t13Name.full;
 
     const archIdx = archetypePool.length ? (Math.floor(prng.nextDouble() * archetypePool.length) % archetypePool.length) : -1;
     const arch = archIdx >= 0 ? archetypePool.splice(archIdx, 1)[0] : null;
@@ -139,25 +148,31 @@ function buildT13Character({ index, prng, archetypePool, rivalPool, allSkills, l
     const coreCandidates = FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex);
     const coreFacet = pickFrom(coreCandidates, prng) || personaFacet;
 
-    const upperTrigram = pickFrom(TRIGRAMS_DATA, prng)?.data;
-    const lowerTrigram = pickFrom(TRIGRAMS_DATA, prng)?.data;
-    const upperName = upperTrigram?.Trigram_Name || 'Heaven';
-    const lowerName = lowerTrigram?.Trigram_Name || 'Earth';
+    const hex = pickFrom(HEXAGRAMS_INDEX, prng) || { number: 1, name: 'The Creative', text: '' };
 
-    const matchingHitches = CORE_HITCHES_DATA.filter(h =>
+    const facetHitches = CORE_HITCHES_DATA.filter(h =>
         (h.data?.Proficiencies || []).some(p => p.Prof?.Facet === personaFacet.FacetName || p.Prof?.Facet === coreFacet.FacetName)
     );
-    const hitchEntry = pickFrom(matchingHitches.length ? matchingHitches : CORE_HITCHES_DATA, prng);
+    const hitchEntry = pickFrom(facetHitches.length ? facetHitches : CORE_HITCHES_DATA, prng);
     const hitch = {
         name: hitchEntry?.data?.Name?.[0] || 'Old Debt',
         description: (hitchEntry?.data?.Description || '').trim()
     };
 
-    const matchingSkills = allSkills.filter(s => {
+    const genreEraSkills = allSkills.filter(s =>
+        matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
+    );
+    const facetAndSettingSkills = genreEraSkills.filter(s => {
         const f = s.tags?.facets || [];
         return f.includes(String(personaFacet.FacetIndex)) || f.includes(String(coreFacet.FacetIndex));
     });
-    const skillPool = matchingSkills.length >= 2 ? matchingSkills : allSkills;
+    const facetOnlySkills = allSkills.filter(s => {
+        const f = s.tags?.facets || [];
+        return f.includes(String(personaFacet.FacetIndex)) || f.includes(String(coreFacet.FacetIndex));
+    });
+    const skillPool = facetAndSettingSkills.length >= 2
+        ? facetAndSettingSkills
+        : (genreEraSkills.length >= 2 ? genreEraSkills : (facetOnlySkills.length >= 2 ? facetOnlySkills : allSkills));
     const skill1 = pickFrom(skillPool, prng);
     const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id), prng) || skill1;
     const annexes = [skill1, skill2].filter(Boolean).map(s => ({
@@ -175,9 +190,10 @@ function buildT13Character({ index, prng, archetypePool, rivalPool, allSkills, l
         persona: personaFacet.FacetName,
         core: coreFacet.FacetName,
         iching: {
-            upper: upperTrigram,
-            lower: lowerTrigram,
-            label: `${upperName} over ${lowerName}`
+            number: hex.number,
+            name: hex.name,
+            text: hex.text,
+            label: hex.name
         },
         hitch,
         annexes,
@@ -220,6 +236,7 @@ function weaveChronicleStory(plot, context, seed) {
         characters.push(buildT13Character({
             index: i,
             prng,
+            context,
             archetypePool,
             rivalPool,
             allSkills,
@@ -236,7 +253,7 @@ function weaveChronicleStory(plot, context, seed) {
     const placeNouns = getPlaceNouns(context.genre);
     const locations = [];
     for (let i = 0; i < locCount; i++) {
-        const properName = generatePhoneticName(prng, 1);
+        const properName = generatePlaceWord(prng);
         const noun = placeNouns[i % placeNouns.length];
         const locName = `${properName} ${noun}`;
         const atmosphere = i === 0
@@ -486,6 +503,8 @@ if (typeof document !== 'undefined') {
     const locationsEl = document.getElementById('story-locations');
     const elementsEl = document.getElementById('story-elements');
     const logEl = document.getElementById('chronicle-log');
+    const aiStorySection = document.getElementById('ai-story-section');
+    const aiStoryOutput = document.getElementById('ai-story-output');
 
     if (tapestryEl) {
         tapestryEl.innerHTML = '';
@@ -640,6 +659,8 @@ if (typeof document !== 'undefined') {
 
     const regenerate = () => {
         if (aiStatusEl) aiStatusEl.textContent = '';
+        if (aiStorySection) aiStorySection.style.display = 'none';
+        if (aiStoryOutput) aiStoryOutput.textContent = '';
         demo.generatePlot({
             tapestry: tapestryEl?.value,
             world: worldEl?.value,
@@ -695,15 +716,16 @@ if (typeof document !== 'undefined') {
                     `Scene Beats:\n${story.scenes.map((s, i) => `[${s.act}] Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
                     `Write engaging fiction prose with dialogue and sensory detail under Act and Scene headings.`
                 ].join('\n\n');
-                const prose = await AIService.generateText(prompt, { retries: 1 });
-                if (logEl) {
-                    logEl.innerHTML = '';
-                    const pre = document.createElement('div');
-                    pre.className = 'ai-prose';
-                    pre.textContent = prose;
-                    logEl.appendChild(pre);
+                const prose = await AIService.generateText(prompt, { retries: 0, timeout: 180000 });
+                if (!prose || prose.startsWith('[AI Error:')) {
+                    if (aiStatusEl) aiStatusEl.textContent = prose || 'Ollama returned an empty response.';
+                    return;
                 }
-                if (aiStatusEl) aiStatusEl.textContent = `Narrated using ${savedAi.model || 'Ollama'}.`;
+                if (aiStoryOutput && aiStorySection) {
+                    aiStoryOutput.textContent = prose;
+                    aiStorySection.style.display = 'block';
+                }
+                if (aiStatusEl) aiStatusEl.textContent = `Narrated using ${savedAi.model || 'Ollama'} (shown below Scenes).`;
             } catch (err) {
                 if (aiStatusEl) aiStatusEl.textContent = `Ollama narration failed: ${err.message}`;
             } finally {

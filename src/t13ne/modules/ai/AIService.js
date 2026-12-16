@@ -166,6 +166,7 @@ class AIService {
         const url = `${baseUrl}/api/generate`; // Use /api/generate for streaming
         Logger.message(`AIService: Calling Ollama at ${url} with model ${model}`);
 
+        const timeout = options.timeout ?? this.config.timeout ?? 120000;
         const response = await this._fetchWithTimeout(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -175,7 +176,7 @@ class AIService {
                 stream: false, // Set to false to get a single response object
                 options: { temperature: options.temperature ?? this.config.temperature }
             })
-        });
+        }, timeout);
 
         if (!response.ok) {
             const errorBody = await response.text();
@@ -208,7 +209,7 @@ class AIService {
      */
     async _fetchWithTimeout(url, options = {}, timeout = 10000) {
         const controller = new AbortController();
-        const id = setTimeout(() => controller.abort(), timeout);
+        const id = setTimeout(() => controller.abort(new Error(`Request timed out after ${timeout}ms`)), timeout);
         try {
             const response = await fetch(url, { ...options, signal: controller.signal });
             clearTimeout(id);

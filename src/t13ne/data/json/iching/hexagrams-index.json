@@ -1,0 +1,578 @@
+[
+  {
+    "number": 1,
+    "name": "The Creative",
+    "text": "Qián, The Creative (sometimes also called Heaven), is made of all Yang Lines. It symbolises beginnings, and completing that which you have begun. It also represents Time and Duration, and the awakened Sage or creative Dragon.",
+    "trigrams": [
+      0,
+      0
+    ]
+  },
+  {
+    "number": 2,
+    "name": "The Receptive",
+    "text": "K'un, The Receptive (sometimes called Void), is made entirely from Yin lines. It symbolizes submission, following rather than leading, reacting rather than acting. The Receptive is boundless, embracing everything within itself.",
+    "trigrams": [
+      7,
+      7
+    ]
+  },
+  {
+    "number": 3,
+    "name": "Initial Adversity",
+    "text": "Chun, Initial Adversity (or Difficult Beginnings or Sprouting), symbolizes the first shoots of spring. The Earth is still hard, but the plant struggles on.",
+    "trigrams": [
+      3,
+      5
+    ]
+  },
+  {
+    "number": 4,
+    "name": "Innocence",
+    "text": "Meng, Innocence (or Youthful Folly), symbolizes the innocent mistakes that a child might make in class, without which they will never learn and improve. Failure, Meng tells us, is just a stepping stone to success. It can also mean that you are foolishly seeking \"without\" something that can only be found \"within\".",
+    "trigrams": [
+      5,
+      6
+    ]
+  },
+  {
+    "number": 5,
+    "name": "Nourished Waiting",
+    "text": "Hsu, Nourished While Waiting (or just Waiting), is symbolic of Patience. Whatever is going to happen will take time, and you can either wait nervously, or patiently. The watched pot never boils, but if you do something else, you will never have enough time before it boils dry.",
+    "trigrams": [
+      0,
+      5
+    ]
+  },
+  {
+    "number": 6,
+    "name": "Conflict",
+    "text": "Sung, or Conflict, is pretty self explanatory. Only when we meet opposition are we truly defined, it is through argument that we learn about our own position. Of course, Conflict can not solve every problem, but sometimes it is necessary before we can move forwards.",
+    "trigrams": [
+      5,
+      0
+    ]
+  },
+  {
+    "number": 7,
+    "name": "Army",
+    "text": "Shih, or Army (occasionally Leading The Army), symbolic of organization and discipline. The Army does not necessarily mean a military force (although it often does), but any collective force all working toward the same goal. Most often it describes the Quester and their Companions working together.",
+    "trigrams": [
+      5,
+      7
+    ]
+  },
+  {
+    "number": 8,
+    "name": "Union",
+    "text": "Pi, or Union (or Uniting or sometimes Holding Together), symbolizes not a group working as one, so much as finding one's place within the group. It is about working well with others, not organizing others. It may indicate a marriage union or joining a new job.",
+    "trigrams": [
+      7,
+      5
+    ]
+  },
+  {
+    "number": 9,
+    "name": "Taming Power",
+    "text": "Hsiao Ch'u, Taming Power (or Small Restraint or Small Gathering), is symbolic of how a small force can tame a more powerful one. A mighty river can be dammed to make a lake, as even the smallest obstacles can seem insurmountable if you do not believe you can beat them.",
+    "trigrams": [
+      0,
+      4
+    ]
+  },
+  {
+    "number": 10,
+    "name": "Stepping",
+    "text": "Lu, Stepping (or Treading or Careful Conduct), is symbolic of the Cautious advance. Tread carefully is the warning, but do not stand still. You walk with a tiger, do not tread upon the tail.",
+    "trigrams": [
+      1,
+      0
+    ]
+  },
+  {
+    "number": 11,
+    "name": "Tranquillity",
+    "text": "T'ai, Tranquillity (or Peace), is symbolic of the serenity that one finds after you have given up desires and wants, but it is also the abandonment of the past and the embracing of the next adventure.",
+    "trigrams": [
+      0,
+      7
+    ]
+  },
+  {
+    "number": 12,
+    "name": "Stagnation",
+    "text": "P'i, or Stagnation (sometimes called Standstill), is symbolic of a lack of development, an unwillingness to change. Tranquillity is the flow of water, the cycle of the heavens, but water separated from the flow, it dies, stagnates and drys.",
+    "trigrams": [
+      7,
+      0
+    ]
+  },
+  {
+    "number": 13,
+    "name": "Fellowship",
+    "text": "T'ung Jen, or Fellowship, is symbolic of friendship, social circles and situations, and how we all interact with each other. We are nothing more than connections, social connections, neural connections, memeplexes. Find out who others are and you learn more about yourself.",
+    "trigrams": [
+      2,
+      0
+    ]
+  },
+  {
+    "number": 14,
+    "name": "Possessing Plenty",
+    "text": "Ta Yu, Possessing Plenty (or Great Possessing), is a pinnacle, a moment to shine. You are part of the universe, a guest within itself, as such you can achieve all your goals when they are sync with your host.",
+    "trigrams": [
+      0,
+      2
+    ]
+  },
+  {
+    "number": 15,
+    "name": "Humility",
+    "text": "Qiān, Humility (or Authenticity or Modesty), is symbolic of balance, justice and reaction. Everything that we do has consequences, and this Hexagram reminds us of that.",
+    "trigrams": [
+      6,
+      7
+    ]
+  },
+  {
+    "number": 16,
+    "name": "Enthusiasm",
+    "text": "Yu, Enthusiasm, is believed to be the energy of the gods. The Forces of Heaven expressing in mankind. It is the burst of Spring growth, the rush of the river downstream, the inspiration of the artist. However, Enthusiasm can lead one astray, be careful that you enthuse about the possible, not some unachievable fantasy.",
+    "trigrams": [
+      7,
+      3
+    ]
+  },
+  {
+    "number": 17,
+    "name": "Following",
+    "text": "Sui, Following, tells us to follow others, only through duty, and enthusiastic following, do we learn to be leaders ourselves.",
+    "trigrams": [
+      3,
+      1
+    ]
+  },
+  {
+    "number": 18,
+    "name": "Working Through",
+    "text": "Ku, Working Through (sometimes known as Decay, Corruption or Restoration), is symbolic of how unless we constantly work, cleaning, mending and improving things then they will collapse into ruin.",
+    "trigrams": [
+      4,
+      6
+    ]
+  },
+  {
+    "number": 19,
+    "name": "Advance",
+    "text": "Lin, Advance (or Nearing or Approach), symbolises the need to advance or approach others. Helping and guiding those who surround us allows all of us to reach our goals.",
+    "trigrams": [
+      1,
+      7
+    ]
+  },
+  {
+    "number": 20,
+    "name": "Contemplation",
+    "text": "Kuan, Contemplation (or Observing or View), is the hexagram of thought and thinking. Acting without thought can often make things worse, but contemplation without action is worthless.",
+    "trigrams": [
+      7,
+      4
+    ]
+  },
+  {
+    "number": 21,
+    "name": "Biting Through",
+    "text": "Shi Ho, Biting Through (or just Biting or sometimes Gnawing or Justice), is symbolic of breaking down, gnawing through an obstruction in the way. It can mean a discussion, chewing over the facts, a criminal trial, or breaking through a social or communication barrier. It is a business lunch, or a family dinner, that moves one forwards, not eating alone.",
+    "trigrams": [
+      3,
+      2
+    ]
+  },
+  {
+    "number": 22,
+    "name": "Adornment",
+    "text": "Bi, Adornment (or Adorning Grace or Elegance), signifies the grace of acceptance. Accept what is given unto you. Drape yourself in fineries if that is what you have been given. But be careful that your adornments do not become a prison.",
+    "trigrams": [
+      2,
+      6
+    ]
+  },
+  {
+    "number": 23,
+    "name": "Splitting Asunder",
+    "text": "Po, Splitting Asunder (or Splitting Apart or Destruction), is the decay so that regeneration can occur. Just as a tree should be pruned to make room for new growth, so we sometimes grow stronger after we are harmed. It is time to shed the old habits and ways that held us back. It is the house on the verge of collapse, or the mountain broken into a fertile valley, by an earthquake.",
+    "trigrams": [
+      7,
+      6
+    ]
+  },
+  {
+    "number": 24,
+    "name": "Returning",
+    "text": "Fu, Returning (or just Return), is the Hexagram that sometimes warns us to turn around and go back, or more often that something from our past is returning. Everything proceeds in cycles, Fu shows us this, with a return. Just as the sun begins to return the light after the darkness of the winter solstice or dawn, what has left will return, and if we have made a false start, it is good to return to the start line. It is the Hexagram of second chances and third times the charm, it teaches us to never give up and to try, try again.",
+    "trigrams": [
+      3,
+      7
+    ]
+  },
+  {
+    "number": 25,
+    "name": "Innocence",
+    "text": "Wu Wang, Innocence (or Unattached / Unexpected / Correctness), is symbolic of not being guilty of any wrong doing. This is the innocence of a law-abiding citizen, and also the innocence of a child. A baby knows the way to grow without instruction, but only with instruction do they learn to be a member of society. The problem is that Innocence is easily broken, corruption abounds, and given time always succeeds.",
+    "trigrams": [
+      3,
+      0
+    ]
+  },
+  {
+    "number": 26,
+    "name": "Taming Force",
+    "text": "Ta Ch'u, Taming Force (or Great Controlling Power), the symbolic representation of amplification. Horses pulling together in proper harness can achieve more than wild horses running. A man cannot move a rock directly with a shovel, but if he makes the right cuts it will roll away in a redirected river. Proper control and knowledge can create huge results.",
+    "trigrams": [
+      0,
+      6
+    ]
+  },
+  {
+    "number": 27,
+    "name": "Nourishment",
+    "text": "Yi, Nourishment (or Mouth Corners or even Nourishing Vision), is the hexagram of nurturing. Food is a great bounty, but all our actions nourish some desire we hold. If you understand your own actions, you understand your needs, and those of others. If you would understand another see what they nourish or cultivate, and see who they are.",
+    "trigrams": [
+      3,
+      6
+    ]
+  },
+  {
+    "number": 28,
+    "name": "Exceeding Greatness",
+    "text": "Ta Kuo, Exceeding Greatness (or Preponderance of the Great, Critical Mass, or Breaking Point), is a symbol that something has become too powerful, an adjustment is required. Something is out of balance, and exceeds the greatness it should have. It is the final straw that breaks the camel's back.",
+    "trigrams": [
+      4,
+      1
+    ]
+  },
+  {
+    "number": 29,
+    "name": "The Deep",
+    "text": "Kǎn, The Deep (or Abyss, Abysmal or Meeting Danger), signifies that danger surrounds you. You are in deep water, hanging over the abyss, move incorrectly and you may die.",
+    "trigrams": [
+      5,
+      5
+    ]
+  },
+  {
+    "number": 30,
+    "name": "Fire",
+    "text": "Li, Fire (or Light, Clarity, Radiance, or Clinging Brightness), is a symbol of light, hope and openness, and because of how we learned to control it, fire is one of our original technologies and often represents our intelligence. Fire has no form, but clings to the fuel at its base. It creates shadows and motion that is both real and illusion. By the candle's burning we perceive the cave.",
+    "trigrams": [
+      2,
+      2
+    ]
+  },
+  {
+    "number": 31,
+    "name": "Courtship",
+    "text": "Hsien, Courtship (or Influencing, Wooing or Joyful Receptivity), symbolises how we attract and court those things we need in our lives. Like attracts like, as you are, so are your friends and your love.",
+    "trigrams": [
+      6,
+      1
+    ]
+  },
+  {
+    "number": 32,
+    "name": "Persistence",
+    "text": "Heng, Persistence (or Persevering or Duration), is symbolic of those aspects of life that are always enduring. No matter what happens, they pick themselves up, dust themselves off, and continue. This Persistence is what keeps us breathing, it is what holds together a successful marriage, and is what keeps the world turning, and planets and stars orbiting.",
+    "trigrams": [
+      4,
+      3
+    ]
+  },
+  {
+    "number": 33,
+    "name": "Withdrawal",
+    "text": "Tun, Withdrawal (or Retreat or Retire), is the hexagram of walking away, or disengagement. When one is truly content, you do not seek to engage an obstacle. Face it, sometimes running away, and living to fight another day is the best plan. Or to put it another way, sometimes we need to take a step back before we can contnue forwards.",
+    "trigrams": [
+      6,
+      0
+    ]
+  },
+  {
+    "number": 34,
+    "name": "Great Power",
+    "text": "Da Zhuang, Great Power (or Great Invigoration), is the Hexagram of invigorating speeches, wood or brick breaking strikes, and mental prowess. This is the power of true heroes, those brave, intelligent, and strong leaders, are built around a constant virtue, or benevolent core.",
+    "trigrams": [
+      0,
+      3
+    ]
+  },
+  {
+    "number": 35,
+    "name": "Prospering",
+    "text": "Chin/Jin, Prospering (or Advancement or Progress), is the Hexagram that symbolises enlightenment. But this is not genius in yourself, but the ability to sense and release genius in others. It is the strength of a magnetic field that draws metal within itself, the ultimate in yielding power.",
+    "trigrams": [
+      7,
+      2
+    ]
+  },
+  {
+    "number": 36,
+    "name": "Shuttering The Lamp",
+    "text": "Ming Yi, Shuttering The Lamp (or Wounding of the Bright or Darkening the Light or Brightness Hiding), every day has its night. One shutters the lamp to conserve its fuel, and to allow one's eyes to adjust to the darkness. You also contain an inner light, the philosopher's fire of intellect, imagination and will, there are times when these too should be shuttered for your protection.",
+    "trigrams": [
+      2,
+      7
+    ]
+  },
+  {
+    "number": 37,
+    "name": "Family",
+    "text": "Chia Jen, Family (or The Clan or Dwelling People), is symbolic of the support that an extended family provides. It is the family home, the kitchen and hearth, faithfulness, and everything we feel we are is usually gifted to us by our family. Rich or Poor alike can agree it is all they have at times.",
+    "trigrams": [
+      2,
+      4
+    ]
+  },
+  {
+    "number": 38,
+    "name": "Opposition",
+    "text": "K'uei, Opposition (or Polarising), tells us that there is a opposition to our ideas and purposes. It may be that some one disagrees with your ideas, or someone who used to agree with you has changed their minds and diverged from your beliefs, or that you are just alienated. Perhaps you are two people who are incompatible with each other, or that you are simply incompatible with anyone.",
+    "trigrams": [
+      1,
+      2
+    ]
+  },
+  {
+    "number": 39,
+    "name": "Obstacles",
+    "text": "Jian, Obstacles (or Obstruction, Barriers, or Limping), signifies the Obstacles that get in the way of us achieving our goals. Obstacles and barriers force us to Innovate to bypass or defeat them. Overcoming our barriers is part of our growth process.",
+    "trigrams": [
+      5,
+      6
+    ]
+  },
+  {
+    "number": 40,
+    "name": "Burst Asunder",
+    "text": "Jie, Burst Asunder (or Liberation, Removing Obstacles, Taking Apart, or Deliverance), is symbolic of untangling that which binds. It is the breaking of bonds, destruction of barriers, and piercing of security. It is a warning to let go of emotional ties, anger and the negative thoughts that plague us all.",
+    "trigrams": [
+      5,
+      3
+    ]
+  },
+  {
+    "number": 41,
+    "name": "Reduction",
+    "text": "Sun, Reduction (or Decrease or Diminishing), is symbolic of the falling blossom in late spring, and the falling leaves of autumn. Periods of growth are followed by dying back, and everything in nature cycles. Sometimes the decrease is nothing more than a transformation, as trees bloom, then fruit.",
+    "trigrams": [
+      1,
+      6
+    ]
+  },
+  {
+    "number": 42,
+    "name": "Increase",
+    "text": "Yi, Increase (or Accumulating), follows decrease as growth follows die back, spring follows winter and day follows night. What is springs from what is not, as the universe sprang from nothingness through the big bang and matter and energy cannot be destroyed, but only transformed.",
+    "trigrams": [
+      3,
+      4
+    ]
+  },
+  {
+    "number": 43,
+    "name": "Displacing",
+    "text": "Guai, Displacing (or Breaking Through, Resoluteness, Resolve, or Determination), is about reaching a break through in your thinking. Moving from Displacing to Deciding and then Determination is often the only way to move beyond your self-imposed limits.",
+    "trigrams": [
+      0,
+      1
+    ]
+  },
+  {
+    "number": 44,
+    "name": "Encountering",
+    "text": "Gou, Encountering (or Coming to Meet), when any two people meet there is a chance for a deeper connection. Encounters can vary in nature, some being positive experiences and others being negative. In this case the encounter comes to you, as an inferior man to his master, or as a lover may visit.",
+    "trigrams": [
+      4,
+      0
+    ]
+  },
+  {
+    "number": 45,
+    "name": "Gathering",
+    "text": "Cui, Gathering (or Gathering Together or Clustering), is symbolic of social interactions and networks. It can represent parties, crowds, businesses, communities, political rallies, or viral marketing. It is enthusiasm, and shared goals, rather than romantic or familial affection.",
+    "trigrams": [
+      7,
+      1
+    ]
+  },
+  {
+    "number": 46,
+    "name": "Ascending",
+    "text": "Shêng, Ascending (or Pushing Upward), is another growth Hexagram, this is the exertion that one must make to get to the top of a cliff, or a social structure. Climbing, rising and flying are all examples of the power of Shêng. It warns us that anything worth reaching for is going to take time to achieve, and that we have to push upward to get there.",
+    "trigrams": [
+      4,
+      7
+    ]
+  },
+  {
+    "number": 47,
+    "name": "Exhaustion",
+    "text": "Kùn, Exhaustion (or Oppression or Confining), is a symbol of confinement. It is the prisoner, exhausted in his prison cell, or a tree hemmed in by buildings, not getting enough light. It is the Oppression of the Pressed side of a Conflict. This is a dried lake bed, a period of decline, but the rains should come.",
+    "trigrams": [
+      5,
+      1
+    ]
+  },
+  {
+    "number": 48,
+    "name": "The Well",
+    "text": "Jing, The Well (or Welling up), is symbolic of deep resources, but also of things that cannot be altered. You can move every building in the village, except the well. Wells are tied in place, forced to be where they are by greater forces. Unseen and unrecognised potential can well up within anyone, as can deep fears and wounds.",
+    "trigrams": [
+      4,
+      5
+    ]
+  },
+  {
+    "number": 49,
+    "name": "Reforming",
+    "text": "Ko, Reforming (or Moulting or Revolution or Change), is symbolic of transformation. It is the silken cocoon of the caterpillar, the snakes shed skin, or the split, empty shell of an invertebrate.",
+    "trigrams": [
+      2,
+      1
+    ]
+  },
+  {
+    "number": 50,
+    "name": "The Cauldron",
+    "text": "Ting, The Cauldron (or Holding or Cooking Pot), is symbolic of cooking, but not just feeding people. Cooking itself is a transformational, alchemical, process. The food is purified, perfected by the cooking that takes place.",
+    "trigrams": [
+      4,
+      2
+    ]
+  },
+  {
+    "number": 51,
+    "name": "Thunder",
+    "text": "Zhen, Thunder (or Shocking, or Arousing), is symbolic of the abrupt awakening, the sudden crash that signifies great change, and brings the guards running.",
+    "trigrams": [
+      3,
+      3
+    ]
+  },
+  {
+    "number": 52,
+    "name": "The Mountain",
+    "text": "Ken, The Mountain (or Keeping Still or Bound), is the symbol of the stilled silence of the meditating mind. Just as the mountain moves too slowly to be perceived so it may be that scurrying activity moves you no where.",
+    "trigrams": [
+      6,
+      6
+    ]
+  },
+  {
+    "number": 53,
+    "name": "Infiltrating",
+    "text": "Ji'an, Infiltrating (or Gradual Progress or Development), it can be hard to understand the connection between development and infiltration, but we see both behaviours together in nature often, ivy clings parasitic to walls and trees, seeds randomly flower in even well-tended gardens, their infiltration aboard birds, and lone trees grow high on the mountain. Development is gradual, as insidious as love.",
+    "trigrams": [
+      6,
+      4
+    ]
+  },
+  {
+    "number": 54,
+    "name": "Young Maiden Marries",
+    "text": "Kui Mei, Young Maiden Marries (or Propriety or Conversion), is about accepting your role, subordinating yourself to the will of another or accepting your fate. The Young Bride must find her place in the ancestral home of the husband, especially if she is not the first wife (or worse is a secret lover). We are all out of place, and finding our footing in some situations.",
+    "trigrams": [
+      1,
+      3
+    ]
+  },
+  {
+    "number": 55,
+    "name": "Abundance",
+    "text": "Feng, Abundance (or Abounding), Abundance is the symbolic pinnacle of the cycle of increase and decrease. It will fulfil any need, meet any requirement, and provide all provisions.",
+    "trigrams": [
+      2,
+      3
+    ]
+  },
+  {
+    "number": 56,
+    "name": "Traveller Abroad",
+    "text": "Lu, The Traveller Abroad (or Sojourning or Wanderer), signifies the adventure of being a Stranger in a strange land. Everything is weird and an experience for the true Wanderer, the most mundane things can be alien when seen with a foreigners eyes.",
+    "trigrams": [
+      6,
+      2
+    ]
+  },
+  {
+    "number": 57,
+    "name": "Penetrating Wind",
+    "text": "Xun, The Penetrating Wind (or just Penetration or The Gentle), is the symbol of the lazy wind, the draft that cannot be excluded. The wind erodes mountains, but it also drives ships and clouds across the sky.",
+    "trigrams": [
+      4,
+      4
+    ]
+  },
+  {
+    "number": 58,
+    "name": "Delighted",
+    "text": "Tui, Delighted (or The Joyous or Open Lake or Wonder), is the moment of joy that follows a struggle. This is the sort of joy that others find encouraging. It is the delight of shared experiences and the defeating of shared enemies.",
+    "trigrams": [
+      1,
+      1
+    ]
+  },
+  {
+    "number": 59,
+    "name": "Dispersal",
+    "text": "Huan, Dispersal (or Dispersion), clouds scatter from a mountain, seeds disperse in the wind, water evaporates and falls on all the land, the boats of a kingdom spread far over the ocean. Energy cannot be contained for long, it spreads and disperses over time, making dispersal indicative of entropy. Because of this universalism, and the sense of interconnectedness that it creates, it can be seen as a spiritual process.",
+    "trigrams": [
+      1,
+      4
+    ]
+  },
+  {
+    "number": 60,
+    "name": "Restraint",
+    "text": "Jie, Restraint (or Restriction or Limiting), Restraints are not always physical, but can be emotional, spiritual, intellectual, or magical just as easily, but even so this restriction is not necessarily bad, . Just as necessity is the mother of invention, so limits push us to new discoveries. Changes in the environment restrict animals, forcing adaptive evolution to change them.",
+    "trigrams": [
+      1,
+      5
+    ]
+  },
+  {
+    "number": 61,
+    "name": "The Inner Truth",
+    "text": "Zhong Fu, The Inner Truth (or Centre Confirming), symbolises the open heart, always listening to an inner truth. Just as ripples show us the wind over a lake, it is impossible not to notice the inner truth if you listen. To thy own-self be true.",
+    "trigrams": [
+      1,
+      4
+    ]
+  },
+  {
+    "number": 62,
+    "name": "Exceeding In Smallness",
+    "text": "Xiao Guo, Exceeding In Smallness (or Small Preponderance), teaches us that small things outnumber big ones. The insects are more numerous than the horses. The wren flies through the hedge not above it, teaching us not to over-reach ourselves, or stretch too high too soon. This is a strength in weakness that cannot be overcome as it will yield before you, until you are engulfed.",
+    "trigrams": [
+      6,
+      3
+    ]
+  },
+  {
+    "number": 63,
+    "name": "Across The Stream",
+    "text": "Chi Chi, Across the Stream (or Already Fording or After Completion), is symbolic of having achieved all you can achieve already. The kettle balances water over fire, but if not watched it will boil over, extinguish the fire, or boil off the water, leaving you with nothing. Having reached an end, do not stop, or it may become the end.",
+    "trigrams": [
+      3,
+      6
+    ]
+  },
+  {
+    "number": 64,
+    "name": "Waiting To Cross",
+    "text": "Wei Chi, Waiting To Cross (or Before Completion or Before Fording), could also be called Murphy's Law. It is the symbol of mistakes, chaos, disorder and out of control systems. It is setting your sights to the summit of the mountain, only to realise when you reach it, that the real mystery is the route back down.",
+    "trigrams": [
+      5,
+      2
+    ]
+  }
+]
