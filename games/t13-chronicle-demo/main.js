@@ -17,7 +17,7 @@ import {
 import { FACETS, CARDS_DATA } from '../../src/t13ne/modules/codex/CodexData.js';
 import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
 import NAME_SOUNDS from '../../src/t13ne/data/json/naming/nameSounds.json' with { type: 'json' };
-import HEXAGRAMS_INDEX from '../../src/t13ne/data/json/iching/hexagrams-index.json' with { type: 'json' };
+import { HEXAGRAMS } from '../../src/t13ne/modules/mechanics/iching-hexagrams.js';
 import NAMES_LIST from '../../updatedgeometry/names-list.json' with { type: 'json' };
 import CORE_HITCHES_DATA from '../../src/t13ne/data/json/hitches/core_hitches.json' with { type: 'json' };
 import BASE_SKILLS_DATA from '../../src/t13ne/data/json/annexes/base_skills.json' with { type: 'json' };
@@ -103,6 +103,33 @@ function generateRealCharacterName(prng) {
     return new T13Name([fallback, fallback]);
 }
 
+function stripHtml(str) {
+    return String(str || '')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&apos;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function getFacetAdjective(facet, boon = 16, kind = 'Adjective') {
+    const list = facet?.FacetAdjectives || [];
+    if (!list.length) return '';
+    let best = list[0];
+    let bestDiff = Math.abs((best.Boon ?? 13) - boon);
+    for (const entry of list) {
+        const diff = Math.abs((entry.Boon ?? 13) - boon);
+        if (diff < bestDiff) {
+            best = entry;
+            bestDiff = diff;
+        }
+    }
+    return best[kind] || best.Adjective || '';
+}
+
 function getPlaceNouns(genre = '') {
     const g = String(genre).toLowerCase();
     if (/space|sci-fi|cyber|future|star|mech/.test(g)) {
@@ -147,17 +174,67 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const personaFacet = pickFrom(FACETS, prng) || FACETS[0];
     const coreCandidates = FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex);
     const coreFacet = pickFrom(coreCandidates, prng) || personaFacet;
+    const thirdFacet = pickFrom(FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex && f.FacetIndex !== coreFacet.FacetIndex), prng) || coreFacet;
 
-    const hex = pickFrom(HEXAGRAMS_INDEX, prng) || { number: 1, name: 'The Creative', text: '' };
+    const statblock = FACETS.map(f => {
+        let boon = 13;
+        if (f.FacetIndex === personaFacet.FacetIndex) boon = 18;
+        else if (f.FacetIndex === coreFacet.FacetIndex) boon = 16;
+        else if (f.FacetIndex === thirdFacet.FacetIndex) boon = 14;
+        else if (f.FacetIndex === personaFacet.AntiFacet) boon = 10;
+        return { facet: f, boon };
+    });
+
+    const adjectives = [
+        getFacetAdjective(personaFacet, 18, 'Adjective'),
+        getFacetAdjective(coreFacet, 16, 'Adjective'),
+        getFacetAdjective(thirdFacet, 14, 'Adjective')
+    ].filter(Boolean);
+
+    const persona = {
+        name: personaFacet.Persona?.Name || personaFacet.FacetName,
+        motivation: stripHtml(personaFacet.Persona?.Motivation || ''),
+        avoid: stripHtml(personaFacet.Persona?.Avoid || ''),
+        shadow: stripHtml(personaFacet.Persona?.Shadow || ''),
+        gainChi: stripHtml(personaFacet.Persona?.Gain_Chi || '')
+    };
+
+    const core = {
+        name: coreFacet.Core || coreFacet.FacetName,
+        text: stripHtml(coreFacet.Core_Text || '')
+    };
+
+    const sway = personaFacet.Sway || 'Influence';
+    const style = personaFacet.Style || 'Balanced';
+
+    const rawHex = pickFrom(HEXAGRAMS, prng);
+    const hex = {
+        number: rawHex?.Hexagram?.Number || 1,
+        name: rawHex?.Hexagram?.Name || 'The Creative',
+        text: rawHex?.Hexagram?.Hexagram_Text || '',
+        gains: (rawHex?.Hexagram_Character?.Gains || []).map(g => ({ type: g.Type, condition: g.Condition }))
+    };
 
     const facetHitches = CORE_HITCHES_DATA.filter(h =>
         (h.data?.Proficiencies || []).some(p => p.Prof?.Facet === personaFacet.FacetName || p.Prof?.Facet === coreFacet.FacetName)
     );
-    const hitchEntry = pickFrom(facetHitches.length ? facetHitches : CORE_HITCHES_DATA, prng);
-    const hitch = {
-        name: hitchEntry?.data?.Name?.[0] || 'Old Debt',
-        description: (hitchEntry?.data?.Description || '').trim()
-    };
+    const hitchPool = facetHitches.length >= 3 ? facetHitches : CORE_HITCHES_DATA;
+    const hitchCount = 2 + (Math.floor(prng.nextDouble() * 2) % 2); // 2 or 3 hitches
+    const hitches = [];
+    const usedHitchIds = new Set();
+    const hitchTiers = ['Quirk', 'Flaw', 'Quirk'];
+    for (let h = 0; h < hitchCount; h++) {
+        const avail = hitchPool.filter(x => !usedHitchIds.has(x.id));
+        const picked = pickFrom(avail.length ? avail : hitchPool, prng);
+        if (picked) {
+            usedHitchIds.add(picked.id);
+            hitches.push({
+                name: picked.data?.Name?.[0] || 'Old Debt',
+                tier: hitchTiers[h] || 'Quirk',
+                description: stripHtml(picked.data?.Description || '')
+            });
+        }
+    }
 
     const genreEraSkills = allSkills.filter(s =>
         matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
@@ -166,38 +243,53 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         const f = s.tags?.facets || [];
         return f.includes(String(personaFacet.FacetIndex)) || f.includes(String(coreFacet.FacetIndex));
     });
-    const facetOnlySkills = allSkills.filter(s => {
-        const f = s.tags?.facets || [];
-        return f.includes(String(personaFacet.FacetIndex)) || f.includes(String(coreFacet.FacetIndex));
-    });
-    const skillPool = facetAndSettingSkills.length >= 2
+    const skillPool = facetAndSettingSkills.length >= 3
         ? facetAndSettingSkills
-        : (genreEraSkills.length >= 2 ? genreEraSkills : (facetOnlySkills.length >= 2 ? facetOnlySkills : allSkills));
+        : (genreEraSkills.length >= 3 ? genreEraSkills : allSkills);
     const skill1 = pickFrom(skillPool, prng);
     const skill2 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id), prng) || skill1;
-    const annexes = [skill1, skill2].filter(Boolean).map(s => ({
+    const skill3 = pickFrom(skillPool.filter(s => s.knot_id !== skill1?.knot_id && s.knot_id !== skill2?.knot_id), prng) || skill2;
+    const skills = [skill1, skill2, skill3].filter(Boolean).map(s => ({
         name: s.name,
         description: s.description || ''
     }));
 
+    const talent = {
+        name: `${personaFacet.Annex_Channel || 'Focused'} ${coreFacet.Annex_Root || 'Craft'}`,
+        description: `${style} talent channeling ${persona.name} instincts.`
+    };
+    const power = {
+        name: `${coreFacet.Edge || 'Resonant'} ${personaFacet.Action || 'Surge'}`,
+        description: `Distinctive ${coreFacet.Edge || 'extraordinary'} capability.`
+    };
+
     const rival = index === 1 ? pickFrom(rivalPool, prng) : null;
-    const rivalClause = rival && leadChar ? ` Stands as a ${rival.Type} counterpart to ${leadChar.name}.` : '';
+    const rivalClause = rival && leadChar ? ` (${rival.Type} counterpart to ${leadChar.name}.)` : '';
 
     return {
         name: full,
         t13Name,
         role,
-        persona: personaFacet.FacetName,
-        core: coreFacet.FacetName,
+        statblock,
+        adjectives,
+        persona,
+        core,
+        sway,
+        style,
         iching: {
             number: hex.number,
             name: hex.name,
-            text: hex.text,
+            text: stripHtml(hex.text),
+            gains: hex.gains || [],
             label: hex.name
         },
-        hitch,
-        annexes,
-        motivation: `Outwardly projects ${personaFacet.FacetName}, while inwardly driven by ${coreFacet.FacetName}. Relies on ${annexes.map(a => a.name).join(' and ')}, hindered by ${hitch.name}.${rivalClause}`
+        hitches,
+        hitch: hitches[0] || { name: 'Old Debt', description: '' },
+        skills,
+        talent,
+        power,
+        annexes: [...skills, talent],
+        motivation: `${adjectives.join(', ')} ${persona.name} (${role}). ${persona.motivation.split('.')[0]}. Skilled in ${skills.map(s => s.name).join(', ')}; hindered by ${hitches.map(h => h.name).join(', ')}.${rivalClause}`
     };
 }
 
@@ -256,12 +348,14 @@ function weaveChronicleStory(plot, context, seed) {
         const properName = generatePlaceWord(prng);
         const noun = placeNouns[i % placeNouns.length];
         const locName = `${properName} ${noun}`;
+        const locFacet = pickFrom(FACETS, prng) || FACETS[0];
+        const locAdj = getFacetAdjective(locFacet, 16, 'Location_Adjective');
         const atmosphere = i === 0
-            ? `A busy ${noun.toLowerCase()} in ${context.world} during the ${context.era} era, where ${lead.name} first catches wind of ${objective}.`
+            ? `A ${locAdj.toLowerCase()} ${noun.toLowerCase()} in ${context.world} during the ${context.era} era, where ${lead.name} first catches wind of ${objective}.`
             : i === 1
-                ? `The stronghold where ${rival.name} guards ${objective}, drawing every thread of tension toward it.`
-                : `A quiet threshold in ${context.world} where allies regroup and hidden motives surface.`;
-        locations.push({ name: locName, atmosphere });
+                ? `A ${locAdj.toLowerCase()} stronghold where ${rival.name} guards ${objective}, drawing every thread of tension toward it.`
+                : `A ${locAdj.toLowerCase()} threshold in ${context.world} where allies regroup and hidden motives surface.`;
+        locations.push({ name: locName, adjective: locAdj, atmosphere });
     }
     const openingLoc = locations[0];
     const crucibleLoc = locations[1] || openingLoc;
@@ -306,7 +400,7 @@ function weaveChronicleStory(plot, context, seed) {
         `Trouble at ${openingLoc.name}`,
         openingLoc,
         [
-            `In ${openingLoc.name}, ${lead.name} (${lead.role}) relies on ${lead.annexes[0]?.name || 'wit'} to navigate daily life in ${context.world}, masking a deep ${lead.core} drive behind a ${lead.persona} exterior.`,
+            `In ${openingLoc.name}, ${lead.name} (${lead.adjectives.join(', ').toLowerCase()} ${lead.persona.name}) relies on ${lead.skills[0]?.name || 'wit'} to navigate daily life in ${context.world}.`,
             `When word arrives that ${rival.name} has laid claim to ${objective}, ${lead.name} is drawn into motion—even as ${lead.hitch.name} threatens to complicate every step.`
         ]
     );
@@ -363,7 +457,7 @@ function weaveChronicleStory(plot, context, seed) {
         crucibleLoc,
         [
             `All threads converge at ${crucibleLoc.name}, where ${lead.name} and ${ally.name} confront ${rival.name} over ${objective}.`,
-            `${rival.name} strikes with ${rival.annexes[0]?.name || 'force'}, testing ${lead.name}'s ${lead.core} resolve. Overcoming ${lead.hitch.name} at the decisive moment, ${lead.name} turns the tide and claims ${objective}.`
+            `${rival.name} strikes with ${rival.skills[0]?.name || 'force'}, testing ${lead.name}'s resolve. Overcoming ${lead.hitch.name} at the decisive moment, ${lead.name} turns the tide and claims ${objective}.`
         ]
     );
 
@@ -580,10 +674,10 @@ if (typeof document !== 'undefined') {
                 const card = document.createElement('div');
                 card.className = 'story-item';
                 const strong = document.createElement('strong');
-                strong.textContent = `${ch.name} — ${ch.role}`;
+                strong.textContent = `${ch.name} — ${ch.persona.name} (${ch.role})`;
                 const meta = document.createElement('div');
                 meta.className = 'char-meta';
-                meta.textContent = `Persona: ${ch.persona} · Core: ${ch.core} · I-Ching: ${ch.iching.label} · Skills: ${ch.annexes.map(a => a.name).join(', ')} · Hitch: ${ch.hitch.name}`;
+                meta.textContent = `Traits: ${ch.adjectives.join(', ')} · I-Ching: ${ch.iching.label} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}`;
                 const p = document.createElement('p');
                 p.textContent = ch.motivation;
                 card.appendChild(strong);
@@ -711,7 +805,17 @@ if (typeof document !== 'undefined') {
                 const prompt = [
                     `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}". Do not mention cards, rules, or game mechanics.`,
                     `Recurring Motif: ${story.motif}\nCentral Objective: ${story.descendant}`,
-                    `Characters:\n${story.characters.map(c => `- ${c.name} (${c.role}): Persona ${c.persona}, Core ${c.core}, I-Ching ${c.iching.label}, Skills ${c.annexes.map(a => a.name).join(', ')}, Flaw ${c.hitch.name}. ${c.motivation}`).join('\n')}`,
+                    `Characters:\n${story.characters.map(c => [
+                        `- ${c.name} (${c.persona.name}, ${c.role})`,
+                        `  Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
+                        `  Motivation: ${c.persona.motivation}`,
+                        `  Avoids / Stressors: ${c.persona.avoid}`,
+                        `  Shadow: ${c.persona.shadow}`,
+                        `  Core (${c.core.name}): ${c.core.text}`,
+                        `  I-Ching (${c.iching.name}): ${c.iching.text} Gains: ${(c.iching.gains || []).map(g => `${g.type} when ${g.condition}`).join('; ')}`,
+                        `  Skills: ${c.skills.map(s => s.name).join(', ')} | Talent: ${c.talent.name} | Power: ${c.power.name}`,
+                        `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}`
+                    ].join('\n')).join('\n')}`,
                     `Locations:\n${story.locations.map(l => `- ${l.name}: ${l.atmosphere}`).join('\n')}`,
                     `Scene Beats:\n${story.scenes.map((s, i) => `[${s.act}] Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
                     `Write engaging fiction prose with dialogue and sensory detail under Act and Scene headings.`
