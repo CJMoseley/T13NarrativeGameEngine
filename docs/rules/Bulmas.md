@@ -4,8 +4,8 @@
 
 ## Bulmäs Cards & The Local Lea
 
-- **Bulmäs Card Effects:** Each Yarn-telling card in the T13 deck carries a Bulmäs entry. For Bulmä characters, these card effects define how they manifest, what spiritual or natural gifts they can bring to bear, and how they interact with the living land.
-- **Reflecting the Local Lea:** A Bulmä's active cards reflect the **local Lea** and the **available paths in the local Lea**—the mythic, ecological, and geographic channels present in that place.
+- **Bulmäs Card Effects:** Each Yarn-telling card in the T13 deck carries a `Bulmas` entry (`PathColour`, eligible `Bulmas` types, `AnimalCategory`, `Example`, `Bodypart`, and `Notes`) for Bulmäs characters.
+- **Reflecting the Local Lea:** A Bulmäs's active cards reflect the **local Lea** and the **available paths in the local Lea**—the mythic, ecological, and geographic channels present in that place.
 - **Chosen for Location, Not Rolled Blindly:** Rather than drawing Bulmäs cards at random, they should typically be **chosen by the Referee, Yarn-Teller, or Author** so that the selected cards faithfully reflect the actual location, terrain, and Lea paths of the scene.
 
 ## Bulmäs in the World
