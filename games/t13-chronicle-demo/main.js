@@ -6,6 +6,7 @@ import {
     SCOPE_MAX_BOONS,
     createHistoricalPlot
 } from '../../src/t13ne/modules/narrative/T13HistoricalPlots.js';
+import T13NE_NarrativeWeaving from '../../src/t13ne/modules/narrative/t13ne-narrative-weaving.js';
 import T13Tapestry, { TAPESTRY_CHRONOLOGY_TIERS } from '../../src/t13ne/modules/world/T13Tapestry.js';
 import {
     GENRE_TAXONOMY,
@@ -17,19 +18,17 @@ import ProcGen from '../../src/t13ne/procgen/ProcGen.js';
 import { T13NameGenerator } from '../../src/t13ne/modules/ai/T13NameGenerator.js';
 import AIService from '../../src/t13ne/modules/ai/AIService.js';
 
-const SCENE_COUNTS_BY_RANK = {
-    Scene: 1,
-    Act: 3,
-    'Sub-Plot': 3,
-    Story: 4,
-    Chapter: 4,
-    Arc: 5,
-    Volume: 5,
-    Epic: 6,
-    Cycle: 6
+const LOOM_PAIRS_BY_RANK = {
+    Scene: 0,
+    Act: 1,
+    'Sub-Plot': 1,
+    Story: 2,
+    Chapter: 2,
+    Arc: 3,
+    Volume: 3,
+    Epic: 4,
+    Cycle: 4
 };
-
-const CAST_ROLES = ['Protagonist', 'Antagonist', 'Confidante', 'Rival', 'Patron'];
 
 function getTapestries() {
     return (T13Tapestry.mystats || []).map(t => ({
@@ -51,107 +50,223 @@ function stripHtml(str) {
         .trim();
 }
 
-function drawDistinctYarnCards(count, prng) {
+function createPlotDeck(prng) {
     const pool = (CARDS_DATA || []).filter(c => c && c.Yarn);
-    if (!pool.length) return [];
-    const chosen = [];
-    const used = new Set();
-    let guard = 0;
-    while (chosen.length < count && guard < pool.length * 3) {
-        guard += 1;
-        const idx = Math.floor(prng.nextDouble() * pool.length) % pool.length;
-        if (!used.has(idx) || used.size >= pool.length) {
-            used.add(idx);
-            chosen.push(pool[idx]);
-        }
+    const deck = [...pool];
+    for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(prng.nextDouble() * (i + 1)) % (i + 1);
+        [deck[i], deck[j]] = [deck[j], deck[i]];
     }
-    return chosen;
+    let cursor = 0;
+    const draw = (n = 1) => {
+        const out = [];
+        for (let i = 0; i < n && deck.length > 0; i++) {
+            out.push(deck[cursor % deck.length]);
+            cursor += 1;
+        }
+        return out;
+    };
+    return { draw };
 }
 
-function buildStory(plot, context, seed) {
+function weaveChronicleStory(plot, context, seed) {
     const prng = ProcGen.create32PRNG(seed);
     const nameGen = new T13NameGenerator();
-    const sceneCount = SCENE_COUNTS_BY_RANK[plot.Rank] || 4;
-    const castCount = Math.min(5, Math.max(3, sceneCount));
-    const locationCount = Math.min(3, Math.max(2, Math.ceil(sceneCount / 2)));
+    const deck = createPlotDeck(prng);
 
-    const cards = drawDistinctYarnCards(castCount + locationCount + sceneCount, prng);
-    const castCards = cards.slice(0, castCount);
-    const locCards = cards.slice(castCount, castCount + locationCount);
-    const sceneCards = cards.slice(castCount + locationCount);
+    // 1. Canonical Side Significators (Central, Dominant, Pressed-as-Lack)
+    const [centralCard, dominantCard, pressedCard] = deck.draw(3);
+    const centralYarn = centralCard?.Yarn || {};
+    const dominantYarn = dominantCard?.Yarn || {};
+    const pressedYarn = pressedCard?.Yarn || {};
 
-    const characters = castCards.map((card, i) => {
-        const first = nameGen.generateProceduralLatinName(`${seed}:char-first:${i}`);
-        const last = nameGen.generateProceduralLatinName(`${seed}:char-last:${i}`);
-        const npc = card.Yarn?.NPC || {};
-        const diegetic = stripHtml(card.Yarn?.Significator?.Diegetic_Character || npc.Description || '');
-        return {
-            name: `${first} ${last}`,
-            role: CAST_ROLES[i] || 'Supporting',
-            archetype: npc.Archetype || card.Yarn?.Yarn_Name || 'Wanderer',
-            description: diegetic || 'A figure drawn into the unfolding events.'
-        };
-    });
-
-    const locations = locCards.map((card, i) => {
-        const name = nameGen.generateProceduralLatinName(`${seed}:loc:${i}`);
-        const atmosphere = stripHtml(
-            card.Yarn?.Revelations?.About_Description ||
-            card.Yarn?.History_Description ||
-            card.Yarn?.Yarn_Description ||
-            ''
-        );
-        return {
-            name,
-            atmosphere: atmosphere || `A notable setting within ${context.world}.`
-        };
-    });
-
-    const lead = characters[0];
-    const rival = characters[1] || lead;
-    const ally = characters[2] || lead;
-
-    const scenes = sceneCards.map((card, i) => {
-        const loc = locations[i % locations.length];
-        const yarn = card.Yarn || {};
-        const beatTheme = yarn.Yarn_Name || `Chapter ${i + 1}`;
-        const hookText = stripHtml(yarn.Hook_Description || yarn.Yarn_Description || '');
-        const situationText = stripHtml(yarn.Situation_Description || '');
-        const frayText = stripHtml(yarn.Fray_Description || '');
-        const snagText = stripHtml(yarn.Snag_Description || '');
-        const sweepText = stripHtml(yarn.Sweeping_Text || '');
-        const solutionText = stripHtml(yarn.Solution_Description || '');
-
-        let paragraphs;
-        if (i === 0) {
-            paragraphs = [
-                `In ${loc.name}, ${lead.name} (${lead.role}, ${lead.archetype}) steps into a ${context.genre} tale set during the ${context.era} era of ${context.world}. ${loc.atmosphere}`,
-                hookText || situationText || `Word spreads of ${beatTheme}, drawing ${rival.name} into motion.`
-            ];
-        } else if (i === sceneCount - 1) {
-            paragraphs = [
-                `The threads converge at ${loc.name}, where ${lead.name}, ${ally.name}, and ${rival.name} face the consequences of ${beatTheme}.`,
-                sweepText || solutionText || snagText || `At last, the struggle across ${context.world} reaches its turning point.`
-            ];
-        } else {
-            paragraphs = [
-                `At ${loc.name}, ${lead.name} and ${ally.name} confront ${rival.name} amid rising tension.`,
-                [situationText, frayText, snagText].filter(Boolean).slice(0, 2).join(' ') || `Events around ${beatTheme} complicate their path.`
-            ];
+    // 2. Plot Hand (minHand..maxHand)
+    const minHand = Math.max(5, plot.minHand || 7);
+    const maxHand = Math.max(minHand, plot.maxHand || 26);
+    const hand = deck.draw(Math.min(maxHand, minHand + 4));
+    const playFromHand = () => {
+        if (hand.length < minHand) {
+            hand.push(...deck.draw(minHand - hand.length + 2));
         }
+        return hand.shift() || centralCard;
+    };
 
-        return {
-            id: `ch-${i + 1}`,
-            title: `${loc.name} — ${beatTheme}`,
-            location: loc.name,
-            featuredCharacters: [lead.name, rival.name],
-            summary: paragraphs.join('\n\n')
-        };
-    });
+    // 3. Recurring Plot Motif
+    const motif = stripHtml(centralYarn.History || centralYarn.Situation || centralYarn.Gain || 'The Broken Seal').split(/[.,(]/)[0].trim();
+
+    // 4. Canonical Embodiments: Characters across Conflict Sides
+    const makeName = (tag) =>
+        `${nameGen.generateProceduralLatinName(`${seed}:${tag}:f`)} ${nameGen.generateProceduralLatinName(`${seed}:${tag}:l`)}`;
+
+    const protagonist = {
+        name: makeName('protagonist'),
+        role: 'Protagonist',
+        archetype: pressedYarn.NPC?.Archetype || 'Seeker',
+        description: `${stripHtml(pressedYarn.Significator?.Diegetic_Character || pressedYarn.NPC?.Description || 'Driven by what has been denied to them.')} Marked by a lack of ${stripHtml(pressedYarn.Gain || 'leverage').split('(')[0].trim()}.`
+    };
+    const antagonist = {
+        name: makeName('antagonist'),
+        role: 'Antagonist',
+        archetype: dominantYarn.NPC?.Archetype || 'Ruler',
+        description: stripHtml(dominantYarn.Significator?.Diegetic_Character || dominantYarn.NPC?.Description || 'Holds sway over the opening situation and resists any challenge.')
+    };
+    const confidante = {
+        name: makeName('confidante'),
+        role: 'Confidante',
+        archetype: centralYarn.NPC?.Archetype || 'Witness',
+        description: stripHtml(centralYarn.NPC?.Description || 'A close ally entangled in the same unfolding events.')
+    };
+    const aboveJudge = {
+        name: makeName('above'),
+        role: 'Authority',
+        archetype: 'Arbiter',
+        description: `Watches the struggle from above in ${context.world}, weighing whether order or upheaval will prevail.`
+    };
+    const belowWitness = {
+        name: makeName('below'),
+        role: 'Witness',
+        archetype: 'Bystander',
+        description: `An ordinary inhabitant of ${context.world} caught beneath the fallout of the conflict.`
+    };
+    const characters = [protagonist, antagonist, confidante, aboveJudge, belowWitness];
+
+    // 5. Canonical Embodied Locations
+    const openingLoc = {
+        name: nameGen.generateProceduralLatinName(`${seed}:loc:opening`),
+        atmosphere: stripHtml(pressedYarn.History_Description || centralYarn.History_Description || `Where ${protagonist.name} is first drawn into the story.`)
+    };
+    const crucibleLoc = {
+        name: nameGen.generateProceduralLatinName(`${seed}:loc:crucible`),
+        atmosphere: stripHtml(dominantYarn.Revelations?.About_Description || dominantYarn.Yarn_Description || `The seat of ${antagonist.name}'s influence, toward which tension relentlessly pulls.`)
+    };
+    const refugeLoc = {
+        name: nameGen.generateProceduralLatinName(`${seed}:loc:refuge`),
+        atmosphere: stripHtml(centralYarn.Revelations?.About_Description || `A threshold in ${context.world} where hidden truths surface.`)
+    };
+    const locations = [openingLoc, crucibleLoc, refugeLoc];
+
+    // 6. Plot Descendant & Lore (Shadows)
+    const descendantName = plot.plotDescendants?.[0]?.name || stripHtml(centralYarn.Gain || 'The Contested Charter').split('(')[0].trim();
+    const loreRumor = stripHtml(dominantYarn.Revelations?.Info_Description || centralYarn.Revelations?.Info_Description || `Whispers across ${context.world} link ${motif} to ${antagonist.name}.`);
+
+    // 7. Canonical 3-Act Structure (Frame -> Loom [Warp & Weft] -> Zenith)
+    let structure = null;
+    try {
+        structure = T13NE_NarrativeWeaving.generateStandardStructure(plot);
+    } catch {
+        structure = null;
+    }
+    const loomPairs = LOOM_PAIRS_BY_RANK[plot.Rank] ?? 2;
+    const subPlots = [];
+    if (['Arc', 'Volume', 'Epic', 'Cycle'].includes(plot.Rank)) {
+        const subCard = playFromHand();
+        subPlots.push(`${confidante.name}'s side-thread: ${stripHtml(subCard?.Yarn?.Situation_Description || subCard?.Yarn?.Yarn_Description || 'An internal rift tests their loyalty.')}`);
+    }
+    if (['Volume', 'Epic', 'Cycle'].includes(plot.Rank)) {
+        const subCard2 = playFromHand();
+        subPlots.push(`${belowWitness.name}'s side-thread: ${stripHtml(subCard2?.Yarn?.Hook_Description || 'Ordinary folk organize in the margins.')}`);
+    }
+
+    const scenes = [];
+    let sceneIndex = 0;
+    const addScene = (actName, sceneTitle, location, proseParagraphs) => {
+        sceneIndex += 1;
+        scenes.push({
+            id: `ch-${sceneIndex}`,
+            act: actName,
+            title: sceneTitle,
+            location: location.name,
+            featuredCharacters: [protagonist.name, antagonist.name],
+            summary: proseParagraphs.filter(Boolean).join('\n\n')
+        });
+    };
+
+    // Act I: Frame (Hook + Initial Revelation)
+    const hookCard = playFromHand();
+    const revCard = playFromHand();
+    addScene(
+        'Act I: Frame',
+        `${openingLoc.name} — ${hookCard?.Yarn?.Yarn_Name || 'The Inciting Hook'}`,
+        openingLoc,
+        [
+            `In ${openingLoc.name}, ${protagonist.name} (${protagonist.archetype}) is drawn into a ${context.genre} tale set in the ${context.era} era of ${context.world}. ${openingLoc.atmosphere}`,
+            stripHtml(hookCard?.Yarn?.Hook_Description || centralYarn.Significator?.Plot || `A sign of ${motif} sets the conflict in motion.`)
+        ]
+    );
+
+    if (loomPairs > 0) {
+        addScene(
+            'Act I: Frame',
+            `${refugeLoc.name} — ${revCard?.Yarn?.Yarn_Name || 'First Revelation'}`,
+            refugeLoc,
+            [
+                `At ${refugeLoc.name}, ${confidante.name} brings ${protagonist.name} word of ${descendantName} and the shadow cast by ${antagonist.name}.`,
+                stripHtml(revCard?.Yarn?.Revelations?.Info_Description || revCard?.Yarn?.Situation_Description || loreRumor)
+            ]
+        );
+    }
+
+    // Act II: Loom (Braided Warp & Weft pairs)
+    for (let p = 1; p <= loomPairs; p++) {
+        const warpCard = playFromHand();
+        const weftCard = playFromHand();
+        const warpLoc = p % 2 === 1 ? crucibleLoc : openingLoc;
+        const weftLoc = p % 2 === 1 ? refugeLoc : crucibleLoc;
+
+        addScene(
+            'Act II: Loom',
+            `Warp ${p}: ${warpLoc.name} — ${warpCard?.Yarn?.Yarn_Name || 'Escalation'}`,
+            warpLoc,
+            [
+                `Tension pulls ${protagonist.name} toward ${warpLoc.name}, where ${antagonist.name} presses the advantage around ${descendantName}.`,
+                stripHtml(warpCard?.Yarn?.Fray_Description || warpCard?.Yarn?.Situation_Description || `The ${motif} motif resurfaces as both sides test each other's resolve.`)
+            ]
+        );
+
+        addScene(
+            'Act II: Loom',
+            `Weft ${p}: ${weftLoc.name} — ${weftCard?.Yarn?.Yarn_Name || 'Turn & Recoil'}`,
+            weftLoc,
+            [
+                `Away from the direct clash, ${confidante.name} and ${belowWitness.name} feel the cost of the struggle at ${weftLoc.name}, while ${aboveJudge.name} observes.`,
+                stripHtml(weftCard?.Yarn?.Snag_Description || weftCard?.Yarn?.Sweeping_Text || `A sudden turn forces ${protagonist.name} to adapt.`)
+            ]
+        );
+    }
+
+    // Act III: Zenith (Finale + Completion)
+    const finaleCard = playFromHand();
+    const completionCard = playFromHand();
+    addScene(
+        'Act III: Zenith',
+        `${crucibleLoc.name} — ${finaleCard?.Yarn?.Yarn_Name || 'The Crucible'}`,
+        crucibleLoc,
+        [
+            `All threads converge at ${crucibleLoc.name}. ${protagonist.name} and ${confidante.name} confront ${antagonist.name} over ${descendantName} as ${motif} reaches its culmination.`,
+            stripHtml(finaleCard?.Yarn?.Sweeping_Text || finaleCard?.Yarn?.Fray_Description || `The decisive ordeal unfolds before ${aboveJudge.name}.`)
+        ]
+    );
+
+    if (loomPairs > 0) {
+        addScene(
+            'Act III: Zenith',
+            `${openingLoc.name} — ${completionCard?.Yarn?.Yarn_Name || 'Aftermath'}`,
+            openingLoc,
+            [
+                `As the dust settles across ${context.world}, ${protagonist.name}, ${confidante.name}, and ${belowWitness.name} reckon with what was won and lost.`,
+                stripHtml(completionCard?.Yarn?.Solution_Description || `The chronicle closes, leaving ${motif} etched into the memory of ${context.tapestry}.`)
+            ]
+        );
+    }
 
     return {
         title: plot.name,
         subtitle: `${context.tapestry} · ${context.world} · ${context.genre} · ${context.era}`,
+        motif,
+        descendant: descendantName,
+        loreRumor,
+        subPlots,
+        structure,
         characters,
         locations,
         scenes
@@ -183,7 +298,7 @@ export function createChronicleDemo(initialOptions = {}) {
         seed: currentSeed
     });
     plot.chronicleContext = { ...context };
-    let story = buildStory(plot, context, currentSeed);
+    let story = weaveChronicleStory(plot, context, currentSeed);
     let chapters = story.scenes;
     let index = 0;
 
@@ -215,7 +330,7 @@ export function createChronicleDemo(initialOptions = {}) {
             seed: currentSeed
         });
         plot.chronicleContext = { ...context };
-        story = buildStory(plot, context, currentSeed);
+        story = weaveChronicleStory(plot, context, currentSeed);
         chapters = story.scenes;
         index = 0;
         bus.emit('chronicle:plot', plot);
@@ -263,6 +378,7 @@ if (typeof document !== 'undefined') {
     const subtitleEl = document.getElementById('story-subtitle');
     const castEl = document.getElementById('story-cast');
     const locationsEl = document.getElementById('story-locations');
+    const elementsEl = document.getElementById('story-elements');
     const logEl = document.getElementById('chronicle-log');
 
     if (tapestryEl) {
@@ -363,9 +479,40 @@ if (typeof document !== 'undefined') {
             }
         }
 
+        if (elementsEl) {
+            elementsEl.innerHTML = '';
+            const items = [
+                { label: 'Recurring Motif', text: story.motif },
+                { label: 'Key Pact / Artifact', text: story.descendant },
+                { label: 'Rumor & Lore', text: story.loreRumor }
+            ];
+            if (story.subPlots.length) {
+                items.push({ label: 'Sub-Plots', text: story.subPlots.join(' · ') });
+            }
+            for (const item of items) {
+                const card = document.createElement('div');
+                card.className = 'story-item';
+                const strong = document.createElement('strong');
+                strong.textContent = item.label;
+                const p = document.createElement('p');
+                p.textContent = item.text;
+                card.appendChild(strong);
+                card.appendChild(p);
+                elementsEl.appendChild(card);
+            }
+        }
+
         if (logEl) {
             logEl.innerHTML = '';
+            let currentAct = '';
             story.scenes.forEach((scene, idx) => {
+                if (scene.act && scene.act !== currentAct) {
+                    currentAct = scene.act;
+                    const actHeading = document.createElement('h3');
+                    actHeading.className = 'act-heading';
+                    actHeading.textContent = currentAct;
+                    logEl.appendChild(actHeading);
+                }
                 const section = document.createElement('section');
                 section.className = 'scene-block';
                 const h3 = document.createElement('h3');
@@ -431,12 +578,14 @@ if (typeof document !== 'undefined') {
             try {
                 AIService.configure(savedAi);
                 const prompt = [
-                    `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}".`,
+                    `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}" following a Frame -> Loom (Warp & Weft) -> Zenith structure.`,
+                    `Recurring Motif: ${story.motif}\nKey Pact/Artifact: ${story.descendant}\nLore: ${story.loreRumor}`,
+                    story.subPlots.length ? `Sub-Plots:\n${story.subPlots.map(s => `- ${s}`).join('\n')}` : '',
                     `Characters:\n${story.characters.map(c => `- ${c.name} (${c.role}, ${c.archetype}): ${c.description}`).join('\n')}`,
                     `Locations:\n${story.locations.map(l => `- ${l.name}: ${l.atmosphere}`).join('\n')}`,
-                    `Scene Beats:\n${story.scenes.map((s, i) => `Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
-                    `Write clear, engaging prose with Scene headings.`
-                ].join('\n\n');
+                    `Scene Beats:\n${story.scenes.map((s, i) => `[${s.act}] Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
+                    `Write clear, engaging prose with Act and Scene headings.`
+                ].filter(Boolean).join('\n\n');
                 const prose = await AIService.generateText(prompt, { retries: 1 });
                 if (logEl) {
                     logEl.innerHTML = '';
