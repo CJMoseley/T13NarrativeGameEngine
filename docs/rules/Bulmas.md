@@ -1,22 +1,13 @@
 # Bulmäs
 
-Bulmäs are animal-linked and nature-linked souls within the T13 Narrative Engine, each embodying distinct behavioural traits, strengths, weaknesses, and Lea affinities. A Character's Bulmä Archetype shapes their temperament, social tendencies, and spiritual abilities.
+**Bulmäs** are animal-linked and nature-linked souls within T13 whose abilities, manifestations, and movement through the world are governed by the **Bulmäs effects of the Yarn-telling cards**.
 
-On planetary worlds (such as in *Wormhole Racers*), Bulmäs typically adopt a **theriocephalic or humanoid alien form**, and—alongside the full list of entities on the **Sway Table** (`sway_characters.json`: **Eelafin / Eelané, Fæ, Goblins, Giants, Ettins, Ogres, Dæmons, Immortals, Cambions, Neechies**, etc.)—they can be present on **any planet** while **rarely revealing their true nature**.
+## Bulmäs Cards & The Local Lea
 
-## Example Bulmä Archetypes
+- **Bulmäs Card Effects:** Each Yarn-telling card in the T13 deck carries a Bulmäs entry. For Bulmä characters, these card effects define how they manifest, what spiritual or natural gifts they can bring to bear, and how they interact with the living land.
+- **Reflecting the Local Lea:** A Bulmä's active cards reflect the **local Lea** and the **available paths in the local Lea**—the mythic, ecological, and geographic channels present in that place.
+- **Chosen for Location, Not Rolled Blindly:** Rather than drawing Bulmäs cards at random, they should typically be **chosen by the Referee, Yarn-Teller, or Author** so that the selected cards faithfully reflect the actual location, terrain, and Lea paths of the scene.
 
-- **Ant:** Strong physically and mentally, social and communicative, valuing teamwork, loyalty, and duty; capable of swarm forms.
-- **Antelope:** Graceful, athletic, and quick-thinking, able to leap between Lea paths and teleport short distances through the Lea.
-- **Ape:** Balances quiet, gentle intelligence with coordinated, fierce ambush tactics.
-- **Armadillo:** Trustworthy, peaceful, and compassionate; develops protective spiritual and physical barriers.
-- **Badger:** Quiet, unassuming, and tenacious; skilled at manipulating the Lea in ways that rival Færy magic.
-- **Bat:** Perceptive, cunning, and theatrical; reads and ties on souls at range.
-- **Bear:** Strong, nurturing, and authoritative; capable of hibernating their soul within the living land.
-- **Beetle:** Optimistic, sympathetic, and gifted team-workers across perception, empathy, art, beauty, or luck.
-- **Bull:** Stubborn, resilient, and fiercely protective of their Field, often wielding paired Horn-blades or a Moon-stave.
-- **Butterfly:** Creative, communicative, and transformative; among the most powerful Lea walkers, able to open massive Lea Gates.
-- **Cat:** Perceptive, wise, hedonistic, and aloof; develops individualistic abilities such as Soul Sight and Soul Whiskers.
-- **Centaur:** Rare scholars, smiths, and warriors with memories reaching back through many incarnations.
-- **Centipede:** Swift, aggressive, and ferocious; feared even by the Vermis.
-- **Cephalopod:** Intelligent, curious, and mercurial; able to walk multiple Lea paths simultaneously.
+## Bulmäs in the World
+
+Across worlds (including planetary settings), Bulmäs typically adopt a **theriocephalic or humanoid form**, and—alongside the full list of entities on the **Sway Table** (`sway_characters.json`: **Eelafin / Eelané, Fæ, Goblins, Giants, Ettins, Ogres, Dæmons, Immortals, Cambions, Neechies**, etc.)—they can be present on **any planet** while **rarely revealing their true nature**.
