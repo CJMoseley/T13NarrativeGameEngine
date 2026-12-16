@@ -937,16 +937,57 @@ if (typeof document !== 'undefined') {
             for (const ch of story.characters) {
                 const card = document.createElement('div');
                 card.className = 'story-item';
+                const head = document.createElement('div');
+                head.className = 'char-head';
                 const strong = document.createElement('strong');
-                strong.textContent = `${ch.name} — ${ch.persona.name}`;
+                strong.textContent = `${ch.name} — `;
+                const personaTip = document.createElement('dfn');
+                personaTip.className = 't13-tip';
+                personaTip.tabIndex = 0;
+                personaTip.dataset.tip = ch.persona.motivation || ch.persona.name;
+                personaTip.textContent = ch.persona.name;
+                strong.appendChild(personaTip);
+                strong.append(` (${ch.role})`);
+
+                const geoTip = document.createElement('dfn');
+                geoTip.className = 't13-chip t13-tip';
+                geoTip.tabIndex = 0;
+                geoTip.dataset.tip = `Goal: ${ch.drives.goal} · Gift: ${ch.drives.gift}`;
+                geoTip.textContent = `${ch.geometry.name} · ${ch.iching.name}`;
+                head.appendChild(strong);
+                head.appendChild(geoTip);
+
+                const chips = document.createElement('div');
+                chips.className = 'char-chips';
+                for (const s of ch.skills) {
+                    const chip = document.createElement('dfn');
+                    chip.className = 't13-chip skill-chip t13-tip';
+                    chip.tabIndex = 0;
+                    chip.dataset.tip = s.name;
+                    chip.textContent = s.rawName || s.name;
+                    chips.appendChild(chip);
+                }
+                for (const h of ch.hitches) {
+                    const chip = document.createElement('dfn');
+                    chip.className = 't13-chip hitch-chip t13-tip';
+                    chip.tabIndex = 0;
+                    chip.dataset.tip = `Bane ${h.bane}: ${h.description || h.name}`;
+                    chip.textContent = h.name;
+                    chips.appendChild(chip);
+                }
+
+                const details = document.createElement('details');
+                details.className = 'char-details';
+                const summary = document.createElement('summary');
+                summary.textContent = 'Profile, Traits & Drives';
+                const p = document.createElement('p');
+                p.textContent = ch.motivation;
                 const meta = document.createElement('div');
                 meta.className = 'char-meta';
                 meta.textContent = `Traits: ${ch.adjectives.join(', ')} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}`;
-                const p = document.createElement('p');
-                p.textContent = ch.motivation;
                 const drivesEl = document.createElement('div');
                 drivesEl.className = 'char-meta';
-                drivesEl.style.marginTop = '0.4rem';
+                drivesEl.style.marginTop = '0.35rem';
                 drivesEl.textContent = [
                     `Goal: ${ch.drives.goal}`,
                     `Gift: ${ch.drives.gift}`,
@@ -954,10 +995,14 @@ if (typeof document !== 'undefined') {
                     `Yang / Yin: ${ch.drives.yang[0] || '—'} / ${ch.drives.yin[0] || '—'}`,
                     `Stressors: ${ch.drives.stress.slice(0, 2).join(' | ')}`
                 ].join(' · ');
-                card.appendChild(strong);
-                card.appendChild(p);
-                card.appendChild(meta);
-                card.appendChild(drivesEl);
+                details.appendChild(summary);
+                details.appendChild(p);
+                details.appendChild(meta);
+                details.appendChild(drivesEl);
+
+                card.appendChild(head);
+                card.appendChild(chips);
+                card.appendChild(details);
                 castEl.appendChild(card);
             }
         }

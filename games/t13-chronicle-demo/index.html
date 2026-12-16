@@ -188,6 +188,22 @@
         .imp-pos { color: #5eead4; }
         .imp-neg { color: #f87171; }
         .imp-neu { color: #8fa4cc; }
+        .char-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+        .char-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.45rem 0; }
+        .t13-chip { font-style: normal; font-size: 0.78rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.05); cursor: help; }
+        .skill-chip { border-color: rgba(110, 231, 183, 0.35); color: #a7f3d0; }
+        .hitch-chip { border-color: rgba(252, 165, 165, 0.35); color: #fecaca; }
+        .t13-tip { position: relative; border-bottom: 1px dotted rgba(216,178,54,0.55); cursor: help; font-style: normal; }
+        .t13-tip[data-tip]:hover::after, .t13-tip[data-tip]:focus::after {
+            content: attr(data-tip); position: absolute; left: 0; top: 100%; margin-top: 0.35rem; z-index: 30;
+            width: max-content; max-width: 280px; padding: 0.45rem 0.65rem; border-radius: 6px;
+            background: rgba(10, 12, 24, 0.96); color: #f8fafc; border: 1px solid rgba(216,178,54,0.45);
+            font-size: 0.78rem; line-height: 1.35; font-weight: 400; box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+            pointer-events: none; white-space: normal;
+        }
+        .char-details { margin-top: 0.45rem; font-size: 0.85rem; }
+        .char-details > summary { cursor: pointer; color: #f2cf66; font-weight: 600; font-size: 0.82rem; }
+        .char-details[open] > summary { margin-bottom: 0.35rem; }
     </style>
 </head>
 <body>
