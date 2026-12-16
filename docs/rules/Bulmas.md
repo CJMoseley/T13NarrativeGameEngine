@@ -8,7 +8,7 @@
 - **Reflecting the Local Lea:** A Bulmäs's active cards reflect the **local Lea** and the **available paths in the local Lea**.
 - **Chosen for Location, Not Rolled Blindly:** Rather than drawing Bulmäs cards at random, the cards should typically be **chosen by the Referee, Yarn-Teller, or Author** so that the selected cards faithfully reflect the actual location and local Lea paths.
 
-## Bulmäs in the World
+## Bulmäs Across Worlds
 
 Across worlds (including planetary settings), Bulmäs typically adopt a **theriocephalic or humanoid form**, and—alongside the full list of entities on the **Sway Table** (`sway_characters.json`: **Eelafin / Eelané, Fæ, Goblins, Giants, Ettins, Ogres, Dæmons, Immortals, Cambions, Neechies**, etc.)—they can be present on **any planet** while **rarely revealing their true nature**.
 
