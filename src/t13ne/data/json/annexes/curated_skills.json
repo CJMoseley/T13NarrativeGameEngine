@@ -290,10 +290,10 @@
   {
     "id": "T13-SKILL-037",
     "name": "Fencing",
-    "root": { "name": "Armed", "facet": "Trial", "initial": "T" },
+    "root": { "name": "Mobile", "facet": "Zeal", "initial": "Z" },
     "channel": { "name": "Counter", "facet": "Trial", "initial": "T" },
     "description": "Precision bladework, footwork, and parrying in single combat.",
-    "tags": { "facets": ["19", "19"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["23", "19"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-038",
@@ -426,18 +426,18 @@
   {
     "id": "T13-SKILL-054",
     "name": "Athletics",
-    "root": { "name": "Athletic", "facet": "Trial", "initial": "T" },
-    "channel": { "name": "Move", "facet": "Zeal", "initial": "Z" },
-    "description": "Running, sprinting, and sustained physical exertion.",
-    "tags": { "facets": ["19", "23"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "root": { "name": "Sporty", "facet": "Trial", "initial": "T" },
+    "channel": { "name": "Compete", "facet": "Trial", "initial": "T" },
+    "description": "Competitive track, field, and athletic sport.",
+    "tags": { "facets": ["19", "19"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-055",
     "name": "Acrobatics",
-    "root": { "name": "Athletic", "facet": "Trial", "initial": "T" },
+    "root": { "name": "Bodily", "facet": "Nature", "initial": "N" },
     "channel": { "name": "Leap", "facet": "Zeal", "initial": "Z" },
     "description": "Balancing, tumbling, and vaulting with agile movement.",
-    "tags": { "facets": ["19", "23"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["13", "23"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-056",
