@@ -10,8 +10,8 @@ const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 const curatedPath = path.join(repoRoot, 'src/t13ne/data/json/annexes/curated_skills.json');
 
-const USER_EXACT_ROOT_ALLOWLIST = new Set(['Politics', 'Persuasive']);
-const USER_EXACT_CHAN_ALLOWLIST = new Set(['Zealot', 'Thoughts', 'Trade']);
+const USER_EXACT_ROOT_ALLOWLIST = new Set(['Politics', 'Persuasive', 'Range']);
+const USER_EXACT_CHAN_ALLOWLIST = new Set(['Zealot', 'Thoughts', 'Trade', 'Aiming']);
 
 test('curated_skills.json has >= 60 unique skills with valid canonical Facet indices, initials, and Annex texts', () => {
     const skills = JSON.parse(fs.readFileSync(curatedPath, 'utf8'));
@@ -76,6 +76,8 @@ test('user-verified skills match canonical Root + Channel Facet pairs', () => {
     assert.equal(byName.get('Performance')?.root.initial, 'C');
     assert.equal(byName.get('Performance')?.channel.initial, 'J');
     assert.equal(byName.get('Fencing')?.root.initial, 'Z');
+    assert.equal(byName.get('Marksmanship')?.root.name, 'Range');
+    assert.equal(byName.get('Marksmanship')?.channel.name, 'Aiming');
     for (const combat of ['Fencing', 'Marksmanship', 'Brawling', 'Tactics']) {
         assert.equal(byName.get(combat)?.channel.initial, 'T', `${combat} must channel through Trial`);
     }

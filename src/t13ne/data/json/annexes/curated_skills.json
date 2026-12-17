@@ -298,8 +298,8 @@
   {
     "id": "T13-SKILL-038",
     "name": "Marksmanship",
-    "root": { "name": "Distant", "facet": "Yonder", "initial": "Y" },
-    "channel": { "name": "Shoot", "facet": "Trial", "initial": "T" },
+    "root": { "name": "Range", "facet": "Yonder", "initial": "Y" },
+    "channel": { "name": "Aiming", "facet": "Trial", "initial": "T" },
     "description": "Accurate ranged shooting with bows, firearms, or energy weapons.",
     "tags": { "facets": ["22", "19"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
