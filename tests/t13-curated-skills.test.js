@@ -71,6 +71,8 @@ test('user-verified skills match canonical Root + Channel Facet pairs', () => {
     assert.equal(byName.get('Seamanship')?.root.initial, 'F');
     assert.equal(byName.get('Acrobatics')?.root.initial, 'T');
     assert.equal(byName.get('Acrobatics')?.channel.initial, 'Z');
+    assert.equal(byName.get('Performance')?.root.initial, 'C');
+    assert.equal(byName.get('Performance')?.channel.initial, 'J');
     for (const combat of ['Fencing', 'Marksmanship', 'Brawling', 'Tactics']) {
         assert.equal(byName.get(combat)?.channel.initial, 'T', `${combat} must channel through Trial`);
     }

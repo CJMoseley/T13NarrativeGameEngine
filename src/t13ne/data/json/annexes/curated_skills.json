@@ -482,10 +482,10 @@
   {
     "id": "T13-SKILL-061",
     "name": "Performance",
-    "root": { "name": "Aesthetic", "facet": "Awe", "initial": "A" },
+    "root": { "name": "Practised", "facet": "Craft", "initial": "C" },
     "channel": { "name": "Perform", "facet": "Jeer", "initial": "J" },
     "description": "Captivating audiences through music, drama, or stagecraft.",
-    "tags": { "facets": ["0", "9"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["2", "9"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-062",
