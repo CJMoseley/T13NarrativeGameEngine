@@ -42,10 +42,10 @@
   {
     "id": "T13-SKILL-006",
     "name": "Innovation",
-    "root": { "name": "Craft", "facet": "Craft", "initial": "C" },
-    "channel": { "name": "Discovery", "facet": "Key", "initial": "K" },
+    "root": { "name": "Insightful", "facet": "Key", "initial": "K" },
+    "channel": { "name": "Devise", "facet": "Craft", "initial": "C" },
     "description": "Devising novel techniques, prototypes, and practical breakthroughs.",
-    "tags": { "facets": ["2", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["10", "2"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-007",
@@ -74,10 +74,10 @@
   {
     "id": "T13-SKILL-010",
     "name": "Blacksmithing",
-    "root": { "name": "Metallic", "facet": "Craft", "initial": "C" },
-    "channel": { "name": "Forge", "facet": "Fury", "initial": "F" },
+    "root": { "name": "Fiery", "facet": "Fury", "initial": "F" },
+    "channel": { "name": "Craft", "facet": "Craft", "initial": "C" },
     "description": "Shaping heated iron and steel into tools, armour, and blades.",
-    "tags": { "facets": ["2", "5"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["5", "2"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-011",
@@ -122,10 +122,10 @@
   {
     "id": "T13-SKILL-016",
     "name": "Diplomacy",
-    "root": { "name": "Political", "facet": "Dominion", "initial": "D" },
-    "channel": { "name": "Negotiate", "facet": "Gossamer", "initial": "G" },
+    "root": { "name": "Graceful", "facet": "Gossamer", "initial": "G" },
+    "channel": { "name": "Negotiate", "facet": "Dominion", "initial": "D" },
     "description": "Brokering treaties, alliances, and delicate compromises between factions.",
-    "tags": { "facets": ["3", "6"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["6", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-017",
@@ -162,18 +162,18 @@
   {
     "id": "T13-SKILL-021",
     "name": "Oratory",
-    "root": { "name": "Emotional", "facet": "Awe", "initial": "A" },
-    "channel": { "name": "Speak", "facet": "Yonder", "initial": "Y" },
+    "root": { "name": "Broad", "facet": "Yonder", "initial": "Y" },
+    "channel": { "name": "Inspire", "facet": "Awe", "initial": "A" },
     "description": "Delivering persuasive speeches that move crowds and councils.",
-    "tags": { "facets": ["0", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["22", "0"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-022",
     "name": "Commerce",
-    "root": { "name": "Financial", "facet": "Burden", "initial": "B" },
-    "channel": { "name": "Negotiate", "facet": "Dominion", "initial": "D" },
+    "root": { "name": "Political", "facet": "Dominion", "initial": "D" },
+    "channel": { "name": "Trade", "facet": "Burden", "initial": "B" },
     "description": "Striking profitable bargains, managing credit, and reading markets.",
-    "tags": { "facets": ["1", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["3", "1"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-023",
@@ -194,10 +194,10 @@
   {
     "id": "T13-SKILL-025",
     "name": "Investigation",
-    "root": { "name": "Perceptive", "facet": "Key", "initial": "K" },
-    "channel": { "name": "Uncover", "facet": "Enigma", "initial": "E" },
+    "root": { "name": "Secret", "facet": "Enigma", "initial": "E" },
+    "channel": { "name": "Investigate", "facet": "Key", "initial": "K" },
     "description": "Following leads, interviewing witnesses, and piecing together clues.",
-    "tags": { "facets": ["10", "4"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["4", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-026",
@@ -234,10 +234,10 @@
   {
     "id": "T13-SKILL-030",
     "name": "Disguise",
-    "root": { "name": "Masked", "facet": "Heresy", "initial": "H" },
-    "channel": { "name": "Alter", "facet": "Gossamer", "initial": "G" },
+    "root": { "name": "Subtle", "facet": "Gossamer", "initial": "G" },
+    "channel": { "name": "Disguise", "facet": "Heresy", "initial": "H" },
     "description": "Adopting false appearances, mannerisms, and personas.",
-    "tags": { "facets": ["7", "6"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["6", "7"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-031",
@@ -330,10 +330,10 @@
   {
     "id": "T13-SKILL-042",
     "name": "Navigation",
-    "root": { "name": "Geographical", "facet": "Yonder", "initial": "Y" },
-    "channel": { "name": "Guide", "facet": "Key", "initial": "K" },
+    "root": { "name": "Clever", "facet": "Key", "initial": "K" },
+    "channel": { "name": "Guide", "facet": "Yonder", "initial": "Y" },
     "description": "Charting routes, reading maps, and orienting across unfamiliar terrain.",
-    "tags": { "facets": ["22", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["10", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-043",
@@ -427,9 +427,9 @@
     "id": "T13-SKILL-054",
     "name": "Occultism",
     "root": { "name": "Eldritch", "facet": "Wyrd", "initial": "W" },
-    "channel": { "name": "Study", "facet": "Enigma", "initial": "E" },
+    "channel": { "name": "Study", "facet": "Quiet", "initial": "Q" },
     "description": "Investigating esoteric lore, symbols, and supernatural phenomena.",
-    "tags": { "facets": ["21", "4"], "genres": ["Fantasy", "Horror", "Mystery"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["21", "16"], "genres": ["Fantasy", "Horror", "Mystery"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-055",
@@ -458,10 +458,10 @@
   {
     "id": "T13-SKILL-058",
     "name": "Performance",
-    "root": { "name": "Aesthetic", "facet": "Awe", "initial": "A" },
-    "channel": { "name": "Entertain", "facet": "Jeer", "initial": "J" },
+    "root": { "name": "Witty", "facet": "Jeer", "initial": "J" },
+    "channel": { "name": "Captivate", "facet": "Awe", "initial": "A" },
     "description": "Captivating audiences through music, drama, or stagecraft.",
-    "tags": { "facets": ["0", "9"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["9", "0"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-059",
