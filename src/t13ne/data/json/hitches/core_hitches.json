@@ -577,11 +577,11 @@
         "facet": "Burden",
         "data": {
             "Name": [
-                "Survivo uilt",
+                "Survivor Guilt",
                 "Haunting Remorse of the Spared Hitch",
                 "SurvivorGuilt, Ghost-Weight, Remorse"
             ],
-            "Description": "Characters with SurvivorGuilt falter whenever allies fall or suffer, haunted by the belief that they should have taken the blow.",
+            "Description": "Characters with Survivor Guilt falter whenever allies fall or suffer, haunted by the belief that they should have taken the blow.",
             "Bane": 13,
             "Proficiencies": [
                 {
@@ -632,11 +632,11 @@
         "facet": "Burden",
         "data": {
             "Name": [
-                "Deb idden",
+                "Debt Ridden",
                 "Obsessive Ledger of Favors Hitch",
                 "DebtRidden, Ledger-Bound, Obligation"
             ],
-            "Description": "Characters with DebtRidden cannot rest or act freely while owing a favour, coin, or life-debt to another.",
+            "Description": "Characters with Debt Ridden cannot rest or act freely while owing a favour, coin, or life-debt to another.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -687,11 +687,11 @@
         "facet": "Burden",
         "data": {
             "Name": [
-                "Atla omplex",
+                "Atlas Complex",
                 "Refusal to Delegate Responsibility Hitch",
                 "AtlasComplex, Lone Carrier, Overburdened"
             ],
-            "Description": "Characters with AtlasComplex reject offered aid, insisting on carrying every strategic and physical burden alone.",
+            "Description": "Characters with Atlas Complex reject offered aid, insisting on carrying every strategic and physical burden alone.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -1237,11 +1237,11 @@
         "facet": "Craft",
         "data": {
             "Name": [
-                "Tunne ision",
+                "Tunnel Vision",
                 "Blinded by Creative Immersion Hitch",
                 "TunnelVision, Forge-Deaf, Flow-Trapped"
             ],
-            "Description": "Characters with TunnelVision become completely oblivious to ambushes, fires, or alarms while engrossed in crafting or repair.",
+            "Description": "Characters with Tunnel Vision become completely oblivious to ambushes, fires, or alarms while engrossed in crafting or repair.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -1952,11 +1952,11 @@
         "facet": "Enigma",
         "data": {
             "Name": [
-                "Inf oarder",
+                "Info Hoarder",
                 "Refusal to Share Crucial Knowledge Hitch",
                 "InfoHoarder, Vault-Mind, Secret-Keeper"
             ],
-            "Description": "Characters with InfoHoarder instinctively withhold vital intelligence until the last possible second, believing knowledge is only safe unshared.",
+            "Description": "Characters with Info Hoarder instinctively withhold vital intelligence until the last possible second, believing knowledge is only safe unshared.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -2007,11 +2007,11 @@
         "facet": "Enigma",
         "data": {
             "Name": [
-                "Patter ad",
+                "Pattern Mad",
                 "Seeing Connections Where None Exist Hitch",
                 "PatternMad, Apophenia, Red-String"
             ],
-            "Description": "Characters with PatternMad connect unrelated coincidences into elaborate, false conspiracies.",
+            "Description": "Characters with Pattern Mad connect unrelated coincidences into elaborate, false conspiracies.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -2117,11 +2117,11 @@
         "facet": "Fury",
         "data": {
             "Name": [
-                "Hai rigger",
+                "Hair Trigger",
                 "Explosive Rage at Minor Slights Hitch",
                 "HairTrigger, Short-Fuse, Hothead"
             ],
-            "Description": "Characters with HairTrigger erupt into shouting or violence over trivial insults, bumps, or perceived disrespect.",
+            "Description": "Characters with Hair Trigger erupt into shouting or violence over trivial insults, bumps, or perceived disrespect.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -2667,7 +2667,7 @@
         "facet": "Gossamer",
         "data": {
             "Name": [
-                "Gossame hin",
+                "Gossamer Thin",
                 "Voice Lost Under Pressure Hitch",
                 "GossamerThin, Whisper-Bound, Timid"
             ],
@@ -3107,11 +3107,11 @@
         "facet": "Inertia",
         "data": {
             "Name": [
-                "Routin ound",
+                "Routine Bound",
                 "Panic When Daily Habits Are Broken Hitch",
                 "RoutineBound, Creature-of-Habit, Ritual"
             ],
-            "Description": "Characters with RoutineBound become irritable and clumsy if forced to skip their morning tea, gear check, or set schedule.",
+            "Description": "Characters with Routine Bound become irritable and clumsy if forced to skip their morning tea, gear check, or set schedule.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -3272,11 +3272,11 @@
         "facet": "Inertia",
         "data": {
             "Name": [
-                "Sun ost",
+                "Sunk Cost",
                 "Inability to Abandon Failing Ventures Hitch",
                 "SunkCost, Double-Down, Stubborn-Loss"
             ],
-            "Description": "Characters with SunkCost keep pouring resources into a doomed plan simply because they have already invested so much.",
+            "Description": "Characters with Sunk Cost keep pouring resources into a doomed plan simply because they have already invested so much.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -3602,11 +3602,11 @@
         "facet": "Liberty",
         "data": {
             "Name": [
-                "Commitmen hobe",
+                "Commitment Phobe",
                 "Dread of Promises and Contracts Hitch",
                 "CommitmentPhobe, Unbound, Slippery"
             ],
-            "Description": "Characters with CommitmentPhobe refuse to sign contracts, swear oaths, or accept formal titles, even when beneficial.",
+            "Description": "Characters with Commitment Phobe refuse to sign contracts, swear oaths, or accept formal titles, even when beneficial.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -3657,11 +3657,11 @@
         "facet": "Liberty",
         "data": {
             "Name": [
-                "Wil ard",
+                "Wild Card",
                 "Refusal to Follow Tactical Formation Hitch",
                 "WildCard, Loose-Wing, Rogue"
             ],
-            "Description": "Characters with WildCard break formation to improvise their own flanking or stunts, leaving allies exposed.",
+            "Description": "Characters with Wild Card break formation to improvise their own flanking or stunts, leaving allies exposed.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -4152,11 +4152,11 @@
         "facet": "Nature",
         "data": {
             "Name": [
-                "Beas agnet",
+                "Beast Magnet",
                 "Unwanted Attention from Local Fauna Hitch",
                 "BeastMagnet, Scent-Beacon, Prey-Aura"
             ],
-            "Description": "Characters with BeastMagnet inexplicably attract biting insects, stray hounds, and territorial predators.",
+            "Description": "Characters with Beast Magnet inexplicably attract biting insects, stray hounds, and territorial predators.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -4537,11 +4537,11 @@
         "facet": "Orthodox",
         "data": {
             "Name": [
-                "Sel ighteous",
+                "Self Righteous",
                 "Insufferable Moral Superiority Hitch",
                 "SelfRighteous, Preachy, Holier-Than-Thou"
             ],
-            "Description": "Characters with SelfRighteous lecture allies and strangers on their sins, ruining stealth and diplomacy.",
+            "Description": "Characters with Self Righteous lecture allies and strangers on their sins, ruining stealth and diplomacy.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -4592,11 +4592,11 @@
         "facet": "Orthodox",
         "data": {
             "Name": [
-                "Heres unter",
+                "Heresy Hunter",
                 "Paranoid Pursuit of Unorthodox Thought Hitch",
                 "HeresyHunter, Inquisitor, Purity-Freak"
             ],
-            "Description": "Characters with HeresyHunter treat harmless eccentricities or foreign customs as dangerous heresy.",
+            "Description": "Characters with Heresy Hunter treat harmless eccentricities or foreign customs as dangerous heresy.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -4757,11 +4757,11 @@
         "facet": "Phoenix",
         "data": {
             "Name": [
-                "Reckles ebirth",
+                "Reckless Rebirth",
                 "Carelessness Born of Expected Survival Hitch",
                 "RecklessRebirth, Nine-Lives, Death-Wish"
             ],
-            "Description": "Characters with RecklessRebirth treat mortal wounds and lethal traps lightly, assuming they will always bounce back.",
+            "Description": "Characters with Reckless Rebirth treat mortal wounds and lethal traps lightly, assuming they will always bounce back.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -4812,11 +4812,11 @@
         "facet": "Phoenix",
         "data": {
             "Name": [
-                "Bridg urner",
+                "Bridge Burner",
                 "Compulsion to Destroy Past Lives Hitch",
                 "BridgeBurner, Scorched-Earth, Clean-Slate"
             ],
-            "Description": "Characters with BridgeBurner sever ties, burn safe houses, and abandon allies whenever they reinvent themselves.",
+            "Description": "Characters with Bridge Burner sever ties, burn safe houses, and abandon allies whenever they reinvent themselves.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -4977,11 +4977,11 @@
         "facet": "Phoenix",
         "data": {
             "Name": [
-                "As aunted",
+                "Ash Haunted",
                 "Grief for Things Already Lost Hitch",
                 "AshHaunted, Cinder-Sorrow, Mourner"
             ],
-            "Description": "Characters with AshHaunted fall into brooding stupors when confronted with ruins, ashes, or reminders of past failures.",
+            "Description": "Characters with Ash Haunted fall into brooding stupors when confronted with ruins, ashes, or reminders of past failures.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -5032,11 +5032,11 @@
         "facet": "Quiet",
         "data": {
             "Name": [
-                "Mut reeze",
+                "Mute Freeze",
                 "Loss of Speech Under Social Pressure Hitch",
                 "MuteFreeze, Tongue-Tied, Throat-Lock"
             ],
-            "Description": "Characters with MuteFreeze lose the ability to speak above a whisper when put on the spot before crowds or authorities.",
+            "Description": "Characters with Mute Freeze lose the ability to speak above a whisper when put on the spot before crowds or authorities.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -5197,11 +5197,11 @@
         "facet": "Quiet",
         "data": {
             "Name": [
-                "Stoi rap",
+                "Stoic Trap",
                 "Hiding Severe Wounds Until Collapse Hitch",
                 "StoicTrap, Silent-Bleed, Iron-Mask"
             ],
-            "Description": "Characters with StoicTrap refuse to mention injuries, poison, or exhaustion until they suddenly collapse.",
+            "Description": "Characters with Stoic Trap refuse to mention injuries, poison, or exhaustion until they suddenly collapse.",
             "Bane": 13,
             "Proficiencies": [
                 {
@@ -5417,11 +5417,11 @@
         "facet": "Rook",
         "data": {
             "Name": [
-                "Paw iew",
+                "Pawn View",
                 "Treating Allies as Expendable Pieces Hitch",
                 "PawnView, Cold-Calculator, Utilitarian"
             ],
-            "Description": "Characters with PawnView casually sacrifice others' comfort or safety for optimal positioning, breeding mutiny.",
+            "Description": "Characters with Pawn View casually sacrifice others' comfort or safety for optimal positioning, breeding mutiny.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -5472,11 +5472,11 @@
         "facet": "Rook",
         "data": {
             "Name": [
-                "Tunne lan",
+                "Tunnel Plan",
                 "Inability to Improvise When Plans Break Hitch",
                 "TunnelPlan, Script-Bound, Rigid-Tactics"
             ],
-            "Description": "Characters with TunnelPlan falter badly the moment an enemy does something irrational or off-script.",
+            "Description": "Characters with Tunnel Plan falter badly the moment an enemy does something irrational or off-script.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -5527,11 +5527,11 @@
         "facet": "Rook",
         "data": {
             "Name": [
-                "Sor oser",
+                "Sore Loser",
                 "Obsessive Fixation on Outsmarting Rivals Hitch",
                 "SoreLoser, Pride-Match, Rematch"
             ],
-            "Description": "Characters with SoreLoser take tactical defeats personally, risking everything for a clever counter-stroke.",
+            "Description": "Characters with Sore Loser take tactical defeats personally, risking everything for a clever counter-stroke.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -5582,11 +5582,11 @@
         "facet": "Rook",
         "data": {
             "Name": [
-                "Castl ound",
+                "Castle Bound",
                 "Refusal to Leave Fortified Positions Hitch",
                 "CastleBound, Siege-Mind, Bunker"
             ],
-            "Description": "Characters with CastleBound over-fortify and refuse to sally forth even when staying put means starvation or encirclement.",
+            "Description": "Characters with Castle Bound over-fortify and refuse to sally forth even when staying put means starvation or encirclement.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -5637,11 +5637,11 @@
         "facet": "Rook",
         "data": {
             "Name": [
-                "Bluf ddict",
+                "Bluff Addict",
                 "Overcomplicating Simple Maneuvers Hitch",
                 "BluffAddict, Feint-Master, Too-Clever"
             ],
-            "Description": "Characters with BluffAddict use feints, decoys, and double-bluffs when a simple, direct strike would succeed.",
+            "Description": "Characters with Bluff Addict use feints, decoys, and double-bluffs when a simple, direct strike would succeed.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -5912,11 +5912,11 @@
         "facet": "Shroud",
         "data": {
             "Name": [
-                "Alia angle",
+                "Alias Tangle",
                 "Confusion Between Layered Identities Hitch",
                 "AliasTangle, Too-Many-Masks, Slip"
             ],
-            "Description": "Characters with AliasTangle maintain so many false names and cover stories that they occasionally answer to the wrong one.",
+            "Description": "Characters with Alias Tangle maintain so many false names and cover stories that they occasionally answer to the wrong one.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -5967,11 +5967,11 @@
         "facet": "Shroud",
         "data": {
             "Name": [
-                "Grav hill",
+                "Grave Chill",
                 "Morbid Fascination with Mortality Hitch",
                 "GraveChill, Death-Watch, Morbid"
             ],
-            "Description": "Characters with GraveChill linger around corpses, crypts, and dying embers, unsettling the living.",
+            "Description": "Characters with Grave Chill linger around corpses, crypts, and dying embers, unsettling the living.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -6242,11 +6242,11 @@
         "facet": "Trial",
         "data": {
             "Name": [
-                "Stubbor ow",
+                "Stubborn Vow",
                 "Refusal to Quit a Lost Cause Hitch",
                 "StubbornVow, Last-Stand, No-Retreat"
             ],
-            "Description": "Characters with StubbornVow treat tactical retreat as moral cowardice, fighting on until dragged away.",
+            "Description": "Characters with Stubborn Vow treat tactical retreat as moral cowardice, fighting on until dragged away.",
             "Bane": 13,
             "Proficiencies": [
                 {
@@ -6297,11 +6297,11 @@
         "facet": "Trial",
         "data": {
             "Name": [
-                "Sca roud",
+                "Scar Proud",
                 "Boasting of Past Wounds Over Caution Hitch",
                 "ScarProud, Veteran-Ego, Reckless-Tough"
             ],
-            "Description": "Characters with ScarProud ignore medical advice and warnings, treating recklessness as proof of toughness.",
+            "Description": "Characters with Scar Proud ignore medical advice and warnings, treating recklessness as proof of toughness.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -6352,11 +6352,11 @@
         "facet": "Unction",
         "data": {
             "Name": [
-                "Guil omplex",
+                "Guilt Complex",
                 "Absorbing Blame for Every Mishap Hitch",
                 "GuiltComplex, Sin-Eater, Apologizer"
             ],
-            "Description": "Characters with GuiltComplex apologize profusely for weather, bad luck, and others' mistakes, sapping their authority.",
+            "Description": "Characters with Guilt Complex apologize profusely for weather, bad luck, and others' mistakes, sapping their authority.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -6407,11 +6407,11 @@
         "facet": "Unction",
         "data": {
             "Name": [
-                "Clea reak",
+                "Clean Freak",
                 "Revulsion Toward Filth and Blood Hitch",
                 "CleanFreak, Germaphobe, Pure-Hands"
             ],
-            "Description": "Characters with CleanFreak hesitate to wade through sewers, touch corpses, or handle grime-covered clues.",
+            "Description": "Characters with Clean Freak hesitate to wade through sewers, touch corpses, or handle grime-covered clues.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -6462,11 +6462,11 @@
         "facet": "Unction",
         "data": {
             "Name": [
-                "Zealou ealer",
+                "Zealous Healer",
                 "Refusal to Leave the Wounded Behind Hitch",
                 "ZealousHealer, Mercy-Trap, Triage-Blind"
             ],
-            "Description": "Characters with ZealousHealer rush into crossfire to tend fallen strangers, ignoring tactical danger.",
+            "Description": "Characters with Zealous Healer rush into crossfire to tend fallen strangers, ignoring tactical danger.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -6627,11 +6627,11 @@
         "facet": "Unction",
         "data": {
             "Name": [
-                "Anointe go",
+                "Anointed Ego",
                 "Belief in Personal Divine Favor Hitch",
                 "AnointedEgo, Chosen-One, Blessed-Fool"
             ],
-            "Description": "Characters with AnointedEgo take foolish risks assuming destiny or providence will shield them.",
+            "Description": "Characters with Anointed Ego take foolish risks assuming destiny or providence will shield them.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -6737,11 +6737,11 @@
         "facet": "Valour",
         "data": {
             "Name": [
-                "Her omplex",
+                "Hero Complex",
                 "Compulsion to Charge Into Every Rescue Hitch",
                 "HeroComplex, White-Knight, Charge-First"
             ],
-            "Description": "Characters with HeroComplex leap into obvious traps at the first cry for help without scouting.",
+            "Description": "Characters with Hero Complex leap into obvious traps at the first cry for help without scouting.",
             "Bane": 13,
             "Proficiencies": [
                 {
@@ -6792,11 +6792,11 @@
         "facet": "Valour",
         "data": {
             "Name": [
-                "Duelis ride",
+                "Duelist Pride",
                 "Inability to Decline a Single Challenge Hitch",
                 "DuelistPride, Glove-Slap, Honor-Bound"
             ],
-            "Description": "Characters with DuelistPride must accept formal challenges to single combat, even when it derails the mission.",
+            "Description": "Characters with Duelist Pride must accept formal challenges to single combat, even when it derails the mission.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -6847,11 +6847,11 @@
         "facet": "Valour",
         "data": {
             "Name": [
-                "Fearles ool",
+                "Fearless Fool",
                 "Inability to Recognize Lethal Odds Hitch",
                 "FearlessFool, Bold-Blind, No-Fear"
             ],
-            "Description": "Characters with FearlessFool march straight toward dragons, artillery, or overwhelming armies without taking cover.",
+            "Description": "Characters with Fearless Fool march straight toward dragons, artillery, or overwhelming armies without taking cover.",
             "Bane": 14,
             "Proficiencies": [
                 {
@@ -6902,11 +6902,11 @@
         "facet": "Valour",
         "data": {
             "Name": [
-                "Shiel earer",
+                "Shield Bearer",
                 "Interposing Self Before Allies Reflexively Hitch",
                 "ShieldBearer, Bodyguard, Intercept"
             ],
-            "Description": "Characters with ShieldBearer dive in front of blows meant for others, soaking damage meant for sturdier allies.",
+            "Description": "Characters with Shield Bearer dive in front of blows meant for others, soaking damage meant for sturdier allies.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -6957,11 +6957,11 @@
         "facet": "Valour",
         "data": {
             "Name": [
-                "Glor ound",
+                "Glory Hound",
                 "Seeking the Most Dangerous Foe Alone Hitch",
                 "GloryHound, Fame-Seeker, Solo-Boss"
             ],
-            "Description": "Characters with GloryHound abandon team tactics to solo the biggest enemy on the field for bragging rights.",
+            "Description": "Characters with Glory Hound abandon team tactics to solo the biggest enemy on the field for bragging rights.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -7012,11 +7012,11 @@
         "facet": "Wyrd",
         "data": {
             "Name": [
-                "Fat ound",
+                "Fate Bound",
                 "Resignation to Perceived Destiny Hitch",
                 "FateBound, Fatalist, Written-Stars"
             ],
-            "Description": "Characters with FateBound stop fighting or dodging when they believe an omen has sealed their doom.",
+            "Description": "Characters with Fate Bound stop fighting or dodging when they believe an omen has sealed their doom.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -7067,11 +7067,11 @@
         "facet": "Wyrd",
         "data": {
             "Name": [
-                "Eldritc cho",
+                "Eldritch Echo",
                 "Unsettling Aura Around Animals and Flame Hitch",
                 "EldritchEcho, Witch-Aura, Curdled-Milk"
             ],
-            "Description": "Characters with EldritchEcho cause horses to bolt, candles to gutter, and dogs to howl, ruining stealth and diplomacy.",
+            "Description": "Characters with Eldritch Echo cause horses to bolt, candles to gutter, and dogs to howl, ruining stealth and diplomacy.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -7177,11 +7177,11 @@
         "facet": "Wyrd",
         "data": {
             "Name": [
-                "Dej u",
+                "Deja Vu",
                 "Disorienting Visions of Echoed Time Hitch",
                 "DejaVu, Time-Slip, Echo-Mind"
             ],
-            "Description": "Characters with DejaVu freeze mid-sentence, convinced they have already lived this exact moment and failed.",
+            "Description": "Characters with Deja Vu freeze mid-sentence, convinced they have already lived this exact moment and failed.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -7232,11 +7232,11 @@
         "facet": "Wyrd",
         "data": {
             "Name": [
-                "Tabo ouch",
+                "Taboo Touch",
                 "Compulsion to Touch Forbidden Relics Hitch",
                 "TabooTouch, Cursed-Hands, Meddler"
             ],
-            "Description": "Characters with TabooTouch feel an irresistible pull to touch glowing runes, cursed altars, and sealed jars.",
+            "Description": "Characters with Taboo Touch feel an irresistible pull to touch glowing runes, cursed altars, and sealed jars.",
             "Bane": 13,
             "Proficiencies": [
                 {
@@ -7287,11 +7287,11 @@
         "facet": "Wyrd",
         "data": {
             "Name": [
-                "Hollo oice",
+                "Hollow Voice",
                 "Speaking With Uncanny, Off-Putting Cadence Hitch",
                 "HollowVoice, Uncanny-Valley, Flat-Tone"
             ],
-            "Description": "Characters with HollowVoice unsettle strangers with unnatural pauses and eerie phrasing, making persuasion difficult.",
+            "Description": "Characters with Hollow Voice unsettle strangers with unnatural pauses and eerie phrasing, making persuasion difficult.",
             "Bane": 9,
             "Proficiencies": [
                 {
@@ -7397,11 +7397,11 @@
         "facet": "Yonder",
         "data": {
             "Name": [
-                "N irection",
+                "No Direction",
                 "Hopeless Inability to Navigate Hitch",
                 "NoDirection, Lost-Soul, Map-Blind"
             ],
-            "Description": "Characters with NoDirection turn left instead of right, misread compasses, and get lost even in familiar cities.",
+            "Description": "Characters with No Direction turn left instead of right, misread compasses, and get lost even in familiar cities.",
             "Bane": 11,
             "Proficiencies": [
                 {
@@ -7452,11 +7452,11 @@
         "facet": "Yonder",
         "data": {
             "Name": [
-                "Horizo haser",
+                "Horizon Chaser",
                 "Inability to Resist Uncharted Paths Hitch",
                 "HorizonChaser, Trail-Blazer, Stray"
             ],
-            "Description": "Characters with HorizonChaser wander off the main road to see what lies over the next ridge or behind the locked gate.",
+            "Description": "Characters with Horizon Chaser wander off the main road to see what lies over the next ridge or behind the locked gate.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -7617,11 +7617,11 @@
         "facet": "Yonder",
         "data": {
             "Name": [
-                "Strange ere",
+                "Stranger Here",
                 "Cluelessness About Local Customs Hitch",
                 "StrangerHere, Tourist, Out-of-Place"
             ],
-            "Description": "Characters with StrangerHere accidentally offend locals by misusing idioms, gestures, or currency.",
+            "Description": "Characters with Stranger Here accidentally offend locals by misusing idioms, gestures, or currency.",
             "Bane": 10,
             "Proficiencies": [
                 {
@@ -7837,11 +7837,11 @@
         "facet": "Zeal",
         "data": {
             "Name": [
-                "Al  othing",
+                "All Or Nothing",
                 "Refusal of Partial Victories or Compromise Hitch",
                 "AllOrNothing, Absolutist, No-Halfway"
             ],
-            "Description": "Characters with AllOrNothing reject advantageous treaties or partial wins, demanding total victory or ruin.",
+            "Description": "Characters with All Or Nothing reject advantageous treaties or partial wins, demanding total victory or ruin.",
             "Bane": 12,
             "Proficiencies": [
                 {
@@ -7947,7 +7947,7 @@
         "facet": "Zeal",
         "data": {
             "Name": [
-                "Sel lagellant",
+                "Self Flagellant",
                 "Punishing Self for Perceived Weakness Hitch",
                 "SelfFlagellant, Harsh-Self, Penance-Drive"
             ],
