@@ -50,10 +50,10 @@
   {
     "id": "T13-SKILL-007",
     "name": "Engineering",
-    "root": { "name": "Technological", "facet": "Craft", "initial": "C" },
+    "root": { "name": "Scientific", "facet": "Orthodox", "initial": "O" },
     "channel": { "name": "Build", "facet": "Craft", "initial": "C" },
     "description": "Designing, constructing, and maintaining complex machinery and structures.",
-    "tags": { "facets": ["2", "2"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["14", "2"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-008",

@@ -48,6 +48,8 @@ test('user-verified skills match canonical Root + Channel Facet pairs', () => {
     assert.equal(byName.get('Marketing')?.channel.initial, 'B');
     assert.equal(byName.get('Innovation')?.root.initial, 'K');
     assert.equal(byName.get('Innovation')?.channel.initial, 'C');
+    assert.equal(byName.get('Engineering')?.root.initial, 'O');
+    assert.equal(byName.get('Engineering')?.channel.initial, 'C');
     assert.equal(byName.get('Investigation')?.root.initial, 'E');
     assert.equal(byName.get('Investigation')?.channel.initial, 'K');
 });
