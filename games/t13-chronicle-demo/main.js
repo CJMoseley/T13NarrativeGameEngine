@@ -616,6 +616,7 @@ function weaveChronicleStory(plot, context, seed) {
     // 3. Build Genre-grounded Named Locations
     const locCount = LOCATION_COUNT_BY_RANK[plot.Rank] || 2;
     const placeNouns = getPlaceNouns(context.genre);
+    const articleFor = (word) => (/^[aeiou]/i.test(String(word || '').trim()) ? 'An' : 'A');
     const locations = [];
     for (let i = 0; i < locCount; i++) {
         const properName = generatePlaceWord(prng);
@@ -623,11 +624,15 @@ function weaveChronicleStory(plot, context, seed) {
         const locName = `${properName} ${noun}`;
         const locFacet = pickFrom(FACETS, prng) || FACETS[0];
         const locAdj = getFacetAdjective(locFacet, 16, 'Location_Adjective');
+        const adj = locAdj.toLowerCase();
+        const art = articleFor(adj);
         const atmosphere = i === 0
-            ? `A ${locAdj.toLowerCase()} ${noun.toLowerCase()} in ${context.world} during the ${context.era} era, where ${lead.name} first catches wind of ${objective}.`
+            ? `${art} ${adj} quarter where ${lead.name} is first drawn into the struggle over ${objective}, sensing trouble before the full stakes emerge.`
             : i === 1
-                ? `A ${locAdj.toLowerCase()} stronghold where ${rival.name} guards ${objective}, drawing every thread of tension toward it.`
-                : `A ${locAdj.toLowerCase()} threshold in ${context.world} where allies regroup and hidden motives surface.`;
+                ? `${art} ${adj} stronghold where ${rival.name} guards ${objective}, drawing every thread of tension toward it.`
+                : i === 2
+                    ? `${art} ${adj} refuge where ${ally.name} and ${lead.name} regroup and hidden motives begin to surface.`
+                    : `${art} ${adj} crossroads where shifting loyalties and unspoken pressures collide around ${objective}.`;
         locations.push({ name: locName, adjective: locAdj, atmosphere });
     }
     const openingLoc = locations[0];
