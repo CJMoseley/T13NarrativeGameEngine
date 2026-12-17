@@ -877,10 +877,10 @@
   },
   "23": {
     "knot_id": "23",
-    "name": "Telepathy",
-    "fullName": "Telepathy Awe Yonder Artistic Skill Annex",
-    "altName": "Telepathy",
-    "description": "A Skill Annex combining the Awe essence with the Yonder expression, forming the Telepathy skill.",
+    "name": "Empathic Projection",
+    "fullName": "Empathic Projection Awe Yonder Artistic Skill Annex",
+    "altName": "Empathic Projection",
+    "description": "A Skill Annex combining the Awe essence with the Yonder expression, forming the Empathic Projection skill.",
     "tags": {
       "facets": [
         "0",
@@ -21225,10 +21225,10 @@
   },
   "529": {
     "knot_id": "529",
-    "name": "Telepathy",
-    "fullName": "Telepathy Yonder Awe Psychological Skill Annex",
-    "altName": "Telepathy",
-    "description": "A Skill Annex combining the Yonder essence with the Awe expression, forming the Telepathy skill.",
+    "name": "Empathic Contact",
+    "fullName": "Empathic Contact Yonder Awe Psychological Skill Annex",
+    "altName": "Empathic Contact",
+    "description": "A Skill Annex combining the Yonder essence with the Awe expression, forming the Empathic Contact skill.",
     "tags": {
       "facets": [
         "22",
@@ -21908,10 +21908,10 @@
   },
   "545": {
     "knot_id": "545",
-    "name": "Isolation",
-    "fullName": "Isolation Yonder Quiet Expansive Skill Annex",
-    "altName": "Isolation",
-    "description": "A Skill Annex combining the Yonder essence with the Quiet expression, forming the Isolation skill.",
+    "name": "Telepathy",
+    "fullName": "Telepathy Yonder Quiet Expansive Skill Annex",
+    "altName": "Telepathy",
+    "description": "A Skill Annex combining the Yonder essence with the Quiet expression, forming the Telepathy skill.",
     "tags": {
       "facets": [
         "22",

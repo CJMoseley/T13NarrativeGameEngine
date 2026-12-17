@@ -204,6 +204,8 @@ function getFacetAnnexProfs(facet, kind = 'root') {
 }
 
 const SKILL_DOMAIN_AFFINITY = [
+    { re: /telepath/i, prefs: ['Distant', 'Remote', 'Communicative', 'Mental', 'Psionic', 'Thoughtful', 'Think', 'Read', 'Listen', 'Transmit', 'Communicate'] },
+    { re: /empathic/i, prefs: ['Empathic', 'Emotional', 'Distant', 'Remote', 'Psychic', 'Feel', 'Emote', 'Evoke', 'Imbue', 'Broadcast', 'Transmit', 'Communicate'] },
     { re: /innovat|invent|engineer|research|modif/i, prefs: ['Technological', 'Elaborate', 'Artisanal', 'Cunning', 'Devise', 'Create', 'Imagine', 'Fabricate', 'Discover', 'Solve'] },
     { re: /subterfuge|misdirect|decept|disguise|bluff|conspir/i, prefs: ['Clever', 'Aware', 'Insightful', 'Cunning', 'Beguile', 'Deceive', 'Mislead', 'Disguise', 'Plot', 'Feign'] },
     { re: /sabotage|wreck|demolition|ruin|blight|destroy|atrocity|murder|sloth/i, prefs: ['Evil', 'Criminal', 'Nefarious', 'Sinister', 'Destructive', 'Malignant', 'Shatter', 'Crash', 'Break', 'Destroy', 'Undermine', 'Corrupt', 'Kill'] },
