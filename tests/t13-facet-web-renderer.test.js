@@ -61,3 +61,13 @@ test('Formation Facet is placed at 12 o-clock (index 0) when building from 24-fa
     const spoke0 = pairs[0];
     assert.ok(spoke0.yangFacet.FacetName === 'Zeal' || spoke0.yinFacet.FacetName === 'Zeal');
 });
+
+test('SVG renders all 26 concentric cobweb rings and 3-band outer collar with 24 intermediate dividers', () => {
+    const stats = makeUniform13Stats();
+    const svg = renderFacetWebSVG(stats, { size: 240 });
+    assert.equal((svg.match(/class="facet-web-ring"/g) || []).length, 26);
+    assert.ok(svg.includes('class="facet-web-collar"'));
+    const collarMatch = svg.match(/<g class="facet-web-collar">([\s\S]*?)<\/g>/);
+    assert.ok(collarMatch, 'collar group should exist');
+    assert.equal((collarMatch[1].match(/<line /g) || []).length, 24);
+});

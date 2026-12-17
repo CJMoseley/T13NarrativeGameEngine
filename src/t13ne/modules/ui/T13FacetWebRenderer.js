@@ -137,18 +137,47 @@ export function renderFacetWebSVG(input, {
 
     const cx = size / 2;
     const cy = size / 2;
-    const R = size * 0.36;
-    const labelR = size * 0.45;
+    const R = size * 0.31;
+    const R1 = size * 0.36;
+    const R2 = size * 0.41;
+    const R3 = size * 0.475;
+    const labelR = (R2 + R3) / 2;
     const n = pairs.length;
     const hasSplit = pairs.some(p => p.isSplit);
 
+    const polar = (angle, radius) => ({
+        x: Number((cx + Math.cos(angle) * radius).toFixed(2)),
+        y: Number((cy + Math.sin(angle) * radius).toFixed(2))
+    });
+
     const pt = (spokeIdx, ratio) => {
         const angle = -Math.PI / 2 + (spokeIdx * 2 * Math.PI) / n;
-        return {
-            x: Number((cx + Math.cos(angle) * R * ratio).toFixed(2)),
-            y: Number((cy + Math.sin(angle) * R * ratio).toFixed(2))
-        };
+        return polar(angle, R * ratio);
     };
+
+    const ringsSvg = [];
+    for (let s = 1; s <= 26; s++) {
+        const r = ((s / 26) * R).toFixed(2);
+        let stroke = 'rgba(216,130,85,0.28)';
+        let width = '0.65';
+        if (s === 13) {
+            stroke = 'rgba(216,178,54,0.68)';
+            width = '1.15';
+        } else if (s === 26) {
+            stroke = 'rgba(216,130,85,0.68)';
+            width = '1.15';
+        }
+        ringsSvg.push(`<circle class="facet-web-ring" data-ring="${s}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${stroke}" stroke-width="${width}" />`);
+    }
+
+    const collarDividersSvg = [];
+    for (let d = 0; d < 36; d++) {
+        if (d % 3 === 0) continue;
+        const angle = -Math.PI / 2 + (d * 2 * Math.PI) / 36;
+        const pIn = polar(angle, R);
+        const pOut = polar(angle, R2);
+        collarDividersSvg.push(`<line x1="${pIn.x}" y1="${pIn.y}" x2="${pOut.x}" y2="${pOut.y}" stroke="rgba(216,130,85,0.45)" stroke-width="0.85" />`);
+    }
 
     const spokesSvg = [];
     const spotsSvg = [];
@@ -157,17 +186,19 @@ export function renderFacetWebSVG(input, {
     const vertexDotsSvg = [];
     const yangPts = [];
     const yinPts = [];
+    const labelFontSize = Math.max(8, Number((size * 0.036).toFixed(1)));
 
     for (let i = 0; i < n; i++) {
         const p = pairs[i];
-        const edge = pt(i, 1);
-        spokesSvg.push(`<line x1="${cx}" y1="${cy}" x2="${edge.x}" y2="${edge.y}" stroke="rgba(255,255,255,0.16)" stroke-width="1" />`);
+        const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+        const outerEdge = polar(angle, R3);
+        spokesSvg.push(`<line x1="${cx}" y1="${cy}" x2="${outerEdge.x}" y2="${outerEdge.y}" stroke="rgba(216,130,85,0.55)" stroke-width="1.05" />`);
 
         if (showSpots) {
             for (let s = 1; s <= 26; s++) {
                 const sp = pt(i, s / 26);
-                const rSpot = s === 13 ? 1.5 : 0.85;
-                const fillSpot = s === 13 ? 'rgba(216,178,54,0.65)' : 'rgba(255,255,255,0.22)';
+                const rSpot = s === 13 ? 1.55 : 0.95;
+                const fillSpot = s === 13 ? 'rgba(242,207,102,0.85)' : 'rgba(216,130,85,0.58)';
                 spotsSvg.push(`<circle cx="${sp.x}" cy="${sp.y}" r="${rSpot}" fill="${fillSpot}" />`);
             }
         }
@@ -187,15 +218,13 @@ export function renderFacetWebSVG(input, {
         }
 
         if (showLabels) {
-            const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n;
-            const lx = Number((cx + Math.cos(angle) * labelR).toFixed(2));
-            const ly = Number((cy + Math.sin(angle) * labelR).toFixed(2));
+            const lp = polar(angle, labelR);
             const yInit = p.yangFacet.FacetInitial || p.yangFacet.FacetName.charAt(0);
             const nInit = p.yinFacet.FacetInitial || p.yinFacet.FacetName.charAt(0);
             const isFormation = i === 0;
-            const fill = isFormation ? '#f2cf66' : '#cbd5e1';
+            const fill = isFormation ? '#f2cf66' : '#e2e8f0';
             const weight = isFormation ? '700' : '500';
-            labelsSvg.push(`<text x="${lx}" y="${ly}" fill="${fill}" font-size="9" font-weight="${weight}" text-anchor="middle" dominant-baseline="central"><title>${esc(tip)}</title>${esc(yInit)}/${esc(nInit)}</text>`);
+            labelsSvg.push(`<text x="${lp.x}" y="${lp.y}" fill="${fill}" font-size="${labelFontSize}" font-weight="${weight}" text-anchor="middle" dominant-baseline="central"><title>${esc(tip)}</title>${esc(yInit)}/${esc(nInit)}</text>`);
         }
     }
 
@@ -206,11 +235,19 @@ export function renderFacetWebSVG(input, {
 
     return `<svg class="t13-facet-web" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${esc(title)}">
   <title>${esc(title)}</title>
-  <circle cx="${cx}" cy="${cy}" r="${R.toFixed(2)}" fill="rgba(15,23,42,0.55)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
-  <circle cx="${cx}" cy="${cy}" r="${(R * 0.5).toFixed(2)}" fill="none" stroke="rgba(216,178,54,0.45)" stroke-width="1" stroke-dasharray="3,3" />
+  <circle cx="${cx}" cy="${cy}" r="${R3.toFixed(2)}" fill="rgba(15,23,42,0.58)" />
+  <g class="facet-web-rings">
+    ${ringsSvg.join('\n    ')}
+  </g>
+  <g class="facet-web-collar">
+    <circle cx="${cx}" cy="${cy}" r="${R1.toFixed(2)}" fill="none" stroke="rgba(216,130,85,0.55)" stroke-width="1" />
+    <circle cx="${cx}" cy="${cy}" r="${R2.toFixed(2)}" fill="none" stroke="rgba(216,130,85,0.55)" stroke-width="1" />
+    <circle cx="${cx}" cy="${cy}" r="${R3.toFixed(2)}" fill="none" stroke="rgba(216,130,85,0.7)" stroke-width="1.25" />
+    ${collarDividersSvg.join('\n    ')}
+  </g>
   ${spokesSvg.join('\n  ')}
   ${spotsSvg.join('\n  ')}
-  <circle cx="${cx}" cy="${cy}" r="2.2" fill="rgba(255,255,255,0.45)" />
+  <circle cx="${cx}" cy="${cy}" r="2.4" fill="rgba(216,130,85,0.75)" />
   ${polygonsSvg}
   ${splitConnectorsSvg.join('\n  ')}
   ${vertexDotsSvg.join('\n  ')}
