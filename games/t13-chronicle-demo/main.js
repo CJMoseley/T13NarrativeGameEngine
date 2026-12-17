@@ -312,9 +312,6 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const coreCandidates = FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex);
     const coreFacet = pickFrom(coreCandidates, prng) || personaFacet;
 
-    const arch = pickCoherentArchetype(personaFacet.Persona?.Name || personaFacet.FacetName, archetypePool, prng);
-    const role = arch?.Type || 'Cast';
-
     const secondarySet = new Set();
     while (secondarySet.size < 3) {
         const f = pickFrom(FACETS, prng);
@@ -359,15 +356,24 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
     const style = personaFacet.Style || 'Balanced';
 
     const rawHex = pickFrom(HEXAGRAMS, prng);
+    const rawHexUnchanging = stripHtml(rawHex?.Hexagram?.Unchanging || '');
     const hex = {
         number: rawHex?.Hexagram?.Number || 1,
         name: rawHex?.Hexagram?.Name || 'The Creative',
         text: rawHex?.Hexagram?.Hexagram_Text || '',
+        unchanging: rawHexUnchanging,
         gains: [
             ...(rawHex?.Hexagram_Character?.Gains || []),
             ...(rawHex?.Hexagram_Character?.LineGains || []).slice(0, 2)
         ].map(g => ({ type: g.Type, condition: stripHtml(g.Condition) }))
     };
+    const grantsSignificator =
+        String(coreFacet.Core || '').toLowerCase() === 'significator' ||
+        /significator/i.test(coreFacet.Core_Text || '') ||
+        /significator/i.test(rawHexUnchanging);
+    const significator = grantsSignificator
+        ? (pickCoherentArchetype(personaFacet.Persona?.Name || personaFacet.FacetName, archetypePool, prng)?.Type || null)
+        : null;
 
     const livingHitches = CORE_HITCHES_DATA.filter(h => h.category !== 'death');
     const facetHitches = livingHitches.filter(h =>
@@ -483,7 +489,7 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
         geometry,
         drives,
         chemistry: '',
-        role,
+        significator,
         statblock,
         facetweb,
         personalityAnnex,
@@ -497,6 +503,7 @@ function buildT13Character({ index, prng, context, archetypePool, rivalPool, all
             number: hex.number,
             name: hex.name,
             text: stripHtml(hex.text),
+            unchanging: hex.unchanging,
             gains: hex.gains || [],
             label: hex.name
         },
@@ -642,7 +649,7 @@ function weaveChronicleStory(plot, context, seed) {
     }
     if (['Volume', 'Epic', 'Cycle'].includes(plot.Rank) && characters[3]) {
         const c4 = characters[3];
-        subPlots.push(`${c4.name} (${c4.role}) pursues ${objective} independently using ${c4.annexes[0]?.name || 'craft'}.`);
+        subPlots.push(`${c4.name} pursues ${objective} independently using ${c4.annexes[0]?.name || 'craft'}.`);
     }
 
     const scenes = [];
@@ -709,7 +716,7 @@ function weaveChronicleStory(plot, context, seed) {
             `Fallout at ${weftLoc.name}`,
             weftLoc,
             [
-                `While attention is fixed on ${warpLoc.name}, ${weftChar.name} (${weftChar.role}) faces ${turnEvent} at ${weftLoc.name}.`,
+                `While attention is fixed on ${warpLoc.name}, ${weftChar.name} faces ${turnEvent} at ${weftLoc.name}.`,
                 `A reminder of ${motif} forces ${lead.name} and ${ally.name} to reassess who they can trust before the final confrontation.`
             ]
         );
@@ -941,14 +948,7 @@ if (typeof document !== 'undefined') {
                 const head = document.createElement('div');
                 head.className = 'char-head';
                 const strong = document.createElement('strong');
-                strong.textContent = `${ch.name} — `;
-                const personaTip = document.createElement('dfn');
-                personaTip.className = 't13-tip';
-                personaTip.tabIndex = 0;
-                personaTip.dataset.tip = ch.persona.motivation || ch.persona.name;
-                personaTip.textContent = ch.persona.name;
-                strong.appendChild(personaTip);
-                strong.append(` (${ch.role})`);
+                strong.textContent = ch.name;
 
                 const geoTip = document.createElement('dfn');
                 geoTip.className = 't13-chip t13-tip';
@@ -985,7 +985,12 @@ if (typeof document !== 'undefined') {
                 p.textContent = ch.motivation;
                 const meta = document.createElement('div');
                 meta.className = 'char-meta';
-                meta.textContent = `Traits: ${ch.adjectives.join(', ')} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}`;
+                const identityParts = [
+                    `Persona: ${ch.persona.name}`,
+                    `Core: ${ch.core.name}`,
+                    ...(ch.significator ? [`Significator: ${ch.significator}`] : [])
+                ];
+                meta.textContent = `${identityParts.join(' · ')} · Traits: ${ch.adjectives.join(', ')} · Skills: ${ch.skills.map(s => s.name).join(', ')} · Hitches: ${ch.hitches.map(h => h.name).join(', ')}`;
                 const drivesEl = document.createElement('div');
                 drivesEl.className = 'char-meta';
                 drivesEl.style.marginTop = '0.35rem';
@@ -994,7 +999,8 @@ if (typeof document !== 'undefined') {
                     `Gift: ${ch.drives.gift}`,
                     `Chi Gains: ${ch.drives.chi.slice(0, 2).join(' | ')}`,
                     `Yang / Yin: ${ch.drives.yang[0] || '—'} / ${ch.drives.yin[0] || '—'}`,
-                    `Stressors: ${ch.drives.stress.slice(0, 2).join(' | ')}`
+                    `Stressors: ${ch.drives.stress.slice(0, 2).join(' | ')}`,
+                    ...(ch.iching?.unchanging ? [`Unchanging: ${ch.iching.unchanging}`] : [])
                 ].join(' · ');
                 const webWrap = document.createElement('div');
                 webWrap.style.marginTop = '0.5rem';
@@ -1178,8 +1184,8 @@ if (typeof document !== 'undefined') {
                     `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}". Do not mention cards, rules, or game mechanics.`,
                     `Plot Motifs: ${(story.motifs || [story.motif]).join(', ')}`,
                     `Characters:\n${story.characters.map(c => [
-                        `- ${c.name} (${c.persona.name}, ${c.role})`,
-                        `  Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
+                        `- ${c.name}`,
+                        `  Persona: ${c.persona.name}${c.significator ? ` | Significator: ${c.significator}` : ''} | Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
                         `  Goal: ${c.drives.goal}`,
                         `  Gift: ${c.drives.gift}`,
                         `  Motivation: ${c.persona.motivation}`,
@@ -1188,7 +1194,7 @@ if (typeof document !== 'undefined') {
                         `  Collated Yang / Yin Gains: Yang when ${c.drives.yang.join('; ')} | Yin when ${c.drives.yin.join('; ')}`,
                         `  Collated Stressors & Avoids: ${c.drives.stress.join('; ')}`,
                         `  Core (${c.core.name}): ${c.core.text}`,
-                        `  I-Ching (${c.iching.name}): ${c.iching.text}`,
+                        `  I-Ching (${c.iching.name}): ${c.iching.text}${c.iching.unchanging ? ` | Unchanging Power: ${c.iching.unchanging}` : ''}`,
                         `  Skills: ${c.skills.map(s => s.name).join(', ')} | Talent: ${c.talent.name} | Power: ${c.power.name}`,
                         `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}${c.chemistry ? ' | ' + c.chemistry : ''}`
                     ].join('\n')).join('\n')}`,
