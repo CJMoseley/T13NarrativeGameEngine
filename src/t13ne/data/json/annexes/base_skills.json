@@ -9946,10 +9946,10 @@
   },
   "248": {
     "knot_id": "248",
-    "name": "Innovation",
-    "fullName": "Innovation Key Heresy Perceptive Skill Annex",
-    "altName": "Innovation",
-    "description": "A Skill Annex combining the Key essence with the Heresy expression, forming the Innovation skill.",
+    "name": "Subterfuge",
+    "fullName": "Subterfuge Key Heresy Perceptive Skill Annex",
+    "altName": "Subterfuge",
+    "description": "A Skill Annex combining the Key essence with the Heresy expression, forming the Subterfuge skill.",
     "tags": {
       "facets": [
         "10",

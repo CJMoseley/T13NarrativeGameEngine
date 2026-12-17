@@ -204,6 +204,8 @@ function getFacetAnnexProfs(facet, kind = 'root') {
 }
 
 const SKILL_DOMAIN_AFFINITY = [
+    { re: /innovat|invent|engineer|research|modif/i, prefs: ['Technological', 'Elaborate', 'Artisanal', 'Cunning', 'Devise', 'Create', 'Imagine', 'Fabricate', 'Discover', 'Solve'] },
+    { re: /subterfuge|misdirect|decept|disguise|bluff|conspir/i, prefs: ['Clever', 'Aware', 'Insightful', 'Cunning', 'Beguile', 'Deceive', 'Mislead', 'Disguise', 'Plot', 'Feign'] },
     { re: /sabotage|wreck|demolition|ruin|blight|destroy|atrocity|murder|sloth/i, prefs: ['Evil', 'Criminal', 'Nefarious', 'Sinister', 'Destructive', 'Malignant', 'Shatter', 'Crash', 'Break', 'Destroy', 'Undermine', 'Corrupt', 'Kill'] },
     { re: /commerce|trade|market|bank|accounting|haggling|finance|treasury|tithe|charity|greed|luxury|appraisal/i, prefs: ['Financial', 'Wealth', 'Ownership', 'Materialistic', 'Managerial', 'Mutual', 'Political', 'Buy', 'Finance', 'Purchase', 'Supply', 'Accumulate', 'Afford', 'Provide'] },
     { re: /transport|logistics|pilot|drive|ride|travel|navigation|astronavigation|range|distance|charge|haste|running/i, prefs: ['Vehicular', 'Motorised', 'Mobile', 'Transported', 'Travelled', 'Powered', 'Speeding', 'Spatial', 'Cartographic', 'Drive', 'Pilot', 'Travel', 'Carry', 'Convey', 'Move', 'Propel', 'Accelerate', 'Ride', 'Fly', 'Supply'] },
