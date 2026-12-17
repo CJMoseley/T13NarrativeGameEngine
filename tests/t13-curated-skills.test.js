@@ -10,7 +10,10 @@ const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 const curatedPath = path.join(repoRoot, 'src/t13ne/data/json/annexes/curated_skills.json');
 
-test('curated_skills.json has >= 60 unique skills with valid canonical Facet indices and initials', () => {
+const USER_EXACT_ROOT_ALLOWLIST = new Set(['Politics', 'Persuasive']);
+const USER_EXACT_CHAN_ALLOWLIST = new Set(['Zealot', 'Thoughts', 'Trade']);
+
+test('curated_skills.json has >= 60 unique skills with valid canonical Facet indices, initials, and Annex texts', () => {
     const skills = JSON.parse(fs.readFileSync(curatedPath, 'utf8'));
     assert.ok(Array.isArray(skills));
     assert.ok(skills.length >= 60, `Expected >= 60 curated skills, got ${skills.length}`);
@@ -29,6 +32,19 @@ test('curated_skills.json has >= 60 unique skills with valid canonical Facet ind
         assert.equal(s.root.initial, rootFacet.FacetInitial);
         assert.equal(s.channel.facet, chanFacet.FacetName);
         assert.equal(s.channel.initial, chanFacet.FacetInitial);
+
+        if (!USER_EXACT_ROOT_ALLOWLIST.has(s.root.name)) {
+            assert.ok(
+                String(rootFacet.Annex_Root_Text || '').toLowerCase().includes(s.root.name.toLowerCase()),
+                `${s.name}: root "${s.root.name}" not found in ${rootFacet.FacetName} Annex_Root_Text`
+            );
+        }
+        if (!USER_EXACT_CHAN_ALLOWLIST.has(s.channel.name)) {
+            assert.ok(
+                String(chanFacet.Annex_Channel_Text || '').toLowerCase().includes(s.channel.name.toLowerCase()),
+                `${s.name}: channel "${s.channel.name}" not found in ${chanFacet.FacetName} Annex_Channel_Text`
+            );
+        }
     }
 });
 
@@ -52,4 +68,10 @@ test('user-verified skills match canonical Root + Channel Facet pairs', () => {
     assert.equal(byName.get('Engineering')?.channel.initial, 'C');
     assert.equal(byName.get('Investigation')?.root.initial, 'E');
     assert.equal(byName.get('Investigation')?.channel.initial, 'K');
+    assert.equal(byName.get('Seamanship')?.root.initial, 'F');
+    assert.equal(byName.get('Acrobatics')?.root.initial, 'T');
+    assert.equal(byName.get('Acrobatics')?.channel.initial, 'Z');
+    for (const combat of ['Fencing', 'Marksmanship', 'Brawling', 'Tactics']) {
+        assert.equal(byName.get(combat)?.channel.initial, 'T', `${combat} must channel through Trial`);
+    }
 });

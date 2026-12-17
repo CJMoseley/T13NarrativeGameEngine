@@ -19,7 +19,7 @@
     "id": "T13-SKILL-003",
     "name": "Empathic Contact",
     "root": { "name": "Distant", "facet": "Yonder", "initial": "Y" },
-    "channel": { "name": "Empathy", "facet": "Awe", "initial": "A" },
+    "channel": { "name": "Emote", "facet": "Awe", "initial": "A" },
     "description": "Sensing and resonating with another mind's emotions across distance.",
     "tags": { "facets": ["22", "0"], "genres": ["Sci-Fi", "Fantasy", "Horror"], "eras": ["Omniversal"] }
   },
@@ -58,15 +58,15 @@
   {
     "id": "T13-SKILL-008",
     "name": "Mechanics",
-    "root": { "name": "Motorised", "facet": "Craft", "initial": "C" },
+    "root": { "name": "Motorised", "facet": "Zeal", "initial": "Z" },
     "channel": { "name": "Repair", "facet": "Craft", "initial": "C" },
     "description": "Diagnosing, tuning, and repairing engines and mechanical assemblies.",
-    "tags": { "facets": ["2", "2"], "genres": ["Modern", "Sci-Fi", "Steampunk"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["23", "2"], "genres": ["Modern", "Sci-Fi", "Steampunk"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-009",
     "name": "Architecture",
-    "root": { "name": "Monumental", "facet": "Dominion", "initial": "D" },
+    "root": { "name": "Territorial", "facet": "Dominion", "initial": "D" },
     "channel": { "name": "Build", "facet": "Craft", "initial": "C" },
     "description": "Planning and raising civic buildings, halls, and lasting monuments.",
     "tags": { "facets": ["3", "2"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
@@ -74,29 +74,37 @@
   {
     "id": "T13-SKILL-010",
     "name": "Blacksmithing",
-    "root": { "name": "Fiery", "facet": "Fury", "initial": "F" },
-    "channel": { "name": "Craft", "facet": "Craft", "initial": "C" },
+    "root": { "name": "Fiery", "facet": "Phoenix", "initial": "P" },
+    "channel": { "name": "Manufacture", "facet": "Craft", "initial": "C" },
     "description": "Shaping heated iron and steel into tools, armour, and blades.",
-    "tags": { "facets": ["5", "2"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["15", "2"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-011",
     "name": "Alchemy",
-    "root": { "name": "Arcane", "facet": "Wyrd", "initial": "W" },
-    "channel": { "name": "Craft", "facet": "Craft", "initial": "C" },
+    "root": { "name": "Magical", "facet": "Wyrd", "initial": "W" },
+    "channel": { "name": "Synthesise", "facet": "Miasma", "initial": "M" },
     "description": "Distilling reagents, elixirs, and transmutative compounds.",
-    "tags": { "facets": ["21", "2"], "genres": ["Fantasy", "Historical"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["21", "12"], "genres": ["Fantasy", "Historical"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-012",
-    "name": "Medicine",
-    "root": { "name": "Clinical", "facet": "Key", "initial": "K" },
-    "channel": { "name": "Heal", "facet": "Phoenix", "initial": "P" },
-    "description": "Diagnosing illness and administering systematic medical treatment.",
-    "tags": { "facets": ["10", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Chemistry",
+    "root": { "name": "Chemical", "facet": "Miasma", "initial": "M" },
+    "channel": { "name": "Synthesise", "facet": "Miasma", "initial": "M" },
+    "description": "Analysing, compounding, and synthesising chemical substances.",
+    "tags": { "facets": ["12", "12"], "genres": ["Modern", "Sci-Fi"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-013",
+    "name": "Medicine",
+    "root": { "name": "Scientific", "facet": "Orthodox", "initial": "O" },
+    "channel": { "name": "Heal", "facet": "Phoenix", "initial": "P" },
+    "description": "Diagnosing illness and administering systematic medical treatment.",
+    "tags": { "facets": ["14", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-014",
     "name": "Surgery",
     "root": { "name": "Precise", "facet": "Craft", "initial": "C" },
     "channel": { "name": "Heal", "facet": "Phoenix", "initial": "P" },
@@ -104,63 +112,63 @@
     "tags": { "facets": ["2", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-014",
+    "id": "T13-SKILL-015",
     "name": "Herbalism",
-    "root": { "name": "Botanical", "facet": "Nature", "initial": "N" },
+    "root": { "name": "Botanical", "facet": "Quiet", "initial": "Q" },
     "channel": { "name": "Cure", "facet": "Phoenix", "initial": "P" },
     "description": "Gathering and preparing medicinal plants, poultices, and tonics.",
-    "tags": { "facets": ["13", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-015",
-    "name": "First Aid",
-    "root": { "name": "Urgent", "facet": "Trial", "initial": "T" },
-    "channel": { "name": "Mend", "facet": "Phoenix", "initial": "P" },
-    "description": "Stabilising wounds and shock in the heat of an emergency.",
-    "tags": { "facets": ["19", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["16", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-016",
-    "name": "Diplomacy",
-    "root": { "name": "Graceful", "facet": "Gossamer", "initial": "G" },
-    "channel": { "name": "Negotiate", "facet": "Dominion", "initial": "D" },
-    "description": "Brokering treaties, alliances, and delicate compromises between factions.",
-    "tags": { "facets": ["6", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "First Aid",
+    "root": { "name": "Clinical", "facet": "Phoenix", "initial": "P" },
+    "channel": { "name": "Treat", "facet": "Phoenix", "initial": "P" },
+    "description": "Stabilising wounds and shock in the heat of an emergency.",
+    "tags": { "facets": ["15", "15"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-017",
-    "name": "Law",
-    "root": { "name": "Formal", "facet": "Orthodox", "initial": "O" },
-    "channel": { "name": "Adjudicate", "facet": "Dominion", "initial": "D" },
-    "description": "Interpreting statutes, precedent, and legal procedure.",
-    "tags": { "facets": ["14", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Diplomacy",
+    "root": { "name": "Political", "facet": "Dominion", "initial": "D" },
+    "channel": { "name": "Treaty", "facet": "Dominion", "initial": "D" },
+    "description": "Brokering treaties, alliances, and delicate compromises between factions.",
+    "tags": { "facets": ["3", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-018",
-    "name": "Governance",
-    "root": { "name": "Official", "facet": "Dominion", "initial": "D" },
-    "channel": { "name": "Order", "facet": "Orthodox", "initial": "O" },
-    "description": "Administering institutions, civic policy, and public order.",
-    "tags": { "facets": ["3", "14"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Law",
+    "root": { "name": "Formal", "facet": "Orthodox", "initial": "O" },
+    "channel": { "name": "Adjudicate", "facet": "Wyrd", "initial": "W" },
+    "description": "Interpreting statutes, precedent, and legal procedure.",
+    "tags": { "facets": ["14", "21"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-019",
+    "name": "Governance",
+    "root": { "name": "Political", "facet": "Dominion", "initial": "D" },
+    "channel": { "name": "Govern", "facet": "Dominion", "initial": "D" },
+    "description": "Administering institutions, civic policy, and public order.",
+    "tags": { "facets": ["3", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-020",
     "name": "Leadership",
-    "root": { "name": "Inspiring", "facet": "Awe", "initial": "A" },
+    "root": { "name": "Awesome", "facet": "Awe", "initial": "A" },
     "channel": { "name": "Command", "facet": "Dominion", "initial": "D" },
     "description": "Rallying and directing people under pressure toward a shared objective.",
     "tags": { "facets": ["0", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-020",
+    "id": "T13-SKILL-021",
     "name": "Etiquette",
-    "root": { "name": "Courteous", "facet": "Orthodox", "initial": "O" },
-    "channel": { "name": "Grace", "facet": "Gossamer", "initial": "G" },
+    "root": { "name": "Conventional", "facet": "Orthodox", "initial": "O" },
+    "channel": { "name": "Behave", "facet": "Awe", "initial": "A" },
     "description": "Navigating courtly protocol, rank, and polite society.",
-    "tags": { "facets": ["14", "6"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["14", "0"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-021",
+    "id": "T13-SKILL-022",
     "name": "Oratory",
     "root": { "name": "Broad", "facet": "Yonder", "initial": "Y" },
     "channel": { "name": "Inspire", "facet": "Awe", "initial": "A" },
@@ -168,47 +176,47 @@
     "tags": { "facets": ["22", "0"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-022",
-    "name": "Commerce",
-    "root": { "name": "Political", "facet": "Dominion", "initial": "D" },
-    "channel": { "name": "Trade", "facet": "Burden", "initial": "B" },
-    "description": "Striking profitable bargains, managing credit, and reading markets.",
-    "tags": { "facets": ["3", "1"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
     "id": "T13-SKILL-023",
-    "name": "Appraisal",
-    "root": { "name": "Material", "facet": "Burden", "initial": "B" },
-    "channel": { "name": "Verify", "facet": "Key", "initial": "K" },
-    "description": "Assessing the true worth, authenticity, and craftsmanship of goods.",
-    "tags": { "facets": ["1", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Commerce",
+    "root": { "name": "Financial", "facet": "Burden", "initial": "B" },
+    "channel": { "name": "Finance", "facet": "Burden", "initial": "B" },
+    "description": "Striking profitable bargains, managing credit, and reading markets.",
+    "tags": { "facets": ["1", "1"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-024",
+    "name": "Appraisal",
+    "root": { "name": "Materialistic", "facet": "Burden", "initial": "B" },
+    "channel": { "name": "Appraise", "facet": "Wyrd", "initial": "W" },
+    "description": "Assessing the true worth, authenticity, and craftsmanship of goods.",
+    "tags": { "facets": ["1", "21"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-025",
     "name": "Logistics",
-    "root": { "name": "Heavy", "facet": "Burden", "initial": "B" },
+    "root": { "name": "Heaviness", "facet": "Burden", "initial": "B" },
     "channel": { "name": "Convey", "facet": "Yonder", "initial": "Y" },
     "description": "Organising supply lines, cargo manifests, and long-haul transport.",
     "tags": { "facets": ["1", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-025",
+    "id": "T13-SKILL-026",
     "name": "Investigation",
-    "root": { "name": "Secret", "facet": "Enigma", "initial": "E" },
+    "root": { "name": "Mysterious", "facet": "Enigma", "initial": "E" },
     "channel": { "name": "Investigate", "facet": "Key", "initial": "K" },
     "description": "Following leads, interviewing witnesses, and piecing together clues.",
     "tags": { "facets": ["4", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-026",
+    "id": "T13-SKILL-027",
     "name": "Forensics",
-    "root": { "name": "Mortal", "facet": "Miasma", "initial": "M" },
-    "channel": { "name": "Analyze", "facet": "Key", "initial": "K" },
+    "root": { "name": "Mortal", "facet": "Nature", "initial": "N" },
+    "channel": { "name": "Investigate", "facet": "Key", "initial": "K" },
     "description": "Examining physical traces, wounds, and remains for evidence.",
-    "tags": { "facets": ["12", "10"], "genres": ["Modern", "Mystery", "Sci-Fi"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["13", "10"], "genres": ["Modern", "Mystery", "Sci-Fi"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-027",
+    "id": "T13-SKILL-028",
     "name": "Cryptography",
     "root": { "name": "Secret", "facet": "Enigma", "initial": "E" },
     "channel": { "name": "Solve", "facet": "Key", "initial": "K" },
@@ -216,15 +224,15 @@
     "tags": { "facets": ["4", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-028",
+    "id": "T13-SKILL-029",
     "name": "Espionage",
-    "root": { "name": "Covert", "facet": "Enigma", "initial": "E" },
-    "channel": { "name": "Observe", "facet": "Key", "initial": "K" },
+    "root": { "name": "Secretive", "facet": "Enigma", "initial": "E" },
+    "channel": { "name": "Probe", "facet": "Key", "initial": "K" },
     "description": "Gathering intelligence, running informants, and operating under cover.",
     "tags": { "facets": ["4", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-029",
+    "id": "T13-SKILL-030",
     "name": "Subterfuge",
     "root": { "name": "Clever", "facet": "Key", "initial": "K" },
     "channel": { "name": "Deceive", "facet": "Heresy", "initial": "H" },
@@ -232,15 +240,15 @@
     "tags": { "facets": ["10", "7"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-030",
+    "id": "T13-SKILL-031",
     "name": "Disguise",
-    "root": { "name": "Subtle", "facet": "Gossamer", "initial": "G" },
+    "root": { "name": "Deceitful", "facet": "Heresy", "initial": "H" },
     "channel": { "name": "Disguise", "facet": "Heresy", "initial": "H" },
     "description": "Adopting false appearances, mannerisms, and personas.",
-    "tags": { "facets": ["6", "7"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["7", "7"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-031",
+    "id": "T13-SKILL-032",
     "name": "Forgery",
     "root": { "name": "Artisanal", "facet": "Craft", "initial": "C" },
     "channel": { "name": "Falsify", "facet": "Heresy", "initial": "H" },
@@ -248,233 +256,249 @@
     "tags": { "facets": ["2", "7"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-032",
+    "id": "T13-SKILL-033",
     "name": "Smuggling",
-    "root": { "name": "Illicit", "facet": "Sin", "initial": "S" },
-    "channel": { "name": "Transport", "facet": "Yonder", "initial": "Y" },
+    "root": { "name": "Criminal", "facet": "Sin", "initial": "S" },
+    "channel": { "name": "Smuggle", "facet": "Enigma", "initial": "E" },
     "description": "Moving contraband past customs, patrols, and checkpoints.",
-    "tags": { "facets": ["18", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["18", "4"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-033",
+    "id": "T13-SKILL-034",
     "name": "Stealth",
     "root": { "name": "Silent", "facet": "Quiet", "initial": "Q" },
-    "channel": { "name": "Conceal", "facet": "Enigma", "initial": "E" },
+    "channel": { "name": "Hide", "facet": "Enigma", "initial": "E" },
     "description": "Moving unseen and unheard through shadows and guarded spaces.",
     "tags": { "facets": ["16", "4"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-034",
+    "id": "T13-SKILL-035",
     "name": "Lockpicking",
-    "root": { "name": "Delicate", "facet": "Gossamer", "initial": "G" },
+    "root": { "name": "Delicate", "facet": "Craft", "initial": "C" },
     "channel": { "name": "Unlock", "facet": "Key", "initial": "K" },
     "description": "Bypassing mechanical locks, latches, and tumblers without a key.",
-    "tags": { "facets": ["6", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-035",
-    "name": "Pickpocketing",
-    "root": { "name": "Subtle", "facet": "Gossamer", "initial": "G" },
-    "channel": { "name": "Steal", "facet": "Sin", "initial": "S" },
-    "description": "Lifting keys, pouches, and small items unnoticed.",
-    "tags": { "facets": ["6", "18"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["2", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-036",
-    "name": "Fencing",
-    "root": { "name": "Agile", "facet": "Gossamer", "initial": "G" },
-    "channel": { "name": "Duel", "facet": "Trial", "initial": "T" },
-    "description": "Precision bladework, footwork, and parrying in single combat.",
-    "tags": { "facets": ["6", "19"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+    "name": "Pickpocketing",
+    "root": { "name": "Subtle", "facet": "Craft", "initial": "C" },
+    "channel": { "name": "Snatch", "facet": "Gossamer", "initial": "G" },
+    "description": "Lifting keys, pouches, and small items unnoticed.",
+    "tags": { "facets": ["2", "6"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-037",
-    "name": "Marksmanship",
-    "root": { "name": "Distant", "facet": "Yonder", "initial": "Y" },
-    "channel": { "name": "Strike", "facet": "Fury", "initial": "F" },
-    "description": "Accurate ranged shooting with bows, firearms, or energy weapons.",
-    "tags": { "facets": ["22", "5"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Fencing",
+    "root": { "name": "Armed", "facet": "Trial", "initial": "T" },
+    "channel": { "name": "Counter", "facet": "Trial", "initial": "T" },
+    "description": "Precision bladework, footwork, and parrying in single combat.",
+    "tags": { "facets": ["19", "19"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-038",
-    "name": "Brawling",
-    "root": { "name": "Fierce", "facet": "Fury", "initial": "F" },
-    "channel": { "name": "Strike", "facet": "Trial", "initial": "T" },
-    "description": "Unarmed close-quarters fighting, grappling, and rough-and-tumble.",
-    "tags": { "facets": ["5", "19"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Marksmanship",
+    "root": { "name": "Distant", "facet": "Yonder", "initial": "Y" },
+    "channel": { "name": "Shoot", "facet": "Trial", "initial": "T" },
+    "description": "Accurate ranged shooting with bows, firearms, or energy weapons.",
+    "tags": { "facets": ["22", "19"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-039",
-    "name": "Tactics",
-    "root": { "name": "Combat", "facet": "Trial", "initial": "T" },
-    "channel": { "name": "Plan", "facet": "Rook", "initial": "R" },
-    "description": "Positioning squads, reading terrain, and seizing battlefield initiative.",
-    "tags": { "facets": ["19", "17"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Brawling",
+    "root": { "name": "Combative", "facet": "Trial", "initial": "T" },
+    "channel": { "name": "Attack", "facet": "Trial", "initial": "T" },
+    "description": "Unarmed close-quarters fighting, grappling, and rough-and-tumble.",
+    "tags": { "facets": ["19", "19"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-040",
-    "name": "Strategy",
-    "root": { "name": "Grand", "facet": "Dominion", "initial": "D" },
-    "channel": { "name": "Plan", "facet": "Rook", "initial": "R" },
-    "description": "Directing long-term campaigns, logistics, and theatre-wide objectives.",
-    "tags": { "facets": ["3", "17"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Tactics",
+    "root": { "name": "Tactical", "facet": "Trial", "initial": "T" },
+    "channel": { "name": "Engage", "facet": "Trial", "initial": "T" },
+    "description": "Positioning squads, reading terrain, and seizing battlefield initiative.",
+    "tags": { "facets": ["19", "19"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-041",
+    "name": "Strategy",
+    "root": { "name": "Strategic", "facet": "Rook", "initial": "R" },
+    "channel": { "name": "Command", "facet": "Dominion", "initial": "D" },
+    "description": "Directing long-term campaigns, logistics, and theatre-wide objectives.",
+    "tags": { "facets": ["17", "3"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-042",
     "name": "Fortification",
-    "root": { "name": "Enduring", "facet": "Inertia", "initial": "I" },
-    "channel": { "name": "Defend", "facet": "Rook", "initial": "R" },
+    "root": { "name": "Massive", "facet": "Inertia", "initial": "I" },
+    "channel": { "name": "Fortify", "facet": "Rook", "initial": "R" },
     "description": "Reinforcing walls, barricades, and defensive strongpoints.",
     "tags": { "facets": ["8", "17"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-042",
+    "id": "T13-SKILL-043",
     "name": "Navigation",
-    "root": { "name": "Clever", "facet": "Key", "initial": "K" },
+    "root": { "name": "Cartographic", "facet": "Yonder", "initial": "Y" },
     "channel": { "name": "Guide", "facet": "Yonder", "initial": "Y" },
     "description": "Charting routes, reading maps, and orienting across unfamiliar terrain.",
-    "tags": { "facets": ["10", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-043",
-    "name": "Astronavigation",
-    "root": { "name": "Stellar", "facet": "Yonder", "initial": "Y" },
-    "channel": { "name": "Calculate", "facet": "Key", "initial": "K" },
-    "description": "Plotting orbital trajectories, jump vectors, and interstellar courses.",
-    "tags": { "facets": ["22", "10"], "genres": ["Sci-Fi"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["22", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-044",
-    "name": "Piloting",
-    "root": { "name": "Vehicular", "facet": "Craft", "initial": "C" },
-    "channel": { "name": "Steer", "facet": "Yonder", "initial": "Y" },
-    "description": "Handling aircraft, spacecraft, and high-speed vehicles under stress.",
-    "tags": { "facets": ["2", "22"], "genres": ["Modern", "Sci-Fi"], "eras": ["Omniversal"] }
+    "name": "Astronavigation",
+    "root": { "name": "Spatial", "facet": "Yonder", "initial": "Y" },
+    "channel": { "name": "Pilot", "facet": "Zeal", "initial": "Z" },
+    "description": "Plotting orbital trajectories, jump vectors, and interstellar courses.",
+    "tags": { "facets": ["22", "23"], "genres": ["Sci-Fi"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-045",
-    "name": "Sailing",
-    "root": { "name": "Nautical", "facet": "Nature", "initial": "N" },
-    "channel": { "name": "Travel", "facet": "Yonder", "initial": "Y" },
-    "description": "Reading wind, tide, and rigging to command vessels at sea.",
-    "tags": { "facets": ["13", "22"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+    "name": "Piloting",
+    "root": { "name": "Technological", "facet": "Craft", "initial": "C" },
+    "channel": { "name": "Pilot", "facet": "Zeal", "initial": "Z" },
+    "description": "Handling aircraft, spacecraft, and high-speed vehicles under stress.",
+    "tags": { "facets": ["2", "23"], "genres": ["Modern", "Sci-Fi"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-046",
+    "name": "Sailing",
+    "root": { "name": "Windblown", "facet": "Gossamer", "initial": "G" },
+    "channel": { "name": "Travel", "facet": "Zeal", "initial": "Z" },
+    "description": "Harnessing wind and sail to drive vessels across open water.",
+    "tags": { "facets": ["6", "23"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-047",
+    "name": "Seamanship",
+    "root": { "name": "Stormy", "facet": "Fury", "initial": "F" },
+    "channel": { "name": "Travel", "facet": "Zeal", "initial": "Z" },
+    "description": "Reading tides, currents, and rough seas to keep a vessel afloat.",
+    "tags": { "facets": ["5", "23"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-048",
+    "name": "Rigging",
+    "root": { "name": "Knotted", "facet": "Gossamer", "initial": "G" },
+    "channel": { "name": "Bind", "facet": "Gossamer", "initial": "G" },
+    "description": "Tying knots, securing lines, and working high rigging or ropes.",
+    "tags": { "facets": ["6", "6"], "genres": ["Historical", "Fantasy"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-049",
+    "name": "Climbing",
+    "root": { "name": "Grip", "facet": "Gossamer", "initial": "G" },
+    "channel": { "name": "Lift", "facet": "Gossamer", "initial": "G" },
+    "description": "Scaling sheer faces, walls, and rigging with steady grip and strength.",
+    "tags": { "facets": ["6", "6"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-050",
     "name": "Tracking",
-    "root": { "name": "Wild", "facet": "Nature", "initial": "N" },
+    "root": { "name": "Environmental", "facet": "Nature", "initial": "N" },
     "channel": { "name": "Locate", "facet": "Key", "initial": "K" },
     "description": "Following trails, spoor, and subtle disturbances in the environment.",
     "tags": { "facets": ["13", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-047",
-    "name": "Survival",
-    "root": { "name": "Wild", "facet": "Nature", "initial": "N" },
-    "channel": { "name": "Endure", "facet": "Inertia", "initial": "I" },
-    "description": "Finding shelter, water, and sustenance in harsh environments.",
-    "tags": { "facets": ["13", "8"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-048",
-    "name": "Beast Handling",
-    "root": { "name": "Animal", "facet": "Nature", "initial": "N" },
-    "channel": { "name": "Tame", "facet": "Virtue", "initial": "V" },
-    "description": "Calming, training, and riding mounts or working animals.",
-    "tags": { "facets": ["13", "20"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-049",
-    "name": "Scouting",
-    "root": { "name": "Remote", "facet": "Yonder", "initial": "Y" },
-    "channel": { "name": "Observe", "facet": "Key", "initial": "K" },
-    "description": "Reconnoitring ahead of a party and reporting hazards or forces.",
-    "tags": { "facets": ["22", "10"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-050",
-    "name": "Athletics",
-    "root": { "name": "Vigorous", "facet": "Trial", "initial": "T" },
-    "channel": { "name": "Move", "facet": "Liberty", "initial": "L" },
-    "description": "Running, climbing, swimming, and sustained physical exertion.",
-    "tags": { "facets": ["19", "11"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
-  },
-  {
     "id": "T13-SKILL-051",
-    "name": "Acrobatics",
-    "root": { "name": "Nimble", "facet": "Gossamer", "initial": "G" },
-    "channel": { "name": "Leap", "facet": "Liberty", "initial": "L" },
-    "description": "Balancing, tumbling, and vaulting across narrow or unstable footing.",
-    "tags": { "facets": ["6", "11"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "name": "Survival",
+    "root": { "name": "Environmental", "facet": "Nature", "initial": "N" },
+    "channel": { "name": "Survive", "facet": "Nature", "initial": "N" },
+    "description": "Finding shelter, food, and endurance in harsh environments.",
+    "tags": { "facets": ["13", "13"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
     "id": "T13-SKILL-052",
+    "name": "Beast Handling",
+    "root": { "name": "Animal", "facet": "Nature", "initial": "N" },
+    "channel": { "name": "Raise", "facet": "Nature", "initial": "N" },
+    "description": "Calming, training, and riding mounts or working animals.",
+    "tags": { "facets": ["13", "13"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-053",
+    "name": "Scouting",
+    "root": { "name": "Remote", "facet": "Yonder", "initial": "Y" },
+    "channel": { "name": "Scout", "facet": "Yonder", "initial": "Y" },
+    "description": "Reconnoitring ahead of a party and reporting hazards or forces.",
+    "tags": { "facets": ["22", "22"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-054",
+    "name": "Athletics",
+    "root": { "name": "Athletic", "facet": "Trial", "initial": "T" },
+    "channel": { "name": "Move", "facet": "Zeal", "initial": "Z" },
+    "description": "Running, sprinting, and sustained physical exertion.",
+    "tags": { "facets": ["19", "23"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-055",
+    "name": "Acrobatics",
+    "root": { "name": "Athletic", "facet": "Trial", "initial": "T" },
+    "channel": { "name": "Leap", "facet": "Zeal", "initial": "Z" },
+    "description": "Balancing, tumbling, and vaulting with agile movement.",
+    "tags": { "facets": ["19", "23"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+  },
+  {
+    "id": "T13-SKILL-056",
     "name": "Theology",
-    "root": { "name": "Sacred", "facet": "Orthodox", "initial": "O" },
+    "root": { "name": "Religious", "facet": "Orthodox", "initial": "O" },
     "channel": { "name": "Study", "facet": "Quiet", "initial": "Q" },
     "description": "Studying scripture, doctrine, and religious tradition.",
     "tags": { "facets": ["14", "16"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-053",
+    "id": "T13-SKILL-057",
     "name": "Evangelism",
     "root": { "name": "Devout", "facet": "Virtue", "initial": "V" },
-    "channel": { "name": "Preach", "facet": "Zeal", "initial": "Z" },
+    "channel": { "name": "Preach", "facet": "Orthodox", "initial": "O" },
     "description": "Proclaiming a creed or cause to win converts and devotion.",
-    "tags": { "facets": ["20", "23"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["20", "14"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-054",
+    "id": "T13-SKILL-058",
     "name": "Occultism",
-    "root": { "name": "Eldritch", "facet": "Wyrd", "initial": "W" },
+    "root": { "name": "Occult", "facet": "Enigma", "initial": "E" },
     "channel": { "name": "Study", "facet": "Quiet", "initial": "Q" },
-    "description": "Investigating esoteric lore, symbols, and supernatural phenomena.",
-    "tags": { "facets": ["21", "16"], "genres": ["Fantasy", "Horror", "Mystery"], "eras": ["Omniversal"] }
+    "description": "Investigating esoteric lore, hidden texts, and supernatural phenomena.",
+    "tags": { "facets": ["4", "16"], "genres": ["Fantasy", "Horror", "Mystery"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-055",
-    "name": "Exorcism",
-    "root": { "name": "Virtuous", "facet": "Virtue", "initial": "V" },
-    "channel": { "name": "Banish", "facet": "Wyrd", "initial": "W" },
-    "description": "Confronting and expelling malign spirits or unnatural influences.",
-    "tags": { "facets": ["20", "21"], "genres": ["Fantasy", "Horror"], "eras": ["Omniversal"] }
-  },
-  {
-    "id": "T13-SKILL-056",
+    "id": "T13-SKILL-059",
     "name": "Divination",
-    "root": { "name": "Fateful", "facet": "Wyrd", "initial": "W" },
+    "root": { "name": "Fated", "facet": "Wyrd", "initial": "W" },
     "channel": { "name": "Perceive", "facet": "Key", "initial": "K" },
     "description": "Reading omens, patterns, and portents of things to come.",
     "tags": { "facets": ["21", "10"], "genres": ["Fantasy", "Horror"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-057",
+    "id": "T13-SKILL-060",
     "name": "Satire",
-    "root": { "name": "Witty", "facet": "Jeer", "initial": "J" },
+    "root": { "name": "Satirical", "facet": "Jeer", "initial": "J" },
     "channel": { "name": "Mock", "facet": "Jeer", "initial": "J" },
     "description": "Using sharp humour and irony to deflate pomposity and expose folly.",
     "tags": { "facets": ["9", "9"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-058",
+    "id": "T13-SKILL-061",
     "name": "Performance",
-    "root": { "name": "Witty", "facet": "Jeer", "initial": "J" },
-    "channel": { "name": "Captivate", "facet": "Awe", "initial": "A" },
+    "root": { "name": "Aesthetic", "facet": "Awe", "initial": "A" },
+    "channel": { "name": "Perform", "facet": "Jeer", "initial": "J" },
     "description": "Captivating audiences through music, drama, or stagecraft.",
-    "tags": { "facets": ["9", "0"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
+    "tags": { "facets": ["0", "9"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-059",
+    "id": "T13-SKILL-062",
     "name": "Intimidation",
     "root": { "name": "Dreadful", "facet": "Awe", "initial": "A" },
     "channel": { "name": "Threaten", "facet": "Fury", "initial": "F" },
-    "description": "Projecting menace and resolve to cow opposition without a blow.",
+    "description": "Projecting menace and fierce noise to cow opposition.",
     "tags": { "facets": ["0", "5"], "genres": ["Omniversal"], "eras": ["Omniversal"] }
   },
   {
-    "id": "T13-SKILL-060",
+    "id": "T13-SKILL-063",
     "name": "Hacking",
-    "root": { "name": "Digital", "facet": "Craft", "initial": "C" },
+    "root": { "name": "Technological", "facet": "Craft", "initial": "C" },
     "channel": { "name": "Breach", "facet": "Key", "initial": "K" },
     "description": "Intruding into networks, encrypted systems, and security protocols.",
     "tags": { "facets": ["2", "10"], "genres": ["Modern", "Sci-Fi"], "eras": ["Omniversal"] }
