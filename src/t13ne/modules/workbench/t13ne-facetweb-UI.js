@@ -1,5 +1,6 @@
 ﻿﻿import T13NE from '../../T13NE.js';
 import T13Dice from '../mechanics/t13ne-dice.js';
+import { renderFacetWebSVG } from '../ui/T13FacetWebRenderer.js';
 
 /**
  * T13NE FacetWeb UI Module
@@ -27,6 +28,7 @@ class FacetWebUI {
         if (!stats) return 'No stats available';
 
         let html = '<div class="facet-web-grid" style="display:flex; flex-direction:column; gap: 5px; user-select:none; width: 100%;">';
+        html += `<div style="display:flex; justify-content:center; margin-bottom:0.5rem;">${renderFacetWebSVG(stats, { size: 260, title: 'Character Facet Web' })}</div>`;
         html += `<div style="display:grid; grid-template-columns: 1fr 40px 1fr; gap:5px; text-align:center; font-weight:bold; font-size:0.8rem;">
             <span style="color:var(--accent-blue); cursor:pointer;" onclick="Workbench.sortFacets('yang')" title="Sort by Yang">Yang</span>
             <span></span>

@@ -15,6 +15,7 @@ import {
     matchesT13TagFilter
 } from '../../src/t13ne/modules/codex/T13TagTaxonomy.js';
 import { FACETS, CARDS_DATA, GEOMETRY_CODEX } from '../../src/t13ne/modules/codex/CodexData.js';
+import { renderFacetWebSVG } from '../../src/t13ne/modules/ui/T13FacetWebRenderer.js';
 import CodexLoader from '../../src/t13ne/modules/codex/CodexLoader.js';
 import { PersonalityAnnex, Hitch } from '../../src/t13ne/modules/mechanics/t13ne-knots.js';
 import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
@@ -995,10 +996,20 @@ if (typeof document !== 'undefined') {
                     `Yang / Yin: ${ch.drives.yang[0] || '—'} / ${ch.drives.yin[0] || '—'}`,
                     `Stressors: ${ch.drives.stress.slice(0, 2).join(' | ')}`
                 ].join(' · ');
+                const webWrap = document.createElement('div');
+                webWrap.style.marginTop = '0.5rem';
+                webWrap.style.display = 'flex';
+                webWrap.style.justifyContent = 'center';
+                webWrap.innerHTML = renderFacetWebSVG(ch.statblock, {
+                    size: 220,
+                    formationFacet: ch.persona.name,
+                    title: `${ch.name} Facet Web`
+                });
                 details.appendChild(summary);
                 details.appendChild(p);
                 details.appendChild(meta);
                 details.appendChild(drivesEl);
+                details.appendChild(webWrap);
 
                 card.appendChild(head);
                 card.appendChild(chips);
