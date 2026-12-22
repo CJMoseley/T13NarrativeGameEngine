@@ -193,6 +193,7 @@
         .t13-chip { font-style: normal; font-size: 0.78rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.05); cursor: help; }
         .skill-chip { border-color: rgba(110, 231, 183, 0.35); color: #a7f3d0; }
         .hitch-chip { border-color: rgba(252, 165, 165, 0.35); color: #fecaca; }
+        .monster-chip { border-color: rgba(244, 63, 94, 0.55); background: rgba(244, 63, 94, 0.14); color: #fda4af; }
         .t13-tip { position: relative; border-bottom: 1px dotted rgba(216,178,54,0.55); cursor: help; font-style: normal; }
         .t13-tip[data-tip]:hover::after, .t13-tip[data-tip]:focus::after {
             content: attr(data-tip); position: absolute; left: 0; top: 100%; margin-top: 0.35rem; z-index: 30;
@@ -204,6 +205,47 @@
         .char-details { margin-top: 0.45rem; font-size: 0.85rem; }
         .char-details > summary { cursor: pointer; color: #f2cf66; font-weight: 600; font-size: 0.82rem; }
         .char-details[open] > summary { margin-bottom: 0.35rem; }
+        .creator-panel {
+            margin-top: 1rem;
+            background: #12141c;
+            border: 1px solid #2d3245;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+        }
+        .creator-panel > summary {
+            cursor: pointer;
+            font-weight: 600;
+            color: #9dc1ff;
+            font-size: 0.92rem;
+        }
+        .creator-panel[open] > summary {
+            margin-bottom: 0.75rem;
+        }
+        .rule-callout {
+            background: #1b1e29;
+            border-left: 3px solid #4b7bec;
+            padding: 0.55rem 0.75rem;
+            margin: 0.5rem 0;
+            font-size: 0.84rem;
+            color: #cdd5e8;
+            border-radius: 0 6px 6px 0;
+        }
+        .guided-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-top: 0.65rem;
+        }
+        .char-badge {
+            display: inline-block;
+            font-size: 0.75rem;
+            color: #9dc1ff;
+            background: #1b2234;
+            border: 1px solid #2f3b59;
+            border-radius: 4px;
+            padding: 0.15rem 0.45rem;
+            margin: 0.25rem 0 0.35rem;
+        }
     </style>
 </head>
 <body>
@@ -255,6 +297,68 @@
             <button id="ai-narrate-btn" type="button">Narrate with Local AI</button>
             <span id="ai-narrate-status" class="status-text" role="status" aria-live="polite"></span>
         </div>
+
+        <details id="character-creator-panel" class="creator-panel">
+            <summary>Character Creator &amp; Cast Setup (Random / Guided / Specified Spinner)</summary>
+            <div class="controls" style="margin-top:0;">
+                <div class="field">
+                    <label for="cast-mode-select">Cast Mode</label>
+                    <select id="cast-mode-select">
+                        <option value="random">Random (Roll / Card Draw)</option>
+                        <option value="procedural">Procedural (Seeded World/Role)</option>
+                        <option value="guided">Guided (Yarn-Teller Builder)</option>
+                        <option value="specified">Specified (Author JSON / Spinner)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="cast-model-select">Cast Model Profile</label>
+                    <select id="cast-model-select">
+                        <option value="Mixed">Mixed Cast (Detailed Lead + Archetype/Cast Support)</option>
+                        <option value="Detailed">Detailed (Grunt / Hero / Yarn-Teller)</option>
+                        <option value="Archetype">Archetype (Grouped Stats)</option>
+                        <option value="Lite">Lite (Multiplied Proficiencies)</option>
+                        <option value="Extra:Cast">Extra: Cast</option>
+                        <option value="Extra:Chorus">Extra: Chorus</option>
+                        <option value="Extra:Vex">Extra: Vex</option>
+                        <option value="Extra:Force-of-Nature">Extra: Force-of-Nature</option>
+                        <option value="Full">Full (Multi-Alternate)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="guided-creator-box" style="display:none; margin-top:0.85rem;">
+                <div id="guided-step-title" style="font-weight:600; color:#f2cf66; font-size:0.9rem;"></div>
+                <div id="guided-rule-box" class="rule-callout"></div>
+                <div class="field" style="margin-top:0.5rem;">
+                    <select id="guided-option-select"></select>
+                    <input id="guided-name-input" type="text" placeholder="Enter character name (optional)" style="display:none; margin-top:0.35rem;" />
+                </div>
+                <div class="guided-controls">
+                    <button id="guided-rand-btn" class="secondary" type="button">Randomize Step</button>
+                    <button id="guided-prev-btn" class="secondary" type="button">Prev</button>
+                    <button id="guided-next-btn" class="secondary" type="button">Next</button>
+                    <button id="guided-copy-prompt-btn" class="secondary" type="button">Copy AI Rule Prompt</button>
+                    <button id="guided-add-btn" type="button">Add Guided Character to Cast</button>
+                    <button id="guided-clear-btn" class="secondary" type="button">Clear Queue</button>
+                </div>
+                <div id="guided-queue-list" class="status-text" style="margin-top:0.5rem;"></div>
+            </div>
+
+            <div id="specified-creator-box" style="display:none; margin-top:0.85rem;">
+                <div class="field">
+                    <label for="specified-cast-json">Author Character Specs (JSON Array with optional weights)</label>
+                    <textarea id="specified-cast-json" rows="6" style="width:100%; box-sizing:border-box; padding:0.5rem; border-radius:6px; border:1px solid #2d3245; background:#1b1e29; color:#e6e8ef; font-family:monospace; font-size:0.82rem;"></textarea>
+                </div>
+                <div class="guided-controls" style="align-items:center;">
+                    <label style="display:flex; align-items:center; gap:0.35rem; font-size:0.85rem; color:#cdd5e8; cursor:pointer;">
+                        <input id="use-cast-spinner" type="checkbox" checked />
+                        Use as Weighted Spinner
+                    </label>
+                    <button id="load-example-spinner-btn" class="secondary" type="button">Load Example Author Spinner</button>
+                    <button id="apply-cast-btn" type="button">Apply &amp; Regenerate Chronicle</button>
+                </div>
+            </div>
+        </details>
 
         <div class="story-header">
             <h2 id="story-heading">Chronicle Plot</h2>

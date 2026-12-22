@@ -17,17 +17,16 @@ import {
 import { FACETS, CARDS_DATA, GEOMETRY_CODEX } from '../../src/t13ne/modules/codex/CodexData.js';
 import { renderFacetWebSVG } from '../../src/t13ne/modules/ui/T13FacetWebRenderer.js';
 import CodexLoader from '../../src/t13ne/modules/codex/CodexLoader.js';
-import { PersonalityAnnex, Hitch } from '../../src/t13ne/modules/mechanics/t13ne-knots.js';
-import T13Name from '../../src/t13ne/modules/characters/t13ne-names.js';
 import T13Geometry from '../../src/t13ne/modules/world/t13ne-geometry.js';
 import NAME_SOUNDS from '../../src/t13ne/data/json/naming/nameSounds.json' with { type: 'json' };
-import { HEXAGRAMS } from '../../src/t13ne/modules/mechanics/iching-hexagrams.js';
-import NAMES_LIST from '../../src/t13ne/data/json/naming/names-list.json' with { type: 'json' };
-import CORE_HITCHES_DATA from '../../src/t13ne/data/json/hitches/core_hitches.json' with { type: 'json' };
 import CURATED_SKILLS_DATA from '../../src/t13ne/data/json/annexes/curated_skills.json' with { type: 'json' };
-import NARRATIVE_ARCHETYPES_DATA from '../../src/t13ne/data/json/narrative/NarrativeArchetypes.json' with { type: 'json' };
-import RIVALS_DATA from '../../src/t13ne/data/json/characters/rivals.json' with { type: 'json' };
 import ProcGen from '../../src/t13ne/procgen/ProcGen.js';
+import {
+    createCharacter,
+    createGuidedCharacterSession,
+    T13CharacterSpinner,
+    buildGameCast
+} from '../../src/t13ne/modules/characters/T13CharacterCreator.js';
 import AIService from '../../src/t13ne/modules/ai/AIService.js';
 
 const LOOM_PAIRS_BY_RANK = {
@@ -93,20 +92,6 @@ function generatePlaceWord(prng) {
     return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
-function generateRealCharacterName(prng) {
-    const entry = pickFrom(NAMES_LIST, prng);
-    if (Array.isArray(entry) && entry[1]) {
-        const first = String(entry[1]).trim();
-        const surnameEntry = pickFrom(NAMES_LIST, prng);
-        const aliases = String(surnameEntry?.[2] || '').split(',').map(s => s.trim()).filter(s => s && !s.includes('-') && s !== first);
-        const last = pickFrom(aliases, prng) || String(surnameEntry?.[1] || 'Vane').trim();
-        const full = first === last ? first : `${first} ${last}`;
-        return new T13Name([String(entry[0] || first).trim(), full, String(entry[2] || '').trim()]);
-    }
-    const fallback = generatePlaceWord(prng);
-    return new T13Name([fallback, fallback]);
-}
-
 function stripHtml(str) {
     return String(str || '')
         .replace(/<[^>]*>/g, ' ')
@@ -169,254 +154,6 @@ function createPlotDeck(prng) {
 
 const FACET_NAMES_LOWER = new Set(FACETS.map(f => String(f.FacetName).toLowerCase()));
 
-function pickCoherentArchetype(personaName, archetypePool, prng) {
-    if (!archetypePool.length) return { Type: 'Cast', Description: '' };
-    const p = String(personaName || '').toLowerCase();
-    let preferred = [];
-    if (/healer|hallow|guardian|mentor|craft|virtu|innocent|martyr/.test(p)) {
-        preferred = ['Mentor', 'Ally', 'Confidante', 'Magna Mater', 'Innocent', 'Protagonist', 'Everyone', 'Side-kick', 'Minder'];
-    } else if (/fiend|deviant|rake|trickster|mocker|tyrant|schemer|rebel|rogue|zealot/.test(p)) {
-        preferred = ['Antagonist', 'Rival', 'Fatale', 'Janus', 'Scoundrel', 'Obsessive', 'Vice', 'Rogue', 'Fall-guy', 'Imposter', 'Wretch'];
-    } else {
-        preferred = ['Protagonist', 'Rational', 'Outsider', 'Critic', 'Foil', 'Herald', 'Patron', 'Master', 'Wit', 'Dynamic'];
-    }
-    const matching = archetypePool.filter(a => preferred.includes(a.Type));
-    const chosen = pickFrom(matching.length ? matching : archetypePool, prng);
-    const idx = archetypePool.indexOf(chosen);
-    if (idx >= 0) archetypePool.splice(idx, 1);
-    return chosen || { Type: 'Cast', Description: '' };
-}
-
-function formatCuratedSkill(skill) {
-    if (skill?.root?.name && skill?.channel?.name) {
-        return `${skill.name} ("${skill.root.name}" (${skill.root.initial}), "${skill.channel.name}" (${skill.channel.initial}))`;
-    }
-    return skill?.name || 'Skill';
-}
-
-function resolveGeometry(num) {
-    const list = GEOMETRY_CODEX?.geometries || [];
-    const n = Number(num) || 0;
-    const found = list.find(g => g?.data?.Geometry === n) || list[Math.abs(n) % Math.max(1, list.length)];
-    const d = found?.data || {};
-    return {
-        number: d.Geometry ?? n,
-        name: d.Name || 'Void',
-        description: stripHtml(d.Geometry_Description || ''),
-        goal: d.Goal || 'Purposeful',
-        goalDescription: stripHtml(d.Goal_Description || ''),
-        gift: d.Gift || 'Resilient',
-        giftDescription: stripHtml(d.Gift_Description || ''),
-        chi: stripHtml(d.Chi || ''),
-        yang: stripHtml(d.Yang || ''),
-        yin: stripHtml(d.Yin || ''),
-        stress: stripHtml(d.Stress || ''),
-        suggestedPersonality: d.Suggested_Personality,
-        harmonic: Array.isArray(d.Harmonic) ? d.Harmonic : [],
-        dissonant: Array.isArray(d.Dissonant) ? d.Dissonant : [],
-        positiveTraits: Array.isArray(d.Positive_Traits) ? d.Positive_Traits : [],
-        negativeTraits: Array.isArray(d.Negative_Traits) ? d.Negative_Traits : []
-    };
-}
-
-function buildT13Character({ index, prng, context, archetypePool, rivalPool, allSkills, leadChar }) {
-    const t13Name = generateRealCharacterName(prng);
-    const full = t13Name.full;
-    const geometry = resolveGeometry(t13Name.geometryData?.geometryNumber);
-
-    const suggestedIdx = Number(geometry.suggestedPersonality);
-    const personaFacet = (Number.isInteger(suggestedIdx) && FACETS[suggestedIdx])
-        ? FACETS[suggestedIdx]
-        : (pickFrom(FACETS, prng) || FACETS[0]);
-    const coreCandidates = FACETS.filter(f => f.FacetIndex !== personaFacet.FacetIndex);
-    const coreFacet = pickFrom(coreCandidates, prng) || personaFacet;
-
-    const secondarySet = new Set();
-    while (secondarySet.size < 3) {
-        const f = pickFrom(FACETS, prng);
-        if (f && f.FacetIndex !== personaFacet.FacetIndex && f.FacetIndex !== coreFacet.FacetIndex) {
-            secondarySet.add(f.FacetIndex);
-        }
-    }
-
-    const statblock = FACETS.map(f => {
-        let boon = 12 + (Math.floor(prng.nextDouble() * 3) % 3);
-        if (f.FacetIndex === personaFacet.FacetIndex) boon = 18;
-        else if (f.FacetIndex === coreFacet.FacetIndex) boon = 16;
-        else if (secondarySet.has(f.FacetIndex)) boon = 15;
-        else if (f.FacetIndex === personaFacet.AntiFacet || f.FacetIndex === coreFacet.AntiFacet) boon = 9;
-        return { facet: f, boon };
-    });
-
-    const sortedByStrength = [...statblock].sort((a, b) => b.boon - a.boon);
-    const sortedByWeakness = [...statblock].sort((a, b) => a.boon - b.boon);
-    const traitSet = [];
-    for (const s of [...sortedByStrength.slice(0, 6), ...sortedByWeakness.slice(0, 3)]) {
-        const adj = getFacetAdjective(s.facet, s.boon, 'Adjective');
-        if (adj && !traitSet.includes(adj)) traitSet.push(adj);
-        if (traitSet.length >= 7) break;
-    }
-    const adjectives = traitSet;
-
-    const persona = {
-        name: personaFacet.Persona?.Name || personaFacet.FacetName,
-        motivation: stripHtml(personaFacet.Persona?.Motivation || ''),
-        avoid: stripHtml(personaFacet.Persona?.Avoid || ''),
-        shadow: stripHtml(personaFacet.Persona?.Shadow || ''),
-        gainChi: stripHtml(personaFacet.Persona?.Gain_Chi || '')
-    };
-
-    const core = {
-        name: coreFacet.Core || coreFacet.FacetName,
-        text: stripHtml(coreFacet.Core_Text || '')
-    };
-
-    const sway = personaFacet.Sway || 'Influence';
-    const style = personaFacet.Style || 'Balanced';
-
-    const rawHex = pickFrom(HEXAGRAMS, prng);
-    const rawHexUnchanging = stripHtml(rawHex?.Hexagram?.Unchanging || '');
-    const hex = {
-        number: rawHex?.Hexagram?.Number || 1,
-        name: rawHex?.Hexagram?.Name || 'The Creative',
-        text: rawHex?.Hexagram?.Hexagram_Text || '',
-        unchanging: rawHexUnchanging,
-        gains: [
-            ...(rawHex?.Hexagram_Character?.Gains || []),
-            ...(rawHex?.Hexagram_Character?.LineGains || []).slice(0, 2)
-        ].map(g => ({ type: g.Type, condition: stripHtml(g.Condition) }))
-    };
-    const grantsSignificator =
-        String(coreFacet.Core || '').toLowerCase() === 'significator' ||
-        /significator/i.test(coreFacet.Core_Text || '') ||
-        /significator/i.test(rawHexUnchanging);
-    const significator = grantsSignificator
-        ? (pickCoherentArchetype(personaFacet.Persona?.Name || personaFacet.FacetName, archetypePool, prng)?.Type || null)
-        : null;
-
-    const livingHitches = CORE_HITCHES_DATA.filter(h => h.category !== 'death');
-    const facetHitches = livingHitches.filter(h =>
-        (h.data?.Proficiencies || []).some(p => p.Prof?.Facet === personaFacet.FacetName || p.Prof?.Facet === coreFacet.FacetName)
-    );
-    const hitchPool = facetHitches.length >= 3 ? facetHitches : livingHitches;
-    const hitchCount = 2 + (Math.floor(prng.nextDouble() * 2) % 2); // 2 or 3 hitches
-    const hitches = [];
-    const usedHitchIds = new Set();
-    const hitchTiers = ['Quirk', 'Flaw', 'Quirk'];
-    const hitchInstances = [];
-    for (let h = 0; h < hitchCount; h++) {
-        const avail = hitchPool.filter(x => !usedHitchIds.has(x.id));
-        const picked = pickFrom(avail.length ? avail : hitchPool, prng);
-        if (picked) {
-            usedHitchIds.add(picked.id);
-            const hName = String(picked.data?.Name?.[0] || 'Old Debt').replace(/([a-z])([A-Z])/g, '$1 $2');
-            const hDesc = stripHtml(picked.data?.Description || '');
-            const hBane = Number(picked.data?.Bane) || 13;
-            hitches.push({
-                name: hName,
-                tier: hitchTiers[h] || 'Quirk',
-                bane: hBane,
-                description: hDesc
-            });
-            hitchInstances.push(new Hitch(CodexLoader, {
-                name: hName,
-                description: hDesc,
-                bane: hBane,
-                tags: { facets: [personaFacet.FacetName, coreFacet.FacetName] }
-            }));
-        }
-    }
-
-    const boons = statblock.slice(0, 12).map(s => s.boon);
-    let tapestryStats;
-    try {
-        tapestryStats = T13Tapestry.setStats(0, boons, [hex.number - 1, hex.number - 1], 0, '%', 'Character');
-    } catch {
-        tapestryStats = {
-            Name: full,
-            Hex: [hex.number - 1, hex.number - 1],
-            Scale: 0,
-            Stats: T13Tapestry.defaultStatblock.Stats
-        };
-    }
-    const facetweb = new T13Tapestry(tapestryStats);
-    const personalityAnnex = new PersonalityAnnex(CodexLoader, {
-        name: `${full}'s Personality`,
-        description: `Persona: ${persona.name}, Core: ${core.name}`,
-        personas: [persona.name],
-        cores: [core.name],
-        hitches: hitches.map(h => h.name),
-        statblock: tapestryStats,
-        tags: { facets: [personaFacet.FacetName, coreFacet.FacetName] }
-    });
-
-    const definedSkills = allSkills.filter(s => s?.name && s?.root?.name && s?.channel?.name);
-    const genreEraSkills = definedSkills.filter(s =>
-        matchesT13TagFilter(s.tags, { genres: [context.genre], eras: [context.era] })
-    );
-    const facetAndSettingSkills = genreEraSkills.filter(s => {
-        const f = s.tags?.facets || [];
-        return f.includes(String(personaFacet.FacetIndex)) || f.includes(String(coreFacet.FacetIndex));
-    });
-    const skillPool = facetAndSettingSkills.length >= 3
-        ? facetAndSettingSkills
-        : (genreEraSkills.length >= 3 ? genreEraSkills : definedSkills);
-    const skill1 = pickFrom(skillPool, prng);
-    const skill2 = pickFrom(skillPool.filter(s => s.id !== skill1?.id && s.name !== skill1?.name), prng) || skill1;
-    const skill3 = pickFrom(skillPool.filter(s => s.id !== skill1?.id && s.id !== skill2?.id && s.name !== skill1?.name && s.name !== skill2?.name), prng) || skill2;
-    const skills = [skill1, skill2, skill3].filter(Boolean).map(s => ({
-        name: formatCuratedSkill(s),
-        rawName: s.name,
-        proficiencies: [s.root, s.channel],
-        description: s.description || ''
-    }));
-
-    const rival = index === 1 ? pickFrom(rivalPool, prng) : null;
-    const rivalClause = rival && leadChar ? ` (${rival.Type} counterpart to ${leadChar.name}.)` : '';
-
-    const cleanDrive = (txt) => stripHtml(txt).replace(/^Gain\s+(Chi|Yang|Yin|Stress)\s*(when|by)?\s*/i, '').trim();
-    const byType = (t) => hex.gains.filter(g => String(g.type).toLowerCase() === t).map(g => g.condition).filter(Boolean);
-    const drives = {
-        goal: `${geometry.goal}: ${geometry.goalDescription}`.trim(),
-        gift: `${geometry.gift}: ${geometry.giftDescription}`.trim(),
-        chi: [cleanDrive(persona.gainChi), cleanDrive(geometry.chi), ...byType('chi')].filter(Boolean),
-        yang: [cleanDrive(geometry.yang), ...byType('yang')].filter(Boolean),
-        yin: [cleanDrive(geometry.yin), ...byType('yin')].filter(Boolean),
-        stress: [persona.avoid, cleanDrive(geometry.stress), ...byType('stress')].filter(Boolean)
-    };
-
-    return {
-        name: full,
-        t13Name,
-        geometry,
-        drives,
-        chemistry: '',
-        significator,
-        statblock,
-        facetweb,
-        personalityAnnex,
-        hitchInstances,
-        adjectives,
-        persona,
-        core,
-        sway,
-        style,
-        iching: {
-            number: hex.number,
-            name: hex.name,
-            text: stripHtml(hex.text),
-            unchanging: hex.unchanging,
-            gains: hex.gains || [],
-            label: hex.name
-        },
-        hitches,
-        hitch: hitches[0] || { name: 'Old Debt', description: '' },
-        skills,
-        annexes: [...skills],
-        motivation: `${persona.motivation}${rivalClause}`
-    };
-}
-
 function cleanKeyword(raw, fallback = 'the contested charter') {
     const cleaned = String(raw || '').split('(')[0].replace(/<[^>]*>/g, '').trim();
     return cleaned || fallback;
@@ -441,7 +178,7 @@ function impressionTone(val) {
     return 'Neutral';
 }
 
-function weaveChronicleStory(plot, context, seed) {
+function weaveChronicleStory(plot, context, seed, castConfig = {}) {
     const prng = ProcGen.create32PRNG(seed);
     const deck = createPlotDeck(prng);
 
@@ -471,26 +208,79 @@ function weaveChronicleStory(plot, context, seed) {
     const motif = motifs[0] || 'Resolve';
     const objective = plot.plotDescendants?.[0]?.name || 'control of the territory';
 
-    // 2. Build real T13 Characters (Persona, Core, I-Ching, Hitch, Annexes, Geometry)
+    // 2. Build real T13 Characters via T13CharacterCreator
     const castCount = CAST_COUNT_BY_RANK[plot.Rank] || 4;
-    const archetypePool = Array.isArray(NARRATIVE_ARCHETYPES_DATA) ? [...NARRATIVE_ARCHETYPES_DATA] : [];
-    const rivalPool = Array.isArray(RIVALS_DATA) ? RIVALS_DATA : [];
+    const modelProfile = castConfig.modelProfile || 'Mixed';
+    const isExtraProfile = modelProfile.startsWith('Extra:');
+    const defaultModel = isExtraProfile ? 'Extra' : modelProfile;
+    const defaultSubtype = isExtraProfile ? modelProfile.split(':')[1] : 'Cast';
+    const castMode = castConfig.mode || 'random';
 
-    const characters = [];
-    for (let i = 0; i < castCount; i++) {
-        characters.push(buildT13Character({
-            index: i,
-            prng,
+    let characters = [];
+    if (castMode === 'specified' && Array.isArray(castConfig.specifiedSpecs) && castConfig.specifiedSpecs.length > 0) {
+        if (castConfig.useSpinner !== false) {
+            const spinner = new T13CharacterSpinner({
+                entries: castConfig.specifiedSpecs,
+                seed: `${seed}-spinner`,
+                defaultContext: { genre: context.genre, era: context.era, world: context.world }
+            });
+            characters = buildGameCast({
+                count: castCount,
+                mode: 'specified',
+                defaultModel,
+                defaultSubtype,
+                seed,
+                context,
+                spinner,
+                rollMonsterByGenre: true,
+                ...(plot.conflictFacets ? { plotConflictFacets: plot.conflictFacets } : {})
+            });
+        } else {
+            characters = buildGameCast({
+                count: castCount,
+                mode: 'specified',
+                defaultModel,
+                defaultSubtype,
+                seed,
+                context,
+                authoredSpecs: castConfig.specifiedSpecs,
+                rollMonsterByGenre: true,
+                ...(plot.conflictFacets ? { plotConflictFacets: plot.conflictFacets } : {})
+            });
+        }
+    } else if (castMode === 'guided' && Array.isArray(castConfig.guidedQueue) && castConfig.guidedQueue.length > 0) {
+        characters = [...castConfig.guidedQueue.slice(0, castCount)];
+        if (characters.length < castCount) {
+            const filler = buildGameCast({
+                count: castCount - characters.length,
+                mode: 'random',
+                defaultModel,
+                defaultSubtype,
+                seed: `${seed}-guided-fill`,
+                context,
+                rollMonsterByGenre: true,
+                ...(plot.conflictFacets ? { plotConflictFacets: plot.conflictFacets } : {})
+            });
+            characters.push(...filler);
+        }
+    } else {
+        characters = buildGameCast({
+            count: castCount,
+            mode: castMode === 'procedural' ? 'procedural' : 'random',
+            defaultModel,
+            defaultSubtype,
+            seed,
             context,
-            archetypePool,
-            rivalPool,
-            allSkills,
-            leadChar: characters[0]
-        }));
+            rollMonsterByGenre: true,
+            ...(plot.conflictFacets ? { plotConflictFacets: plot.conflictFacets } : {})
+        });
     }
 
     const lead = characters[0];
     const rival = characters[1] || lead;
+    if (characters[1] && !characters[1].rival) {
+        characters[1].rival = { name: 'Rival', role: 'Antagonist' };
+    }
     const ally = characters[2] || lead;
 
     for (let i = 1; i < characters.length; i++) {
@@ -708,7 +498,7 @@ export function createChronicleDemo(initialOptions = {}) {
         return chapter;
     }
 
-    function generatePlot({ rank, scope, title, seed, tapestry, world, genre, era } = {}) {
+    function generatePlot({ rank, scope, title, seed, tapestry, world, genre, era, castConfig } = {}) {
         if (tapestry) context.tapestry = tapestry;
         if (world && world.trim()) context.world = world.trim();
         if (genre) context.genre = genre;
@@ -723,7 +513,7 @@ export function createChronicleDemo(initialOptions = {}) {
             seed: currentSeed
         });
         plot.chronicleContext = { ...context };
-        story = weaveChronicleStory(plot, context, currentSeed);
+        story = weaveChronicleStory(plot, context, currentSeed, castConfig);
         chapters = story.scenes;
         index = 0;
         bus.emit('chronicle:plot', plot);
@@ -863,6 +653,18 @@ if (typeof document !== 'undefined') {
                 head.appendChild(strong);
                 head.appendChild(geoTip);
 
+                const badge = document.createElement('div');
+                badge.className = 'char-badge';
+                const modelLabel = ch.model === 'Extra' && ch.subtype ? `${ch.model} / ${ch.subtype}` : (ch.model || 'Detailed');
+                const badgeParts = [
+                    modelLabel,
+                    ch.ageCategory || 'Adult',
+                    ch.experienceTier || 'Fresh',
+                    `${ch.proficiencyDice ?? 2}d`
+                ];
+                if (ch.scale && ch.scale !== 0) badgeParts.push(`Scale ${ch.scale > 0 ? '+' : ''}${ch.scale}`);
+                badge.textContent = badgeParts.join(' · ');
+
                 const chips = document.createElement('div');
                 chips.className = 'char-chips';
                 for (const s of ch.skills) {
@@ -879,6 +681,14 @@ if (typeof document !== 'undefined') {
                     chip.tabIndex = 0;
                     chip.dataset.tip = `Bane ${h.bane}: ${h.description || h.name}`;
                     chip.textContent = h.name;
+                    chips.appendChild(chip);
+                }
+                if (ch.isMonster && ch.monster) {
+                    const chip = document.createElement('dfn');
+                    chip.className = 't13-chip monster-chip t13-tip';
+                    chip.tabIndex = 0;
+                    chip.dataset.tip = `Monster (${ch.monster.tier})`;
+                    chip.textContent = `Monster: ${ch.monster.tier} (${ch.monster.isHuman ? 'Human' : 'Non-Human'}) · ${ch.monster.monsterFacets.join(', ')}`;
                     chips.appendChild(chip);
                 }
 
@@ -920,9 +730,24 @@ if (typeof document !== 'undefined') {
                 details.appendChild(p);
                 details.appendChild(meta);
                 details.appendChild(drivesEl);
+
+                const extraParts = [];
+                if (ch.masterAnnex) extraParts.push(`Master Annex: ${ch.masterAnnex.name || ch.masterAnnex}`);
+                if (Array.isArray(ch.talents) && ch.talents.length > 0) extraParts.push(`Talents: ${ch.talents.map(t => t.name || t).join(', ')}`);
+                if (Array.isArray(ch.powers) && ch.powers.length > 0) extraParts.push(`Powers: ${ch.powers.map(pw => pw.name || pw).join(', ')}`);
+                if (Array.isArray(ch.alternates) && ch.alternates.length > 0) extraParts.push(`Alternates (${ch.alternates.length}): ${ch.alternates.map(a => a.name || a.type || 'Alt').join(', ')}`);
+                if (extraParts.length > 0) {
+                    const extrasEl = document.createElement('div');
+                    extrasEl.className = 'char-meta';
+                    extrasEl.style.marginTop = '0.35rem';
+                    extrasEl.textContent = extraParts.join(' · ');
+                    details.appendChild(extrasEl);
+                }
+
                 details.appendChild(webWrap);
 
                 card.appendChild(head);
+                card.appendChild(badge);
                 card.appendChild(chips);
                 card.appendChild(details);
                 castEl.appendChild(card);
@@ -1034,6 +859,88 @@ if (typeof document !== 'undefined') {
         }
     };
 
+    const castModeEl = document.getElementById('cast-mode-select');
+    const castModelEl = document.getElementById('cast-model-select');
+    const guidedBoxEl = document.getElementById('guided-creator-box');
+    const guidedStepTitleEl = document.getElementById('guided-step-title');
+    const guidedRuleBoxEl = document.getElementById('guided-rule-box');
+    const guidedOptionSelectEl = document.getElementById('guided-option-select');
+    const guidedNameInputEl = document.getElementById('guided-name-input');
+    const guidedRandBtn = document.getElementById('guided-rand-btn');
+    const guidedPrevBtn = document.getElementById('guided-prev-btn');
+    const guidedNextBtn = document.getElementById('guided-next-btn');
+    const guidedCopyPromptBtn = document.getElementById('guided-copy-prompt-btn');
+    const guidedAddBtn = document.getElementById('guided-add-btn');
+    const guidedClearBtn = document.getElementById('guided-clear-btn');
+    const guidedQueueListEl = document.getElementById('guided-queue-list');
+    const specifiedBoxEl = document.getElementById('specified-creator-box');
+    const specifiedJsonEl = document.getElementById('specified-cast-json');
+    const useSpinnerEl = document.getElementById('use-cast-spinner');
+    const loadExampleSpinnerBtn = document.getElementById('load-example-spinner-btn');
+    const applyCastBtn = document.getElementById('apply-cast-btn');
+
+    const guidedQueue = [];
+    let guidedSession = createGuidedCharacterSession({
+        seed: seedEl?.value || 'chronicle-1',
+        genre: genreEl?.value || 'General',
+        era: eraEl?.value || 'Contemporary',
+        world: worldEl?.value || ''
+    });
+
+    const renderGuidedStep = () => {
+        if (!guidedSession) return;
+        const step = guidedSession.getCurrentStep();
+        if (guidedStepTitleEl) guidedStepTitleEl.textContent = step.title;
+        if (guidedRuleBoxEl) guidedRuleBoxEl.textContent = step.ruleExplanation || step.question || '';
+        const isNameStep = step.id === 'name';
+        if (guidedOptionSelectEl) {
+            guidedOptionSelectEl.style.display = isNameStep ? 'none' : 'block';
+            guidedOptionSelectEl.innerHTML = '';
+            for (const opt of step.options || []) {
+                const o = document.createElement('option');
+                o.value = opt.value;
+                o.textContent = opt.summary ? `${opt.label} — ${opt.summary}` : opt.label;
+                if (String(opt.value) === String(step.value)) o.selected = true;
+                guidedOptionSelectEl.appendChild(o);
+            }
+        }
+        if (guidedNameInputEl) {
+            guidedNameInputEl.style.display = isNameStep ? 'block' : 'none';
+            if (isNameStep) guidedNameInputEl.value = step.value || '';
+        }
+        if (guidedQueueListEl) {
+            guidedQueueListEl.textContent = guidedQueue.length > 0
+                ? `Queued Guided Cast (${guidedQueue.length}): ${guidedQueue.map(c => c.name).join(', ')}`
+                : 'No guided characters queued yet.';
+        }
+    };
+
+    const syncCreatorModeUI = () => {
+        const mode = castModeEl?.value || 'random';
+        if (guidedBoxEl) guidedBoxEl.style.display = mode === 'guided' ? 'block' : 'none';
+        if (specifiedBoxEl) specifiedBoxEl.style.display = mode === 'specified' ? 'block' : 'none';
+        if (mode === 'guided') renderGuidedStep();
+    };
+
+    const getCastConfig = () => {
+        let specifiedSpecs = [];
+        if (specifiedJsonEl && specifiedJsonEl.value.trim()) {
+            try {
+                const parsed = JSON.parse(specifiedJsonEl.value);
+                if (Array.isArray(parsed)) specifiedSpecs = parsed;
+            } catch {
+                specifiedSpecs = [];
+            }
+        }
+        return {
+            mode: castModeEl?.value || 'random',
+            modelProfile: castModelEl?.value || 'Mixed',
+            guidedQueue,
+            specifiedSpecs,
+            useSpinner: useSpinnerEl ? useSpinnerEl.checked : true
+        };
+    };
+
     const regenerate = () => {
         if (aiStatusEl) aiStatusEl.textContent = '';
         if (aiStorySection) aiStorySection.style.display = 'none';
@@ -1046,9 +953,99 @@ if (typeof document !== 'undefined') {
             rank: rankEl?.value,
             scope: scopeEl?.value,
             title: titleEl?.value,
-            seed: seedEl?.value
+            seed: seedEl?.value,
+            castConfig: getCastConfig()
         });
     };
+
+    if (castModeEl) {
+        castModeEl.addEventListener('change', () => {
+            syncCreatorModeUI();
+            regenerate();
+        });
+    }
+    if (castModelEl) {
+        castModelEl.addEventListener('change', regenerate);
+    }
+    if (guidedOptionSelectEl) {
+        guidedOptionSelectEl.addEventListener('change', () => {
+            const step = guidedSession.getCurrentStep();
+            guidedSession.setChoice(step.id, guidedOptionSelectEl.value);
+            renderGuidedStep();
+        });
+    }
+    if (guidedNameInputEl) {
+        guidedNameInputEl.addEventListener('input', () => {
+            guidedSession.setChoice('name', guidedNameInputEl.value);
+        });
+    }
+    if (guidedRandBtn) {
+        guidedRandBtn.addEventListener('click', () => {
+            const step = guidedSession.getCurrentStep();
+            if (step.options && step.options.length > 0) {
+                const pick = step.options[Math.floor(Math.random() * step.options.length)];
+                guidedSession.setChoice(step.id, pick.value);
+                renderGuidedStep();
+            }
+        });
+    }
+    if (guidedPrevBtn) {
+        guidedPrevBtn.addEventListener('click', () => {
+            guidedSession.prevStep();
+            renderGuidedStep();
+        });
+    }
+    if (guidedNextBtn) {
+        guidedNextBtn.addEventListener('click', () => {
+            guidedSession.nextStep();
+            renderGuidedStep();
+        });
+    }
+    if (guidedCopyPromptBtn) {
+        guidedCopyPromptBtn.addEventListener('click', async () => {
+            const promptText = guidedSession.exportPromptContext();
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(promptText).catch(() => {});
+            }
+            if (guidedQueueListEl) guidedQueueListEl.textContent = 'Copied AI Rule Prompt to clipboard.';
+        });
+    }
+    if (guidedAddBtn) {
+        guidedAddBtn.addEventListener('click', () => {
+            guidedQueue.push(guidedSession.build());
+            guidedSession = createGuidedCharacterSession({
+                seed: `${seedEl?.value || 'chronicle'}-g-${guidedQueue.length}`,
+                genre: genreEl?.value || 'General',
+                era: eraEl?.value || 'Contemporary',
+                world: worldEl?.value || ''
+            });
+            renderGuidedStep();
+            regenerate();
+        });
+    }
+    if (guidedClearBtn) {
+        guidedClearBtn.addEventListener('click', () => {
+            guidedQueue.length = 0;
+            renderGuidedStep();
+            regenerate();
+        });
+    }
+    if (loadExampleSpinnerBtn) {
+        loadExampleSpinnerBtn.addEventListener('click', () => {
+            if (specifiedJsonEl) {
+                specifiedJsonEl.value = JSON.stringify([
+                    { label: 'Veteran Investigator', weight: 3, spec: { model: 'Detailed', pcType: 'Hero', ageCategory: 'Middle-Aged', experienceTier: 'Experienced', personaFacet: 'Awe', coreFacet: 'Craft' } },
+                    { label: 'Archivist Ally', weight: 2, spec: { model: 'Archetype', ageCategory: 'Senior', experienceTier: 'Veteran', personaFacet: 'Intellect', coreFacet: 'Lore' } },
+                    { label: 'Street Informant', weight: 2, spec: { model: 'Extra', subtype: 'Cast', ageCategory: 'Young', experienceTier: 'Fresh' } },
+                    { label: 'Shadow Vex', weight: 1, spec: { model: 'Extra', subtype: 'Vex', experienceTier: 'Experienced' } }
+                ], null, 2);
+            }
+        });
+    }
+    if (applyCastBtn) {
+        applyCastBtn.addEventListener('click', regenerate);
+    }
+    syncCreatorModeUI();
 
     demo.bus.on('chronicle:plot', renderStory);
     renderStory();

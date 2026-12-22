@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>T13NE Planetary Surface &amp; Location Viewer</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #0b131d;
+            color: #e2e8f0;
+            font-family: system-ui, -apple-system, sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+        #viewport {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .hud-panel {
+            position: fixed;
+            background: rgba(10, 17, 29, 0.84);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 10px;
+            padding: 0.65rem 0.85rem;
+            z-index: 20;
+            font-size: 0.82rem;
+        }
+        #top-bar {
+            top: 12px;
+            left: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            max-width: 660px;
+        }
+        .row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            align-items: center;
+        }
+        select, input, button {
+            background: #172234;
+            color: #f1f5f9;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 6px;
+            padding: 0.32rem 0.55rem;
+            font-size: 0.8rem;
+            font-family: inherit;
+        }
+        button { cursor: pointer; font-weight: 600; }
+        button:hover { border-color: #38bdf8; }
+        button.active {
+            background: #0284c7;
+            border-color: #38bdf8;
+            color: #fff;
+        }
+        .poi-btn {
+            background: rgba(30, 41, 59, 0.9);
+            font-size: 0.75rem;
+            padding: 0.22rem 0.5rem;
+        }
+        #info-bar {
+            top: 12px;
+            right: 12px;
+            max-width: 310px;
+            line-height: 1.45;
+        }
+        #tool-bar {
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            justify-content: center;
+            max-width: 96vw;
+        }
+        .muted { color: #94a3b8; font-size: 0.76rem; }
+    </style>
+</head>
+<body>
+    <div id="viewport"></div>
+
+    <div id="top-bar" class="hud-panel">
+        <div class="row">
+            <strong>Planet Surface</strong>
+            <select id="biome-select">
+                <option value="terrestrial">Earth-like (Terrestrial)</option>
+                <option value="fantasy_woodland">Fantasy Woodland</option>
+                <option value="fungal_wilds">Fungal Wilds</option>
+                <option value="alien_crystal">Alien Crystal</option>
+                <option value="alien_tentacle">Alien Tentacle</option>
+                <option value="volcanic">Volcanic</option>
+                <option value="ice">Ice</option>
+                <option value="desert">Desert</option>
+                <option value="ocean">Ocean</option>
+            </select>
+            <select id="era-select" title="T13 Era Architecture">
+                <option value="">Mixed Eras</option>
+                <option value="neolithic">Neolithic / Pre-History</option>
+                <option value="bronze-age">Bronze / Iron Age</option>
+                <option value="roman">Classical / Roman / Greek</option>
+                <option value="medieval">Medieval / Renaissance</option>
+                <option value="victorian">Victorian / Industrial Rev.</option>
+                <option value="interbellum">Interbellum / Cold-War</option>
+                <option value="modern">Modern / 20-Mins</option>
+                <option value="human-space">Human-Space / Sci-Fi</option>
+                <option value="post-human">Singularity / Post-Human</option>
+            </select>
+            <select id="genre-select" title="T13 Genre Architecture">
+                <option value="">Mixed Genres</option>
+                <option value="low-fantasy">Low-Fantasy</option>
+                <option value="high-fantasy">High-Fantasy</option>
+                <option value="gothic-horror">Gothic / Cosmic Horror</option>
+                <option value="steam-punk">Steam-Punk / Diesel-Punk</option>
+                <option value="cyberpunk">Cyberpunk / Neon-Noir</option>
+                <option value="space-western">Space-Western / Frontier</option>
+                <option value="sci-fi">Sci-Fi / Space-Opera</option>
+                <option value="apocalypse">Post-Apocalypse</option>
+            </select>
+            <input id="seed-input" type="text" value="terra-5713" style="width:110px;" />
+            <button id="regen-btn" type="button">Regenerate</button>
+            <label style="display:flex;align-items:center;gap:0.25rem;cursor:pointer;">
+                <input id="edge-scroll-cb" type="checkbox" /> Edge Scroll
+            </label>
+        </div>
+        <div id="poi-row" class="row"></div>
+    </div>
+
+    <div id="info-bar" class="hud-panel">
+        <div id="stats-line">Loading planet...</div>
+        <div id="status-line" class="muted" style="margin-top:0.25rem;">WASD / Arrows: Pan · Left-Drag: Pan/Tool · Right-Drag / Q,E: Orbit · Scroll: Zoom</div>
+    </div>
+
+    <div id="tool-bar" class="hud-panel">
+        <button class="tool-btn active" data-tool="pan">✋ Pan</button>
+        <button class="tool-btn" data-tool="raise">⛰ Raise</button>
+        <button class="tool-btn" data-tool="lower">🕳 Lower</button>
+        <button class="tool-btn" data-tool="flatten">▬ Flatten</button>
+        <button class="tool-btn" data-tool="smooth">〰 Smooth</button>
+        <button class="tool-btn" data-tool="road">🛣 Road (2-click)</button>
+        <button class="tool-btn" data-tool="place:building">🏠 Building</button>
+        <button class="tool-btn" data-tool="place:fractal_tree">🌳 Tree</button>
+        <button class="tool-btn" data-tool="place:giant_mushroom">🍄 Mushroom</button>
+        <button class="tool-btn" data-tool="place:alien_tree">👽 Alien Tree</button>
+        <button class="tool-btn" data-tool="place:mine">⛏ Mine</button>
+        <button class="tool-btn" data-tool="place:cave">🪨 Cave</button>
+        <button id="export-obj-btn" type="button">⬇ Export OBJ</button>
+    </div>
+
+    <script type="module">
+        import { LocationViewController } from './src/t13ne/scenes/LocationViewScene.js';
+
+        const viewport = document.getElementById('viewport');
+        const biomeSelect = document.getElementById('biome-select');
+        const eraSelect = document.getElementById('era-select');
+        const genreSelect = document.getElementById('genre-select');
+        const seedInput = document.getElementById('seed-input');
+        const regenBtn = document.getElementById('regen-btn');
+        const edgeScrollCb = document.getElementById('edge-scroll-cb');
+        const poiRow = document.getElementById('poi-row');
+        const statsLine = document.getElementById('stats-line');
+        const statusLine = document.getElementById('status-line');
+
+        const controller = new LocationViewController(viewport, {
+            onStatus: (msg) => { statusLine.textContent = msg; }
+        });
+
+        function loadCurrentPlanet() {
+            const info = controller.loadPlanet({
+                name: seedInput.value || 'Planet',
+                type: biomeSelect.value,
+                seed: seedInput.value || 'terra-5713',
+                eras: eraSelect.value ? [eraSelect.value] : null,
+                genres: genreSelect.value ? [genreSelect.value] : null
+            });
+            statsLine.textContent = `${info.biome} (${info.worldClass}) · POIs: ${info.pois.length} · Roads: ${info.roadCount} · Buildings: ${info.buildingCount} · Flora: ${info.treeCount}`;
+            poiRow.innerHTML = '<span class="muted">Jump to POI:</span>';
+            for (const poi of info.pois.slice(0, 6)) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'poi-btn';
+                btn.textContent = poi.name || poi.type;
+                btn.onclick = () => controller.focusOn(poi.x, poi.z, 55);
+                poiRow.appendChild(btn);
+            }
+        }
+
+        biomeSelect.addEventListener('change', loadCurrentPlanet);
+        eraSelect.addEventListener('change', loadCurrentPlanet);
+        genreSelect.addEventListener('change', loadCurrentPlanet);
+        regenBtn.addEventListener('click', loadCurrentPlanet);
+        edgeScrollCb.addEventListener('change', () => controller.setEdgeScroll(edgeScrollCb.checked));
+
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                controller.setTool(btn.dataset.tool);
+            });
+        });
+
+        document.getElementById('export-obj-btn').addEventListener('click', () => {
+            const obj = controller.exportLastFeatureOBJ();
+            const blob = new Blob([obj], { type: 'text/plain' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 't13_planet_prop.obj';
+            a.click();
+        });
+
+        loadCurrentPlanet();
+    </script>
+</body>
+</html>

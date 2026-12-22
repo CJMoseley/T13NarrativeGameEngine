@@ -8,6 +8,7 @@ import KnotsUI from './t13ne-knots-UI.js';
 import LibraryUI from './t13ne-codex-UI.js';
 import { MusicEditorUI } from './t13ne-music-editor.js';
 import { EngineTestbenchUI } from './t13ne-testbench-ui.js';
+import { CodeEditorUI } from './t13ne-code-editor.js';
 import CardsUI from './t13ne-cards-ui.js';
 import CharacterUI from './t13ne-chars-UI.js';
 import TapestryUI from './t13ne-tapestry-UI.js';
@@ -36,6 +37,7 @@ export default class Workbench {
         this.terminal = new Terminal(this);
         this.musicEditor = new MusicEditorUI('view-audio');
         this.testbenchUI = new EngineTestbenchUI('view-testbench');
+        this.codeEditor = new CodeEditorUI('view-code-editor');
     }
 
     async init() {
@@ -55,6 +57,7 @@ export default class Workbench {
                 editorModule.musicEditor = this.musicEditor;
             }
             await this.musicEditor.initialize();
+            await this.codeEditor.initialize();
 
             // Pre-cache Proficiencies to ensure list is populated
             const Codex = T13.getModule('Codex');

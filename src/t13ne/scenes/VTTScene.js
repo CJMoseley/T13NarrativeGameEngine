@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Scene } from '../core/Scene.js';
 import T13NE_ActionSpaces from '../modules/systems/ordeals/t13ne-action-spaces.js';
 import { VTTBoardController } from '../modules/vtt/VTTBoardController.js';
+import { VTTGodTools } from '../modules/vtt/VTTGodTools.js';
 import { buildVttToken, disposeVttToken } from '../modules/vtt/VTTTokenBuilder.js';
 
 export class VTTScene extends Scene {
@@ -11,6 +12,7 @@ export class VTTScene extends Scene {
         this.actionSpace = null;
         this.entities = new Map();
         this.boardController = null;
+        this.godTools = null;
     }
 
     async _prepare() {
@@ -27,6 +29,7 @@ export class VTTScene extends Scene {
             scene: this.scene,
             aspect: (typeof window !== 'undefined' && window.innerHeight) ? window.innerWidth / window.innerHeight : 1.6
         });
+        this.godTools = new VTTGodTools({ scene: this.scene });
 
         this.addCamera('3d-orbit', this.boardController.perspectiveCamera);
         this.addCamera('2d-topdown', this.boardController.orthoCamera);
@@ -98,6 +101,8 @@ export class VTTScene extends Scene {
             disposeVttToken(tokenGroup);
         }
         this.entities.clear();
+        this.godTools?.dispose();
+        this.godTools = null;
         this.boardController?.dispose();
     }
 

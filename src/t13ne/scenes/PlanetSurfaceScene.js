@@ -26,6 +26,8 @@ export class PlanetSurfaceScene extends Scene {
     }
 
     init(planetData) { // Keep init for backward compatibility if called directly
+        if (this._initialized && this.planetData === planetData) return;
+        this._initialized = true;
         this.planetData = planetData;
         Logger.log('PlanetSurfaceScene: init', { planetData: this.planetData });
 
@@ -37,12 +39,6 @@ export class PlanetSurfaceScene extends Scene {
         const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
         directionalLight.position.set(500, 1000, 750); // Moved further out for skybox calc
         this.scene.add(directionalLight);
-
-        // Position camera
-        this.activeCamera.position.set(0, 20, 50);
-        this.setupControls('orbit', {
-            target: new THREE.Vector3(0, 0, 0)
-        });
 
         // Create Skybox if system data is available
         if (this.planetData && this.planetData.system && this.planetData.system.star) {
@@ -59,6 +55,15 @@ export class PlanetSurfaceScene extends Scene {
 
         // Create the environment
         this.environment = new PlanetSurfaceEnvironment(this.planetData);
+
+        // Position camera safely above terrain
+        const camY = this.environment.getTerrainHeight(0, 50) + 28;
+        const targetY = this.environment.getTerrainHeight(0, 0) + 4;
+        this.activeCamera.position.set(0, camY, 50);
+        this.setupControls('orbit', {
+            target: new THREE.Vector3(0, targetY, 0)
+        });
+
         this.surfaceRenderer = new PlanetaryRenderer(this.scene);
         this.surfaceRenderer.render(this.environment);
     }

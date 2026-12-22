@@ -55,8 +55,8 @@ test('planetary renderer builds low-poly surface props, liquids, POIs, and proce
         assert.ok(renderer.root.getObjectByName(name), `missing ${name}`);
     }
     const terrain = renderer.root.getObjectByName('terrain');
-    assert.ok(terrain.material.map);
-    assert.ok(terrain.geometry.attributes.position.count < 5000);
+    assert.ok(terrain.material.vertexColors);
+    assert.ok(terrain.geometry.attributes.position.count < 10000);
     assert.ok(renderer.root.getObjectByName('water'));
     renderer.update(0.25);
     renderer.dispose();

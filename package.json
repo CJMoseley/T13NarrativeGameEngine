@@ -28,7 +28,9 @@
     "rules:md": "node scripts/generate_markdown_rules.mjs",
     "rules:generate": "npm run rules:md",
     "index:models": "node scripts/index_models.mjs",
-    "index:audio": "node scripts/index_audio.mjs"
+    "index:audio": "node scripts/index_audio.mjs",
+    "mcp:index": "node scripts/build_t13_mcp_index.mjs",
+    "mcp:server": "node mcp/t13-mcp-server.mjs"
   },
   "dependencies": {
     "@bitheral/marching-cubes": "^1.4.7",

@@ -166,7 +166,8 @@ export function generateSettlementLayout(center, terrainGenerator, {
     gridSize = 9,
     cellSize = 10,
     seed = null,
-    buildingGenerator = null
+    buildingGenerator = null,
+    placedFootprints = []
 } = {}) {
     const size = Math.max(5, Math.min(17, Math.trunc(gridSize) || 9));
     const cell = Math.max(4, Number(cellSize) || 10);
@@ -241,70 +242,183 @@ export function generateSettlementLayout(center, terrainGenerator, {
             tiles.push({ gx: x, gz: z, tileId, tileName, x: wx, y: wy, z: wz, fbm });
 
             if ([SETTLEMENT_TILES.STREET_NS, SETTLEMENT_TILES.STREET_EW, SETTLEMENT_TILES.STREET_CROSS, SETTLEMENT_TILES.PLAZA].includes(tileId)) {
+                const isEW = tileId === SETTLEMENT_TILES.STREET_EW;
+                const isCross = tileId === SETTLEMENT_TILES.STREET_CROSS;
+                const isPlaza = tileId === SETTLEMENT_TILES.PLAZA;
                 streets.push({
                     id: `street-${x}-${z}`,
                     kind: tileName,
                     x: wx,
                     y: wy + 0.08,
                     z: wz,
-                    width: tileId === SETTLEMENT_TILES.PLAZA ? cell * 0.92 : cell * 0.44,
-                    length: cell,
+                    width: isPlaza ? cell * 0.96 : (isEW || isCross ? cell : cell * 0.44),
+                    length: isPlaza ? cell * 0.96 : (isEW ? cell * 0.44 : cell),
                     materialId: primaryMaterial
                 });
             } else if (tileId === SETTLEMENT_TILES.PATH) {
-                paths.push({
-                    id: `path-${x}-${z}`,
-                    kind: 'path',
-                    x: wx + fbmDetail * 1.4,
-                    y: wy + 0.06,
-                    z: wz - fbmDetail * 1.4,
-                    width: cell * 0.24,
-                    length: cell * 1.05
-                });
+                // Connected footpaths are generated as smooth door-to-road / door-to-door splines below
             } else if (tileId === SETTLEMENT_TILES.BUILDING || tileId === SETTLEMENT_TILES.LANDMARK) {
+                if (wy <= waterLevel + 0.8) continue;
                 const isLandmark = tileId === SETTLEMENT_TILES.LANDMARK;
                 const bScale = 0.72 + ((fbm + 1) * 0.5) * 0.55;
                 const heightScale = (0.8 + (culture?.axes?.verticality ?? 0.5) * 0.75) * (isLandmark ? 1.45 : 1);
                 const baseB = buildingGenerator
                     ? buildingGenerator.generateBuilding(wx, wz, terrainGenerator, isLandmark ? 'research_station' : 'settlement', z * size + x)
                     : null;
+                const finalSize = {
+                    x: (baseB?.size?.x ?? cell * 0.62) * bScale,
+                    y: (baseB?.size?.y ?? 6.4) * heightScale,
+                    z: (baseB?.size?.z ?? cell * 0.62) * bScale
+                };
+                const radius = Math.hypot(finalSize.x, finalSize.z) * 0.5;
+                const slope = terrainGenerator?.getSlope ? terrainGenerator.getSlope(wx, wz) : 0;
+                if (slope > 0.30) continue;
+                if (terrainGenerator?.isInLakeOrSea?.(wx, wz, 1.0)) continue;
+                if (terrainGenerator?.isNearRiver?.(wx, wz, radius + 2.0)) continue;
+                if (terrainGenerator?.isNearRoad?.(wx, wz, radius + 3.5)) continue;
+                if (placedFootprints.some(b => Math.hypot(wx - b.x, wz - b.z) < radius + b.radius + 2.5)) continue;
+                placedFootprints.push({ x: wx, z: wz, radius });
+
+                const storyCount = baseB?.stories?.length || (isLandmark ? 3 : 2);
+                const storyHeight = finalSize.y / storyCount;
+                const scaledStories = Array.from({ length: storyCount }, (_, s) => {
+                    const scale = Math.max(0.55, 1 - s * 0.04);
+                    return {
+                        level: s,
+                        width: finalSize.x * scale,
+                        depth: finalSize.z * scale,
+                        height: storyHeight,
+                        y: s * storyHeight,
+                        offsetX: 0,
+                        offsetZ: 0,
+                        setback: s * 0.04
+                    };
+                });
+
+                const baseSizeX = baseB?.size?.x || finalSize.x;
+                const baseSizeY = baseB?.size?.y || finalSize.y;
+                const baseSizeZ = baseB?.size?.z || finalSize.z;
+                const scaleX = finalSize.x / baseSizeX;
+                const scaleY = finalSize.y / baseSizeY;
+                const scaleZ = finalSize.z / baseSizeZ;
+                const scaledWings = (baseB?.wings || []).map(w => ({
+                    ...w,
+                    width: w.width * scaleX,
+                    height: w.height * scaleY,
+                    depth: w.depth * scaleZ,
+                    offsetX: w.offsetX * scaleX,
+                    offsetZ: w.offsetZ * scaleZ
+                }));
+
+                let rot = (Math.floor(prng.nextDouble() * 4) * Math.PI) / 2;
+                if (streets.length > 0) {
+                    let bestStreet = streets[0];
+                    let bestDist = Infinity;
+                    for (const st of streets) {
+                        const d = Math.hypot(st.x - wx, st.z - wz);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            bestStreet = st;
+                        }
+                    }
+                    rot = Math.atan2(bestStreet.x - wx, bestStreet.z - wz);
+                }
+                const doorPosition = {
+                    x: wx + Math.sin(rot) * (finalSize.z * 0.52),
+                    z: wz + Math.cos(rot) * (finalSize.z * 0.52)
+                };
+
+                const landmarkTypes = ['classical_townhall', 'cruciform_sanctuary', 'covered_market_arcade', 'courtyard_academy', 'tower'];
+                const resolvedType = isLandmark
+                    ? landmarkTypes[(x + z) % landmarkTypes.length]
+                    : (baseB?.type || 'habitat');
+                const scaledEntrance = baseB?.entrance
+                    ? {
+                        ...baseB.entrance,
+                        width: Number((baseB.entrance.width * scaleX).toFixed(2)),
+                        depth: Number((baseB.entrance.depth * scaleZ).toFixed(2)),
+                        height: Number((baseB.entrance.height * scaleY).toFixed(2))
+                    }
+                    : null;
+
                 buildings.push({
                     id: baseB?.id || `wfc-building-${x}-${z}-${Math.round(cx)}`,
                     position: { x: wx, y: wy, z: wz },
-                    size: {
-                        x: (baseB?.size?.x ?? cell * 0.62) * bScale * 0.7,
-                        y: (baseB?.size?.y ?? 8) * heightScale * 0.7,
-                        z: (baseB?.size?.z ?? cell * 0.62) * bScale * 0.7
-                    },
-                    type: isLandmark ? 'tower' : (baseB?.type || 'habitat'),
+                    doorPosition,
+                    size: finalSize,
+                    type: resolvedType,
+                    planShape: baseB?.planShape || 'L_plan',
                     style,
                     district: 'wfc-settlement',
-                    rotation: (Math.floor(prng.nextDouble() * 4) * Math.PI) / 2,
+                    rotation: rot,
                     attachments: baseB?.attachments || [],
+                    entrance: scaledEntrance,
+                    stories: scaledStories,
+                    wings: scaledWings,
+                    roof: baseB?.roof || { style: isLandmark ? 'gabled' : 'gabled', pitch: 0.42, overhang: 0.35 },
+                    floorplan: baseB?.floorplan || null,
+                    flattenGround: baseB?.flattenGround ?? true,
                     materialId: primaryMaterial,
                     cultureId: culture?.id || null,
                     seed: ProcGen.deriveSeed(layoutSeed, 'bldg', x, z)
                 });
-            } else if (tileId === SETTLEMENT_TILES.PARK_FOLIAGE || (tileId === SETTLEMENT_TILES.EMPTY && fbm > 0.15)) {
-                const clusterCount = tileId === SETTLEMENT_TILES.PARK_FOLIAGE ? 3 : 2;
-                for (let k = 0; k < clusterCount; k++) {
-                    const fx = wx + (prng.nextDouble() - 0.5) * cell * 0.75;
-                    const fz = wz + (prng.nextDouble() - 0.5) * cell * 0.75;
-                    const fy = terrainGenerator?.getTerrainHeight ? terrainGenerator.getTerrainHeight(fx, fz) : wy;
-                    if (fy <= waterLevel) continue;
-                    const plantH = 2.2 + ((fbmDetail + 1) * 0.5) * 5.2;
+            } else if (tileId === SETTLEMENT_TILES.PARK_FOLIAGE) {
+                const fx = wx + (prng.nextDouble() - 0.5) * cell * 0.5;
+                const fz = wz + (prng.nextDouble() - 0.5) * cell * 0.5;
+                const fy = terrainGenerator?.getTerrainHeight ? terrainGenerator.getTerrainHeight(fx, fz) : wy;
+                if (fy > waterLevel + 0.8) {
+                    const plantH = 2.2 + ((fbmDetail + 1) * 0.5) * 4.5;
                     foliage.push({
-                        id: `wfc-flora-${x}-${z}-${k}`,
+                        id: `wfc-flora-${x}-${z}-0`,
                         position: { x: fx, y: fy, z: fz },
                         height: plantH,
                         radius: plantH * 0.24,
                         variant: String(terrainGenerator?.biome?.name || '') === 'desert' ? 'thorn_bush'
                             : String(terrainGenerator?.biome?.name || '') === 'ice' ? 'crystal_spire'
-                            : (k % 2 ? 'broadleaf' : 'conifer'),
+                            : 'broadleaf',
                         branches: [],
-                        seed: ProcGen.deriveSeed(layoutSeed, 'flora', x, z, k)
+                        seed: ProcGen.deriveSeed(layoutSeed, 'flora', x, z, 0)
                     });
                 }
+            }
+        }
+    }
+
+    // Connect every building's front door to the nearest street/plaza and to nearby doors
+    for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        const door = b.doorPosition || { x: b.position.x, z: b.position.z };
+        if (streets.length > 0) {
+            let nearest = streets[0];
+            let bestDist = Infinity;
+            for (const st of streets) {
+                const d = Math.hypot(st.x - door.x, st.z - door.z);
+                if (d < bestDist) {
+                    bestDist = d;
+                    nearest = st;
+                }
+            }
+            const midX = (door.x + nearest.x) * 0.5 + (nearest.z - door.z) * 0.06;
+            const midZ = (door.z + nearest.z) * 0.5 - (nearest.x - door.x) * 0.06;
+            paths.push({
+                id: `door-road-${i}`,
+                kind: 'footpath',
+                width: 1.6,
+                points: [{ x: door.x, z: door.z }, { x: midX, z: midZ }, { x: nearest.x, z: nearest.z }]
+            });
+        }
+        for (let j = i + 1; j < buildings.length; j++) {
+            const otherDoor = buildings[j].doorPosition || { x: buildings[j].position.x, z: buildings[j].position.z };
+            const d = Math.hypot(otherDoor.x - door.x, otherDoor.z - door.z);
+            if (d <= 24) {
+                const midX = (door.x + otherDoor.x) * 0.5 + (otherDoor.z - door.z) * 0.05;
+                const midZ = (door.z + otherDoor.z) * 0.5 - (otherDoor.x - door.x) * 0.05;
+                paths.push({
+                    id: `door-door-${i}-${j}`,
+                    kind: 'footpath',
+                    width: 1.4,
+                    points: [{ x: door.x, z: door.z }, { x: midX, z: midZ }, { x: otherDoor.x, z: otherDoor.z }]
+                });
             }
         }
     }
@@ -350,7 +464,13 @@ export function generateDenseFoliageClusters(terrainGenerator, { count = 120, se
         const x = (prng.nextDouble() - 0.5) * (worldSize * 0.85);
         const z = (prng.nextDouble() - 0.5) * (worldSize * 0.85);
         const y = terrainGenerator?.getTerrainHeight ? terrainGenerator.getTerrainHeight(x, z) : 0;
-        if (y <= waterLevel + 0.3) continue;
+        if (y <= waterLevel + 0.8) continue;
+        if (terrainGenerator?.isInLakeOrSea?.(x, z, 0.5)) continue;
+        if (terrainGenerator?.isNearRoad?.(x, z, 3.0)) continue;
+        const slope = terrainGenerator?.getSlope ? terrainGenerator.getSlope(x, z) : 0;
+        if (slope > 0.48) continue;
+        const landUse = terrainGenerator?.landUseGrid?.getLandUseAt?.(x, z) || null;
+        if (['water', 'lake', 'river', 'beach', 'salt_flat', 'cliff', 'settlement'].includes(landUse)) continue;
 
         const fbm = ProcGen.fbm3D(x * 0.018, 0.25, z * 0.018, 4);
         const density = terrainGenerator?.getDensity ? terrainGenerator.getDensity(x, z) : 0;

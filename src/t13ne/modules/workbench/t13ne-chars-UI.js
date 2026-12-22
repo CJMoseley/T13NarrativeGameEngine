@@ -110,10 +110,9 @@ class CharacterUI {
                 <label>Experience Tier</label>
                 <select id="m-exp-tier">
                     <option value="Fresh" ${char?.experienceTier === 'Fresh' ? 'selected' : ''}>Fresh</option>
-                    <option value="Seasoned" ${char?.experienceTier === 'Seasoned' ? 'selected' : ''}>Seasoned</option>
+                    <option value="Experienced" ${char?.experienceTier === 'Experienced' ? 'selected' : ''}>Experienced</option>
                     <option value="Veteran" ${char?.experienceTier === 'Veteran' ? 'selected' : ''}>Veteran</option>
-                    <option value="Master" ${char?.experienceTier === 'Master' ? 'selected' : ''}>Master</option>
-                    <option value="Legend" ${char?.experienceTier === 'Legend' ? 'selected' : ''}>Legend</option>
+                    <option value="Maxed" ${char?.experienceTier === 'Maxed' ? 'selected' : ''}>Maxed</option>
                 </select>
             </div>
             <div class="form-group">
