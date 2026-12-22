@@ -1,4 +1,4 @@
-﻿let codexLoaderInstance = null;
+let codexLoaderInstance = null;
 
 /**
  * Creates a 64-bit FNV-1a hash from a string and returns it as a hex string.
@@ -124,6 +124,63 @@ class T13Boons {
             nboon += 1;
         }
         return nboon;
+    }
+
+    /**
+     * Combines cooperative Values with asymptotic coordination caps:
+     * - mode: 'adhoc' caps at 1 × Super-Value of the highest anchor Boon
+     * - mode: 'horde' caps at 2 × Super-Value (or maxSingleValue if legacyCap is true)
+     * Supports numeric Boons and { boon, scale, count } batch entries.
+     */
+    static combineCooperativeValues(entries = [], options = {}) {
+        const mode = options.mode || 'adhoc';
+        const legacyCap = Boolean(options.legacyCap);
+        if (!Array.isArray(entries) || entries.length === 0) return 0;
+
+        let totalValue = 0;
+        let anchorBoon = 0;
+        let maxSingleValue = 0;
+
+        for (const entry of entries) {
+            let boon = 0;
+            let scale = 0;
+            let count = 1;
+            if (typeof entry === 'number') {
+                boon = entry;
+            } else if (entry && typeof entry === 'object') {
+                boon = Number(entry.boon || 0);
+                scale = Number(entry.scale || 0);
+                count = Math.max(0, Number(entry.count ?? 1));
+            }
+            const effectiveBoon = boon + scale;
+            const val = this.getBoonValue(effectiveBoon);
+            if (effectiveBoon > anchorBoon) anchorBoon = effectiveBoon;
+            if (val > maxSingleValue) maxSingleValue = val;
+            totalValue += (typeof val === 'number' ? val : 0) * count;
+        }
+
+        const superVal = this.getBoonValue(this.getBoonValue(anchorBoon));
+        let cap = (mode === 'horde') ? (2 * superVal) : superVal;
+        if (mode === 'horde' && legacyCap) {
+            cap = Math.min(cap, maxSingleValue);
+        }
+        const finalValue = Math.min(totalValue, cap);
+        let nboon = this.getBoonReduced(finalValue);
+        if (finalValue > this.getBoonValue(nboon)) {
+            nboon += 1;
+        }
+        return nboon;
+    }
+
+    static calculateReducedBoonSum(boons = []) {
+        const totalValue = (Array.isArray(boons) ? boons : []).reduce((sum, b) => sum + this.getBoonValue(b), 0);
+        return this.getBoonReduced(totalValue);
+    }
+
+    static calculateMonsterFacetValue(baseBoon, activeMonsterFacetCount = 1) {
+        const baseValue = this.getBoonValue(baseBoon);
+        const scaledValue = baseValue * (1 + Number(activeMonsterFacetCount || 0));
+        return { scaledValue, effectiveBoon: this.getBoonReduced(scaledValue) };
     }
 
     /**

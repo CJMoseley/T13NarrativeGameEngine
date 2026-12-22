@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @module Plugins/T13Ne/Sway
  * @description
  * This module handles the "Sway" system in T13NE, which is related to resource conversion,
@@ -292,6 +292,60 @@ const T13NE_Sway = {
     getFacetFromSway,
     FACET_SWAY_NAMES
 };
+
+/**
+ * Dual-pool Yin/Yang Tao-Sway manager for Ordeal blinds and Annex Tangle payments.
+ */
+export class TaoSwayManager {
+    constructor(yin = 0, yang = 0) {
+        this.yinSway = Number(yin || 0);
+        this.yangSway = Number(yang || 0);
+    }
+
+    payBlind(amount, type = 'yang') {
+        const cost = Math.max(0, Number(amount || 0));
+        if (type === 'yang') {
+            if (this.yangSway >= cost) {
+                this.yangSway -= cost;
+                return true;
+            }
+            const deficit = cost - this.yangSway;
+            if (this.yinSway >= deficit * 2) {
+                this.yangSway = 0;
+                this.yinSway -= deficit * 2;
+                return true;
+            }
+        } else {
+            if (this.yinSway >= cost) {
+                this.yinSway -= cost;
+                return true;
+            }
+            const deficit = cost - this.yinSway;
+            if (this.yangSway >= deficit * 2) {
+                this.yinSway = 0;
+                this.yangSway -= deficit * 2;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    convertYinToYang(yinAmount) {
+        const amt = Math.max(0, Number(yinAmount || 0));
+        if (this.yinSway < amt) return false;
+        this.yinSway -= amt;
+        this.yangSway += Math.floor(amt / 2);
+        return true;
+    }
+
+    convertYangToYin(yangAmount) {
+        const amt = Math.max(0, Number(yangAmount || 0));
+        if (this.yangSway < amt) return false;
+        this.yangSway -= amt;
+        this.yinSway += Math.floor(amt / 2);
+        return true;
+    }
+}
 
 export default T13NE_Sway;
 

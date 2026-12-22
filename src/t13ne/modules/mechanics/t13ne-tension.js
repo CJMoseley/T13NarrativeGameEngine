@@ -100,6 +100,36 @@ class T13NE_Tension {
     }
 
     /**
+     * Converts 1..6 Tension band to canonical 0..11 Suspense scale.
+     */
+    toSuspense11(tension6) {
+        const t = Math.max(1, Math.min(6, Math.trunc(Number(tension6 || 1))));
+        return Math.min(11, Math.max(0, (t * 2) - 1));
+    }
+
+    /**
+     * Converts canonical 0..11 Suspense scale to 1..6 Tension band.
+     */
+    toTension6(suspense11) {
+        return this.normalizeTensionLevel(suspense11);
+    }
+
+    /**
+     * Hierarchical 2-delta Pull propagation on an 8-rank T13Plot tree.
+     * If |node.tensionLevel - parent.tensionLevel| >= 2 (and no Referee Break veto),
+     * pulls parent 1 step closer and recurses upward.
+     */
+    propagatePlotPull(node, options = {}) {
+        if (!node || !node.parentPlot && !node.parent || options.refereeBreakVeto) return;
+        const parent = node.parentPlot || node.parent;
+        const delta = Number(node.tensionLevel || 0) - Number(parent.tensionLevel || 0);
+        if (Math.abs(delta) >= 2) {
+            parent.tensionLevel = Number(parent.tensionLevel || 0) + Math.sign(delta);
+            this.propagatePlotPull(parent, options);
+        }
+    }
+
+    /**
      * Projects Conflict Force Levels (FLs), Stress, and Monster threat from tension.
      */
     projectConflictMetrics(level = this.tensionLevel, options = {}) {

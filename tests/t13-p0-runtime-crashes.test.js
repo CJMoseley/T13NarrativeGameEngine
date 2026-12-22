@@ -171,5 +171,5 @@ test('SocialOrdeals looks up Type/Suggested_Facets and caps Histrionic stress re
     const totalRelieved = relievedCalls.reduce((sum, c) => sum + c.amount, 0);
     // 1 overstressed die => reliefAmount = 1 + 1 = 2 total across dice
     assert.equal(totalRelieved, 2);
-    assert.deepEqual(addedStressCalls, [{ type: 'Generic', amount: 3 }]);
+    assert.deepEqual(addedStressCalls, [{ type: 'Facet:Awe', amount: 3 }]);
 });

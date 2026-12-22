@@ -1,4 +1,4 @@
-﻿import CodexLoader from "../codex/CodexLoader.js";
+import CodexLoader from "../codex/CodexLoader.js";
 import Logger from "../../core/Logger.js";
 import T13Tapestry from "../world/T13Tapestry.js";
 import T13NE_Facets from "../mechanics/t13ne-facets.js";
@@ -226,21 +226,19 @@ class T13Plot extends SuperKnot {
      * @param {string} side - 'Dominant', 'Pressed', etc.
      * @param {string} [facet] - Optional specific facet name.
      */
-    async hookCharacter(character, side, facet = null, hookSpread = null) {
+    async hookCharacter(character, side, facet = null, hookSpread = null, options = {}) {
         if (!character) return;
 
-        // Check if already hooked
         const existingIndex = this.characters.findIndex(c => c.id === character.id || c.name === character.name);
-
         const hookData = {
-            ...character, // Store reference or shallow copy depending on architecture 
+            ...character,
             hookSide: side,
             hookFacet: facet,
             hookedAt: Date.now(),
-            hookSpread: hookSpread || character.hookSpread || null // Store the hook that was used
+            hookSpread: hookSpread || character.hookSpread || null
         };
 
-        if (existingIndex !== -1) {
+        if (existingIndex !== -1 && !options.allowDualSide && options.mode !== 'Hidden') {
             this.characters[existingIndex] = hookData;
             Logger.message(`Plot ${this.Name}: Updated hook for ${character.name} to ${side}.`);
         } else {
@@ -248,7 +246,17 @@ class T13Plot extends SuperKnot {
             Logger.message(`Plot ${this.Name}: Hooked ${character.name} to ${side}.`);
         }
 
-        // Recalculate Plot Boons based on the new character
+        // Also record in multi-slot embodiments[] when mode/anchorType provided or dual-sided
+        if (options.mode || options.anchorType || options.allowDualSide) {
+            this.attachEmbodiment({
+                entityId: character.id || character.name,
+                side,
+                mode: options.mode || 'Pulled',
+                anchorType: options.anchorType || 'Persona',
+                facet
+            });
+        }
+
         await this.calculateConflictBoons();
     }
 
@@ -682,13 +690,25 @@ class T13Plot extends SuperKnot {
     }
 
     /**
-     * Pushes opposed characters together.
+     * Pushes opposed characters together and resolves Pulled/Pushed/Hidden embodiment pairings.
      */
     pushOpposedCharacters() {
-        // Logic to find opposed characters in this.characters and ensure they are in the same scene/location
+        const pairs = [];
+        const pulled = this.embodiments.filter(e => e.mode === 'Pulled');
+        const pushed = this.embodiments.filter(e => e.mode === 'Pushed');
+        const hidden = this.embodiments.filter(e => e.mode === 'Hidden');
+
         if (this.characters.length >= 2) {
             Logger.message(`Plot ${this.Name}: Pushing opposed characters together due to Tension ${this.tensionLevel}.`);
         }
+
+        if (this.tensionLevel >= 5 && hidden.length > 0) {
+            for (const h of hidden) {
+                h.collapsedTo = 'External';
+            }
+        }
+
+        return { tensionLevel: this.tensionLevel, pulled, pushed, hidden, pairs };
     }
 
     /**
@@ -1466,26 +1486,53 @@ class T13Plot extends SuperKnot {
     }
 
     getConflictTotal() {
-        const sideSum = Object.values(this.conflictBoons || {}).reduce((sum, val) => sum + Number(val || 0), 0);
+        const sideBoons = Object.values(this.conflictBoons || {}).map(v => Number(v || 0));
+        const sideSum = sideBoons.reduce((sum, val) => sum + val, 0);
+        const totalBoonValue = sideBoons.reduce((sum, val) => sum + T13Boons.getBoonValue(val), 0);
+        const reducedBoonTotal = T13Boons.getBoonReduced(totalBoonValue);
         const annexSum = ['escalation', 'stakes', 'fallout'].reduce(
             (sum, key) => sum + Number(this.conflictAnnexes?.[key] || 0),
             0
         );
         return {
             sideSum,
+            reducedBoonTotal,
             annexSum,
             total: sideSum + annexSum,
             annexes: { ...this.conflictAnnexes }
         };
     }
 
-    attachEmbodiment(embodiment, target = null) {
-        if (!PLOT_EMBODIMENTS.includes(embodiment)) {
-            throw new Error(`Unknown embodiment: ${embodiment}`);
+    attachEmbodiment(embodimentOrEntry, target = null) {
+        if (embodimentOrEntry && typeof embodimentOrEntry === 'object') {
+            const entry = {
+                entityId: embodimentOrEntry.entityId || target || null,
+                side: embodimentOrEntry.side || 'External',
+                mode: embodimentOrEntry.mode || 'External',
+                anchorType: embodimentOrEntry.anchorType || 'Persona',
+                facet: embodimentOrEntry.facet || null,
+                isStandIn: Boolean(embodimentOrEntry.isStandIn),
+                projectedFrom: embodimentOrEntry.projectedFrom || null,
+                motifTag: embodimentOrEntry.motifTag || null,
+                attachedAt: Date.now()
+            };
+            this.embodiments.push(entry);
+            return entry;
         }
-        const entry = { type: embodiment, target, attachedAt: Date.now() };
+        if (!PLOT_EMBODIMENTS.includes(embodimentOrEntry)) {
+            throw new Error(`Unknown embodiment: ${embodimentOrEntry}`);
+        }
+        const entry = { type: embodimentOrEntry, motifTag: embodimentOrEntry, target, attachedAt: Date.now() };
         this.embodiments.push(entry);
         return entry;
+    }
+
+    decayYarn(amount = 1) {
+        const prev = Number(this.yarnPoints || 0);
+        this.yarnPoints = Math.max(0, prev - Math.max(0, Number(amount || 0)));
+        const wentRogue = this.yarnPoints === 0;
+        if (wentRogue) this.isDormant = true;
+        return { yarnPoints: this.yarnPoints, wentRogue };
     }
 
     getEmbodiments() {
@@ -1819,7 +1866,7 @@ class T13NE_Plots {
 
         let context = `Plot Entity: ${plot.Name}\n`;
         context += `Intent: ${plot.Description || 'To weave a narrative.'}\n`;
-        context += `Rank: ${plot.PlotRank || 'Unknown'}\n`;
+        context += `Rank: ${plot.Rank || plot.PlotRank || 'Unknown'}\n`;
 
         // Add Conflict Embodiment Definitions
         context += `\nReference - Conflict Embodiments (How conflict manifests):\n`;

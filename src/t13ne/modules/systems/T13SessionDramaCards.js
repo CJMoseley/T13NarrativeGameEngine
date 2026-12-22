@@ -338,9 +338,10 @@ export function registerStage26Commands(session, { drawFromSessionDeck, ensureSe
         handler: ({ state, payload, emit }) => {
             const drama = ensureDramaState(state);
             if (payload.tensionLevel !== undefined) {
-                drama.tensionLevel = Math.max(1, Math.min(6, Math.trunc(Number(payload.tensionLevel))));
+                drama.tensionLevel = Math.max(0, Math.min(12, Math.trunc(Number(payload.tensionLevel))));
                 if (payload.latentLimit === undefined) {
-                    drama.latentLimit = getLatentLimitForTension(drama.tensionLevel);
+                    const band6 = Math.max(1, Math.min(6, Math.ceil(drama.tensionLevel / 2) || 1));
+                    drama.latentLimit = getLatentLimitForTension(band6);
                 }
             }
             if (payload.latentLimit !== undefined) {

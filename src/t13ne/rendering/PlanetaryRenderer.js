@@ -289,7 +289,7 @@ export class PlanetaryRenderer {
 
             // Guarantee mesh vertices inside riverbeds stay depressed below waterY
             for (const river of rivers) {
-                const bedR = Math.max((river.width ?? 3) * 0.85, 4.5) + step * 0.35;
+                const bedR = Math.max((river.width ?? 3) * 0.65, 2.8) + step * 0.25;
                 const pts = river.points;
                 let bestDist = Infinity;
                 let bestWaterY = waterLevel;
@@ -307,7 +307,7 @@ export class PlanetaryRenderer {
                     }
                 }
                 if (bestDist < bedR) {
-                    height = Math.min(height, bestWaterY - 1.8);
+                    height = Math.min(height, bestWaterY - 1.25);
                 }
             }
 
@@ -366,14 +366,22 @@ export class PlanetaryRenderer {
         const outerPos = outerGeo.attributes.position;
         const outerColors = [];
         const halfInner = size * 0.48;
-        const pCol0 = new THREE.Color(palette[0]);
-        const pCol1 = new THREE.Color(palette[1]);
-        const pCol2 = new THREE.Color(palette[2]);
+        const pCol0 = new THREE.Color(isTemperateTerrestrial ? 0x5c8a42 : palette[0]);
+        const pCol1 = new THREE.Color(isTemperateTerrestrial ? 0x677c48 : palette[1]);
+        const pCol2 = new THREE.Color(isTemperateTerrestrial ? 0x6a6155 : palette[2]);
         for (let i = 0; i < outerPos.count; i++) {
-            const ox = outerPos.getX(i);
-            const oz = outerPos.getZ(i);
+            let ox = outerPos.getX(i);
+            let oz = outerPos.getZ(i);
+            if (Math.abs(ox) >= size * 0.45 && Math.abs(ox) <= size * 0.55) {
+                ox = Math.sign(ox) * size * 0.5;
+                outerPos.setX(i, ox);
+            }
+            if (Math.abs(oz) >= size * 0.45 && Math.abs(oz) <= size * 0.55) {
+                oz = Math.sign(oz) * size * 0.5;
+                outerPos.setZ(i, oz);
+            }
             let oy = environment.getTerrainHeight(ox, oz);
-            if (Math.abs(ox) < size * 0.49 && Math.abs(oz) < size * 0.49) {
+            if (Math.abs(ox) < size * 0.48 && Math.abs(oz) < size * 0.48) {
                 oy -= 60;
             }
             outerPos.setY(i, oy);
@@ -387,13 +395,12 @@ export class PlanetaryRenderer {
         if (outerIdx) {
             const oldArr = outerIdx.array;
             const filtered = [];
-            const cutHalf = size * 0.505;
+            const cutHalf = size * 0.495;
             for (let i = 0; i < oldArr.length; i += 3) {
                 const a = oldArr[i], b = oldArr[i + 1], c = oldArr[i + 2];
-                const inA = Math.abs(outerPos.getX(a)) < cutHalf && Math.abs(outerPos.getZ(a)) < cutHalf;
-                const inB = Math.abs(outerPos.getX(b)) < cutHalf && Math.abs(outerPos.getZ(b)) < cutHalf;
-                const inC = Math.abs(outerPos.getX(c)) < cutHalf && Math.abs(outerPos.getZ(c)) < cutHalf;
-                if (!(inA && inB && inC)) {
+                const cx = (outerPos.getX(a) + outerPos.getX(b) + outerPos.getX(c)) / 3;
+                const cz = (outerPos.getZ(a) + outerPos.getZ(b) + outerPos.getZ(c)) / 3;
+                if (!(Math.abs(cx) < cutHalf && Math.abs(cz) < cutHalf)) {
                     filtered.push(a, b, c);
                 }
             }
@@ -1491,6 +1498,8 @@ export class PlanetaryRenderer {
                     }
                 }
                 building.position.y = maxY;
+                const frontGroundY = this.getSurfaceHeight(bx + sinR * (maxHZ + 1.4), bz + cosR * (maxHZ + 1.4), environment);
+                building._entranceDrop = Math.max(0, Math.min(6.0, maxY - frontGroundY));
             }
             group.add(this.createBuilding(building, environment.culture || null));
         }
@@ -1647,31 +1656,31 @@ export class PlanetaryRenderer {
             if (levelSpec.keep(2) && Array.isArray(building.wings)) {
                 const wingRoofStyle = building.roof?.style === 'hipped' ? 'hipped' : 'gabled';
                 for (const wing of building.wings) {
+                    const wh = Math.min(wing.height, Math.max(2.6, topY - 0.7));
                     const wingFoundation = new THREE.Mesh(new THREE.BoxGeometry(wing.width, 8.0, wing.depth), foundationMaterial);
                     wingFoundation.position.set(wing.offsetX, -3.82, wing.offsetZ);
                     group.add(wingFoundation);
 
-                    const wingMesh = new THREE.Mesh(new THREE.BoxGeometry(wing.width, wing.height, wing.depth), wallMaterial);
-                    wingMesh.position.set(wing.offsetX, wing.height * 0.5, wing.offsetZ);
+                    const wingMesh = new THREE.Mesh(new THREE.BoxGeometry(wing.width, wh, wing.depth), wallMaterial);
+                    wingMesh.position.set(wing.offsetX, wh * 0.5, wing.offsetZ);
                     group.add(wingMesh);
                     if (building.roof && !['dome', 'buried_dome', 'arch', 'ruined_tower'].includes(building.type)) {
                         const wOverhang = building.roof.overhang || 0.25;
                         const wrw = wing.width + wOverhang * 2;
                         const wrd = wing.depth + wOverhang * 2;
-                        const wrh = Math.max(0.8, Math.min(wing.width, wing.depth) * (building.roof.pitch || 0.38));
+                        const wrh = Math.max(0.7, Math.min(wing.width, wing.depth) * (building.roof.pitch || 0.35));
                         const attachedOnX = Math.abs(wing.offsetX) >= Math.abs(wing.offsetZ);
                         const slopeDir = attachedOnX
                             ? (wing.offsetX >= 0 ? '+x' : '-x')
                             : (wing.offsetZ >= 0 ? '+z' : '-z');
-                        const ridgeAxis = attachedOnX ? 'x' : 'z';
-                        const useShed = (attachedOnX && wrw >= wrd * 0.85) || (!attachedOnX && wrd >= wrw * 0.85);
-                        const wingRoofGeo = wingRoofStyle === 'hipped'
-                            ? this._buildHippedRoofGeo(wrw, wrh, wrd)
-                            : useShed
-                                ? this._buildShedRoofGeo(wrw, wrh * 0.75, wrd, slopeDir)
-                                : this._buildGabledRoofGeo(wrw, wrh, wrd, ridgeAxis);
+                        const useShed = wh < topY - 0.3;
+                        const wingRoofGeo = useShed
+                            ? this._buildShedRoofGeo(wrw, wrh * 0.75, wrd, slopeDir)
+                            : wingRoofStyle === 'hipped'
+                                ? this._buildHippedRoofGeo(wrw, wrh, wrd)
+                                : this._buildGabledRoofGeo(wrw, wrh, wrd, attachedOnX ? 'x' : 'z');
                         const wingRoof = new THREE.Mesh(wingRoofGeo, roofMaterial);
-                        wingRoof.position.set(wing.offsetX, wing.height, wing.offsetZ);
+                        wingRoof.position.set(wing.offsetX, wh, wing.offsetZ);
                         group.add(wingRoof);
                     }
                 }
@@ -1690,21 +1699,29 @@ export class PlanetaryRenderer {
                     const ed = ent.depth || 1.8;
                     const eh = ent.height || 3.0;
                     const frontZ = z * 0.5;
+                    const frontBlockedByWing = (building.wings || []).some(w =>
+                        Math.abs(w.offsetX || 0) < (w.width || 4) * 0.5 + ew * 0.5 &&
+                        ((w.offsetZ || 0) + (w.depth || 4) * 0.5) > frontZ - 0.4
+                    );
 
-                    // Grounded entrance steps + deep masonry step-foundation so steps never float
-                    const stepPlinth = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.3, 6.0, ed + 0.8), foundationMaterial);
-                    stepPlinth.position.set(0, -3.0, frontZ + (ed + 0.8) * 0.5);
-                    group.add(stepPlinth);
+                    // Full exterior staircase reaching down to ground level on slopes
+                    const totalDrop = Math.max(0.32, building._entranceDrop || 0);
+                    const stepCount = Math.max(ent.steps || 3, Math.ceil(totalDrop / 0.24));
+                    const stairRun = stepCount * 0.32;
+                    const stairCarriage = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.3, totalDrop + 1.2, stairRun + ed), foundationMaterial);
+                    stairCarriage.position.set(0, -(totalDrop + 1.2) * 0.5, frontZ + (stairRun + ed) * 0.5);
+                    group.add(stairCarriage);
 
-                    const stepCount = ent.steps || 3;
                     for (let stIdx = 0; stIdx < stepCount; stIdx++) {
                         const frac = (stIdx + 1) / stepCount;
-                        const treadD = ed + (stepCount - stIdx) * 0.28;
-                        const treadH = 0.16;
-                        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(ew + (stepCount - stIdx) * 0.18, treadH, treadD), foundationMaterial);
-                        stepMesh.position.set(0, -0.32 + frac * 0.44, frontZ + treadD * 0.5);
+                        const treadD = ed + (stepCount - stIdx) * 0.32;
+                        const treadY = -totalDrop + frac * totalDrop;
+                        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(ew + (stepCount - stIdx) * 0.14, 0.24, treadD), foundationMaterial);
+                        stepMesh.position.set(0, treadY - 0.12, frontZ + treadD * 0.5);
                         group.add(stepMesh);
                     }
+
+                    if (!frontBlockedByWing) {
 
                     if (ent.kind === 'columned_portico') {
                         const colCount = 4;
@@ -1752,6 +1769,7 @@ export class PlanetaryRenderer {
                         const porchRoof = new THREE.Mesh(this._buildGabledRoofGeo(ew + 0.4, 0.85, ed + 0.25, 'z'), roofMaterial);
                         porchRoof.position.set(0, eh * 0.88, frontZ + ed * 0.5);
                         group.add(porchRoof);
+                    }
                     }
                 }
 
@@ -2227,32 +2245,6 @@ export class PlanetaryRenderer {
         roadMat.polygonOffsetUnits = -6;
         if (roadMat.map) roadMat.map.repeat.set(2, 16);
 
-        // Grounded circular warm cobble plaza disc at each Settlement POI center
-        const plazaMat = createMaterialSkin({
-            skinKind: 'blocks',
-            color: 0x8f7a62,
-            accent: 0x6e5c47,
-            culture: environment.culture || null,
-            texSize: 64,
-            seed: `${environment.generator.seed}:plaza`
-        });
-        plazaMat.polygonOffset = true;
-        plazaMat.polygonOffsetFactor = -2;
-        plazaMat.polygonOffsetUnits = -2;
-        const settlementPois = (environment.pointsOfInterest || [])
-            .filter(p => ['settlement', 'research_station'].includes(p.type))
-            .slice(0, 3);
-        for (const poi of settlementPois) {
-            const py = this.getSurfaceHeight(poi.x, poi.z, environment);
-            const plaza = new THREE.Mesh(
-                new THREE.CylinderGeometry(7.5, 8.2, 1.4, 14),
-                plazaMat
-            );
-            plaza.position.set(poi.x, py - 0.62, poi.z);
-            plaza.name = 'settlement-plaza';
-            group.add(plaza);
-        }
-
         const waterLevel = environment.generator?.waterLevel ?? 0;
         const bridgeMat = new THREE.MeshLambertMaterial({ color: 0x6d5640 });
         for (const road of roads) {
@@ -2368,6 +2360,58 @@ export class PlanetaryRenderer {
             ribbon.name = road.name || 'road-ribbon';
             ribbon.renderOrder = 3;
             group.add(ribbon);
+        }
+
+        // Seamless terrain-conforming junction & endpoint caps so angled road intersections never show V-notches
+        const junctionPts = [];
+        for (const road of roads) {
+            const rawPts = road.points || [];
+            if (rawPts.length < 2) continue;
+            const halfW = (road.width || 4) * 0.5;
+            for (const pt of [rawPts[0], rawPts[rawPts.length - 1]]) {
+                const existing = junctionPts.find(j => Math.hypot(j.x - pt.x, j.z - pt.z) < 1.5);
+                if (existing) {
+                    existing.r = Math.max(existing.r, halfW);
+                } else {
+                    junctionPts.push({ x: pt.x, z: pt.z, r: halfW });
+                }
+            }
+        }
+        const capSegs = 16;
+        for (const junc of junctionPts) {
+            const cPos = [junc.x, this.getSurfaceHeight(junc.x, junc.z, environment) + 0.18, junc.z];
+            const cUvs = [0.5, 0.5];
+            const cIdx = [];
+            for (let s = 0; s < capSegs; s++) {
+                const a = (s / capSegs) * Math.PI * 2;
+                const cosA = Math.cos(a);
+                const sinA = Math.sin(a);
+                const ix = junc.x + cosA * junc.r;
+                const iz = junc.z + sinA * junc.r;
+                const ox = junc.x + cosA * (junc.r + 1.2);
+                const oz = junc.z + sinA * (junc.r + 1.2);
+                cPos.push(
+                    ix, this.getSurfaceHeight(ix, iz, environment) + 0.14, iz,
+                    ox, this.getSurfaceHeight(ox, oz, environment) - 0.55, oz
+                );
+                cUvs.push(0.5 + 0.5 * cosA, 0.5 + 0.5 * sinA, 0.5 + 0.5 * cosA, 0.5 + 0.5 * sinA);
+                const currIn = 1 + s * 2;
+                const currOut = currIn + 1;
+                const nextS = (s + 1) % capSegs;
+                const nextIn = 1 + nextS * 2;
+                const nextOut = nextIn + 1;
+                cIdx.push(0, nextIn, currIn);
+                cIdx.push(currIn, nextIn, nextOut, currIn, nextOut, currOut);
+            }
+            const capGeo = new THREE.BufferGeometry();
+            capGeo.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+            capGeo.setAttribute('uv', new THREE.Float32BufferAttribute(cUvs, 2));
+            capGeo.setIndex(cIdx);
+            capGeo.computeVertexNormals();
+            const capMesh = new THREE.Mesh(capGeo, roadMat);
+            capMesh.name = 'road-junction-cap';
+            capMesh.renderOrder = 3;
+            group.add(capMesh);
         }
 
         // Render settlement footpaths (door-to-road, door-to-door) in warm sandstone-gravel tone
@@ -3026,7 +3070,7 @@ export class PlanetaryRenderer {
                 rawPts.map(point => new THREE.Vector3(point.x, (point.y ?? generator.waterLevel) - 0.35, point.z))
             );
             const pts = curve.getPoints(Math.max(16, rawPts.length * 4));
-            const halfW = (river.width || 3) * 0.85;
+            const halfW = Math.max((river.width || 3) * 0.92, 3.4);
             const positions = [];
             const depths = [];
             const uvs = [];

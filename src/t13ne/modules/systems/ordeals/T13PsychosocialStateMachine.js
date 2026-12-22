@@ -6,6 +6,38 @@
  */
 
 import { isRuleEnabled } from '../../mechanics/T13RuleSettings.js';
+import T13Boons from '../../mechanics/t13ne-boon.js';
+
+/**
+ * Implements the 9 canonical traversal difficulty formulas from PsychosocialDifficulties.json.
+ */
+export function calculatePsychosocialMoveDifficulty(mode, stance, spaceStats = {}, ownerStats = {}) {
+    const draw = spaceStats.draw || 1;
+    const score = spaceStats.score || 4;
+    const boon = spaceStats.boon || 13;
+    const zeal = ownerStats.zealDraw || 1;
+    const rook = ownerStats.rookDraw || 1;
+    const wyrd = ownerStats.wyrdBoon || 13;
+    const yonder = ownerStats.yonderBoon || 13;
+    const incarna = ownerStats.incarnaBoon || 13;
+
+    if (mode === 'Border Crossing') {
+        if (stance === 'Assisted') return Math.max(1, draw - zeal);
+        if (stance === 'Opposed') return score + rook;
+        return score;
+    }
+    if (mode === 'Line Transit') {
+        if (stance === 'Assisted') return Math.max(1, draw);
+        if (stance === 'Opposed') return score + T13Boons.getBoonValue(wyrd);
+        return score + draw;
+    }
+    if (mode === 'Space Traversal') {
+        if (stance === 'Assisted') return Math.max(1, score - zeal);
+        if (stance === 'Opposed') return boon + T13Boons.getBoonValue(incarna);
+        return boon + yonder;
+    }
+    return score;
+}
 
 export class PsychosocialStateMachine {
     constructor() {
@@ -93,6 +125,9 @@ export class PsychosocialStateMachine {
             homeNodeId: nodeId,
             currentSpaceId: spaceId,
             currentNodeId: nodeId,
+            momentum: 0,
+            currentDirection: null,
+            isNodeLockedByDefence: false,
             attachedBridges: [...attachedBridges],
             history: [{ spaceId, nodeId, reason: 'placed' }],
             lastBias: stateObj?.behavioralBias || {}
@@ -138,8 +173,11 @@ export class PsychosocialStateMachine {
         targetNodeId = null,
         targetSpaceId = null,
         intensity = 1,
+        direction = null,
         tags = [],
-        ruleSettings = null
+        ruleSettings = null,
+        propagateContagion = true,
+        _isContagion = false
     } = {}) {
         const rec = this.characterBindings.get(characterId);
         if (!rec) return { ok: false, moved: false, error: 'CHARACTER_NOT_PLACED' };
@@ -160,6 +198,33 @@ export class PsychosocialStateMachine {
         const fromSpaceId = rec.currentSpaceId;
         const fromNodeId = rec.currentNodeId;
         const currentSpace = this.spaces.get(fromSpaceId);
+        let effectiveIntensity = Number(intensity || 1);
+        const stimDirection = direction || type;
+
+        if (rec.isNodeLockedByDefence || currentSpace?.states.get(fromNodeId)?.isLockedOut) {
+            effectiveIntensity *= 0.5;
+        }
+
+        if (rec.momentum > 0 && rec.currentDirection && stimDirection !== rec.currentDirection) {
+            if (effectiveIntensity < rec.momentum) {
+                rec.momentum -= effectiveIntensity;
+                return {
+                    ok: true,
+                    moved: false,
+                    resistedByMomentum: true,
+                    momentum: rec.momentum,
+                    fromSpaceId,
+                    fromNodeId,
+                    toSpaceId: rec.currentSpaceId,
+                    toNodeId: rec.currentNodeId,
+                    crossedBridge: null,
+                    behavioralIntent: { ...rec.lastBias }
+                };
+            }
+            effectiveIntensity -= rec.momentum;
+            rec.momentum = 0;
+        }
+
         let crossedBridge = null;
 
         // 1. Check cross-space bridge traversal (if targetSpaceId requested OR triggerTag matches an attached Role/Mentor bridge)
@@ -179,7 +244,7 @@ export class PsychosocialStateMachine {
                 }
             }
 
-            if (candidateBridges.length > 0 && Number(intensity) >= candidateBridges[0].traversalCost) {
+            if (candidateBridges.length > 0 && effectiveIntensity >= candidateBridges[0].traversalCost) {
                 const chosen = candidateBridges[0];
                 const destSpace = this.spaces.get(chosen.toSpaceId);
                 const destNodeId = (targetNodeId && destSpace?.states.has(targetNodeId))
@@ -198,7 +263,7 @@ export class PsychosocialStateMachine {
         if (!crossedBridge && currentSpace) {
             let nextNodeId = fromNodeId;
             if (targetNodeId && currentSpace.states.has(targetNodeId)) {
-                const stepsAllowed = Math.max(1, Math.trunc(Number(intensity) || 1));
+                const stepsAllowed = Math.max(1, Math.trunc(effectiveIntensity || 1));
                 let cursor = fromNodeId;
                 for (let s = 0; s < stepsAllowed; s++) {
                     const hop = this._findShortestStep(currentSpace, cursor, targetNodeId);
@@ -226,6 +291,8 @@ export class PsychosocialStateMachine {
         const activeNode = activeSpace?.states.get(rec.currentNodeId);
         const moved = rec.currentSpaceId !== fromSpaceId || rec.currentNodeId !== fromNodeId;
         if (moved) {
+            rec.momentum += 1;
+            rec.currentDirection = stimDirection;
             rec.history.push({
                 spaceId: rec.currentSpaceId,
                 nodeId: rec.currentNodeId,
@@ -240,13 +307,32 @@ export class PsychosocialStateMachine {
             aggression: bias.aggression ?? 0.5,
             cooperationBias: bias.cooperationBias ?? 0.5,
             defensiveBias: bias.defensiveBias ?? 0.5,
-            stressDelta: type === 'stress' || type === 'psych_throw' ? Math.max(1, Math.round(intensity)) : 0
+            stressDelta: type === 'stress' || type === 'psych_throw' ? Math.max(1, Math.round(effectiveIntensity)) : 0
         };
         rec.lastBias = behavioralIntent;
+
+        // 3. Co-occupancy emotional contagion
+        if (!_isContagion && propagateContagion && effectiveIntensity > 0) {
+            const coOccupants = this.getOccupantsInSpace(rec.currentSpaceId);
+            for (const occ of coOccupants) {
+                if (occ.characterId !== characterId) {
+                    this.applyStimulus(occ.characterId, {
+                        type,
+                        targetNodeId: rec.currentNodeId,
+                        intensity: effectiveIntensity * 0.3,
+                        direction: stimDirection,
+                        ruleSettings,
+                        propagateContagion: false,
+                        _isContagion: true
+                    });
+                }
+            }
+        }
 
         return {
             ok: true,
             moved,
+            momentum: rec.momentum,
             fromSpaceId,
             fromNodeId,
             toSpaceId: rec.currentSpaceId,
@@ -269,6 +355,8 @@ export class PsychosocialStateMachine {
             currentNodeId: rec.currentNodeId,
             currentNodeName: node?.name || null,
             complexity: space?.complexity || null,
+            momentum: rec.momentum || 0,
+            currentDirection: rec.currentDirection || null,
             attachedBridges: [...rec.attachedBridges],
             behavioralIntent: { ...rec.lastBias },
             historyLength: rec.history.length

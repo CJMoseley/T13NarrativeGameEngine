@@ -340,6 +340,69 @@ export function getBoonFromValue(value) {
     return boon;
 }
 
+/**
+ * Resolves a T13 Value Test per Test-Value.md, supporting cooperative helpers,
+ * probabilistic d100 (strict '<' against floor(aval / (aval + bval) * 100)),
+ * and cross-suit/Yin-Yang/doubles/multiples/Gematria Failure Levels.
+ */
+export function resolveCooperativeValueTest(params = {}) {
+    const {
+        actorBoon = 0,
+        targetBoon = 0,
+        targetDifficulty = null,
+        helpers = [],
+        mode = 'adhoc',
+        rollD100 = null,
+        actorSuit = null,
+        targetSuit = null
+    } = params;
+
+    const effectiveTargetBoon = targetDifficulty !== null && targetDifficulty !== undefined
+        ? getBoonFromValue(Number(targetDifficulty))
+        : targetBoon;
+
+    const pooledActorEntries = [actorBoon, ...(Array.isArray(helpers) ? helpers : [])];
+    const finalActorBoon = T13Boons.combineCooperativeValues(pooledActorEntries, { mode });
+
+    const aval = T13Boons.getBoonValue(finalActorBoon);
+    const bval = T13Boons.getBoonValue(effectiveTargetBoon);
+    const total = aval + bval;
+    const smallerVal = Math.min(aval, bval);
+    const winProb = total > 0 ? (aval / total) : 0.5;
+
+    let success = false;
+    let isTie = false;
+    let roll = null;
+
+    if (typeof rollD100 === 'number') {
+        roll = rollD100;
+        const pctThreshold = Math.floor(winProb * 100);
+        success = roll < pctThreshold;
+    } else if (aval === bval) {
+        isTie = true;
+        success = false;
+    } else {
+        success = aval > bval;
+    }
+
+    let failureLevel = 0;
+    if (!success && !isTie) {
+        failureLevel = Math.max(1, Math.ceil(smallerVal / 10));
+        if (actorSuit && targetSuit) {
+            const c1 = suitColor(actorSuit);
+            const c2 = suitColor(targetSuit);
+            if (c1 !== c2) failureLevel += 1;
+            const isYinYang = (s) => (s === 'Hearts' || s === 'Spades' || s === 2 || s === 4);
+            if (isYinYang(actorSuit) === isYinYang(targetSuit)) failureLevel += 1;
+        }
+        if (roll !== null && roll > 0 && roll % 11 === 0) failureLevel += 1;
+        if (roll !== null && roll > 0 && (roll % 10 === 0 || roll % 25 === 0)) failureLevel += 1;
+        if (roll !== null && roll >= 1 && roll <= 13) failureLevel += 1;
+    }
+
+    return { success, isTie, finalActorBoon, aval, bval, winProb, roll, failureLevel };
+}
+
 export function calculateChi(score, potency = 'Intrepid') {
     const s = Number(score) || 0;
     switch (String(potency || 'Intrepid').toLowerCase()) {

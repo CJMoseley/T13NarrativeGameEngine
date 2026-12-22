@@ -1,5 +1,56 @@
-﻿import CodexLoader from "../codex/CodexLoader.js";
+import CodexLoader from "../codex/CodexLoader.js";
 import Logger from "../../core/Logger.js";
+import T13Boons from "../mechanics/t13ne-boon.js";
+
+/**
+ * Models a coordinated Crowd or Horde as a single Dominion Pact Descendant
+ * with pooled Facet/Annex Boons (capped at 2 × Super-Value) and a Monster Pool.
+ */
+export class CrowdHordeEntity {
+    constructor(id, name, members = [], dominionBoon = 10) {
+        this.id = id;
+        this.name = name;
+        this.incarna = 'Dominion';
+        this.members = Array.isArray(members) ? members : [];
+        this.dominionBoon = dominionBoon;
+        this.monsterPool = [];
+        this.isScattered = false;
+    }
+
+    getPooledFacetBoon(facetName) {
+        if (this.isScattered) return 0;
+        const entries = this.members.map(m => ({
+            boon: (m.facetBoons && m.facetBoons[facetName]) || 0,
+            scale: m.scale || 0,
+            count: m.count || 1
+        }));
+        return T13Boons.combineCooperativeValues(entries, { mode: 'horde' });
+    }
+
+    grow(cardsDrawn = []) {
+        if (this.isScattered && this.members.length > 1) this.isScattered = false;
+        this.monsterPool.push(...cardsDrawn);
+        return this.monsterPool.length;
+    }
+
+    sufferSplitOrAttack(cardsToPlayCount = 1) {
+        if (this.monsterPool.length === 0) {
+            this.isScattered = true;
+            return [];
+        }
+        const played = this.monsterPool.splice(0, cardsToPlayCount);
+        if (this.monsterPool.length === 0) this.isScattered = true;
+        return played;
+    }
+
+    getMultiTargetBonus() {
+        return this.isScattered ? 0 : this.monsterPool.length;
+    }
+
+    getPerceptionBonus() {
+        return this.isScattered ? 0 : Math.floor(this.monsterPool.length / 2);
+    }
+}
 
 /**
  * Module for handling T13NE Pacts, including data loading and membership management.

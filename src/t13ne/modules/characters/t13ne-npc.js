@@ -1,9 +1,67 @@
-﻿import Logger from "../../core/Logger.js";
+import Logger from "../../core/Logger.js";
 import T13NE from '../../T13NE.js';
 import { characterGuidance } from './t13ne-character-guidance.js';
 import {
     normalizeCharacterIChing
 } from '../mechanics/T13IChingRuntime.js';
+
+/**
+ * Memoized character trait projector for AI prompts across minimal, standard, and referee tiers.
+ * Compresses multi-layered T13 personality state into a deterministic 6-field behavioral grammar.
+ */
+export class CharacterTraitProjector {
+    constructor(character) {
+        this.character = character;
+        this.cache = new Map();
+        this.isDirty = true;
+    }
+
+    markDirty() {
+        this.isDirty = true;
+        this.cache.clear();
+    }
+
+    projectPrompt(profile = 'standard') {
+        if (!this.isDirty && this.cache.has(profile)) {
+            return this.cache.get(profile);
+        }
+        const c = this.character || {};
+        const name = Array.isArray(c.name) ? c.name[0] : (c.name || 'Unnamed');
+        const persona = c.personaDetails?.Name || c.persona || 'None';
+        const archetype = c.archetype || persona || 'Extra';
+        const core = c.core || (Array.isArray(c.personalityAnnex?.cores) ? c.personalityAnnex.cores.join(', ') : 'None');
+        const hexId = c.hexagramId || c.hexagram?.primary || c.ichingProfile?.hexagramNumber || 'Unset';
+        const changingLines = c.changingLines || c.hexagram?.lines || 'None';
+        const isShockLocked = Boolean(
+            c.isShockLocked ||
+            (c.stressState && Object.values(c.stressState).some(d => (d?.shocks || 0) > 0))
+        );
+
+        let text = `[Character: ${name}]\n`;
+        if (profile === 'minimal') {
+            text += `Voice/Mask: ${persona} (${archetype})\n`;
+            text += `Seeks/Gain: ${c.topFacetAdjective || c.personaDetails?.Motivation || 'Unspecified'} | Hexagram: ${hexId}\n`;
+        } else if (profile === 'standard') {
+            text += `Voice/Mask: ${persona} | Core: ${core} | Archetype: ${archetype}\n`;
+            text += `Seeks/Gain: ${c.personaDetails?.Motivation || 'Unspecified'} | Hexagram: ${hexId} (Changing Lines: ${JSON.stringify(changingLines)})\n`;
+            text += `Pressured By: ${c.personaDetails?.Avoid || 'Unset'} | Facets: ${JSON.stringify(c.facetBoons || {})}\n`;
+            text += `Vents Via: ${c.masterAnnex?.name || 'Direct Action'} | Significator: ${c.cardSignificator || 'Unassigned'}\n`;
+            text += `Lockdown Posture: ${isShockLocked ? 'Action & Resource Locked (Shocked Die)' : 'Active'}\n`;
+            text += `Relational Harmonics: ${c.geometry?.Geo?.Name || 'Unset'}\n`;
+        } else if (profile === 'referee') {
+            text += `FULL ENGINE PROJECTION:\nPersona: ${persona} | Core: ${core} | Archetype: ${archetype}\n`;
+            text += `Gematria Value: ${c.gematriaScore || c.geometry?.geometryNumber || 0} | Harmonics: ${c.musicalKey || 'C Major'}\n`;
+            text += `Facets & Annexes: ${JSON.stringify(c.annexes || c.subAnnexes || [])}\n`;
+            text += `Shock States: ${JSON.stringify(c.shockedDice || c.stressState || {})} | Twist-Chi Relief Cost: ${c.twistChiReliefCost || 0}\n`;
+            text += `Resolved Hitches: ${JSON.stringify(c.resolvedHitches || c.hitches || [])}\n`;
+            if (c.expansions) text += `Expansions (Astrology/Hermetic): ${JSON.stringify(c.expansions)}\n`;
+        }
+
+        this.cache.set(profile, text);
+        if (profile === 'referee') this.isDirty = false;
+        return text;
+    }
+}
 
 /**
  * T13NE NPC Handler
@@ -13,19 +71,35 @@ import {
 export class NPCController {
     constructor(character) {
         this.character = character;
+        this.projector = character ? new CharacterTraitProjector(character) : null;
     }
 
     /**
      * Generates a system-agnostic profile for AI agents.
+     * @param {object} [options] - Optional { interlocutor, stateMachine, promptTier }
      * @returns {Promise<object>}
      */
-    async getAIProfile() {
+    async getAIProfile(options = {}) {
         const funcName = 'NPCController.getAIProfile';
         Logger.start(funcName, { name: this.character?.name });
         if (!this.character) {
             Logger.warn(`${funcName}: No character attached.`);
             return null;
         }
+
+        const { interlocutor = null, stateMachine = null, promptTier = 'standard' } = options || {};
+        if (!this.projector || this.projector.character !== this.character) {
+            this.projector = new CharacterTraitProjector(this.character);
+        }
+
+        const charId = this.character.id || this.character.name;
+        const psychosocialState = (stateMachine && typeof stateMachine.getCharacterState === 'function')
+            ? stateMachine.getCharacterState(charId)
+            : null;
+        const interlocutorId = interlocutor ? (interlocutor.id || interlocutor.name) : null;
+        const interlocutorImpression = (interlocutorId && this.character.impressions)
+            ? (this.character.impressions[interlocutorId] ?? null)
+            : null;
 
         const profile = {
             identity: this._getIdentity(),
@@ -37,7 +111,10 @@ export class NPCController {
             ichingAdvice: await this._getIChingAdvice(),
             shadows: await this._getShadows(),
             catalysts: this._getCatalysts(),
-            state: this._getCurrentState()
+            state: this._getCurrentState(),
+            psychosocialState,
+            interlocutorImpression,
+            promptProjection: this.projector.projectPrompt(promptTier)
         };
 
         Logger.end(funcName);
@@ -311,7 +388,7 @@ export class NPCController {
             name: Array.isArray(this.character.name) ? this.character.name[0] : this.character.name,
             geometryNumber: this.geometryData?.geometryNumber || 0
         });
-        const behaviorBiases = null;
+        const behaviorBiases = this.character.behaviorBiases || { biases: {} };
 
         return {
             hexagramNumber: ic.hexagramNumber,
@@ -323,7 +400,7 @@ export class NPCController {
             isTwisted: ic.isTwisted,
             advice: ic.aiGuidance?.Roleplaying_Guidance || null,
             plotAdvice: ic.aiGuidance?.Plot_Complication_Guidance || null,
-            behaviorBiases: behaviorBiases.biases,
+            behaviorBiases: behaviorBiases.biases || {},
             changingLines: (ic.changingLines || []).map(cl => ({
                 line: cl.Line,
                 name: cl.lineName,

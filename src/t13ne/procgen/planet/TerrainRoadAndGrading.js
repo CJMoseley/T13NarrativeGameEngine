@@ -108,7 +108,7 @@ export function generateSlimeMouldRoads(pois = [], terrainGenerator, options = {
                 : false;
             const waterPenalty = (h < waterLevel + 0.6 || inLake) ? 280 : 0;
             const riverPenalty = nearRiver ? 85 : 0;
-            baseCost[idx] = 1 + maxSlope * 18 + roughness * 10 + waterPenalty + riverPenalty;
+            baseCost[idx] = 1 + maxSlope * 5 + roughness * 3 + waterPenalty + riverPenalty;
         }
     }
 

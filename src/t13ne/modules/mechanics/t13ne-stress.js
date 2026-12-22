@@ -1,7 +1,8 @@
-﻿import Logger from '../../core/Logger.js';
+import Logger from '../../core/Logger.js';
 import CodexLoader from '../codex/CodexLoader.js';
 import T13Boons from './t13ne-boon.js';
 import T13Dice from './t13ne-dice.js';
+import { rollDiceSpec, defaultDiceForBoon } from './T13TestRules.js';
 
 export const DRAMATIC_STRESS_PROFILES = Object.freeze({
     Normal: Object.freeze({ multiplier: 1.0, bonus: 0 }),
@@ -77,12 +78,15 @@ class T13NE_Stress {
 
         if (!character.stressState[dieId]) {
             // Use pre-calculated limits if available, otherwise calculate on the fly
-            const limits = character.stressLimits?.dice[dieId] || this.parseDiceLimits(await T13Boons.getDiceForBoon(boon));
+            const diceStr = await T13Boons.getDiceForBoon(boon);
+            const limits = character.stressLimits?.dice[dieId] || this.parseDiceLimits(diceStr);
 
             character.stressState[dieId] = {
                 stress: 0,
                 strains: 0,
                 shocks: 0,
+                boon: boon ?? 13,
+                diceStr,
                 maxStress: limits.maxStress,
                 stressStrainLimit: limits.stressStrainLimit
             };
@@ -155,25 +159,87 @@ class T13NE_Stress {
     }
 
     /**
-     * Rolls the Shock Pool for a specific die.
+     * Returns true if any die on the character has active Shocks (action & resource lockdown).
+     * @param {object} character
+     * @returns {boolean}
+     */
+    isShockLocked(character) {
+        if (!character?.stressState) return false;
+        return Object.values(character.stressState).some(d => (d?.shocks || 0) > 0);
+    }
+
+    /**
+     * Relieves Shocks on a die by paying the Twist-equivalent Chi cost.
+     * On the Sway Table, 1 Shock is directly equivalent to 1 Twist.
+     */
+    relieveShockWithTwistChi(character, dieId, count = 1, chiCostPerShock = 1) {
+        const state = character?.stressState?.[dieId];
+        if (!state || state.shocks <= 0) return { ok: false, reason: 'NO_SHOCKS' };
+        const toRelieve = Math.min(state.shocks, Math.max(1, Math.trunc(count)));
+        const totalChiCost = toRelieve * Math.max(1, Math.trunc(chiCostPerShock));
+        const currentChi = Number(character?.sway?.Chi ?? 0);
+        if (currentChi < totalChiCost) {
+            return { ok: false, reason: 'INSUFFICIENT_CHI', required: totalChiCost, available: currentChi };
+        }
+        character.sway.Chi = currentChi - totalChiCost;
+        state.shocks -= toRelieve;
+        return { ok: true, relieved: toRelieve, chiSpent: totalChiCost, remainingShocks: state.shocks };
+    }
+
+    /**
+     * Relieves all Shocks on a die by taking unconsciousness for an Extend Duration,
+     * optionally mitigated by discarding cards from Style Reserves.
+     */
+    relieveShockViaUnconsciousness(character, dieId, { styleReserveCardsDiscarded = 0 } = {}) {
+        const state = character?.stressState?.[dieId];
+        if (!state || state.shocks <= 0) return { ok: false, reason: 'NO_SHOCKS' };
+        const relieved = state.shocks;
+        state.shocks = 0;
+        const mitigated = Number(styleReserveCardsDiscarded || 0) > 0;
+        if (!mitigated) {
+            character.isUnconscious = true;
+        }
+        return {
+            ok: true,
+            relieved,
+            unconscious: !mitigated,
+            mitigatedByStyleReserve: mitigated,
+            styleReserveCardsDiscarded: Number(styleReserveCardsDiscarded || 0)
+        };
+    }
+
+    /**
+     * Rolls the Shock Pool for a specific die using the actual Boon Die.
      * @param {object} character 
      * @param {string} dieId 
-     * @returns {Promise<Array>} Results
+     * @param {object} [options]
+     * @returns {Promise<object>} Results
      */
-    async rollShock(character, dieId) {
+    async rollShock(character, dieId, options = {}) {
         const state = character.stressState?.[dieId];
         if (!state || state.shocks <= 0) return { success: false, message: "No shocks to roll." };
 
         const results = [];
-        const CardsAPI = this.t13ne.getModule('CardsAPI');
+        const CardsAPI = this.t13ne?.getModule?.('CardsAPI');
+
+        // Resolve actual Boon Die instead of hardcoding 1d6
+        let diceStr = options.diceStr || state.diceStr;
+        if (!diceStr || String(diceStr).startsWith('[Dice')) {
+            const boon = options.boon ?? state.boon ?? 13;
+            const fetched = await T13Boons.getDiceForBoon(boon);
+            diceStr = (fetched && !String(fetched).startsWith('[Dice')) ? fetched : defaultDiceForBoon(boon);
+        }
+        const { maxStress: dieMax, stressStrainLimit } = this.parseDiceLimits(diceStr);
+        const dieMin = Math.max(1, stressStrainLimit - 1);
 
         let clearShocks = true;
         for (let i = 0; i < state.shocks; i++) {
-            const roll = T13Dice.RNG(1, 6);
+            const rolled = rollDiceSpec(diceStr, (min, max) => T13Dice.RNG(min, max));
+            const roll = rolled.score;
             let rollCategory = (roll % 2 === 1) ? 'Odd' : 'Even';
             if (roll > (state.stress || 0)) rollCategory = 'Over Stress';
-            else if (roll === 1) rollCategory = 'Minimum';
-            else if (roll === 6) rollCategory = 'Maximum';
+            else if (roll === dieMin) rollCategory = 'Minimum';
+            else if (roll === dieMax) rollCategory = 'Maximum';
 
             const resultDef = this.shockResults.find(r => r.Roll === rollCategory)
                 || this.shockResults.find(r => r.Roll === ((roll % 2 === 1) ? 'Odd' : 'Even'))
@@ -184,6 +250,7 @@ class T13NE_Stress {
 
             let outcome = {
                 roll,
+                diceStr,
                 rollCategory,
                 result: resultType,
                 description: resultDef.Description || resultType
@@ -204,8 +271,8 @@ class T13NE_Stress {
         // Shocks are negated by being rolled, except on Maximum (Overwhelmed offers no relief)
         if (clearShocks) state.shocks = 0;
 
-        Logger.message(`T13NE_Stress: ${character.name} rolled Shock Pool.`, results);
-        return { success: true, results };
+        Logger.message(`T13NE_Stress: ${character.name} rolled Shock Pool (${diceStr}).`, results);
+        return { success: true, diceStr, results };
     }
 
     /**

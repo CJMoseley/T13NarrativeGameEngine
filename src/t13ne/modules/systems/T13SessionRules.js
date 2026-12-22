@@ -21,9 +21,11 @@ import {
     getFacetMeta,
     resolveActiveFacetForTest,
     resolveCardDrawTest,
+    resolveCooperativeValueTest,
     resolveDiceTest,
     resolveValueTest
 } from '../mechanics/T13TestRules.js';
+import { PsychosocialStateMachine } from './ordeals/T13PsychosocialStateMachine.js';
 import {
     calculateSizeShift,
     normalizeDescendantData,
@@ -2381,6 +2383,54 @@ export function registerStage2Commands(session, deps = {}) {
 
             emit('Shock:Relieved', { characterId: character.id, dieId, method, state: clone(bucket) }, 'public');
             return { characterId: character.id, dieId, method, state: clone(bucket) };
+        }
+    });
+
+    session.registerCommand('Test:Value', {
+        allowedRoles: ['referee', 'player', 'system'],
+        handler: ({ payload, emit }) => {
+            const res = resolveCooperativeValueTest(payload || {});
+            emit('Test:ValueResolved', res, 'public');
+            return res;
+        }
+    });
+
+    session.registerCommand('Test:Assist', {
+        allowedRoles: ['referee', 'player', 'system'],
+        handler: ({ payload, emit }) => {
+            const entries = [
+                payload?.actorBoon ?? 13,
+                ...(Array.isArray(payload?.cooperatingActors) ? payload.cooperatingActors : [])
+            ];
+            const combinedBoon = T13Boons.combineCooperativeValues(entries, { mode: payload?.mode || 'adhoc' });
+            const res = { combinedBoon, mode: payload?.mode || 'adhoc', participantCount: entries.length };
+            emit('Test:AssistResolved', res, 'public');
+            return res;
+        }
+    });
+
+    session.registerCommand('Social:Action', {
+        allowedRoles: ['referee', 'player', 'system'],
+        handler: async ({ state, payload, emit }) => {
+            const { resolveSocialAction } = await import('./ordeals/t13ne-social-ordeals.js');
+            const actor = state.characters?.[payload?.actorId] || payload?.actor || { id: payload?.actorId || 'actor' };
+            const target = state.characters?.[payload?.targetId] || payload?.target || { id: payload?.targetId || 'target' };
+            const res = resolveSocialAction(actor, target, payload?.actionDef || {}, payload?.testResult || { success: true });
+            emit('Social:ActionResolved', { actorId: actor.id, targetId: target.id, ...res }, 'public');
+            return res;
+        }
+    });
+
+    session.registerCommand('Psychosocial:Stimulus', {
+        allowedRoles: ['referee', 'player', 'system'],
+        handler: ({ state, payload, emit }) => {
+            if (!state._psychosocialMachine) {
+                state._psychosocialMachine = new PsychosocialStateMachine();
+            }
+            const machine = payload?.stateMachine || state._psychosocialMachine;
+            const res = machine.applyStimulus(payload?.characterId, payload?.stimulus || {});
+            emit('Psychosocial:StimulusApplied', { characterId: payload?.characterId, ...res }, 'public');
+            return res;
         }
     });
 }

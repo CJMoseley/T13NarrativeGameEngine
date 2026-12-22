@@ -24,8 +24,8 @@ export class LocationViewController {
         const width = container?.clientWidth || 1280;
         const height = container?.clientHeight || 720;
 
-        this.camera = new THREE.PerspectiveCamera(52, width / height, 0.5, 2500);
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+        this.camera = new THREE.PerspectiveCamera(52, width / height, 1.0, 2000);
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
         this.renderer.setSize(width, height);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         this.renderer.shadowMap.enabled = true;

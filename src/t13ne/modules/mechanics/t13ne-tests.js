@@ -662,6 +662,61 @@ class T13NE_Tests {
     }
 }
 
+/**
+ * Gated 0-Proficiency Draw Calculation per Ordeals.md.
+ */
+export function calculateOrdealDrawAllowance(character, ordealContext = {}) {
+    const profs = Array.isArray(ordealContext.proficiencies) ? ordealContext.proficiencies : [];
+    const proficiencyCount = profs.length;
+    let baseDraws = 0;
+    if (proficiencyCount === 0) {
+        const scoreLimit = Number(ordealContext.score || 0);
+        baseDraws = Math.max(1, Math.floor(scoreLimit / 10));
+    } else if (proficiencyCount === 1) {
+        baseDraws = 2;
+    } else {
+        baseDraws = 2 + (proficiencyCount - 1);
+    }
+    const poolLimit = Number(ordealContext.poolLimit || 7);
+    const currentPoolLen = Array.isArray(ordealContext.currentPool) ? ordealContext.currentPool.length : 0;
+    const overflow = Math.max(0, (currentPoolLen + baseDraws) - poolLimit);
+    return {
+        allowedDraws: Math.max(0, baseDraws - overflow),
+        overflowDiscard: overflow,
+        isZeroProficiencyGated: proficiencyCount === 0
+    };
+}
+
+/**
+ * Hybrid card + d6 Proficiency dice + Strain dice + Extra Chi/Sway resource test resolution.
+ */
+export function resolveHybridCardDiceTest(params = {}) {
+    const {
+        drawnCards = [],
+        proficiencyDiceCount = 0,
+        strainDiceCount = 0,
+        extraChiSpent = 0,
+        extraSwaySpent = 0,
+        rngFn = null
+    } = params;
+    const rollD6 = typeof rngFn === 'function' ? rngFn : () => Math.floor(Math.random() * 6) + 1;
+    const cardPips = (Array.isArray(drawnCards) ? drawnCards : []).reduce((sum, c) => sum + Number(c?.pips || 0), 0);
+    let profBonus = 0;
+    for (let i = 0; i < proficiencyDiceCount; i++) {
+        profBonus += rollD6(1, 6);
+    }
+    let strainBonus = 0;
+    let strainHazards = 0;
+    for (let i = 0; i < strainDiceCount; i++) {
+        const roll = rollD6(1, 6);
+        if (roll === 1) strainHazards += 1;
+        else strainBonus += roll;
+    }
+    const resourcePips = (Number(extraChiSpent || 0) * 2) + Number(extraSwaySpent || 0);
+    const totalScore = cardPips + profBonus + strainBonus + resourcePips;
+    return { totalScore, cardPips, profBonus, strainBonus, strainHazards, resourcePips };
+}
+
 export default new T13NE_Tests();
 
 

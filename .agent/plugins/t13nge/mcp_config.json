@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "t13nge": {
+      "command": "node",
+      "args": ["d:/GIthubreps/t13nge/T13NarrativeGameEngine/mcp/t13-mcp-server.mjs"]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-﻿// T13Tapestry.js
+// T13Tapestry.js
 import T13Dice from '../mechanics/t13ne-dice.js';
 import T13NE_Facets from "../mechanics/t13ne-facets.js";
 import T13Boons from '../mechanics/t13ne-boon.js';
@@ -588,6 +588,44 @@ class T13Tapestry extends FacetWeb {
             'Scale': scale,
             'Stats': stats
         };
+    }
+}
+
+/**
+ * Mutable Tapestry Graph supporting reconfigurable Anti-Facet pairings,
+ * Yin/Yang polarities, and active I-Ching changing-line transitions.
+ */
+export class MutableTapestryGraph {
+    constructor(canonicalPairs = {}, polarities = {}) {
+        this.facetGraph = { ...canonicalPairs };
+        this.polarities = { ...polarities };
+    }
+
+    reconfigureAntiFacet(facetA, newAntiFacet) {
+        this.facetGraph[facetA] = newAntiFacet;
+        this.facetGraph[newAntiFacet] = facetA;
+        return this.facetGraph;
+    }
+
+    setPolarity(facet, isYang) {
+        this.polarities[facet] = Boolean(isYang);
+        return this.polarities[facet];
+    }
+
+    triggerChangingLine(character, lineIndex) {
+        if (!character || !character.hexagram) return null;
+        const lines = Array.isArray(character.hexagram.lines)
+            ? [...character.hexagram.lines]
+            : [0, 0, 0, 0, 0, 0];
+        const idx = Math.max(0, Math.min(5, Math.trunc(Number(lineIndex || 0))));
+        lines[idx] = lines[idx] === 0 ? 1 : 0;
+        character.hexagram.lines = lines;
+        character.hexagram.primary = this.calculateHexagramId(lines);
+        return character.hexagram.primary;
+    }
+
+    calculateHexagramId(lines = []) {
+        return lines.reduce((acc, val, idx) => acc + ((val ? 1 : 0) << idx), 0);
     }
 }
 

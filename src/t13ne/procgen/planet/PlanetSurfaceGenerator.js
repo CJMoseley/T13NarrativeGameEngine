@@ -129,8 +129,8 @@ export class PlanetSurfaceGenerator {
         );
         if (!this._skipRiverCarve && !insideFlattenPad) {
             for (const river of (this.features || []).filter(feature => feature.type === 'river')) {
-                const bedR = Math.max((river.width ?? 3) * 0.85, 4.5);
-                const bankR = bedR + Math.max((river.width ?? 3) * 1.6, 9.5);
+                const bedR = Math.max((river.width ?? 3) * 0.65, 2.8);
+                const bankR = bedR + Math.max((river.width ?? 3) * 1.1, 5.5);
                 let bestDist = Infinity;
                 let bestWaterY = this.waterLevel;
                 for (let i = 0; i < river.points.length - 1; i++) {
@@ -151,7 +151,7 @@ export class PlanetSurfaceGenerator {
                 if (bestDist < bankR) {
                     const u = Math.max(0, Math.min(1, (bestDist - bedR) / Math.max(0.01, bankR - bedR)));
                     const s = u * u * (3 - 2 * u);
-                    const bedY = bestWaterY - 2.2;
+                    const bedY = bestWaterY - 1.35;
                     height = Math.min(height, bedY * (1 - s) + height * s);
                 }
             }

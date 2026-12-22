@@ -1,7 +1,137 @@
-﻿import CodexLoader from "../../codex/CodexLoader.js";
+import CodexLoader from "../../codex/CodexLoader.js";
 import Logger from "../../../core/Logger.js";
 import T13NE from '../../../T13NE.js';
 import { calculateCanonicalImpression } from '../../mechanics/T13GeometryRuntime.js';
+
+export function parseSuggestedFacets(rawFacets) {
+    if (Array.isArray(rawFacets)) {
+        return rawFacets.map(s => String(s).trim()).filter(Boolean);
+    }
+    if (typeof rawFacets === 'string') {
+        return rawFacets.split(',').map(s => s.trim()).filter(Boolean);
+    }
+    return [];
+}
+
+function parseRangeDelta(spec, success) {
+    if (typeof spec === 'number' && Number.isFinite(spec)) return spec;
+    const str = String(spec || '').trim();
+    const rangeMatch = str.match(/^([+-]?\d+)\s*to\s*([+-]?\d+)$/i);
+    if (rangeMatch) {
+        const low = parseInt(rangeMatch[1], 10);
+        const high = parseInt(rangeMatch[2], 10);
+        return success ? high : low;
+    }
+    const single = parseInt(str, 10);
+    if (Number.isFinite(single)) {
+        return success ? single : (single > 0 ? -1 : single);
+    }
+    return success ? 1 : -1;
+}
+
+export function resolveSocialAction(actor, target, actionDef = {}, testResult = {}) {
+    const suggestedFacets = parseSuggestedFacets(actionDef?.Suggested_Facets || 'Awe, Dominion');
+    const primaryFacet = suggestedFacets[0] || 'Awe';
+    const success = Boolean(testResult?.success);
+    const impDelta = actionDef?.Impression_Gain !== undefined || actionDef?.Impression_Loss !== undefined
+        ? (success ? Number(actionDef.Impression_Gain || 1) : -Number(actionDef.Impression_Loss || 1))
+        : parseRangeDelta(actionDef?.Impression, success);
+    const reactDelta = actionDef?.Reaction_Gain !== undefined || actionDef?.Reaction_Loss !== undefined
+        ? (success ? Number(actionDef.Reaction_Gain || 0) : -Number(actionDef.Reaction_Loss || 0))
+        : parseRangeDelta(actionDef?.Reaction ?? '0', success);
+
+    const actorId = actor?.id || actor?.name || 'actor';
+    const targetId = target?.id || target?.name || 'target';
+
+    if (target) {
+        if (!target.impressions) target.impressions = {};
+        if (typeof target.impressions[actorId] === 'number') {
+            const val = target.impressions[actorId];
+            target.impressions[actorId] = { current: val, first: val, history: [] };
+        } else if (!target.impressions[actorId]) {
+            target.impressions[actorId] = { current: 0, first: 0, history: [] };
+        }
+        const rec = target.impressions[actorId];
+        rec.current = Math.max(-10, Math.min(10, Number(rec.current || 0) + impDelta));
+
+        if (!target.impressionHistory) target.impressionHistory = {};
+        const hist = target.impressionHistory[actorId] || { count: 0, sustainedDelta: 0 };
+        if (Math.abs(impDelta) >= 2) {
+            hist.count += 1;
+            hist.sustainedDelta += impDelta;
+        } else {
+            hist.count = 0;
+            hist.sustainedDelta = 0;
+        }
+        if (hist.count >= 3) {
+            rec.first = rec.current;
+            target.firstImpressions = target.firstImpressions || {};
+            target.firstImpressions[actorId] = rec.current;
+        }
+        target.impressionHistory[actorId] = hist;
+    }
+
+    if (actor) {
+        if (!actor.reactions) actor.reactions = {};
+        actor.reactions[targetId] = Math.max(-10, Math.min(10, Number(actor.reactions[targetId] || 0) + reactDelta));
+    }
+
+    return {
+        primaryFacet,
+        suggestedFacets,
+        impDelta,
+        reactDelta,
+        currentImpression: target?.impressions?.[actorId]?.current ?? 0,
+        currentReaction: actor?.reactions?.[targetId] ?? 0
+    };
+}
+
+export function applyTopologicalPsychDefence(character, space, defenceType, attack = {}) {
+    if (!space || !Array.isArray(space.nodes)) return { mutated: false };
+    const targetFacet = attack.targetFacet || 'Awe';
+    if (defenceType === 'Denial') {
+        space.nodes.forEach(node => {
+            if (node.facet === targetFacet) {
+                node.hasDenialVeil = true;
+                node.perceptionDifficulty = (node.perceptionDifficulty || 0) + 10;
+            }
+        });
+        return { mutated: true, effect: 'DenialVeil' };
+    }
+    if (defenceType === 'Displacement') {
+        const portal = {
+            id: `portal_${Date.now()}`,
+            sourceFacet: targetFacet,
+            targetFacet: attack.redirectFacet || 'Burden'
+        };
+        space.conceptPortals = space.conceptPortals || [];
+        space.conceptPortals.push(portal);
+        return { mutated: true, effect: 'ConceptPortal', portal };
+    }
+    if (defenceType === 'Dissociation') {
+        const targetNode = space.nodes.find(n => n.facet === targetFacet);
+        if (targetNode) {
+            targetNode.isLockedOut = true;
+            targetNode.lockoutObstacleCard = attack.card || { pip: 10, suit: 'Spades' };
+        }
+        return { mutated: true, effect: 'NodeLockout' };
+    }
+    if (defenceType === 'Repression') {
+        character.repressedMemories = character.repressedMemories || [];
+        character.repressedMemories.push({
+            card: attack.card || null,
+            facet: targetFacet,
+            dailyStressTick: 1
+        });
+        return { mutated: true, effect: 'RepressedMemory' };
+    }
+    if (defenceType === 'Reaction Formation') {
+        space.fortresses = space.fortresses || [];
+        space.fortresses.push({ facet: targetFacet, inverted: true });
+        return { mutated: true, effect: 'ReactionFortress' };
+    }
+    return { mutated: false };
+}
 
 /**
  * Module for handling T13NE Social Ordeals.
@@ -126,7 +256,8 @@ class T13NE_SocialOrdeals {
         if (!Tests) return { success: false, message: "Tests module not loaded." };
 
         // Determine Facet from actionData or options, default to Dominion
-        const facet = options.facet || actionData?.Suggested_Facets?.[0] || actionData?.Facet || 'Dominion';
+        const parsedFacets = parseSuggestedFacets(actionData?.Suggested_Facets);
+        const facet = options.facet || parsedFacets[0] || actionData?.Facet || 'Dominion';
 
         // Difficulty might be based on Target's Social Defence or Impression
         // Default difficulty 10 if not specified
@@ -144,12 +275,9 @@ class T13NE_SocialOrdeals {
             ...options
         });
 
-        // Update Impressions based on result
-        if (result.success) {
-            this.updateImpression(target, actor, 1);
-        } else {
-            this.updateImpression(target, actor, -1);
-        }
+        // Update Impressions and Reactions based on result
+        const socialResolution = resolveSocialAction(actor, target, actionData || {}, result);
+        result.socialResolution = socialResolution;
 
         // Append modifier details to result
         if (modifiers.details.length > 0) result.details.push(...modifiers.details);
@@ -189,7 +317,7 @@ class T13NE_SocialOrdeals {
      * @param {object} actor - The Histrionic character.
      * @param {object} target - The target character.
      */
-    async transferStress(actor, target) {
+    async transferStress(actor, target, targetFacet = null) {
         const Stress = T13NE.getModule('Stress');
         if (!Stress) return;
 
@@ -208,13 +336,6 @@ class T13NE_SocialOrdeals {
 
         if (isHistrionic) {
             const reliefAmount = overstressedCount + 1;
-            // Relieve from actor (generic or specific?)
-            // Rule says "Relieve 1 Stress for each Overstressed Die +1 additional Stress"
-            // We'll relieve from Generic or spread it.
-            // For simplicity, relieve from highest stressed die.
-            // And target gains +1 additional (so reliefAmount + 1? No, rule says target gains +1 additional stress)
-            // Wait, "target... will Gain an additional +1 Stress".
-            // Implies target gains (reliefAmount + 1).
 
             // Relieve actor
             if (actor.stressState) {
@@ -229,9 +350,23 @@ class T13NE_SocialOrdeals {
                 }
             }
 
-            // Add to target
-            await Stress.addStress(target, 'Generic', reliefAmount + 1, 13);
-            Logger.message(`T13NE_SocialOrdeals: ${actor.name} transferred stress to ${target.name}.`);
+            // Derive target's actual Facet and Boon from facetweb rather than hardcoding 'Generic' / 13
+            let resolvedDieId = targetFacet ? `Facet:${targetFacet}` : 'Facet:Awe';
+            let resolvedBoon = 13;
+            const firstStat = target?.facetweb?.Stats?.[0];
+            if (targetFacet && target?.facetweb?.Stats) {
+                const match = target.facetweb.Stats.find(s => s.Facet === targetFacet || s.Antifacet === targetFacet);
+                if (match) {
+                    resolvedBoon = match.Facet === targetFacet ? (match.Facet_Boon ?? 13) : (match.Antifacet_Boon ?? 13);
+                }
+            } else if (firstStat) {
+                resolvedDieId = `Facet:${firstStat.Facet || 'Awe'}`;
+                resolvedBoon = firstStat.Facet_Boon ?? 13;
+            }
+            resolvedBoon += (target?.scaleModifier || 0);
+
+            await Stress.addStress(target, resolvedDieId, reliefAmount + 1, resolvedBoon);
+            Logger.message(`T13NE_SocialOrdeals: ${actor.name} transferred stress to ${target.name} (${resolvedDieId}, Boon ${resolvedBoon}).`);
         }
     }
 
@@ -241,40 +376,57 @@ class T13NE_SocialOrdeals {
      * @param {string} defenceType - The type of defence (e.g., 'Denial', 'Projection').
      * @param {object} attack - The incoming attack data (cards, pips, emotion).
      */
-    applyPsychologicalDefence(character, defenceType, attack) {
+    applyPsychologicalDefence(character, defenceType, attack = {}, space = null) {
         Logger.message(`T13NE_SocialOrdeals: ${character.name} uses ${defenceType} against ${attack.emotion || 'Attack'}.`);
 
-        let result = { mitigated: false, stressCost: 0, narrative: '' };
+        let result = { defenceType, mitigated: false, stressCost: 0, narrative: '', topology: null };
 
         switch (defenceType) {
             case 'Denial':
-                // Ignore Active Psych Defence
                 result.mitigated = true;
                 result.narrative = `${character.name} refuses to accept the reality of the situation.`;
                 break;
             case 'Avoidance':
-                // Dodge action
                 result.narrative = `${character.name} tries to avoid the source of the emotion.`;
                 break;
             case 'Projection':
-                // Redirects negative self-thought onto others.
                 result.mitigated = true;
                 result.narrative = `${character.name} projects their feelings onto ${attack.source || 'others'}.`;
                 break;
             case 'Rationalization':
-                // Focus Active Psych Defence
                 result.mitigated = true;
                 result.narrative = `${character.name} explains away the event logically.`;
                 break;
             case 'Repression':
-                // Moves emotion to unconscious. Gains 1 Stress/day.
                 result.mitigated = true;
                 result.narrative = `${character.name} buries the feeling deep inside.`;
                 if (!character.repressedEmotions) character.repressedEmotions = [];
                 character.repressedEmotions.push({ ...attack, timestamp: Date.now() });
                 break;
+            case 'Acting out':
+            case 'Displacement':
+            case 'Dissociation':
+            case 'Distortion':
+            case 'Frenzy':
+            case 'Hysteria':
+            case 'Monstrous':
+            case 'Passive-Aggression':
+            case 'Posturing':
+            case 'Reaction Formation':
+            case 'Reflection':
+            case 'Regression':
+            case 'Sublimation':
+            case 'Suppression':
+            case 'Working Through':
+                result.mitigated = true;
+                result.narrative = `${character.name} channels ${defenceType} to absorb or redirect the emotional impact.`;
+                break;
             default:
                 result.narrative = `${character.name} attempts ${defenceType}.`;
+        }
+
+        if (space) {
+            result.topology = applyTopologicalPsychDefence(character, space, defenceType, attack);
         }
 
         return result;
