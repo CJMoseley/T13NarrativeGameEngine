@@ -11,7 +11,8 @@ import { getDifficultyModifiers } from './FacetRuleEffects.js';
 import {
     rollDiceSpec,
     calculateChi as calculateChiRule,
-    getBoonFromValue as getBoonFromValueRule
+    getBoonFromValue as getBoonFromValueRule,
+    getProficiencyDieSides
 } from './T13TestRules.js';
 
 /**
@@ -132,7 +133,7 @@ class T13NE_Tests {
         }
         const activeSession = options.session || this.session;
         if (activeSession && typeof activeSession.dispatch === 'function' && options._fromSession !== true) {
-            const cmdId = options.commandId || `test-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+            const cmdId = options.commandId || `test-${Date.now()}-${T13Dice.RNG(0, 999999)}`;
             const actorId = options.actorId || character?.ownerActorId || 'referee';
             const res = activeSession.dispatch({
                 id: cmdId,
@@ -178,7 +179,11 @@ class T13NE_Tests {
             if (facetData) actorValue = T13Boons.getBoonValue(facetData.Boon + (character.scaleModifier || 0));
         }
 
-        const difficulty = options.opponentValue || options.difficulty || 0;
+        const difficulty = options.opponentValue !== undefined
+            ? options.opponentValue
+            : (options.difficultyAsBoon !== undefined
+                ? options.difficultyAsBoon
+                : (options.difficulty !== undefined ? T13Boons.getBoonSuperValue(options.difficulty) : 0));
         const method = options.method || 'direct';
 
         let result = {
@@ -199,7 +204,7 @@ class T13NE_Tests {
 
             result.roll = roll;
             result.chance = chance;
-            result.success = roll <= chance;
+            result.success = roll < chance;
 
             // Check for doubles (e.g., 11, 22)
             if (roll >= 11 && roll < 100 && roll % 11 === 0) {
@@ -234,8 +239,10 @@ class T13NE_Tests {
             }
 
         } else {
-            // Direct comparison
-            result.success = actorValue >= difficulty;
+            // Direct comparison (strict >; ties are not automatic success)
+            const isTie = actorValue === difficulty;
+            result.isTie = isTie;
+            result.success = actorValue > difficulty;
             if (result.success) {
                 result.successLevels = 1 + Math.floor((actorValue - difficulty) / 10);
             } else {
@@ -384,8 +391,18 @@ class T13NE_Tests {
 
         // 2. Proficiency Dice
         let profCount = 0;
-        if (Array.isArray(options.proficiencies)) profCount = options.proficiencies.length;
-        else if (typeof options.proficiencies === 'number') profCount = options.proficiencies;
+        if (Array.isArray(options.proficiencies)) {
+            profCount = options.proficiencies.reduce((sum, p) => sum + (p?.doubleApplicable || p?.double ? 2 : 1), 0);
+        } else if (typeof options.proficiencies === 'number') {
+            profCount = options.proficiencies;
+        }
+
+        const profSides = getProficiencyDieSides({
+            characterType: options.characterType || character?.characterType || 'Mortal Adult',
+            age: options.age ?? character?.age,
+            craftGlow: options.craftGlow ?? character?.craftGlow,
+            proficiencyDieSides: options.proficiencyDieSides
+        });
 
         let profScore = 0;
         let profDiceStr = '';
@@ -402,21 +419,21 @@ class T13NE_Tests {
             else if (profCount === 3) numDice = 2;
             else if (profCount >= 4) numDice = 3;
 
-            profDiceStr = `${numDice}d6`;
+            profDiceStr = `${numDice}d${profSides}`;
 
             // Roll individually to check for Crisis
             let ones = 0;
-            let sixes = 0;
+            let maxes = 0;
             for (let i = 0; i < numDice; i++) {
-                const r = T13Dice.RNG(1, 6);
+                const r = T13Dice.RNG(1, profSides);
                 profScore += r;
                 if (r === 1) ones++;
-                if (r === 6) sixes++;
+                if (r === profSides) maxes++;
             }
 
             if (numDice > 0) {
                 if (ones === numDice) crisis = 'Snake Eyes';
-                if (sixes === numDice) crisis = 'Boxcars';
+                if (maxes === numDice) crisis = 'Boxcars';
                 details.push(`Proficiency Dice (${profDiceStr}): ${profScore}`);
                 diceResults.push({ type: 'Proficiency', score: profScore, str: profDiceStr });
             }
@@ -570,12 +587,20 @@ class T13NE_Tests {
         }
 
         // Apply Crisis Effects across both Single Roll and Pool
+        let crisisEffects = null;
+        let unresolved = false;
         if (crisis) {
             details.push(`Crisis: ${crisis}`);
+            crisisEffects = {
+                redeal: true,
+                autosaveChronolith: 4 * (options.chronolithUnits || 1),
+                annexing: Boolean(options.annex)
+            };
             if (success) {
                 if (crisis === 'Snake Eyes') {
                     resultType = 'Borderline/Stalemate';
                     success = true;
+                    unresolved = true;
                 } else if (crisis === 'Boxcars') {
                     failureLevels += baseLevel || 1;
                     details.push('Reversal of Success (Added Failure Level)');
@@ -586,6 +611,7 @@ class T13NE_Tests {
                     details.push('Reversal of Success (Added Success Level)');
                 } else if (crisis === 'Boxcars') {
                     resultType = 'Borderline/Stalemate';
+                    unresolved = true;
                 }
             }
         }
@@ -596,6 +622,8 @@ class T13NE_Tests {
             score: totalScore,
             targetDifficulty: targetDifficulty,
             success: success,
+            unresolved,
+            crisisEffects,
             successLevels: successLevels,
             failureLevels: failureLevels,
             resultType: resultType,
@@ -697,24 +725,48 @@ export function resolveHybridCardDiceTest(params = {}) {
         strainDiceCount = 0,
         extraChiSpent = 0,
         extraSwaySpent = 0,
+        characterType = 'Mortal Adult',
+        age,
+        craftGlow,
+        proficiencyDieSides,
         rngFn = null
     } = params;
-    const rollD6 = typeof rngFn === 'function' ? rngFn : () => Math.floor(Math.random() * 6) + 1;
+    const profSides = getProficiencyDieSides({ characterType, age, craftGlow, proficiencyDieSides });
+    const rollDie = typeof rngFn === 'function' ? rngFn : (min, max) => T13Dice.RNG(min, max);
     const cardPips = (Array.isArray(drawnCards) ? drawnCards : []).reduce((sum, c) => sum + Number(c?.pips || 0), 0);
     let profBonus = 0;
+    let profOnes = 0;
+    let profMaxes = 0;
     for (let i = 0; i < proficiencyDiceCount; i++) {
-        profBonus += rollD6(1, 6);
+        const r = rollDie(1, profSides);
+        profBonus += r;
+        if (r === 1) profOnes++;
+        if (r === profSides) profMaxes++;
+    }
+    let proficiencyCrisis = null;
+    if (proficiencyDiceCount > 0) {
+        if (profOnes === proficiencyDiceCount) proficiencyCrisis = 'Snake Eyes';
+        else if (profMaxes === proficiencyDiceCount) proficiencyCrisis = 'Boxcars';
     }
     let strainBonus = 0;
     let strainHazards = 0;
     for (let i = 0; i < strainDiceCount; i++) {
-        const roll = rollD6(1, 6);
+        const roll = rollDie(1, 6);
         if (roll === 1) strainHazards += 1;
         else strainBonus += roll;
     }
     const resourcePips = (Number(extraChiSpent || 0) * 2) + Number(extraSwaySpent || 0);
     const totalScore = cardPips + profBonus + strainBonus + resourcePips;
-    return { totalScore, cardPips, profBonus, strainBonus, strainHazards, resourcePips };
+    return {
+        totalScore,
+        cardPips,
+        profBonus,
+        strainBonus,
+        strainHazards,
+        resourcePips,
+        proficiencyDieSides: profSides,
+        proficiencyCrisis
+    };
 }
 
 export default new T13NE_Tests();

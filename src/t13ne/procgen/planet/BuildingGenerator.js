@@ -1,5 +1,6 @@
 import Logger from '../../core/Logger.js';
 import ProcGen from '../ProcGen.js';
+import { realizeArchitecturalAffordances } from '../culture/CulturalArtifactRealizer.js';
 
 // Signature architectural archetypes for all 32 T13 Eras and 22 T13 Genres
 export const ERA_BUILDING_CATALOG = Object.freeze({
@@ -113,7 +114,7 @@ export class BuildingGenerator {
         Logger.end(funcName, `Generated ${buildings.length} buildings.`);
         return buildings;
     }
-    generateBuilding(x, z, terrainGenerator, district = 'settlement', index = 0) {
+    generateBuilding(x, z, terrainGenerator, district = 'settlement', index = 0, options = {}) {
         const funcName = 'BuildingGenerator.generateBuilding';
         Logger.start(funcName, { x, z });
 
@@ -367,6 +368,16 @@ export class BuildingGenerator {
             roof,
             flattenGround
         };
+
+        const culturalState = options?.culturalState ?? this.planetData?.culturalState ?? this.planetData?.culture;
+        if (options?.culturalAffordances || culturalState) {
+            building.affordances = realizeArchitecturalAffordances(
+                culturalState || {},
+                building,
+                options
+            );
+        }
+
         Logger.end(funcName, building);
         return building;
     }

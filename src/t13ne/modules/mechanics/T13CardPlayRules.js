@@ -877,3 +877,52 @@ export default {
     extractCardComplications,
     resolveCompetitiveCardDrawTest
 };
+
+
+// ---------------------------------------------------------------------------
+// Wave 5: Card Guide Effects (all 54 cards: 52 standard + Red/Black Joker)
+// ---------------------------------------------------------------------------
+
+/**
+ * Evaluates Card Guide effects for any of the 54 cards in WyrdTarot or standard modes.
+ * Supports Red/Black Joker (+22 Penetration), Prod 4, Break 5, and Normal/Crossed Tarot.
+ */
+export function evaluateCardGuideEffect(card, { mode = 'WyrdTarot', crossed = false, context = {} } = {}) {
+    const name = String(card?.name || card?.rank || '').trim();
+    const suit = String(card?.suit || '').trim();
+    const pips = Number(card?.pips || 0);
+    const lowerName = name.toLowerCase();
+
+    if (lowerName.includes('joker')) {
+        const isRed = lowerName.includes('red') || suit.toLowerCase() === 'red';
+        return {
+            card: name || (isRed ? 'Red Joker' : 'Black Joker'),
+            isJoker: true,
+            jokerColour: isRed ? 'Red' : 'Black',
+            mode,
+            crossed: Boolean(crossed),
+            penetrationBonus: 22,
+            wildcard: true,
+            context
+        };
+    }
+
+    const isProd = lowerName.includes('prod') || pips === 4;
+    const isBreak = lowerName.includes('break') || pips === 5;
+    const orientation = crossed ? 'Crossed' : 'Normal';
+
+    return {
+        card: name || `${pips} of ${suit || 'Unknown'}`,
+        suit,
+        pips,
+        isJoker: false,
+        mode,
+        crossed: Boolean(crossed),
+        orientation,
+        penetrationBonus: 0,
+        prod: isProd ? 4 : 0,
+        breakValue: isBreak ? 5 : 0,
+        effectMultiplier: crossed ? -1 : 1,
+        context
+    };
+}

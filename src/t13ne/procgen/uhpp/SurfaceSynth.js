@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { edgeTable, triTable, cornerIndexFromEdge, cubeCorners } from './MarchingCubesTables.js';
 import { materialRegistry } from './MaterialRegistry.js';
 import { GRID_EMPTY } from './Aliases.js';
+import { greedyMeshVoxelChunk, dualContourSDFGrid } from '../biosphere/BioVoxelSVOMesher.js';
 
 /**
  * @module UHPP/SurfaceSynth
@@ -28,6 +29,15 @@ export class SurfaceSynth {
 
         if (surfaceMethod === 'MARCHING_CUBES') {
             context.mesh = this._generateMarchingCubes(grid, gridDimensions, material);
+        } else if (surfaceMethod === 'GREEDY_MESH') {
+            const result = greedyMeshVoxelChunk(grid, gridDimensions, context.mesherOptions);
+            context.mesh = this._buildIndexedMesh(result, material);
+        } else if (surfaceMethod === 'DUAL_CONTOURING') {
+            const result = dualContourSDFGrid(context.sdfGrid || grid, gridDimensions, {
+                isoLevel: context.isoLevel ?? 0.5,
+                ...context.mesherOptions
+            });
+            context.mesh = this._buildIndexedMesh(result, material);
         } else {
             // Default to discrete instancing handled by RenderBridge
             context.mesh = null;
@@ -104,5 +114,16 @@ export class SurfaceSynth {
 
         const mesh = new THREE.Mesh(geometry, material);
         return mesh;
+    }
+
+    /**
+     * @private
+     */
+    _buildIndexedMesh(meshData, material) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(meshData.positions, 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(meshData.normals, 3));
+        geometry.setIndex(new THREE.BufferAttribute(meshData.indices, 1));
+        return new THREE.Mesh(geometry, material);
     }
 }

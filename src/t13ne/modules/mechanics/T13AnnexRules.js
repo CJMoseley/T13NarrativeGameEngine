@@ -836,3 +836,76 @@ export default {
     ANNEX_TANGLE_SPECS,
     evaluateAnnexTangle
 };
+
+
+// ---------------------------------------------------------------------------
+// Wave 5: Umbral, Nimbed/Edge/Glow/AutoSL & Outcome Flavour (all 24 Facets)
+// ---------------------------------------------------------------------------
+
+export const ALL_24_FACETS = Object.freeze([
+    'Awe', 'Charm', 'Guile', 'Presence', 'Empathy', 'Intimidation',
+    'Grace', 'Precision', 'Reflexes', 'Stealth', 'Agility', 'Sleight',
+    'Might', 'Endurance', 'Fortitude', 'Vigor', 'Resilience', 'Toughness',
+    'Focus', 'Insight', 'Lore', 'Perception', 'Willpower', 'Wit'
+]);
+
+/**
+ * Evaluates Umbral Annex effects for any of the 24 Facets.
+ */
+export function evaluateAnnexUmbral(facet, { tieValue = 0, umbralTier = 1 } = {}) {
+    const meta = getFacetMeta(facet);
+    const facetName = meta?.name || facet || 'Awe';
+    const tier = Math.max(1, Number(umbralTier) || 1);
+    return {
+        facet: facetName,
+        umbral: true,
+        umbralTier: tier,
+        shadowPenalty: -tier,
+        concealmentBonus: tier * 2,
+        tieMask: ANNEX_TIE_MASKS.UMBRAL,
+        tieValue
+    };
+}
+
+/**
+ * Evaluates Nimbed/Edge/Glow/AutoSL effects for any of the 24 Facets.
+ * tier: 1 = Nimbed, 2 = Edge, 3 = Glow, 4+ = AutoSL
+ */
+export function evaluateAnnexNimbedEffects(facet, { tier = 1 } = {}) {
+    const meta = getFacetMeta(facet);
+    const facetName = meta?.name || facet || 'Awe';
+    const numericTier = Math.max(1, Number(tier) || 1);
+    const stage = numericTier === 1
+        ? 'Nimbed'
+        : numericTier === 2
+            ? 'Edge'
+            : numericTier === 3
+                ? 'Glow'
+                : 'AutoSL';
+    return {
+        facet: facetName,
+        tier: numericTier,
+        stage,
+        autoSuccessLevels: numericTier >= 4 ? numericTier - 3 : 0,
+        dieUpgrade: numericTier === 3,
+        edgeBonus: numericTier >= 2 ? numericTier - 1 : 0,
+        tieMask: ANNEX_TIE_MASKS.NIMBED
+    };
+}
+
+/**
+ * Evaluates narrative outcome flavour for a Facet test result.
+ */
+export function evaluateFacetOutcomeFlavour(facet, { success = true, levels = 1 } = {}) {
+    const meta = getFacetMeta(facet);
+    const facetName = meta?.name || facet || 'Awe';
+    const intensity = Math.max(1, Number(levels) || 1);
+    const tone = success ? 'triumph' : 'setback';
+    return {
+        facet: facetName,
+        success: Boolean(success),
+        levels: intensity,
+        tone,
+        description: `${facetName} ${tone} (Level ${intensity})`
+    };
+}

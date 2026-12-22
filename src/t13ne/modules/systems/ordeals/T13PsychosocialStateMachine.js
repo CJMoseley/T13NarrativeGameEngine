@@ -39,6 +39,24 @@ export function calculatePsychosocialMoveDifficulty(mode, stance, spaceStats = {
     return score;
 }
 
+export function evaluateSocialDispositionStress(character = {}, nodeId = '', { ticksInNode = 0 } = {}) {
+    const disposition = String(character?.disposition || character?.socialDisposition || '').toLowerCase();
+    const node = String(nodeId || '').toLowerCase();
+    const ticks = Number(ticksInNode) || 0;
+    if (ticks < 2) {
+        return { stressDelta: 0, disposition, nodeId: node, ticksInNode: ticks };
+    }
+    if (disposition === 'extrovert') {
+        if (node === 'socializing') return { stressDelta: -1, disposition, nodeId: node, ticksInNode: ticks };
+        if (node === 'considering') return { stressDelta: 1, disposition, nodeId: node, ticksInNode: ticks };
+    }
+    if (disposition === 'introvert') {
+        if (node === 'considering') return { stressDelta: -1, disposition, nodeId: node, ticksInNode: ticks };
+        if (node === 'socializing') return { stressDelta: 1, disposition, nodeId: node, ticksInNode: ticks };
+    }
+    return { stressDelta: 0, disposition, nodeId: node, ticksInNode: ticks };
+}
+
 export class PsychosocialStateMachine {
     constructor() {
         this.spaces = new Map(); // spaceId -> PsychosocialSpace
@@ -292,6 +310,7 @@ export class PsychosocialStateMachine {
         const moved = rec.currentSpaceId !== fromSpaceId || rec.currentNodeId !== fromNodeId;
         if (moved) {
             rec.momentum += 1;
+            rec.ticksInNode = 1;
             rec.currentDirection = stimDirection;
             rec.history.push({
                 spaceId: rec.currentSpaceId,
@@ -299,7 +318,16 @@ export class PsychosocialStateMachine {
                 reason: type,
                 bridgeId: crossedBridge?.id || null
             });
+        } else {
+            rec.ticksInNode = (rec.ticksInNode || 0) + 1;
         }
+
+        const dispositionEval = evaluateSocialDispositionStress(
+            arguments[1]?.character || { disposition: arguments[1]?.disposition },
+            rec.currentNodeId,
+            { ticksInNode: rec.ticksInNode }
+        );
+        const baseStressDelta = type === 'stress' || type === 'psych_throw' ? Math.max(1, Math.round(effectiveIntensity)) : 0;
 
         const bias = activeNode?.behavioralBias || {};
         const behavioralIntent = {
@@ -307,7 +335,8 @@ export class PsychosocialStateMachine {
             aggression: bias.aggression ?? 0.5,
             cooperationBias: bias.cooperationBias ?? 0.5,
             defensiveBias: bias.defensiveBias ?? 0.5,
-            stressDelta: type === 'stress' || type === 'psych_throw' ? Math.max(1, Math.round(effectiveIntensity)) : 0
+            stressDelta: baseStressDelta + dispositionEval.stressDelta,
+            dispositionStressDelta: dispositionEval.stressDelta
         };
         rec.lastBias = behavioralIntent;
 

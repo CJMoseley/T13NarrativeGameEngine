@@ -1,6 +1,7 @@
 import Logger from '../../core/Logger.js';
 import ProcGen from '../ProcGen.js';
 import { evaluateRoadGrading, evaluatePadGrading, evaluateLandUseHeightModulation } from './TerrainRoadAndGrading.js';
+import { ChunkErosionStreamer } from './ChunkErosionStreamer.js';
 import {
     simulateUniversalPlanet,
     evaluateCrustalReliefAt,
@@ -143,8 +144,6 @@ export class PlanetSurfaceGenerator {
         if (this.landUseGrid) {
             height = evaluateLandUseHeightModulation(x, z, height, this.landUseGrid, this.waterLevel, this.procGen);
         }
-        height = evaluatePadGrading(x, z, height, this.flattenPads);
-        height = evaluateRoadGrading(x, z, height, this.roadCorridors);
 
         for (const lake of (this.features || []).filter(feature => feature.type === 'lake')) {
             const dx = (x - lake.x) / (lake.radiusX || 1);
@@ -191,7 +190,25 @@ export class PlanetSurfaceGenerator {
             }
         }
 
+        height = evaluatePadGrading(x, z, height, this.flattenPads);
+        height = evaluateRoadGrading(x, z, height, this.roadCorridors);
+
         return height;
+    }
+
+    /**
+     * Wave 7: Stream a deterministically eroded chunk heightfield with LRU caching.
+     * @param {number} chunkX
+     * @param {number} chunkZ
+     * @param {object} [options]
+     */
+    streamChunkHeightfield(chunkX, chunkZ, options = {}) {
+        if (!this.chunkErosionStreamer) {
+            this.chunkErosionStreamer = new ChunkErosionStreamer({
+                maxChunks: options.maxChunks ?? 64
+            });
+        }
+        return this.chunkErosionStreamer.streamChunk(this, chunkX, chunkZ, options);
     }
 
     recomputeRiverProfiles() {

@@ -1,5 +1,6 @@
 import Logger from "../../core/Logger.js";
 import AIService from "./AIService.js";
+import { buildLiveCastPsychosocialBlock } from "./t13ne-reasoning.js";
 
 /**
  * T13NarrativeGenerator
@@ -12,7 +13,7 @@ class T13NarrativeGenerator {
      * @param {T13Plot} plot - The plot to generate drama for.
      * @returns {Promise<object>} The generated drama object containing ratchets, atmospherics, etc.
      */
-    static async generatePreparedDrama(plot) {
+    static async generatePreparedDrama(plot, { psychosocialStateMachine = null, castIds = null } = {}) {
         const context = {
             name: plot.Name,
             conflict: plot.Conflict,
@@ -24,6 +25,11 @@ class T13NarrativeGenerator {
 
         Logger.message(`T13NarrativeGenerator: Generating drama elements for '${context.name}'...`);
 
+        const castBlock = buildLiveCastPsychosocialBlock(
+            psychosocialStateMachine,
+            castIds || plot.characters || []
+        );
+
         const prompt = `Generate a set of narrative drama elements for a T13NE Plot.
 Context:
 Name: ${context.name}
@@ -31,7 +37,7 @@ Genre: ${context.genre}
 Era: ${context.era}
 Conflict: ${JSON.stringify(context.conflict)}
 Current Tension: ${context.tension}
-
+${castBlock ? `\n${castBlock}\n` : ''}
 Requirements:
 1. **Ratchet**: A specific narrative mechanism that increases tension or stakes. Describe it and provide an appropriate number of levels of escalation (1-6 typically) that match rising tension.
 2. **Atmospherics**: 5 sensory details (sights, sounds, smells) that reinforce the mood. Include suggested SFX or VFX keywords if applicable.

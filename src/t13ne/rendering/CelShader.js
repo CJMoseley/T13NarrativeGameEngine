@@ -13,7 +13,10 @@ export const CelShader = {
             uColor: { value: new THREE.Color(0xaaaaaa) },
             uHalftone: { value: 0.0 }, // 0 to 1
             uPointillism: { value: 0.0 },
-            uEdgeThreshold: { value: 0.1 }
+            uEdgeThreshold: { value: 0.1 },
+            uDimorphism: { value: 0.0 },
+            uInkRimStrength: { value: 0.35 },
+            uWatercolorBleed: { value: 0.25 }
         }
     ]),
 
@@ -41,6 +44,9 @@ export const CelShader = {
         uniform float uTones;
         uniform float uHalftone;
         uniform float uPointillism;
+        uniform float uDimorphism;
+        uniform float uInkRimStrength;
+        uniform float uWatercolorBleed;
 
         varying vec3 vNormal;
         varying vec3 vViewPosition;
@@ -66,6 +72,12 @@ export const CelShader = {
             }
 
             vec3 finalColor = uColor * lightIntensity;
+            finalColor = mix(finalColor, finalColor * vec3(0.88, 0.96, 1.12), uDimorphism * 0.5);
+
+            // Ink rim + watercolor bleed
+            float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0) * uInkRimStrength;
+            finalColor = mix(finalColor, vec3(0.05, 0.05, 0.07), rim);
+            finalColor = mix(finalColor, finalColor * 0.92, uWatercolorBleed * 0.35);
 
             // Painterly Effect: Halftone
             if (uHalftone > 0.0) {
@@ -103,6 +115,36 @@ export function createCelMaterial(params = {}) {
 
     if (params.color) material.uniforms.uColor.value.set(params.color);
     if (params.tones) material.uniforms.uTones.value = params.tones;
+    if (params.dimorphism !== undefined) material.uniforms.uDimorphism.value = params.dimorphism;
+    if (params.inkRimStrength !== undefined) material.uniforms.uInkRimStrength.value = params.inkRimStrength;
+    if (params.watercolorBleed !== undefined) material.uniforms.uWatercolorBleed.value = params.watercolorBleed;
 
     return material;
+}
+
+/**
+ * Applies a 128-byte MaterialUniformStruct ArrayBuffer or JS object to a CelShader material.
+ * @param {THREE.ShaderMaterial} material
+ * @param {ArrayBuffer|ArrayBufferView|object} bufferOrStruct
+ */
+export function applyMaterialUniformBuffer(material, bufferOrStruct) {
+    if (!material || !material.uniforms) return false;
+    if (bufferOrStruct instanceof ArrayBuffer || ArrayBuffer.isView(bufferOrStruct)) {
+        const buffer = ArrayBuffer.isView(bufferOrStruct) ? bufferOrStruct.buffer : bufferOrStruct;
+        const offset = ArrayBuffer.isView(bufferOrStruct) ? bufferOrStruct.byteOffset : 0;
+        const f32 = new Float32Array(buffer, offset, Math.min(32, Math.floor((buffer.byteLength - offset) / 4)));
+        if (material.uniforms.uColor) material.uniforms.uColor.value.setRGB(f32[0] ?? 0.7, f32[1] ?? 0.7, f32[2] ?? 0.7);
+        if (material.uniforms.uDimorphism) material.uniforms.uDimorphism.value = f32[8] ?? 0.0;
+        if (material.uniforms.uInkRimStrength && f32.length > 14) material.uniforms.uInkRimStrength.value = f32[14] ?? 0.35;
+        if (material.uniforms.uWatercolorBleed && f32.length > 15) material.uniforms.uWatercolorBleed.value = f32[15] ?? 0.25;
+        return true;
+    }
+    const s = bufferOrStruct || {};
+    if (s.albedo && material.uniforms.uColor) {
+        material.uniforms.uColor.value.setRGB(s.albedo[0] ?? 0.7, s.albedo[1] ?? 0.7, s.albedo[2] ?? 0.7);
+    }
+    if (s.dimorphism !== undefined && material.uniforms.uDimorphism) material.uniforms.uDimorphism.value = s.dimorphism;
+    if (s.inkRimStrength !== undefined && material.uniforms.uInkRimStrength) material.uniforms.uInkRimStrength.value = s.inkRimStrength;
+    if (s.watercolorBleed !== undefined && material.uniforms.uWatercolorBleed) material.uniforms.uWatercolorBleed.value = s.watercolorBleed;
+    return true;
 }

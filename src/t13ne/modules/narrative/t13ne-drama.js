@@ -118,6 +118,54 @@ class T13NE_Drama {
     }
 
     /**
+     * Resolves a Narrative Hazard based on tier and rollTotal.
+     * @param {string|number} tier - Hazard tier ('Minor', 'Major', 'Catastrophic' or numeric 1-3).
+     * @param {number} rollTotal - Total rolled on the hazard check.
+     * @returns {object} Hazard resolution result.
+     */
+    resolveNarrativeHazard(tier = 'Minor', rollTotal = 0) {
+        const tierMap = { minor: 1, major: 2, catastrophic: 3 };
+        const numericTier = typeof tier === 'number'
+            ? Math.max(1, tier)
+            : (tierMap[String(tier).toLowerCase()] || 1);
+        const threshold = numericTier * 6;
+        const avoided = rollTotal >= threshold;
+        const severity = avoided ? 0 : Math.max(1, numericTier + (rollTotal < numericTier * 3 ? 1 : 0));
+        return {
+            tier,
+            numericTier,
+            rollTotal,
+            threshold,
+            avoided,
+            severity
+        };
+    }
+
+    /**
+     * Applies a narrative Break, reducing tensionLevel and updating latentLimit.
+     * @param {string} [breakType='Brief'] - 'Brief', 'Scene', 'Chapter', or 'Story'.
+     * @returns {object} Updated tensionLevel and latentLimit.
+     */
+    applyBreak(breakType = 'Brief') {
+        const reductionMap = {
+            brief: 1,
+            scene: 2,
+            chapter: 3,
+            story: 6
+        };
+        const reduction = reductionMap[String(breakType).toLowerCase()] ?? 1;
+        this.tensionLevel = Math.max(0, (this.tensionLevel || 0) - reduction);
+        this.latentLimit = getLatentLimitForTension(this.tensionLevel);
+        Logger.message(`T13NE_Drama: Applied ${breakType} Break. Tension Level: ${this.tensionLevel} (latent limit ${this.latentLimit}).`);
+        return {
+            breakType,
+            reduction,
+            tensionLevel: this.tensionLevel,
+            latentLimit: this.latentLimit
+        };
+    }
+
+    /**
      * Adds a Drama Die to the pool.
      * @param {string} [type='Standard'] - The type of drama die (e.g., 'Character', 'Atmospheric').
      * @param {string} [source='Unknown'] - The source of the die (e.g., Character Name).

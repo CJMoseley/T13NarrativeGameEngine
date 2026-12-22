@@ -168,3 +168,66 @@ export default {
     createDominionSwarm,
     resolveLeaAction
 };
+
+
+// ---------------------------------------------------------------------------
+// Wave 5: Lea Path Colours, Scale Shift, Bulmas Form & Hitch Compensation
+// ---------------------------------------------------------------------------
+
+export const LEA_PATH_COLOURS = Object.freeze([
+    'Red',
+    'Orange',
+    'Yellow',
+    'Green',
+    'Blue',
+    'Indigo',
+    'Violet'
+]);
+
+/**
+ * Evaluates a scale shift along The Lea.
+ */
+export function evaluateLeaScaleShift(fromScale, toScale) {
+    const fromIdx = LEA_SCALES.indexOf(fromScale);
+    const toIdx = LEA_SCALES.indexOf(toScale);
+    if (fromIdx === -1 || toIdx === -1) {
+        throw new Error(`Invalid Lea scale: ${fromScale} -> ${toScale}`);
+    }
+    const steps = toIdx - fromIdx;
+    return {
+        fromScale,
+        toScale,
+        steps,
+        direction: steps > 0 ? 'ascend' : steps < 0 ? 'descend' : 'none',
+        chiCost: Math.abs(steps) * 2
+    };
+}
+
+/**
+ * Transforms an entity into a Bulmas form.
+ */
+export function transformToBulmasForm(entity, archetypeName = 'Vermis') {
+    const ability = LEA_ABILITIES[archetypeName] || LEA_ABILITIES.Vermis;
+    return {
+        entityId: entity?.id || entity?.name || 'unknown',
+        archetype: archetypeName,
+        swarmCapable: ability.swarmCapable,
+        leaAffinity: ability.leaAffinity,
+        special: ability.special,
+        transformed: true
+    };
+}
+
+/**
+ * Calculates Bulmas hitch compensation when riding or hitching across Lea paths.
+ */
+export function calculateBulmasHitchCompensation({ basePips = 0, swarmCount = 1, pathColour = 'Green' } = {}) {
+    const colourIndex = Math.max(0, LEA_PATH_COLOURS.indexOf(pathColour));
+    const compensation = Math.max(0, Number(basePips) || 0) + Math.max(0, (Number(swarmCount) || 1) - 1) + colourIndex;
+    return {
+        basePips,
+        swarmCount,
+        pathColour,
+        compensation
+    };
+}

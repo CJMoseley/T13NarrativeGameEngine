@@ -1,3 +1,5 @@
+import T13Boons from '../../../mechanics/t13ne-boon.js';
+
 /**
  * Physical Action Spaces, Terrain Math, Reach Actions, Motion Types, and Engagement States.
  * Authoritative reference: docs/rules/Action-Spaces.md
@@ -122,37 +124,69 @@ export function reduceTier(val) {
  * @param {{ distanceMetres?: number, pips?: number, firingType?: string }} params
  * @returns {{ rangeDiff: number, movementMetres: number }}
  */
-export function calculateTerrainMath(terrain, { distanceMetres = 0, pips = 0, firingType = FIRING_TYPES.BRACED } = {}) {
+export function calculateTerrainMath(
+    terrain,
+    {
+        distanceMetres = 0,
+        pips = 0,
+        isTrump = false,
+        firingType = FIRING_TYPES.BRACED,
+        weaponReach = 0,
+        handsUsed = 2
+    } = {}
+) {
+    const effectivePips = Math.max(0, Number(pips) || 0) + (isTrump ? 2 : 0);
+    let effectiveFiringType = firingType;
     let baseRangeDiff = 0;
     let movementMetres = 0;
+    let rangeDiff = 0;
 
     switch (terrain) {
-        case TERRAIN_TYPES.OPEN:
-            baseRangeDiff = reduceTier(reduceTier(valueToScore(distanceMetres)));
-            movementMetres = triangularValue(pips);
+        case TERRAIN_TYPES.OPEN: {
+            const singleRed = T13Boons.getBoonReduced(distanceMetres);
+            baseRangeDiff = T13Boons.getBoonReduced(singleRed);
+            movementMetres = T13Boons.getBoonValue(effectivePips);
+            if (effectiveFiringType === FIRING_TYPES.HIP_FIRE) {
+                rangeDiff = Math.max(singleRed, baseRangeDiff * 2);
+            } else if (effectiveFiringType === FIRING_TYPES.PRONE_TRIPOD) {
+                rangeDiff = T13Boons.getBoonReduced(baseRangeDiff);
+            } else {
+                rangeDiff = baseRangeDiff;
+            }
             break;
-        case TERRAIN_TYPES.CLOSED:
-            baseRangeDiff = reduceTier(boonToScore(distanceMetres));
-            movementMetres = pips;
+        }
+        case TERRAIN_TYPES.CLOSED: {
+            baseRangeDiff = T13Boons.getBoonReduced(distanceMetres);
+            movementMetres = effectivePips;
+            if (effectiveFiringType === FIRING_TYPES.HIP_FIRE) {
+                rangeDiff = Math.max(distanceMetres, baseRangeDiff * 2);
+            } else if (effectiveFiringType === FIRING_TYPES.PRONE_TRIPOD) {
+                rangeDiff = T13Boons.getBoonReduced(baseRangeDiff);
+            } else {
+                rangeDiff = baseRangeDiff;
+            }
             break;
-        case TERRAIN_TYPES.CONFINED:
+        }
+        case TERRAIN_TYPES.CONFINED: {
+            if (weaponReach > 1 && handsUsed < 2) {
+                effectiveFiringType = FIRING_TYPES.HIP_FIRE;
+            }
             baseRangeDiff = distanceMetres;
-            movementMetres = reduceTier(pips);
+            movementMetres = T13Boons.getBoonReduced(effectivePips);
+            if (effectiveFiringType === FIRING_TYPES.HIP_FIRE) {
+                rangeDiff = distanceMetres * 2;
+            } else if (effectiveFiringType === FIRING_TYPES.PRONE_TRIPOD) {
+                rangeDiff = T13Boons.getBoonReduced(distanceMetres);
+            } else {
+                rangeDiff = baseRangeDiff;
+            }
             break;
+        }
         default:
             throw new Error(`Unknown terrain type: ${terrain}`);
     }
 
-    let rangeDiff = baseRangeDiff;
-    if (firingType === FIRING_TYPES.HIP_FIRE) {
-        // Reduced one LESS tier than normal or Doubled, whichever is more
-        const oneLessTier = baseRangeDiff * 2;
-        rangeDiff = Math.max(oneLessTier, baseRangeDiff * 2);
-    } else if (firingType === FIRING_TYPES.PRONE_TRIPOD) {
-        rangeDiff = reduceTier(baseRangeDiff);
-    }
-
-    return { rangeDiff, movementMetres };
+    return { rangeDiff, movementMetres, effectivePips, firingType: effectiveFiringType };
 }
 
 /**
@@ -186,7 +220,7 @@ export function calculateMotionPips(motionType, pips, options = {}) {
             return { movementPips, concurrentPips: pips - movementPips, prepared: false };
         }
         case MOTION_TYPES.CRAWL_CREEP: {
-            return { movementPips: reduceTier(pips), concurrentPips: pips, prepared: true };
+            return { movementPips: T13Boons.getBoonReduced(pips), concurrentPips: pips, prepared: true };
         }
         default:
             throw new Error(`Unknown motion type: ${motionType}`);
@@ -214,4 +248,47 @@ export function shotZoneTransitionCost(fromZone, toZone) {
     if (fromZone === SHOT_ZONES.CLOSE_UP) return 5;
     if (fromZone.includes('Medium-shot')) return 10;
     return 20; // From Long-shot
+}
+
+/**
+ * Resolves a disengagement step from an engagement state.
+ */
+export function resolveDisengagementStep(engagementState, { pipsSpent = 0, success = true } = {}) {
+    const state = typeof engagementState === 'string'
+        ? ENGAGEMENT_STATES[engagementState.toUpperCase()] || { requiresDisengageAction: true }
+        : (engagementState || { requiresDisengageAction: true });
+    if (!state.requiresDisengageAction) {
+        return { disengaged: true, freeAction: true, pipsSpent: 0 };
+    }
+    return {
+        disengaged: Boolean(success && pipsSpent >= 0),
+        freeAction: false,
+        pipsSpent
+    };
+}
+
+/**
+ * Resolves a threat reaction when an opponent moves through or exits a threatened zone.
+ */
+export function resolveThreatReaction({ actorReach = 1, targetReach = 1, reactionAvailable = true } = {}) {
+    if (!reactionAvailable) {
+        return { triggered: false, reason: 'No reaction available' };
+    }
+    return {
+        triggered: true,
+        reachAdvantage: actorReach - targetReach,
+        freeAttack: actorReach >= targetReach
+    };
+}
+
+/**
+ * Resolves collateral attack risk when attacking into an Embraced engagement.
+ */
+export function resolveEmbracedCollateralAttack({ missedBy = 0, embracedCount = 2 } = {}) {
+    const collateralTriggered = missedBy > 0 && embracedCount >= 2;
+    return {
+        collateralTriggered,
+        autoFailureLevels: ENGAGEMENT_STATES.EMBRACED.autoFailureLevels,
+        hitAlly: collateralTriggered
+    };
 }

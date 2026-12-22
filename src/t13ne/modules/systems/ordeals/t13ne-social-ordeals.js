@@ -2,6 +2,37 @@ import CodexLoader from "../../codex/CodexLoader.js";
 import Logger from "../../../core/Logger.js";
 import T13NE from '../../../T13NE.js';
 import { calculateCanonicalImpression } from '../../mechanics/T13GeometryRuntime.js';
+import socialOrdealLevelsData from '../../../data/json/ordeals/socialordeals/socialOrdealLevels.json' with { type: 'json' };
+
+let _socialOrdealSeq = 0;
+
+export function evaluateSocialLevelResponse(level = 0) {
+    const clamped = Math.max(-10, Math.min(10, Math.round(Number(level) || 0)));
+    const entry = socialOrdealLevelsData.find(l => Number(l.Level) === clamped)
+        || socialOrdealLevelsData.find(l => Number(l.Level) === 0);
+    return {
+        level: clamped,
+        type: entry?.Type || 'Neutral',
+        impression: entry?.Impression || '😐',
+        description: entry?.Description || '',
+        response: entry?.Response || ''
+    };
+}
+
+export function resolveBystanderSocialAction(bystander, target, actionType = 'Boo', testResult = {}) {
+    const actionMap = {
+        'Boo': { Suggested_Facets: 'Awe, Dominion', Impression_Gain: -1, Impression_Loss: 1, Reaction_Gain: -1, Reaction_Loss: 0 },
+        'Cheer-on': { Suggested_Facets: 'Zeal, Grace', Impression_Gain: 1, Impression_Loss: 0, Reaction_Gain: 1, Reaction_Loss: 0 },
+        'Humiliate': { Suggested_Facets: 'Dominion, Cunning', Impression_Gain: -2, Impression_Loss: 2, Reaction_Gain: -2, Reaction_Loss: 1 },
+        'Insult': { Suggested_Facets: 'Fury, Cunning', Impression_Gain: -1, Impression_Loss: 2, Reaction_Gain: -1, Reaction_Loss: 1 }
+    };
+    const spec = actionMap[actionType] || actionMap['Boo'];
+    const base = resolveSocialAction(bystander, target, spec, testResult);
+    return {
+        ...base,
+        bystanderAction: actionType
+    };
+}
 
 export function parseSuggestedFacets(rawFacets) {
     if (Array.isArray(rawFacets)) {
@@ -76,13 +107,15 @@ export function resolveSocialAction(actor, target, actionDef = {}, testResult = 
         actor.reactions[targetId] = Math.max(-10, Math.min(10, Number(actor.reactions[targetId] || 0) + reactDelta));
     }
 
+    const currentImpression = target?.impressions?.[actorId]?.current ?? 0;
     return {
         primaryFacet,
         suggestedFacets,
         impDelta,
         reactDelta,
-        currentImpression: target?.impressions?.[actorId]?.current ?? 0,
-        currentReaction: actor?.reactions?.[targetId] ?? 0
+        currentImpression,
+        currentReaction: actor?.reactions?.[targetId] ?? 0,
+        levelResponse: evaluateSocialLevelResponse(currentImpression)
     };
 }
 
@@ -99,8 +132,9 @@ export function applyTopologicalPsychDefence(character, space, defenceType, atta
         return { mutated: true, effect: 'DenialVeil' };
     }
     if (defenceType === 'Displacement') {
+        _socialOrdealSeq += 1;
         const portal = {
-            id: `portal_${Date.now()}`,
+            id: `portal_${_socialOrdealSeq}`,
             sourceFacet: targetFacet,
             targetFacet: attack.redirectFacet || 'Burden'
         };
@@ -401,7 +435,8 @@ class T13NE_SocialOrdeals {
                 result.mitigated = true;
                 result.narrative = `${character.name} buries the feeling deep inside.`;
                 if (!character.repressedEmotions) character.repressedEmotions = [];
-                character.repressedEmotions.push({ ...attack, timestamp: Date.now() });
+                _socialOrdealSeq += 1;
+                character.repressedEmotions.push({ ...attack, sequence: _socialOrdealSeq });
                 break;
             case 'Acting out':
             case 'Displacement':

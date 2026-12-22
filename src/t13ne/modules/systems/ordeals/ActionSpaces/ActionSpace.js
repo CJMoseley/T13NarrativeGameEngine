@@ -1,5 +1,5 @@
-﻿import T13NE from '../../../../T13NE.js';
-import Logger from "../../../../core/Logger.js";
+﻿import Logger from "../../../../core/Logger.js";
+import { calculateTerrainMath } from './T13PhysicalActionSpaces.js';
 
 /**
  * Represents a generic Action Space in the T13NE system.
@@ -73,20 +73,12 @@ export class ActionSpace {
      * @param {string} actionType - 'Move', 'Shoot', etc.
      * @returns {number} Difficulty in Pips.
      */
-    calculateDifficulty(distance, actionType = 'Move') {
-        const ActionSpacesModule = T13NE.getModule('ActionSpaces');
-        if (!ActionSpacesModule) return 0;
-
-        const terrainData = ActionSpacesModule.getTerrainData(this.terrain);
-        let multiplier = 1;
-
-        if (terrainData && terrainData.Difficulty_Multiplier) {
-            multiplier = terrainData.Difficulty_Multiplier;
-        }
-
-        // Basic T13 logic: Difficulty often scales with distance/range bands
-        // Placeholder logic: 1 Pip per 2 metres * multiplier
-        return Math.ceil((distance / 2) * multiplier);
+    calculateDifficulty(distance, actionType = 'Move', options = {}) {
+        const terrainMath = calculateTerrainMath(this.terrain, {
+            distanceMetres: distance,
+            ...options
+        });
+        return terrainMath.rangeDiff;
     }
 }
 

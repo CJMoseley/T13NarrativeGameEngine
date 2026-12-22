@@ -109,8 +109,8 @@ test('T13PhysicalActionSpaces: 7 models, Terrain math, Reach, Motion, Engagement
     assert.equal(Object.keys(MOTION_TYPES).length, 5);
     assert.equal(Object.keys(ENGAGEMENT_STATES).length, 8);
 
-    // Open terrain: Jack of Diamonds (11 pips) -> 66m movement
-    const open = calculateTerrainMath(TERRAIN_TYPES.OPEN, { distanceMetres: 105, pips: 11 });
+    // Open terrain: Jack of Diamonds (11 pips + 2 trump = 13) -> 66m movement
+    const open = calculateTerrainMath(TERRAIN_TYPES.OPEN, { distanceMetres: 105, pips: 11, isTrump: true });
     assert.equal(open.movementMetres, 66);
     assert.ok(open.rangeDiff >= 1);
 

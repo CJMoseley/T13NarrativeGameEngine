@@ -95,7 +95,11 @@ class T13Plot extends SuperKnot {
         this.significator = data.Significator || null;
         this.conflictBoons = {}; // Stores calculated boons for the conflict sides
         this.conflictAnnexes = data.conflictAnnexes || { escalation: 0, stakes: 0, fallout: 0 };
-        this.embodiments = Array.isArray(data.embodiments) ? [...data.embodiments] : [];
+        this.embodiments = Array.isArray(data.embodiments)
+            ? data.embodiments.map(e => (typeof e === 'string'
+                ? { name: e, isRevealedToCharacter: false }
+                : { isRevealedToCharacter: false, ...e }))
+            : [];
         this.descendantYarn = data.descendantYarn || {};
         this.roguePollHistory = [];
         this.isDormant = Boolean(data.isDormant);
@@ -2091,6 +2095,43 @@ class T13NE_Plots {
 
 const plotsModule = new T13NE_Plots();
 plotsModule.T13Plot = T13Plot;
+
+T13Plot.prototype.revealEmbodiment = function (embodimentIdOrIndex) {
+    const target = typeof embodimentIdOrIndex === 'number'
+        ? this.embodiments[embodimentIdOrIndex]
+        : this.embodiments.find(e => e.id === embodimentIdOrIndex || e.name === embodimentIdOrIndex);
+    if (!target) return { ok: false, error: 'EMBODIMENT_NOT_FOUND' };
+    target.isRevealedToCharacter = true;
+    return { ok: true, embodiment: target };
+};
+
+T13Plot.prototype.evaluateEmbodimentDynamics = function ({ suspenseLevel = 0, tensionLevel = this.tensionLevel ?? 0 } = {}) {
+    const suspense = Number(suspenseLevel) || 0;
+    const tension = Number(tensionLevel) || 0;
+    return {
+        suspenseLevel: suspense,
+        tensionLevel: tension,
+        externalStandIn: suspense <= 2,
+        projectedOnHiddenConfrontation: tension >= 3,
+        hiddenCollapsesToMonster: tension >= 5,
+        collapseModes: tension >= 5 ? ['Pushed', 'Pulled', 'External'] : []
+    };
+};
+
+T13Plot.prototype.distributePlotGain = function (recipientId, gainSpec = {}, { sharedFromHookedId = null } = {}) {
+    const isHooked = (id) => Array.isArray(this.characters) && this.characters.some(c => (c?.id || c) === id);
+    if (isHooked(recipientId)) {
+        return { ok: true, mode: 'direct', recipientId, gainSpec };
+    }
+    if (sharedFromHookedId && isHooked(sharedFromHookedId)) {
+        return { ok: true, mode: 'shared', recipientId, sharedFromHookedId, gainSpec };
+    }
+    return {
+        ok: false,
+        error: 'RECIPIENT_NOT_HOOKED',
+        recipientId
+    };
+};
 
 export { T13Plot };
 export default plotsModule;

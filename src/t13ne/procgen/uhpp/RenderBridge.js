@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { primitiveRegistry } from './PrimitiveModelRegistry.js';
 import { materialRegistry } from './MaterialRegistry.js';
 import { gridToTile, GRID_EMPTY } from './Aliases.js';
+import { createSurfaceShadingMaterial, SHADING_MODES } from '../../rendering/UnifiedRenderPipeline.js';
+import { GaussianSplatRenderer } from '../../rendering/GaussianSplatRenderer.js';
+import { NodeBasedRenderEngine } from '../../rendering/NodeBasedRenderEngine.js';
 
 /**
  * @module UHPP/RenderBridge
@@ -13,6 +16,7 @@ export class RenderBridge {
         this.threeScene = threeScene;
         this.activeGroup = new THREE.Group();
         this.threeScene.add(this.activeGroup);
+        this.nodeRenderEngine = null;
     }
 
     /**
@@ -39,6 +43,59 @@ export class RenderBridge {
         }
 
         return this.activeGroup;
+    }
+
+    /**
+     * Renders via the Wave 9 UnifiedRenderPipeline (surface shading + optional Gaussian splats).
+     * @param {object} context
+     */
+    renderUnifiedPipeline(context = {}) {
+        const {
+            shadingMode = SHADING_MODES.FORWARD_SINGLE_PASS,
+            materialStruct = {},
+            splats = null,
+            splatMode = 'PAINTERLY_BRUSHSTROKE'
+        } = context;
+
+        this.clear();
+        const material = createSurfaceShadingMaterial(shadingMode, materialStruct);
+        let splatCluster = null;
+
+        if (splats) {
+            const splatRenderer = new GaussianSplatRenderer({ mode: splatMode });
+            splatCluster = splatRenderer.loadSplats(splats, { mode: splatMode });
+            this.activeGroup.add(splatCluster.group);
+        }
+
+        if (context.mesh) {
+            context.mesh.material = material;
+            this.activeGroup.add(context.mesh);
+        }
+
+        return {
+            group: this.activeGroup,
+            material,
+            splatCluster,
+            shadingMode: material.userData?.shadingMode || shadingMode
+        };
+    }
+
+    /**
+     * Executes the full 7-Node NodeBasedRenderEngine on the supplied preset and inputs.
+     */
+    renderNodeGraph(context = {}) {
+        if (!this.nodeRenderEngine) {
+            this.nodeRenderEngine = new NodeBasedRenderEngine({
+                scene: this.threeScene,
+                presetKey: context.presetKey || 'preset_hybrid_brushstroke'
+            });
+        } else if (context.presetKey && context.presetKey !== this.nodeRenderEngine.activePresetKey) {
+            this.nodeRenderEngine.loadPreset(context.presetKey);
+        }
+        const frameOut = this.nodeRenderEngine.executeFrame(context.inputs || context, context.deltaTime ?? 0.016);
+        this.clear();
+        this.activeGroup.add(frameOut.rootGroup);
+        return frameOut;
     }
 
     /**

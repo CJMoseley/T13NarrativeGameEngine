@@ -8,6 +8,28 @@ import defaultManifest from '../../data/procgen/pipeline-presets.json' with { ty
 
 export const DEFAULT_PIPELINE_MANIFEST = Object.freeze(defaultManifest);
 
+export const ISOMETRIC_STRATEGY_PRESET = Object.freeze({
+    description: 'Isometric tactical strategy preset with coarse surface meshing and deferred G-Buffer shading.',
+    internal_resolution_scale: 1.0,
+    active_nodes: [1, 4, 6],
+    node_bindings: {
+        node_1_kinematic: { enabled: true, out_slot_pose: 0 },
+        node_2_pbd_soft_body: { enabled: false, adapter: 'ZERO_COPY_PASSTHROUGH' },
+        node_3_voxel_sculpting: { enabled: false, adapter: 'ZERO_COPY_PASSTHROUGH' },
+        node_4_surface_mesher: { enabled: true, coarse_lod_only: true, out_slot_mesh_vbo: 3 },
+        node_5_painterly_splatter: { enabled: false, adapter: 'ZERO_COPY_PASSTHROUGH' },
+        node_6_surface_shading: { enabled: true, shading_mode: 'DEFERRED_GBUFFER', in_slots: [0, 3], out_target: 'SWAPCHAIN' },
+        node_7_neural_upscaler: { enabled: false, adapter: 'ZERO_COPY_PASSTHROUGH' }
+    }
+});
+
+export const EXTENDED_PIPELINE_MANIFEST = Object.freeze({
+    presets: Object.freeze({
+        ...defaultManifest.presets,
+        isometric_strategy: ISOMETRIC_STRATEGY_PRESET
+    })
+});
+
 export class ZodValidationError extends Error {
     constructor(issues = []) {
         const msg = issues.map(i => `${i.path || '<root>'}: ${i.message}`).join('; ');
@@ -209,18 +231,70 @@ export function packEntityPoseHeader({ entityId = 0n, boneCount = 0, flags = 0, 
     return new Uint8Array(buf);
 }
 
-export function packMaterialUniformContract({ albedo = [1, 1, 1, 1], metallic = 0, roughness = 0.8, sss = 0.1, ior = 1.33, uDimorphism = 0 } = {}) {
+export function packMaterialUniformContract({
+    albedo = [0.8, 0.8, 0.8, 1.0],
+    metallic = 0,
+    roughness = 0.8,
+    subsurfaceScattering,
+    sss = 0.1,
+    refractiveIndex,
+    ior = 1.33,
+    dimorphism,
+    uDimorphism = 0,
+    cryoAlkaneOpacity = 1.0,
+    ferrofluidIridescence = 0.0,
+    mineralIceTranslucency = 0.0,
+    lorentzEmission = 0.0,
+    brushstrokeScale = 1.0,
+    inkRimStrength = 0.35,
+    watercolorBleed = 0.25,
+    emissiveColor = [0, 0, 0, 0],
+    regimeCode = 0,
+    shadingModeCode = 0,
+    flags = 0,
+    materialId = 0,
+    customFloats = []
+} = {}) {
     const buf = new ArrayBuffer(128);
     const view = new DataView(buf);
-    view.setFloat32(0, albedo[0] ?? 1, true);
-    view.setFloat32(4, albedo[1] ?? 1, true);
-    view.setFloat32(8, albedo[2] ?? 1, true);
-    view.setFloat32(12, albedo[3] ?? 1, true);
+    const sssVal = subsurfaceScattering ?? sss;
+    const iorVal = refractiveIndex ?? ior;
+    const dimVal = Math.max(-1, Math.min(1, dimorphism ?? uDimorphism));
+
+    // f32[0..3] (0..15): albedo rgba
+    view.setFloat32(0, albedo[0] ?? 0.8, true);
+    view.setFloat32(4, albedo[1] ?? 0.8, true);
+    view.setFloat32(8, albedo[2] ?? 0.8, true);
+    view.setFloat32(12, albedo[3] ?? 1.0, true);
+    // f32[4..7] (16..31): metallic, roughness, subsurfaceScattering, refractiveIndex
     view.setFloat32(16, metallic, true);
     view.setFloat32(20, roughness, true);
-    view.setFloat32(24, sss, true);
-    view.setFloat32(28, ior, true);
-    view.setFloat32(32, Math.max(-1, Math.min(1, uDimorphism)), true);
+    view.setFloat32(24, sssVal, true);
+    view.setFloat32(28, iorVal, true);
+    // f32[8..11] (32..47): dimorphism, cryoAlkaneOpacity, ferrofluidIridescence, mineralIceTranslucency
+    view.setFloat32(32, dimVal, true);
+    view.setFloat32(36, cryoAlkaneOpacity, true);
+    view.setFloat32(40, ferrofluidIridescence, true);
+    view.setFloat32(44, mineralIceTranslucency, true);
+    // f32[12..15] (48..63): lorentzEmission, brushstrokeScale, inkRimStrength, watercolorBleed
+    view.setFloat32(48, lorentzEmission, true);
+    view.setFloat32(52, brushstrokeScale, true);
+    view.setFloat32(56, inkRimStrength, true);
+    view.setFloat32(60, watercolorBleed, true);
+    // f32[16..19] (64..79): emissiveColor
+    view.setFloat32(64, emissiveColor[0] ?? 0, true);
+    view.setFloat32(68, emissiveColor[1] ?? 0, true);
+    view.setFloat32(72, emissiveColor[2] ?? 0, true);
+    view.setFloat32(76, emissiveColor[3] ?? 0, true);
+    // u32[20..23] (80..95): regimeCode, shadingModeCode, flags, materialId
+    view.setUint32(80, regimeCode >>> 0, true);
+    view.setUint32(84, shadingModeCode >>> 0, true);
+    view.setUint32(88, flags >>> 0, true);
+    view.setUint32(92, materialId >>> 0, true);
+    // f32[24..31] (96..127): custom chemical phase floats
+    for (let i = 0; i < Math.min(8, customFloats.length); i++) {
+        view.setFloat32(96 + i * 4, Number(customFloats[i]) || 0, true);
+    }
     return new Uint8Array(buf);
 }
 
@@ -236,7 +310,12 @@ export class PipelineGraphCompiler {
     compileExecutionPlan(jsonManifest, presetKey, runtimeCaps = {}) {
         const rawObj = typeof jsonManifest === 'string' ? JSON.parse(jsonManifest) : jsonManifest;
         const parsed = PipelineManifestSchema.parse(rawObj);
-        const preset = parsed.presets[presetKey];
+        const resolvedKey = parsed.presets[presetKey]
+            ? presetKey
+            : (parsed.presets[String(presetKey).replace(/^preset_/, '')]
+                ? String(presetKey).replace(/^preset_/, '')
+                : (parsed.presets[`preset_${presetKey}`] ? `preset_${presetKey}` : presetKey));
+        const preset = parsed.presets[resolvedKey];
         if (!preset) {
             throw new Error(`Pipeline preset '${presetKey}' not found in manifest.`);
         }
@@ -282,13 +361,14 @@ export class PipelineGraphCompiler {
         const binaryConfig = this.serializeToBinaryConfig(resolvedPreset, topologicalOrder);
 
         return {
-            presetKey,
+            presetKey: resolvedKey,
             description: preset.description,
             effectiveResolutionScale: effectiveScale,
             activeNodes: [...preset.active_nodes],
             topologicalOrder,
             slotLinks,
             warnings,
+            resolvedPreset,
             binaryConfig
         };
     }

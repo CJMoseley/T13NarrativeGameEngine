@@ -1,5 +1,61 @@
 ﻿import Logger from "../../../core/Logger.js";
 import { PsychosocialSpace } from './ActionSpaces/PsychosocialSpace.js';
+import T13Boons from '../../mechanics/t13ne-boon.js';
+import parasocialTypesData from '../../../data/json/ordeals/socialordeals/parasocialTypes.json' with { type: 'json' };
+
+export const CLIQUE_COLORS = Object.freeze(['Red', 'Green', 'Blue', 'Yellow']);
+export const CLIQUE_LINE_STYLES = Object.freeze(['solid', 'dashed', 'dotted', 'wavy', 'arrowed', 'double']);
+
+export function calculateParasocialContactCaps(dominionBoon = 13) {
+    const boon = Math.max(1, Number(dominionBoon) || 13);
+    const draw = Math.max(1, Math.floor(boon / 4));
+    const score = Math.max(2, Math.floor(boon / 2));
+    const value = typeof T13Boons?.getBoonValue === 'function' ? T13Boons.getBoonValue(boon) : boon;
+    return {
+        dominionBoon: boon,
+        Attached: 1 + draw,
+        Ajoining: 1 + score,
+        Associated: 1 + boon,
+        Easy: value,
+        Known: boon,
+        Strangers: Infinity,
+        definitions: parasocialTypesData
+    };
+}
+
+export function enforceParasocialCaps(character = {}, contacts = []) {
+    const dominionBoon = character?.dominionBoon ?? character?.boons?.Dominion ?? 13;
+    const caps = calculateParasocialContactCaps(dominionBoon);
+    const list = Array.isArray(contacts) ? contacts.map(c => ({ ...c })) : [];
+    const knownContacts = list.filter(c => c.tier === 'Known');
+    const demoted = [];
+
+    if (knownContacts.length > caps.Known) {
+        const excessCount = knownContacts.length - caps.Known;
+        const toDemote = knownContacts.slice(caps.Known);
+        for (const contact of toDemote) {
+            contact.previousTier = 'Known';
+            contact.tier = 'Strangers';
+            contact.impressionRisk = -2;
+            demoted.push({
+                id: contact.id || contact.name || 'contact',
+                previousTier: 'Known',
+                newTier: 'Strangers',
+                impressionRisk: -2
+            });
+        }
+        if (character && typeof character === 'object') {
+            character.parasocialDemotions = (character.parasocialDemotions || []).concat(demoted);
+        }
+    }
+
+    return {
+        caps,
+        contacts: list,
+        demoted,
+        excessDemotedCount: demoted.length
+    };
+}
 
 /**
  * Module for handling T13NE Psychosocial Action Spaces across Classes 1-4 and all
@@ -10,6 +66,12 @@ class T13NE_PsychosocialSpaces {
     constructor() {
         this.spaces = new Map();
         this.initialized = false;
+        this._idCounter = 0;
+    }
+
+    _nextId(prefix) {
+        this._idCounter += 1;
+        return `${prefix}_${this._idCounter}`;
     }
 
     async initialize() {
@@ -266,10 +328,11 @@ class T13NE_PsychosocialSpaces {
 
     /**
      * Class 1 Private Mindscape anchored by Character Geometry, Incarna, Persona, Core, and Hitches.
+     * Supports 3-12 Facet Spaces, compressedSubSpaces, and hiddenSubSpaces.
      */
-    createPrivateGeometryMap(character = {}) {
+    createPrivateGeometryMap(character = {}, options = {}) {
         const space = this.createSpace({
-            id: `private_${character.id || character.name || Date.now()}`,
+            id: options.spaceId || `private_${character.id || character.name || this._nextId('char')}`,
             name: `${character.name || 'Character'} Private Mindscape`,
             subType: 'Private',
             spaceClass: 'Private',
@@ -278,15 +341,23 @@ class T13NE_PsychosocialSpaces {
             eidolon: character.id || character.name || null
         });
 
-        const baseFacets = [
-            character.incarnaFacet || 'Nature',
-            character.personaFacet || 'Zeal',
-            character.coreFacet || 'Virtue',
-            character.hitchFacet || 'Burden'
-        ];
-        const uniqueFacets = Array.from(new Set(baseFacets)).slice(0, 12);
+        const providedFacets = Array.isArray(character.facets) && character.facets.length > 0
+            ? character.facets
+            : [
+                character.incarnaFacet || 'Nature',
+                character.personaFacet || 'Zeal',
+                character.coreFacet || 'Virtue',
+                character.hitchFacet || 'Burden'
+            ];
+        const fallbackFacets = ['Nature', 'Zeal', 'Virtue'];
+        const uniqueList = Array.from(new Set(providedFacets));
+        while (uniqueList.length < 3) {
+            uniqueList.push(fallbackFacets[uniqueList.length % fallbackFacets.length] + `_${uniqueList.length + 1}`);
+        }
+        const uniqueFacets = uniqueList.slice(0, 12);
+
         uniqueFacets.forEach((facet, idx) => {
-            const id = `facet_${facet.toLowerCase()}`;
+            const id = `facet_${String(facet).toLowerCase().replace(/[^a-z0-9_]+/g, '_')}`;
             space.addState({
                 id,
                 name: `${facet} Center`,
@@ -296,22 +367,33 @@ class T13NE_PsychosocialSpaces {
                 position: { x: Math.cos(idx) * 8, y: Math.sin(idx) * 8, z: 0 }
             });
             if (idx > 0) {
-                space.connectStates(`facet_${uniqueFacets[idx - 1].toLowerCase()}`, id);
+                const prevId = `facet_${String(uniqueFacets[idx - 1]).toLowerCase().replace(/[^a-z0-9_]+/g, '_')}`;
+                space.connectStates(prevId, id);
             }
         });
         if (uniqueFacets.length > 2) {
-            space.connectStates(`facet_${uniqueFacets[uniqueFacets.length - 1].toLowerCase()}`, `facet_${uniqueFacets[0].toLowerCase()}`);
+            const lastId = `facet_${String(uniqueFacets[uniqueFacets.length - 1]).toLowerCase().replace(/[^a-z0-9_]+/g, '_')}`;
+            const firstId = `facet_${String(uniqueFacets[0]).toLowerCase().replace(/[^a-z0-9_]+/g, '_')}`;
+            space.connectStates(lastId, firstId);
         }
+
+        space.compressedSubSpaces = Array.isArray(options.compressedSubSpaces || character.compressedSubSpaces)
+            ? [...(options.compressedSubSpaces || character.compressedSubSpaces)]
+            : [];
+        space.hiddenSubSpaces = Array.isArray(options.hiddenSubSpaces || character.hiddenSubSpaces)
+            ? [...(options.hiddenSubSpaces || character.hiddenSubSpaces)]
+            : [];
+
         return space;
     }
 
     /**
-     * Class 2 Clique Impressions Grid (-10 Violent to +10 Kinship) + Social Map Edges.
+     * Class 2 Clique Impressions Grid (-10 Violent to +10 Kinship) + Social Map Edges (4 colors x 6 line styles) + Venn overlaps.
      */
-    createCliqueSocialMap(characters = [], impressions = {}) {
+    createCliqueSocialMap(characters = [], impressions = {}, options = {}) {
         const space = this.createSpace({
-            id: `clique_${Date.now()}`,
-            name: 'Clique Social Map',
+            id: options.spaceId || this._nextId('clique'),
+            name: options.name || 'Clique Social Map',
             subType: 'Clique',
             spaceClass: 'Clique',
             complexity: 'clique'
@@ -333,8 +415,12 @@ class T13NE_PsychosocialSpaces {
             const [from, to] = key.split('->');
             if (!from || !to) continue;
             const score = Number(val?.level ?? val ?? 0);
-            const color = score <= -4 ? 'Red' : score >= 4 ? 'Green' : val?.mixed ? 'Blue' : 'Yellow';
-            const lineStyle = Math.abs(score) >= 7 ? 'solid' : Math.abs(score) >= 3 ? 'dashed' : 'wavy';
+            const color = CLIQUE_COLORS.includes(val?.color)
+                ? val.color
+                : (score <= -4 ? 'Red' : score >= 4 ? 'Green' : val?.mixed ? 'Blue' : 'Yellow');
+            const lineStyle = CLIQUE_LINE_STYLES.includes(val?.lineStyle)
+                ? val.lineStyle
+                : (Math.abs(score) >= 7 ? 'solid' : Math.abs(score) >= 3 ? 'dashed' : 'wavy');
             space.connectStates(from, to, `Impression:${score}`, Math.abs(score) + 1, {
                 bidirectional: false,
                 color,
@@ -342,20 +428,24 @@ class T13NE_PsychosocialSpaces {
             });
         }
 
+        space.overlaps = Array.isArray(options.overlaps) ? [...options.overlaps] : [];
         return space;
     }
 
     /**
-     * Class 3 Underworld Territorial Overlay.
+     * Class 3 Underworld Territorial Overlay with Descendant masterAnnex, edges, and glows.
      */
-    createUnderworldOverlay(territories = []) {
+    createUnderworldOverlay(territories = [], options = {}) {
         const space = this.createSpace({
-            id: `underworld_${Date.now()}`,
-            name: 'Underworld Territorial Overlay',
+            id: options.spaceId || this._nextId('underworld'),
+            name: options.name || 'Underworld Territorial Overlay',
             subType: 'Underworld',
             spaceClass: 'Underworld',
             complexity: 'underworld'
         });
+        const edges = Array.isArray(options.edges) ? [...options.edges] : [];
+        const glows = Array.isArray(options.glows) ? [...options.glows] : [];
+
         territories.forEach((t, idx) => {
             const id = t.id || `terr_${idx}`;
             space.addState({
@@ -367,11 +457,20 @@ class T13NE_PsychosocialSpaces {
             });
             for (const linkId of (t.allies || [])) {
                 space.connectStates(id, linkId, 'AlliedTerritory', 2, { color: 'Green', lineStyle: 'solid' });
+                edges.push({ from: id, to: linkId, type: 'AlliedTerritory', color: 'Green' });
             }
             for (const enemyId of (t.rivals || [])) {
                 space.connectStates(id, enemyId, 'HostileTerritory', 2, { color: 'Red', lineStyle: 'solid' });
+                edges.push({ from: id, to: enemyId, type: 'HostileTerritory', color: 'Red' });
+            }
+            if (t.glow) {
+                glows.push({ territoryId: id, ...t.glow });
             }
         });
+
+        space.masterAnnex = options.masterAnnex || null;
+        space.edges = edges;
+        space.glows = glows;
         return space;
     }
 
@@ -380,7 +479,7 @@ class T13NE_PsychosocialSpaces {
      */
     createMercurialSpace(config = {}) {
         const space = this.createSpace({
-            id: config.id || `mercurial_${Date.now()}`,
+            id: config.id || this._nextId('mercurial'),
             name: config.name || 'Mercurial Space',
             subType: 'Mercurial',
             spaceClass: 'Mercurial',

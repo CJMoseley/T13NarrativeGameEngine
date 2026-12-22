@@ -4,6 +4,9 @@ import { createCloudTexture, createLiquidTexture, createProceduralTexture } from
 import { createMaterialSkin, createCultureBuildingSkin } from '../procgen/skin/MaterialSkins.js';
 import { buildLOD } from '../procgen/lod/LODPolicy.js';
 import { DODInstancePool } from './DODInstancePool.js';
+import { RENDER_PIPELINE_PRESETS } from './RenderStyleManager.js';
+import { computeInternalResolution } from './UnifiedRenderPipeline.js';
+import { NodeBasedRenderEngine } from './NodeBasedRenderEngine.js';
 
 const BIOME_COLORS = {
     ocean: [0x1c6681, 0x477a43, 0xc5c18d],
@@ -93,7 +96,25 @@ export class PlanetaryRenderer {
         this._elapsedTime = 0;
         this.dodPool = new DODInstancePool();
         this.dodPool.initWasm();
+        this.activePipelinePreset = 'PAINTERLY_540P';
         Logger.message('PlanetaryRenderer initialized.');
+    }
+
+    applyRenderPipelinePreset(presetId, options = {}) {
+        const preset = RENDER_PIPELINE_PRESETS[presetId] || RENDER_PIPELINE_PRESETS.PAINTERLY_540P;
+        this.activePipelinePreset = preset.id;
+        if (!this.nodeRenderEngine) {
+            this.nodeRenderEngine = new NodeBasedRenderEngine({ scene: this.scene, presetKey: preset.id });
+        } else {
+            this.nodeRenderEngine.loadPreset(preset.id);
+        }
+        const resolution = computeInternalResolution(options.width || 1920, options.height || 1080, preset.id);
+        return {
+            ok: Boolean(RENDER_PIPELINE_PRESETS[presetId]),
+            preset,
+            resolution,
+            diagnostics: this.nodeRenderEngine.getDiagnostics()
+        };
     }
 
     /**

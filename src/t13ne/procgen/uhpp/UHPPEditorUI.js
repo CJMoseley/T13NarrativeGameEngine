@@ -1,6 +1,7 @@
 import { FORMATION_MATERIALS } from '../avatar/AvatarFacetBody.js';
 import { UHPP_PROP_TYPES, toVttPropTokenSpec } from './UHPPPropBuilder.js';
 import { EventBus } from '../../core/EventBus.js';
+import { RenderGraphEditorUI } from './RenderGraphEditorUI.js';
 
 /**
  * @module UHPP/UHPPEditorUI
@@ -74,6 +75,8 @@ export class UHPPEditorUI {
                 <select id="uhpp-surface-method">
                     <option value="INSTANCED">Discrete (Instanced)</option>
                     <option value="MARCHING_CUBES">Continuous (Marching Cubes)</option>
+                    <option value="GREEDY_MESH">Greedy Mesher (Bio-Voxel)</option>
+                    <option value="DUAL_CONTOURING">Dual Contouring (Hermite QEF)</option>
                 </select>
             </div>
             <div style="display:flex;gap:8px;margin-top:0.75rem;">
@@ -82,6 +85,8 @@ export class UHPPEditorUI {
             </div>
         `;
         div.appendChild(form);
+        this.renderGraphEditor = this.renderGraphEditor || new RenderGraphEditorUI();
+        this.renderGraphEditor.render(div);
         container.appendChild(div);
 
         div.querySelector('#uhpp-run').onclick = () => this.runPipeline(entity, {

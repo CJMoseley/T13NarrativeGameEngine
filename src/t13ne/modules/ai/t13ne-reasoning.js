@@ -34,6 +34,26 @@ const CANONICAL_NARRATIVE_PRINCIPLES = Object.freeze([
     { key: "Resonant", name: "The Resonant Loom", tier: 4, baseWeight: 1.0, description: "Long-Term Resonance: Echo earlier motifs and choices in later payoffs." }
 ]);
 
+export function buildLiveCastPsychosocialBlock(psychosocialStateMachine, castIds = []) {
+    if (!psychosocialStateMachine || !Array.isArray(castIds) || castIds.length === 0) {
+        return '';
+    }
+    const lines = [];
+    for (const entry of castIds) {
+        const id = typeof entry === 'string' ? entry : (entry?.id || entry?.name);
+        if (!id) continue;
+        const state = psychosocialStateMachine.characterBindings?.get(id)
+            || (typeof psychosocialStateMachine.getCharacterState === 'function'
+                ? psychosocialStateMachine.getCharacterState(id)
+                : null);
+        if (state) {
+            lines.push(`- ${id}: space=${state.currentSpaceId || state.spaceId || 'unknown'}, node=${state.currentNodeId || state.nodeId || 'unknown'}`);
+        }
+    }
+    if (lines.length === 0) return '';
+    return `[LIVE CAST PSYCHOSOCIAL STATE]\n${lines.join('\n')}`;
+}
+
 /**
  * T13NE Reasoning Module ("The Loom Logic")
  * Evaluates narrative states and proposed events against the 4-Tier "Rules of the Loom".
@@ -88,6 +108,11 @@ export class T13NE_Reasoning {
             .map(r => `- ${r.name} (Tier ${r.tier}, Weight: ${r.weight}): ${r.description}`)
             .join('\n');
 
+        const castBlock = buildLiveCastPsychosocialBlock(
+            context.psychosocialStateMachine,
+            context.castIds || context.plot?.characters || []
+        );
+
         const prompt = `Evaluate the following proposed narrative event for a T13NE game against the "Rules of the Loom".
         
         Context:
@@ -95,7 +120,7 @@ export class T13NE_Reasoning {
         Tension Level: ${context.tensionLevel ?? 'Unknown'}
         Recent Events: ${context.recentEvents || 'None'}
         Genre / Tapestry Profile: ${profile}
-
+        ${castBlock ? `\n${castBlock}\n` : ''}
         Proposed Event: "${proposedEvent || ''}"
 
         Rules of the Loom:
@@ -137,6 +162,11 @@ export class T13NE_Reasoning {
             ? 'Promote a Weft beat (recovery, tension release, character moments, and thematic resonance) while respecting player agency (The Collaborative Loom).'
             : 'Promote a Warp beat (forward momentum, complication, or earned conflict) aligned with the active Tapestry tone.';
 
+        const castBlock = buildLiveCastPsychosocialBlock(
+            context.psychosocialStateMachine,
+            context.castIds || context.plot?.characters || []
+        );
+
         const prompt = `You are the Weaver. Suggest the next narrative beat for this T13NE game.
         
         Context:
@@ -145,7 +175,7 @@ export class T13NE_Reasoning {
         Tension: ${tension}
         Tapestry Profile: ${profile}
         Top Active Rules: ${topRules.map(r => `${r.name} (${r.weight})`).join(', ')}
-        
+        ${castBlock ? `\n${castBlock}\n` : ''}
         Guidance: ${guidance}
         
         Suggestion:`;

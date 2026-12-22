@@ -9,5 +9,6 @@ The goal is a JavaScript-first platform for creating and running narrative-drive
 - [Current-state assessment](./current-state.md): verified systems, limitations, and boundaries.
 - [Roadmap and backlog](./roadmap.md): milestone gates (M0–M5) and remaining platform work.
 - [Platform architecture specification](./platform-specification.md): boundaries and contracts.
+- [WebGPU, WebNN & Compiled Rust WASM Architecture Specification](./WEBGPU_RUST_WASM_SPECIFICATION.md): WebGPU compute/render pipeline, `OffscreenCanvas` threading, and Rust WASM SIMD crates (Waves 11–13).
 - [Product and implementation specifications](./product-specifications.md): vertical slices for rules, VTT, racing and authoring.
 - [Archived Notes (Legacy Avatar TODO & Jules Pass)](../archive/README.md): historical task documents archived during Stage 11.

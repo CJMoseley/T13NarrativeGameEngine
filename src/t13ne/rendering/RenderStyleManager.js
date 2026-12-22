@@ -50,11 +50,120 @@ export const RENDER_SHADER_MODES = Object.freeze({
 
 export const RENDER_SHADER_MODE_IDS = Object.freeze(Object.keys(RENDER_SHADER_MODES));
 
+export const RENDER_PIPELINE_PRESETS = Object.freeze({
+    PAINTERLY_540P: Object.freeze({
+        id: 'PAINTERLY_540P',
+        shadingMode: 'FORWARD_SINGLE_PASS',
+        internalHeight: 540,
+        neuralUpscaler: true,
+        inkOutline: true
+    }),
+    PBR_DEFERRED_720P: Object.freeze({
+        id: 'PBR_DEFERRED_720P',
+        shadingMode: 'DEFERRED_PBR_CASCADE_SHADOWS',
+        internalHeight: 720,
+        neuralUpscaler: true,
+        inkOutline: false
+    }),
+    VOLUMETRIC_NANITE_720P: Object.freeze({
+        id: 'VOLUMETRIC_NANITE_720P',
+        shadingMode: 'VOLUMETRIC_COMPOSITING',
+        internalHeight: 720,
+        neuralUpscaler: true,
+        inkOutline: false
+    }),
+    preset_hybrid_brushstroke: Object.freeze({
+        id: 'preset_hybrid_brushstroke',
+        shadingMode: 'DEFERRED_GBUFFER',
+        internalHeight: 540,
+        neuralUpscaler: true,
+        inkOutline: true
+    }),
+    preset_crisp_voxel: Object.freeze({
+        id: 'preset_crisp_voxel',
+        shadingMode: 'DEFERRED_GBUFFER',
+        internalHeight: 1080,
+        neuralUpscaler: false,
+        inkOutline: false
+    }),
+    preset_soft_body_physics: Object.freeze({
+        id: 'preset_soft_body_physics',
+        shadingMode: 'DEFERRED_GBUFFER',
+        internalHeight: 1080,
+        neuralUpscaler: false,
+        inkOutline: false
+    }),
+    preset_standard_pbr_skeletal: Object.freeze({
+        id: 'preset_standard_pbr_skeletal',
+        shadingMode: 'DEFERRED_PBR_CASCADE_SHADOWS',
+        internalHeight: 1080,
+        neuralUpscaler: false,
+        inkOutline: false
+    }),
+    preset_mobile_forward_lite: Object.freeze({
+        id: 'preset_mobile_forward_lite',
+        shadingMode: 'FORWARD_SINGLE_PASS',
+        internalHeight: 1080,
+        neuralUpscaler: false,
+        inkOutline: false
+    }),
+    preset_volumetric_point_cloud: Object.freeze({
+        id: 'preset_volumetric_point_cloud',
+        shadingMode: 'VOLUMETRIC_COMPOSITING',
+        internalHeight: 720,
+        neuralUpscaler: true,
+        inkOutline: false
+    }),
+    preset_isometric_strategy: Object.freeze({
+        id: 'preset_isometric_strategy',
+        shadingMode: 'DEFERRED_GBUFFER',
+        internalHeight: 1080,
+        neuralUpscaler: false,
+        inkOutline: false
+    })
+});
+
+export const RENDER_PIPELINE_PRESET_IDS = Object.freeze(Object.keys(RENDER_PIPELINE_PRESETS));
+
 export class RenderStyleManager {
     constructor(options = {}) {
         const reqMode = String(options.mode || 'cel_cartoon');
         this.activeMode = RENDER_SHADER_MODES[reqMode] ? reqMode : 'cel_cartoon';
+        this.activePipelinePreset = RENDER_PIPELINE_PRESETS[options.pipelinePreset]
+            ? options.pipelinePreset
+            : 'PAINTERLY_540P';
         this.audioOnlyHarmonics = options.audioOnlyHarmonics !== undefined ? Boolean(options.audioOnlyHarmonics) : true;
+    }
+
+    setPipelinePreset(presetId) {
+        const clean = String(presetId || '').trim();
+        if (!RENDER_PIPELINE_PRESETS[clean]) {
+            return { ok: false, error: 'UNKNOWN_PIPELINE_PRESET', activePipelinePreset: this.activePipelinePreset };
+        }
+        this.activePipelinePreset = clean;
+        return { ok: true, activePipelinePreset: clean, preset: RENDER_PIPELINE_PRESETS[clean] };
+    }
+
+    applyMaterialUniformStruct(material, structOrBuffer) {
+        if (!material || !material.uniforms) return false;
+        if (structOrBuffer instanceof ArrayBuffer || ArrayBuffer.isView(structOrBuffer)) {
+            const buffer = ArrayBuffer.isView(structOrBuffer) ? structOrBuffer.buffer : structOrBuffer;
+            const offset = ArrayBuffer.isView(structOrBuffer) ? structOrBuffer.byteOffset : 0;
+            const f32 = new Float32Array(buffer, offset, Math.min(32, Math.floor((buffer.byteLength - offset) / 4)));
+            if (material.uniforms.uAlbedo) material.uniforms.uAlbedo.value.setRGB(f32[0] ?? 0.8, f32[1] ?? 0.8, f32[2] ?? 0.8);
+            if (material.uniforms.uMetallic) material.uniforms.uMetallic.value = f32[4] ?? 0.0;
+            if (material.uniforms.uRoughness) material.uniforms.uRoughness.value = f32[5] ?? 0.5;
+            if (material.uniforms.uDimorphism) material.uniforms.uDimorphism.value = f32[8] ?? 0.0;
+            return true;
+        }
+        const s = structOrBuffer || {};
+        if (s.albedo && material.uniforms.uAlbedo) {
+            material.uniforms.uAlbedo.value.setRGB(s.albedo[0] ?? 0.8, s.albedo[1] ?? 0.8, s.albedo[2] ?? 0.8);
+        }
+        if (s.metallic !== undefined && material.uniforms.uMetallic) material.uniforms.uMetallic.value = s.metallic;
+        if (s.roughness !== undefined && material.uniforms.uRoughness) material.uniforms.uRoughness.value = s.roughness;
+        if (s.dimorphism !== undefined && material.uniforms.uDimorphism) material.uniforms.uDimorphism.value = s.dimorphism;
+        return true;
     }
 
     getPreset(modeId = this.activeMode) {

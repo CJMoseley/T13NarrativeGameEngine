@@ -77,3 +77,63 @@ Generated from the four companion specifications in `updated_external_specs/`:
 - [x] **4.3 Indigenous Substrate & Absorbed-Colony Mixing:** Weighted convex blend `A_new = (1 - alpha - beta) * A_colonizer + alpha * A_substrate + beta * A_absorbed`.
 - [x] **4.4 Post-Contact Convergence & Trade-Lingua Persistence:** `Delta A_i = kappa * F_ij * (A_j - A_i)`, dominant-standard gravity, creolization, and Dissonant Gematria rebound.
 - [x] **4.5 Event-Driven Galactic Scaling:** Macro-event stepping, hierarchical Pact rollup, and seed + delta persistence.
+
+
+---
+
+## Wave 5: Partial T13 Rules, Action Spaces & Rulebook Extraction
+
+- [x] **5.1 Legacy Singletons Rulebook Parity (`t13ne-tests.js`, `t13ne-drama.js`, `t13ne-ordeals-core.js`)**
+- [x] **5.2 Canonical Physical Action Spaces Boon Math & Tactical Disengagement (`T13PhysicalActionSpaces.js`, `ActionSpace.js`)**
+- [x] **5.3 24 Facet Umbrals/Nimbeds/SL-FL, 54-Card Guide Interpreter & Full Lea/Bulmäs (`T13AnnexRules.js`, `T13CardPlayRules.js`, `T13BulmasLea.js`)**
+- [x] **5.4 On-Demand Rule Markdown Extractor (`RuleDocExtractor.js`)**
+
+## Wave 6: Nightmare Zones, Psychosocial Maps, Dynamic Embodiments & Live AI Coupling
+
+- [x] **6.1 Nightmare Zones 0–5 Runtime (`T13NightmareZones.js`)**
+- [x] **6.2 Extrovert/Introvert Stress, 3–12 Facet Private Maps, Parasocial Caps, 4×6 Clique Edges, Underworld Annexes & Social Level Responses**
+- [x] **6.3 Dynamic Embodiments (Stand-Ins, Projections, Collapses, Secrecy), Hooked Gain Guard & Live Psychosocial→AI Coupling**
+
+## Wave 7: Streaming Chunk Erosion, Cultural Realizer & Bio-Voxel/CSG Meshing
+
+- [x] **7.1 Streaming Chunk-Level Erosion Deltas (`ChunkErosionStreamer.js`) & Road/Pad vs. River/Lake Carve Ordering**
+- [x] **7.2 `A(t)` Cultural Lexicon Realizer & Body-Plan Architectural Affordances (`CulturalArtifactRealizer.js`, `BuildingGenerator.js`)**
+- [x] **7.3 Bio-Voxel SVO, Chunked Greedy Mesher, Dual Contouring & Hybrid CSG/SDF Body Assembler (`BioVoxelSVOMesher.js`, `CSGSDFBodyAssembler.js`, `SurfaceSynth.js`)**
+
+## Wave 8: Concurrent Kinematics, sBVH, C-ABI Buffers & 7-Node Runtime
+
+- [x] **8.1 Concurrent 2-Bone/FABRIK IK, Bipedal/Theropod Counterbalance, PBD Soft-Body, Lorentz/Verlet Field Solvers & Async LOD Scheduler**
+- [x] **8.2 Deformable Cluster Partitioner, Skin-Aware BVH (`sBVH`), Brushstroke/Nanite Splatter & Neural Pose Surrogate**
+- [x] **8.3 Executable 7-Node Pipeline Runtime, C-ABI 32B/64B/128B Structs & WASM Polyglot Interface + `preset_isometric_strategy`**
+
+## Wave 9: Improved Render Engine Systems
+
+- [x] **9.1 Instanced 3D Gaussian Brushstroke & Volumetric Nanite Renderer (`GaussianSplatRenderer.js`)**
+- [x] **9.2 Unified Surface Shading, WebGL2 MRT G-Buffer, 128B `MaterialUniformStruct` Shaders, 3-Cascade Shadows & Node 7 Neural Upscaler (`UnifiedRenderPipeline.js`)**
+- [x] **9.3 Color-Preserving Ink-Outline Composite, Low-Res Offscreen Targeting & `CelShader`/`RenderStyleManager`/`PostProcessingManager`/`RenderBridge`/`PlanetaryRenderer`/`ViewManager` Integration**
+
+
+## Wave 10: Unified Improved Node-Based Render Engine & Interactive Render Graph Studio
+- [x] **10.1** C-ABI 128B `MaterialUniformStruct` & 32B/64B `SplatAttributeStruct` wire parity.
+- [x] **10.2** Real 7-Node DAG kernels & `PipelineSlotPool` with `TripleBufferedOctreeSlot` & zero-copy adapters.
+- [x] **10.3** `NodeBasedRenderEngine` orchestrator & `RenderStyleManager` / `PostProcessingManager` / `RenderBridge` / `PlanetaryRenderer` / `ViewManager` integration.
+- [x] **10.4** `RenderGraphEditorUI` & `UHPPEditorUI` integration.
+
+
+## Wave 11: WebGPU Backend, `OffscreenCanvas` Render Worker, WGSL Compute & WebNN Node 7
+> Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§§2–3)
+- [ ] **11.1** `WebGPURenderBackend.js`: 4-tier capability negotiation (`WEBGPU_ULTIMATE`, `WEBGPU_COMPUTE`, `WEBGL2_MRT_WASM`, `WEBGL2_FORWARD_LITE`) + `OffscreenCanvas` Render Worker.
+- [ ] **11.2** WGSL Compute Kernels W1–W3: `wormhole_wall.wgsl` (12D Perlin + 32-ship waves), `kinematics_pbd_field.wgsl` (Nodes 1–2), `sbvh_cull.wgsl` (`subgroup` compaction + DQS + `drawIndexedIndirect`).
+- [ ] **11.3** WGSL Compute & Render Kernels W4–W6: `splat_radix_sort.wgsl` + `splat_raster.wgsl` (Node 5), `surface_gbuffer.wgsl` (Node 6 `f16` 4-MRT + `GPURenderBundle`), and Node 7 WebNN `MLTensor` zero-copy / `shader-f16` temporal upscaler.
+
+## Wave 12: Spatial, Avatar, Voxel/SDF, Planet/WFC & Audio Rust WASM SIMD Crates (E1–E5)
+> Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§4, §6)
+- [ ] **12.1** Workspace `crates/t13-abi` + `t13-engine-dod` (E1, 64k+ instances) & `t13-engine-avatar` (E2, SIMD tube tessellation, IBM, shelf UV packer, PNG codec).
+- [ ] **12.2** `t13-engine-voxel-sdf` (E3, Morton 64-tree SVO, `f32x4` CSG/SDF, Greedy/QEF Dual Contouring) & `t13-engine-planet-wfc` (E4, bitset WFC + SIMD D8 chunk erosion).
+- [ ] **12.3** `t13-engine-audio-dsp` (E5, `no_std` `AudioWorklet` Mode/breakbeat/VoiceFX DSP) + retire legacy Emscripten `embind` copies.
+
+## Wave 13: High-Leverage T13 Rules, Combinatorics, Graph & Macro-Sim Rust WASM Crates (T1–T6)
+> Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§5)
+- [ ] **13.1** `t13-rules-boon-mc` (T1, batch `combineCooperativeValues` + `Xoshiro256**` SIMD4 multi-deck hypergeometric/Monte-Carlo EV) & `t13-rules-gematria-codex` (T3, 3,899-Proficiency bitset/trie + batch Gematria/Geometry/Mode/I-Ching).
+- [ ] **13.2** `t13-rules-psychosocial` (T2, `96B`/actor SIMD 24-Facet + Clique/Nightmare contagion) & `t13-rules-action-tactics` (T4, 3D VTT LOS/cover + T13 Boon range envelopes).
+- [ ] **13.3** `t13-rules-macro-sim` (T5, Wormhole League seasons + Colonial Drift `T(t), H(t), A(t)` + Loom pull) & `t13-rules-session-sync` (T6, zero-copy role-redacted P2P delta projector).

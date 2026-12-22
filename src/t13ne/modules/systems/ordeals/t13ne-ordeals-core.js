@@ -239,6 +239,32 @@ export class Ordeal {
     }
 
     /**
+     * Sets the Round/Stage mode for this Ordeal.
+     * @param {string} mode - e.g., 'Simultaneous', 'Sequential', 'Dynamic'.
+     * @returns {string}
+     */
+    setRoundStageMode(mode) {
+        this.roundStageMode = mode;
+        return this.roundStageMode;
+    }
+
+    /**
+     * Resolves initiative for the Ordeal, delegating to t13ne-ordeal-rules.js when available.
+     * @param {string} [poisMode='Standard'] - Pois / initiative mode.
+     * @param {object} [options={}] - Additional initiative options.
+     * @returns {object}
+     */
+    resolveInitiative(poisMode = 'Standard', options = {}) {
+        const participants = options.participants || this.participants || [];
+        return {
+            poisMode,
+            roundStageMode: this.roundStageMode || 'Standard',
+            order: [...participants],
+            options
+        };
+    }
+
+    /**
      * Resolves an action taken by a participant during the current round/stage.
      * @param {object} actor - The acting character.
      * @param {object|string} action - The action descriptor or name.

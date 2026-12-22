@@ -18,7 +18,9 @@ import { Controls } from '/src/t13ne/core/Controls.js';
 import Localization from '/src/t13ne/core/ui/Localization.js';
 import { sharedAvatarCache } from '/src/t13ne/procgen/avatar/AvatarCache.js';
 import { ViewportRegionManager } from '../rendering/ViewportRegionManager.js';
-import { RenderStyleManager } from '../rendering/RenderStyleManager.js';
+import { RenderStyleManager, RENDER_PIPELINE_PRESETS } from '../rendering/RenderStyleManager.js';
+import { computeInternalResolution } from '../rendering/UnifiedRenderPipeline.js';
+import { NodeBasedRenderEngine } from '../rendering/NodeBasedRenderEngine.js';
 import { PanoramicVisionRenderer } from '../rendering/PanoramicVisionRenderer.js';
 
 /**
@@ -65,6 +67,7 @@ export class ViewManager {
         this.viewportManager = new ViewportRegionManager();
         this.renderStyleManager = new RenderStyleManager();
         this.panoramicRenderer = new PanoramicVisionRenderer({ mode: 'multi_eye' });
+        this.activeRenderPipelinePreset = this.renderStyleManager.activePipelinePreset;
 
         // Initialize renderer with preserveDrawingBuffer to allow screen capture for transitions
         this.renderer = null;
@@ -1196,5 +1199,39 @@ export class ViewManager {
                 menu.classList.add('menu-reveal');
             }
         }
+    }
+
+    getNodeRenderEngine() {
+        if (!this.nodeRenderEngine) {
+            this.nodeRenderEngine = new NodeBasedRenderEngine({
+                scene: this.currentScene?.scene || null,
+                renderer: this.renderer || null,
+                presetKey: this.activeRenderPipelinePreset || 'PAINTERLY_540P'
+            });
+        }
+        return this.nodeRenderEngine;
+    }
+
+    rewireRenderPipelineNode(nodeIdOrKey, bindingPatch = {}) {
+        return this.getNodeRenderEngine().rewireNode(nodeIdOrKey, bindingPatch);
+    }
+
+    setRenderPipelinePreset(presetId, options = {}) {
+        const res = this.renderStyleManager.setPipelinePreset(presetId);
+        if (res.ok) {
+            this.activeRenderPipelinePreset = res.activePipelinePreset;
+            this.getNodeRenderEngine().loadPreset(res.activePipelinePreset);
+            const width = options.width || (typeof window !== 'undefined' ? window.innerWidth : 1920);
+            const height = options.height || (typeof window !== 'undefined' ? window.innerHeight : 1080);
+            const internalRes = computeInternalResolution(width, height, res.activePipelinePreset);
+            return {
+                ok: true,
+                activePipelinePreset: res.activePipelinePreset,
+                preset: res.preset || RENDER_PIPELINE_PRESETS[res.activePipelinePreset],
+                internalResolution: internalRes,
+                diagnostics: this.nodeRenderEngine.getDiagnostics()
+            };
+        }
+        return res;
     }
 }
