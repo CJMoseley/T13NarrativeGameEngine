@@ -9,6 +9,7 @@
 import PRNG from '../systems/t13ne-prng.js';
 
 export const MAX_TWISTS_PER_ACTION = 28;
+export const MAX_TWISTS_PER_FUEL_SOURCE = 28;
 
 export const TWIST_STORAGE_EFFECTS = Object.freeze([
     'sense_hitch',
@@ -47,11 +48,54 @@ export function validateTwistSpend(twistsSpent) {
     return twistsSpent;
 }
 
-export function clampTwists(amount) {
+export function clampTwists(amount, { storageCapacity = null } = {}) {
     if (!Number.isFinite(amount) || amount <= 0) return { twists: 0, overflow: 0 };
-    const capped = Math.min(MAX_TWISTS_PER_ACTION, Math.floor(amount));
-    const overflow = Math.max(0, Math.floor(amount) - MAX_TWISTS_PER_ACTION);
+    const cap = storageCapacity !== null && storageCapacity !== undefined
+        ? Math.min(MAX_TWISTS_PER_ACTION, Math.max(0, Math.floor(storageCapacity)))
+        : MAX_TWISTS_PER_ACTION;
+    const capped = Math.min(cap, Math.floor(amount));
+    const overflow = Math.max(0, Math.floor(amount) - cap);
     return { twists: capped, overflow };
+}
+
+/**
+ * Converts overflow Twists (beyond storage capacity or 28) into Chi, Tao/Facet Sway, or Yarn per Twists.md.
+ */
+export function convertTwistOverflowToSway(overflowTwists, targetCurrency = 'Chi') {
+    const amt = Math.max(0, Math.floor(Number(overflowTwists) || 0));
+    if (amt === 0) return { currency: targetCurrency, amount: 0, overflowTwists: 0 };
+    const cur = String(targetCurrency || 'Chi').toLowerCase();
+    if (cur === 'yarn') {
+        const yarn = amt <= 3 ? 1 : amt <= 8 ? 2 : amt <= 12 ? 3 : amt <= 15 ? 4 : amt <= 20 ? 5 : 6;
+        return { currency: 'Yarn', amount: yarn, overflowTwists: amt };
+    }
+    if (cur === 'tao' || cur === 'facet' || cur === 'sway') {
+        return { currency: targetCurrency, amount: amt * 2, overflowTwists: amt };
+    }
+    return { currency: 'Chi', amount: amt, overflowTwists: amt };
+}
+
+/**
+ * Taps multiple Nightmare Fuel Sources (e.g. a crowd), capping each individual source at 28
+ * and converting any excess beyond character storage capacity into Sway/Chi/Yarn.
+ */
+export function tapNightmareFuelSources(sources = [], { storageCapacity = MAX_TWISTS_PER_ACTION, overflowCurrency = 'Chi' } = {}) {
+    const list = Array.isArray(sources) ? sources : [];
+    const perSource = list.map((src, idx) => {
+        const raw = Number(typeof src === 'object' ? (src.twists ?? src.rawTwists ?? 0) : src) || 0;
+        const fromSource = Math.min(MAX_TWISTS_PER_FUEL_SOURCE, Math.max(0, Math.floor(raw)));
+        return { index: idx, raw, tapped: fromSource };
+    });
+    const totalTapped = perSource.reduce((s, x) => s + x.tapped, 0);
+    const { twists, overflow } = clampTwists(totalTapped, { storageCapacity });
+    const converted = convertTwistOverflowToSway(overflow, overflowCurrency);
+    return {
+        perSource,
+        totalTapped,
+        twistsStored: twists,
+        overflowTwists: overflow,
+        overflowConverted: converted
+    };
 }
 
 /**

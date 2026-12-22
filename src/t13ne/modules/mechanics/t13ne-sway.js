@@ -345,6 +345,47 @@ export class TaoSwayManager {
         this.yinSway += Math.floor(amt / 2);
         return true;
     }
+
+    /**
+     * Converts Yin/Yang Tao Sway into Chi per docs/rules/Chi.md:5:
+     * 1 Yin + 1 Yang = 1 Chi, OR 2 Yin = 1 Chi, OR 2 Yang = 1 Chi.
+     */
+    convertToChi(chiAmount = 1, { preferBalanced = true } = {}) {
+        const wanted = Math.max(0, Math.trunc(Number(chiAmount) || 0));
+        if (wanted === 0) return { ok: true, chiCreated: 0, yinSpent: 0, yangSpent: 0 };
+
+        let simYin = this.yinSway;
+        let simYang = this.yangSway;
+        let yinSpent = 0;
+        let yangSpent = 0;
+
+        for (let i = 0; i < wanted; i++) {
+            if (preferBalanced && simYin >= 1 && simYang >= 1) {
+                simYin -= 1;
+                simYang -= 1;
+                yinSpent += 1;
+                yangSpent += 1;
+            } else if (simYin >= 2 && simYin >= simYang) {
+                simYin -= 2;
+                yinSpent += 2;
+            } else if (simYang >= 2) {
+                simYang -= 2;
+                yangSpent += 2;
+            } else if (simYin >= 1 && simYang >= 1) {
+                simYin -= 1;
+                simYang -= 1;
+                yinSpent += 1;
+                yangSpent += 1;
+            } else {
+                return { ok: false, chiCreated: 0, yinSpent: 0, yangSpent: 0 };
+            }
+        }
+
+        this.yinSway = simYin;
+        this.yangSway = simYang;
+        this.chiSway = (this.chiSway || 0) + wanted;
+        return { ok: true, chiCreated: wanted, yinSpent, yangSpent };
+    }
 }
 
 export default T13NE_Sway;

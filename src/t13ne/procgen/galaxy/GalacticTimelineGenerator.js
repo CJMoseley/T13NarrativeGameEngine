@@ -6,6 +6,7 @@ import TerritoryManager from './TerritoryManager.js';
 import { MODE_TONICS } from '../../modules/minigames/adapters/wormhole/wormholeSong.js';
 import { drawSocialAge, createT13Pact } from '../../modules/mechanics/T13PactSocialAges.js';
 import { createHistoricalPlot, attachSubPlot } from '../../modules/narrative/T13HistoricalPlots.js';
+import { EventDrivenGalacticHistoryEngine } from '../culture/ColonialDriftSimulation.js';
 
 const MODE_NAMES = Object.keys(MODE_TONICS);
 
@@ -256,6 +257,17 @@ export class GalacticTimelineGenerator {
             modernCyclePlot.embodiments.DeeperShadows.push({ id: trace.id, name: trace.title, type: trace.kind });
         }
 
+        const driftEngine = new EventDrivenGalacticHistoryEngine({ rootSeed: `${this.seed}:cultural-drift` });
+        for (const sp of activeSpecies) {
+            driftEngine.registerPolity({
+                id: sp.speciesKey || sp.commonName,
+                name: sp.commonName,
+                species: sp.commonName,
+                seed: `${this.seed}:${sp.commonName}`
+            });
+        }
+        const culturalDriftArchive = driftEngine.serializeSeedAndDeltas();
+
         Logger.end(funcName);
         return {
             timeline,
@@ -267,7 +279,8 @@ export class GalacticTimelineGenerator {
             mythicTraces,
             mythicCyclePlot,
             modernCyclePlot,
-            cyclePlot: modernCyclePlot
+            cyclePlot: modernCyclePlot,
+            culturalDriftArchive
         };
     }
 

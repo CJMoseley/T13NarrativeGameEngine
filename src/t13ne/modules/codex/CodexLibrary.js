@@ -253,6 +253,21 @@ export class CodexLibrary {
             await CodexDB.saveFile(filePath, data);
             return data;
         } catch (error) {
+            // In headless Node, relative URLs (./data/json/...) throw TypeError: Failed to parse URL
+            if (typeof process !== 'undefined' && process.versions?.node && !/^https?:\/\//i.test(filePath)) {
+                try {
+                    const { readFile } = await import('node:fs/promises');
+                    const rel = filePath.replace(/^\.\//, '').replace(/^\//, '');
+                    const diskUrl = new URL(`../../${rel}`, import.meta.url);
+                    const raw = await readFile(diskUrl, 'utf8');
+                    const data = JSON.parse(raw);
+                    this.cache[cacheKey] = data;
+                    await CodexDB.saveFile(filePath, data);
+                    return data;
+                } catch (fsErr) {
+                    if (fsErr?.code === 'ENOENT') return null;
+                }
+            }
             Logger.error(`CodexLibrary: Failed to load '${filePath}': ${error}`);
             return null;
         }

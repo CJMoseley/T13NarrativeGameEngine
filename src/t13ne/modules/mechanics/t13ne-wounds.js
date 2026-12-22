@@ -112,7 +112,9 @@ export function resolveSoakLayers({
 	incomingPips = 0,
 	layers = [],
 	layerOrder = DEFAULT_SOAK_LAYER_ORDER,
-	armorPiercing = 0
+	armorPiercing = 0,
+	stakes = null,
+	maxSoakLevels = null
 } = {}) {
 	let remainingPips = Math.max(0, Number(incomingPips) || 0);
 	const ap = Math.max(0, Number(armorPiercing) || 0);
@@ -158,11 +160,23 @@ export function resolveSoakLayers({
 		});
 	}
 
+	const initialWoundLevel = levelFromPips(incomingPips);
+	let resultingWoundLevel = levelFromPips(remainingPips);
+	const STAKE_SOAK_CAPS = { low: 3, medium: 2, high: 3, extreme: 4, soul: 1, paradoxical: 2, honour: 1, seelie: 2, unseelie: 3 };
+	const soakCap = maxSoakLevels !== null && maxSoakLevels !== undefined
+		? Math.max(0, Number(maxSoakLevels))
+		: (stakes ? STAKE_SOAK_CAPS[String(stakes).trim().toLowerCase()] ?? null : null);
+	if (soakCap !== null) {
+		resultingWoundLevel = Math.max(resultingWoundLevel, Math.max(0, initialWoundLevel - soakCap));
+	}
+
 	return {
 		incomingPips: Math.max(0, Number(incomingPips) || 0),
 		remainingPips,
 		totalAbsorbed: Math.max(0, Number(incomingPips) || 0) - remainingPips,
-		resultingWoundLevel: levelFromPips(remainingPips),
+		initialWoundLevel,
+		maxSoakLevelsApplied: soakCap,
+		resultingWoundLevel,
 		layers: layerResults
 	};
 }

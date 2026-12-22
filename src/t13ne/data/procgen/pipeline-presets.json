@@ -1,0 +1,88 @@
+{
+  "presets": {
+    "preset_hybrid_brushstroke": {
+      "description": "Full hybrid BotW / Okami stylized painterly pipeline with neural upscaling",
+      "internal_resolution_scale": 0.6,
+      "active_nodes": [1, 2, 3, 4, 5, 6, 7],
+      "node_bindings": {
+        "node_1_kinematic": { "enabled": true, "out_slot_pose": 0 },
+        "node_2_pbd_soft_body": { "enabled": true, "in_slot_pose": 0, "out_slot_deform": 1 },
+        "node_3_voxel_sculpting": { "enabled": true, "out_slot_svo": 2 },
+        "node_4_surface_mesher": { "enabled": true, "in_slot_svo": 2, "out_slot_mesh_vbo": 3 },
+        "node_5_painterly_splatter": { "enabled": true, "in_slot_mesh_vbo": 3, "out_slot_splat_buffer": 4 },
+        "node_6_surface_shading": { "enabled": true, "shading_mode": "DEFERRED_GBUFFER", "in_slots": [3, 4], "out_slot_lowres_rt": 5 },
+        "node_7_neural_upscaler": { "enabled": true, "in_slot_lowres_rt": 5, "out_target": "SWAPCHAIN" }
+      }
+    },
+    "preset_crisp_voxel": {
+      "description": "Crisp voxel and stylized block engine with continuous greedy meshing",
+      "internal_resolution_scale": 1.0,
+      "active_nodes": [1, 3, 4, 6],
+      "node_bindings": {
+        "node_1_kinematic": { "enabled": true, "out_slot_pose": 0 },
+        "node_2_pbd_soft_body": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_3_voxel_sculpting": { "enabled": true, "out_slot_svo": 2 },
+        "node_4_surface_mesher": { "enabled": true, "in_slot_svo": 2, "out_slot_mesh_vbo": 3 },
+        "node_5_painterly_splatter": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_6_surface_shading": { "enabled": true, "shading_mode": "DEFERRED_GBUFFER", "in_slots": [3], "out_target": "SWAPCHAIN" },
+        "node_7_neural_upscaler": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" }
+      }
+    },
+    "preset_soft_body_physics": {
+      "description": "Pure soft-body and amorphous simulation pipeline",
+      "internal_resolution_scale": 1.0,
+      "active_nodes": [1, 2, 6],
+      "node_bindings": {
+        "node_1_kinematic": { "enabled": true, "out_slot_pose": 0 },
+        "node_2_pbd_soft_body": { "enabled": true, "in_slot_pose": 0, "out_slot_deform": 1 },
+        "node_3_voxel_sculpting": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_4_surface_mesher": { "enabled": false, "adapter": "DIRECT_PBD_MESH_BIND" },
+        "node_5_painterly_splatter": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_6_surface_shading": { "enabled": true, "shading_mode": "DEFERRED_GBUFFER", "in_slots": [1], "out_target": "SWAPCHAIN" },
+        "node_7_neural_upscaler": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" }
+      }
+    },
+    "preset_standard_pbr_skeletal": {
+      "description": "Traditional 3D PBR skeletal mesh action / RPG pipeline",
+      "internal_resolution_scale": 1.0,
+      "active_nodes": [1, 2, 6],
+      "node_bindings": {
+        "node_1_kinematic": { "enabled": true, "out_slot_pose": 0 },
+        "node_2_pbd_soft_body": { "enabled": true, "secondary_simulation": "CLOTH_FOLIAGE_ONLY", "in_slot_pose": 0, "out_slot_deform": 1 },
+        "node_3_voxel_sculpting": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_4_surface_mesher": { "enabled": false, "adapter": "SBVH_PREAUTHORED_CLUSTER_STREAM" },
+        "node_5_painterly_splatter": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_6_surface_shading": { "enabled": true, "shading_mode": "DEFERRED_PBR_CASCADE_SHADOWS", "in_slots": [0, 1], "out_target": "SWAPCHAIN" },
+        "node_7_neural_upscaler": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" }
+      }
+    },
+    "preset_mobile_forward_lite": {
+      "description": "Low-power WebGPU / mobile tile-GPU single-pass forward pipeline",
+      "internal_resolution_scale": 1.0,
+      "active_nodes": [1, 4, 6],
+      "node_bindings": {
+        "node_1_kinematic": { "enabled": true, "out_slot_pose": 0 },
+        "node_2_pbd_soft_body": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_3_voxel_sculpting": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_4_surface_mesher": { "enabled": true, "coarse_lod_only": true, "out_slot_mesh_vbo": 3 },
+        "node_5_painterly_splatter": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_6_surface_shading": { "enabled": true, "shading_mode": "FORWARD_SINGLE_PASS", "in_slots": [0, 3], "out_target": "SWAPCHAIN" },
+        "node_7_neural_upscaler": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" }
+      }
+    },
+    "preset_volumetric_point_cloud": {
+      "description": "Volumetric planetary ring, plasma, and point-cloud Nanite simulation pipeline",
+      "internal_resolution_scale": 0.7,
+      "active_nodes": [1, 2, 5, 6, 7],
+      "node_bindings": {
+        "node_1_kinematic": { "enabled": true, "out_slot_pose": 0 },
+        "node_2_pbd_soft_body": { "enabled": true, "field_advection_mode": true, "out_slot_field": 1 },
+        "node_3_voxel_sculpting": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_4_surface_mesher": { "enabled": false, "adapter": "ZERO_COPY_PASSTHROUGH" },
+        "node_5_painterly_splatter": { "enabled": true, "splat_mode": "VOLUMETRIC_GAUSSIAN_NANITE", "in_slots": [0, 1], "out_slot_splat_buffer": 4 },
+        "node_6_surface_shading": { "enabled": true, "shading_mode": "VOLUMETRIC_COMPOSITING", "in_slots": [4], "out_slot_lowres_rt": 5 },
+        "node_7_neural_upscaler": { "enabled": true, "in_slot_lowres_rt": 5, "out_target": "SWAPCHAIN" }
+      }
+    }
+  }
+}

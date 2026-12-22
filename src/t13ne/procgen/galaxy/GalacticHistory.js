@@ -3,6 +3,7 @@ import { LoreData } from '../lore/LoreData.js';
 import Logger from '../../core/Logger.js';
 import TerritoryManager from './TerritoryManager.js';
 import CodexLoader from '../../modules/codex/CodexLoader.js';
+import { EventDrivenGalacticHistoryEngine } from '../culture/ColonialDriftSimulation.js';
 
 function dist2D(ax, ay, bx, by) {
     return Math.hypot((Number(ax) || 0) - (Number(bx) || 0), (Number(ay) || 0) - (Number(by) || 0));
@@ -24,6 +25,7 @@ class GalacticHistoryManager {
         this._mythicCyclePlot = null;
         this._modernCyclePlot = null;
         this._cyclePlot = null;
+        this._culturalDriftArchive = null;
         this._isLoaded = false;
         this.seed = 'default-seed';
     }
@@ -47,6 +49,7 @@ class GalacticHistoryManager {
         this._mythicCyclePlot = history.mythicCyclePlot || null;
         this._modernCyclePlot = history.modernCyclePlot || history.cyclePlot || null;
         this._cyclePlot = this._modernCyclePlot;
+        this._culturalDriftArchive = history.culturalDriftArchive || null;
         this._isLoaded = true;
         return this.getSummary();
     }
@@ -149,6 +152,15 @@ class GalacticHistoryManager {
 
     getMythicTraces() {
         return this._mythicTraces || [];
+    }
+
+    getCulturalDriftArchive() {
+        return this._culturalDriftArchive;
+    }
+
+    reconstructCulturalHistory() {
+        if (!this._culturalDriftArchive) return null;
+        return EventDrivenGalacticHistoryEngine.reconstructFromSeedAndDeltas(this._culturalDriftArchive);
     }
 
     getEraPlots() {

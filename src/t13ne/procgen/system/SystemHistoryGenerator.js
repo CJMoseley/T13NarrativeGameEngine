@@ -4,6 +4,7 @@ import { GalacticHistory } from '../galaxy/GalacticHistory.js';
 import TerritoryManager from '../galaxy/TerritoryManager.js';
 import { resolveSystemMusicalKey } from '../../modules/minigames/adapters/wormhole/wormholeSong.js';
 import { drawSocialAge } from '../../modules/mechanics/T13PactSocialAges.js';
+import { createCulturalStateVector, stepInternalCulturalDrift } from '../culture/ColonialDriftSimulation.js';
 import {
     createHistoricalPlot,
     attachSubPlot,
@@ -284,6 +285,16 @@ export class SystemHistoryGenerator {
             }));
         }
 
+        const culturalState = createCulturalStateVector({
+            id: this.system.id || this.system.name || this.seed,
+            name: this.system.name || this.seed,
+            species: primarySpecies,
+            seed: localSeed,
+            transitLagTau: Number((Math.hypot(sx, sy, sz) * 0.002).toFixed(3)),
+            activeAgeTitle: socialAge.title
+        });
+        stepInternalCulturalDrift(culturalState, { deltaTime: 1, eventType: 'AGE_TRANSITION', newSocialAge: socialAge, seed: localSeed });
+
         const systemHistory = {
             seed: this.seed,
             localSeed,
@@ -301,6 +312,11 @@ export class SystemHistoryGenerator {
             corporations: corpPool,
             leagues,
             musicalKey,
+            culturalDrift: {
+                transitLagTau: culturalState.transitLagTau,
+                tradeLingua: culturalState.tradeLingua,
+                culturalState
+            },
             territorySummary: {
                 political: (territoryHits.POLITICAL || []).map(h => h.faction?.commonName || h.faction?.name).filter(Boolean),
                 corporate: corpPool.map(c => c.name),

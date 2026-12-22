@@ -1,6 +1,11 @@
 import Logger from '../../core/Logger.js';
 import ProcGen from '../ProcGen.js';
 import { evaluateRoadGrading, evaluatePadGrading, evaluateLandUseHeightModulation } from './TerrainRoadAndGrading.js';
+import {
+    simulateUniversalPlanet,
+    evaluateCrustalReliefAt,
+    evaluateChunkHydrologyDelta
+} from './UniversalPlanetaryModel.js';
 
 export class PlanetSurfaceGenerator {
     constructor(planetData, procGen) {
@@ -15,6 +20,20 @@ export class PlanetSurfaceGenerator {
         this.roadCorridors = [];
         this.flattenPads = [];
         this.landUseGrid = null;
+        this.planetaryModel = planetData?.planetaryModel || (
+            (planetData?.enableRegimeRelief || Array.isArray(planetData?.regimeTags))
+                ? simulateUniversalPlanet({
+                    name: planetData?.name,
+                    seed: this.seed,
+                    typeHint: planetData?.type,
+                    regimeTags: planetData?.regimeTags
+                }, { gridWidth: 24, gridHeight: 12, plateCount: 24 })
+                : null
+        );
+        this.requirementVector = planetData?.requirementVector || this.planetaryModel?.requirementVector || null;
+        this.regimeTags = planetData?.regimeTags || this.planetaryModel?.requirementVector?.regime_tags || [];
+        this.crustalRelief = this.planetaryModel?.relief || null;
+        this.hydrologyModel = this.planetaryModel?.hydrology || null;
         this.noiseOffset = (1 + Math.floor(this.procGen.create32PRNG(
             this.procGen.deriveSeed(this.seed, 'terrain-offset')
         ).nextDouble() * 99999)) * 0.01;
@@ -66,6 +85,14 @@ export class PlanetSurfaceGenerator {
         if (pad) this.flattenPads.push(pad);
     }
 
+    getRequirementVector() {
+        return this.requirementVector;
+    }
+
+    getCrustalMode() {
+        return this.crustalRelief?.crustalMode || null;
+    }
+
     getTerrainHeight(x, z) {
         const baseOffset = (this.biome.hasOcean || this.planetData?.hasOcean === true) ? 0 : 12;
         const ridgeMask = Math.max(0, this.procGen.simplex2D(x * 0.0018 + this.noiseOffset, z * 0.0018 - this.noiseOffset));
@@ -75,6 +102,13 @@ export class PlanetSurfaceGenerator {
         const detail = this.procGen.simplex2D(x * 0.036 + this.noiseOffset, z * 0.036 - 3.1);
         const fine = this.procGen.simplex2D(x * 0.09 + this.noiseOffset, z * 0.09 + 7.3);
         let height = baseOffset + broad * (this.biome.amplitude * 0.60) + mid * (this.biome.amplitude * 0.25) + detail * (this.biome.amplitude * 0.10) + fine * (this.biome.amplitude * 0.05) + ridgeMask * ridge * this.biome.amplitude * 1.35;
+        if (this.crustalRelief && (this.planetData?.enableRegimeRelief || this.planetData?.planetaryModel)) {
+            const half = (this.worldSize || 1000) * 0.5;
+            const u = Math.max(0, Math.min(1, (x + half) / (this.worldSize || 1000)));
+            const v = Math.max(0, Math.min(1, (z + half) / (this.worldSize || 1000)));
+            height += evaluateCrustalReliefAt(this.crustalRelief, u, v) * (this.biome.amplitude * 0.35);
+            height += evaluateChunkHydrologyDelta(this.hydrologyModel, u, v) * 4.0;
+        }
         for (const mountain of (this.features || []).filter(feature => feature.type === 'mountain_range')) {
             const distance = Math.hypot(x - mountain.x, z - mountain.z);
             if (distance < mountain.radius) {

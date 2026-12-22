@@ -130,7 +130,7 @@ class T13NE_CharacterArcModule {
         });
 
         // Generate and attach the musical composition for this arc.
-        const musicModule = this.t13ne.getModule('T13NE_Music');
+        const musicModule = this.t13ne.getModule('T13NE_Music') || this.t13ne.getModule('Music');
         if (musicModule && musicModule.initialized) {
             // Create a temporary entity object that getComposition can understand
             const compositionEntity = {

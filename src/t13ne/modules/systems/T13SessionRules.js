@@ -130,7 +130,10 @@ export const STAKES_RULES = Object.freeze({
     High: { type: 'High', wildPool: 4, woundMultiplier: 1, mode: 'basePlusLimit', maxSoakLevels: 3 },
     Extreme: { type: 'Extreme', wildPool: 5, woundMultiplier: 1, mode: 'limitOnly', maxSoakLevels: 4 },
     Soul: { type: 'Soul', wildPool: 6, woundMultiplier: 1, mode: 'limitOnlyPlusD6', maxSoakLevels: 1 },
-    Paradoxical: { type: 'Paradoxical', wildPool: 3, woundMultiplier: 1, mode: 'limitOnlyShift1', maxSoakLevels: 2 }
+    Paradoxical: { type: 'Paradoxical', wildPool: 3, woundMultiplier: 1, mode: 'limitOnlyShift1', maxSoakLevels: 2 },
+    Honour: { type: 'Honour', wildPool: 3, woundMultiplier: 2, mode: 'honour', limitShift: 1, cardPipBonus: 2, maxSoakLevels: 1 },
+    Seelie: { type: 'Seelie', wildPool: 4, woundMultiplier: 3, mode: 'seelie', limitShift: -1, cardPipDie: 6, maxSoakLevels: 2 },
+    Unseelie: { type: 'Unseelie', wildPool: 3, woundMultiplier: 2, mode: 'unseelie', limitShift: 1, cardPipDie: 6, maxSoakLevels: 3 }
 });
 
 function clone(value) {
@@ -256,16 +259,27 @@ export function summonWoundForStakes({ stakes = 'High', cards = [], totalPips = 
     if (!rule) throw new Error(`Unknown Stakes '${stakes}'.`);
 
     const cardPips = Array.isArray(cards) ? cards.map(c => parseInt(c.pips ?? c.Pips ?? 0, 10) || 0) : [];
+    const perCardBonus = rule.cardPipBonus ? rule.cardPipBonus : (rule.cardPipDie ? (Number(bonusDieRoll) || 0) : 0);
+    const totalBonus = perCardBonus * Math.max(1, cardPips.length);
     const computedTotal = (totalPips !== null ? Number(totalPips) : cardPips.reduce((a, b) => a + b, 0))
-        + (rule.mode === 'limitOnlyPlusD6' ? (Number(bonusDieRoll) || 0) : 0);
+        + (rule.mode === 'limitOnlyPlusD6' ? (Number(bonusDieRoll) || 0) : totalBonus);
     const computedLimit = (limitPips !== null ? Number(limitPips) : (cardPips.length ? Math.max(...cardPips) : computedTotal))
-        + (rule.mode === 'limitOnlyPlusD6' ? (Number(bonusDieRoll) || 0) : 0);
+        + (rule.mode === 'limitOnlyPlusD6' ? (Number(bonusDieRoll) || 0) : perCardBonus);
 
     let chosen = WOUND_LEVELS[0];
     if (rule.mode === 'multiplied') {
         for (const w of WOUND_LEVELS) {
             if (w.level === 0) continue;
             if (computedTotal >= w.basePips * rule.woundMultiplier) chosen = w;
+        }
+    } else if (rule.mode === 'honour' || rule.mode === 'seelie' || rule.mode === 'unseelie') {
+        for (const w of WOUND_LEVELS) {
+            if (w.level === 0) continue;
+            if (computedTotal >= w.basePips * rule.woundMultiplier) chosen = w;
+        }
+        if (chosen.level > 0 && rule.limitShift) {
+            const shifted = Math.max(1, Math.min(WOUND_LEVELS.length - 1, chosen.level + rule.limitShift));
+            chosen = WOUND_LEVELS[shifted];
         }
     } else if (rule.mode === 'basePlusLimit') {
         for (const w of WOUND_LEVELS) {
@@ -597,6 +611,9 @@ export function registerStage2Commands(session, deps = {}) {
                     actorValue: opts.actorValue ?? null,
                     opponentValue: opts.opponentValue ?? null,
                     difficulty: opts.difficulty ?? 0,
+                    difficultyAsBoon: Boolean(opts.difficultyAsBoon),
+                    difficultyAsScore: opts.difficultyAsScore ?? null,
+                    rawDifficultyValue: Boolean(opts.rawDifficultyValue),
                     method: opts.method ?? 'direct',
                     geometry: opts.geometry ?? character?.geometry ?? null,
                     annex,
@@ -909,8 +926,8 @@ export function registerStage2Commands(session, deps = {}) {
                     const diffCards = Array.isArray(obs.difficultyCards) && obs.difficultyCards.length
                         ? clone(obs.difficultyCards)
                         : drawFromSessionDeck(s, state, 1);
-                    if (diffCards.length < 1 || diffCards.length > 2) {
-                        throw makeErr('INVALID_OBSTACLE_CARDS', 'Obstacle difficulty requires 1 to 2 cards.');
+                    if (diffCards.length < 1 || diffCards.length > 3) {
+                        throw makeErr('INVALID_OBSTACLE_CARDS', 'Obstacle difficulty requires 1 to 3 cards.');
                     }
                     const built = {
                         id: obs.id || `obs-${stageIndex}-${stage.obstacles.length + 1}`,
@@ -1196,7 +1213,10 @@ export function registerStage2Commands(session, deps = {}) {
             let poolLimit = null;
             if (targetChar) {
                 const activeHitches = (targetChar.hitches || []).filter(h => !h.resolved).length;
-                const scaleVal = Number(targetChar.scale ?? targetChar.scaleModifier ?? 1) || 1;
+                const rawScale = targetChar.scale ?? targetChar.scaleModifier;
+                const scaleVal = (rawScale !== undefined && rawScale !== null && Number.isFinite(Number(rawScale)))
+                    ? Number(rawScale)
+                    : 0;
                 poolLimit = Math.max(0, scaleVal + activeHitches);
                 if (payload.enforcePoolLimit && participant.ordealPool.length > poolLimit) {
                     const excess = participant.ordealPool.splice(poolLimit);

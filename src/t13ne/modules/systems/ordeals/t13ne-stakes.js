@@ -63,6 +63,19 @@ class T13NE_Stakes {
     createCustomStake(config) {
         return createCustomStake(config);
     }
+
+    getMaxSoakLevels(name) {
+        return getMaxSoakLevels(name);
+    }
+}
+
+const STAKE_MAX_SOAK_LEVELS = Object.freeze({
+    low: 3, medium: 2, high: 3, extreme: 4, soul: 1, paradoxical: 2, honour: 1, seelie: 2, unseelie: 3
+});
+
+export function getMaxSoakLevels(stakeName = 'High') {
+    const key = String(stakeName || 'High').trim().toLowerCase();
+    return STAKE_MAX_SOAK_LEVELS[key] ?? 3;
 }
 
 /**

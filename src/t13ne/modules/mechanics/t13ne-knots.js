@@ -534,6 +534,12 @@ export class PactAnnex extends Annex {
     determineAnnexType() {
         return 'Pact';
     }
+
+    calculatePactBoon({ groupSizeChi = 0, mostPowerfulMemberChi = 2 } = {}) {
+        const boon = Math.max(0, Number(mostPowerfulMemberChi) || 0) + Math.max(0, Number(groupSizeChi) || 0);
+        this.boon = boon;
+        return boon;
+    }
 }
 
 /**

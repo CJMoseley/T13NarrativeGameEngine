@@ -94,7 +94,7 @@ export const facetWeight = (boon) => clamp((Number(boon) - NEUTRAL_BOON) / NEUTR
 export function createCultureProfile(spec = {}) {
     const name = String(spec.name ?? 'Unnamed Culture');
     const seed = String(spec.seed ?? name);
-    const facets = normalizeFacetBoons(spec.facets);
+    const facets = normalizeFacetBoons(spec.culturalState?.T?.boons || spec.facets);
     const formation = spec.formation || 'Nature';
     const {
         techniques,
@@ -103,7 +103,9 @@ export function createCultureProfile(spec = {}) {
     } = resolveCultureTechniqueAnnexes(spec);
 
     const potency = {};
-    for (const facet of FACET_NAMES) potency[facet] = POTENCY_TIERS.includes(spec.potency?.[facet]) ? spec.potency[facet] : 'Intrepid';
+    for (const facet of FACET_NAMES) potency[facet] = POTENCY_TIERS.includes(spec.potency?.[facet])
+        ? spec.potency[facet]
+        : (POTENCY_TIERS.includes(spec.culturalState?.T?.potency?.[facet]) ? spec.culturalState.T.potency[facet] : 'Intrepid');
     const supply = deriveWorldSupply({ ...(spec.world || {}), extraSupply: [...(spec.world?.extraSupply || []), ...(spec.extraSupply || [])] });
     const materials = availableMaterials(supply, techniques);
 
@@ -154,7 +156,12 @@ export function createCultureProfile(spec = {}) {
             primary: primary ? MATERIALS[primary].color : formationPalette.base,
             accent: formationPalette.base,
             trim: formationPalette.dark
-        }
+        },
+        ...(spec.culturalState ? {
+            culturalState: spec.culturalState,
+            tradeLingua: spec.culturalState.tradeLingua,
+            technicalStandard: spec.culturalState.technicalStandard
+        } : {})
     };
 }
 

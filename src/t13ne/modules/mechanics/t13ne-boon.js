@@ -159,7 +159,7 @@ class T13Boons {
             totalValue += (typeof val === 'number' ? val : 0) * count;
         }
 
-        const superVal = this.getBoonValue(this.getBoonValue(anchorBoon));
+        const superVal = this.getBoonSuperValue(anchorBoon);
         let cap = (mode === 'horde') ? (2 * superVal) : superVal;
         if (mode === 'horde' && legacyCap) {
             cap = Math.min(cap, maxSingleValue);
@@ -224,6 +224,21 @@ class T13Boons {
         } else {
             return mul * Math.round(boon * (Math.pow(2, (Math.pow(boon, (1 / 3))))));
         }
+    }
+
+    /**
+     * Gets the Super-Value of a boon: Value(Value(boon)) per docs/rules/Boons.md.
+     * @param {number} boon
+     * @returns {number}
+     * @memberof T13Boons
+     * @static
+     * @method getBoonSuperValue
+     */
+    static getBoonSuperValue(boon) {
+        const b = this.getBoonAbsolute(boon);
+        if (!Number.isFinite(b) || b === 0) return 0;
+        const inner = this.getBoonValue(b);
+        return typeof inner === 'number' ? this.getBoonValue(inner) : inner;
     }
 
     /**
@@ -314,7 +329,7 @@ class T13Boons {
             ret += `<td class="t13ne-score">${this.getBoonReduced(i)}</td>`;
             ret += `<td class="t13ne-boon"><strong>${i}</strong></td>`;
             ret += `<td class="t13ne-value">${this.getBoonValue(i)}</td>`;
-            ret += `<td class-"t13ne-supervalue">${this.getBoonValue(this.getBoonValue(i))}</td>`;
+            ret += `<td class="t13ne-supervalue">${this.getBoonSuperValue(i)}</td>`;
             ret += `<td class="t13ne-boon-dice">${await this.getDiceForBoon(i, false)}</td></tr>`;
         }
         ret += '</tbody><tfoot><tr><td class="t13ne-draw">Draw ðŸƒ</td><td class="t13ne-score">Average Score</td><td class="t13ne-boon"><strong>Boon</strong></td><td class="t13ne-value">Value</td><td class="t13ne-supervalue">Super-Value</td><td class="t13ne-boon-dice"> ðŸŽ² </td></tr></tfoot></table></div>';

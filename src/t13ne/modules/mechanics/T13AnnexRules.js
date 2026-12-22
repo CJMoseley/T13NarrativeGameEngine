@@ -26,10 +26,10 @@ export const ANNEX_BASE_CHI = Object.freeze({
     Skill: 2,
     Talent: 4,
     Power: 6,
-    'Super-Skill': 6,
+    'Super-Skill': 8,
     'Super-Annex': 8,
     'Super-Talent': 8,
-    'Super-Power': 10,
+    'Super-Power': 8,
     Personality: 0,
     Size: 0,
     Pact: 0
@@ -756,6 +756,61 @@ export function normalizeLocationData(raw = {}) {
     };
 }
 
+/**
+ * Executable 24-Facet Annex Tangle Evaluators (docs/rules/Annexes.md:163-245).
+ */
+export const ANNEX_TANGLE_SPECS = Object.freeze({
+    Awe: (ctx) => ({ facet: 'Awe', groupSize: ctx.reduced, selfEmotionTestTarget: ctx.boon, triggersEmotions: true }),
+    Burden: (ctx) => ({ facet: 'Burden', taoSwayCost: ctx.draw, canActivate: ctx.availableTaoSway >= ctx.draw }),
+    Craft: (ctx) => ({ facet: 'Craft', requiredMeasures: ctx.reduced, maxCarryingCapacity: ctx.boon }),
+    Dominion: (ctx) => ({ facet: 'Dominion', requiredAudienceGroupSize: ctx.nimbedFacets.includes('Dominion') ? 0 : ctx.reduced }),
+    Enigma: (ctx) => ({ facet: 'Enigma', requiredQuestions: ctx.draw, selfTargetedIfUnanswered: true }),
+    Fury: (ctx) => ({ facet: 'Fury', noiseAreaSize: ctx.boon, perceptionBonus: ctx.reduced }),
+    Gossamer: (ctx) => ({ facet: 'Gossamer', fumbleOnMinRoll: ctx.roll === 1 || ctx.cardPips === 2, fumbleTriggered: ctx.roll === 1 || ctx.cardPips === 2 }),
+    Heresy: (ctx) => ({ facet: 'Heresy', dispelCost: Math.max(1, 2 * ctx.chiCost - ctx.opponentFacetScore) }),
+    Inertia: (ctx) => ({ facet: 'Inertia', preActionRT: ctx.draw, grtDelay: ctx.reduced }),
+    Jeer: (ctx) => ({ facet: 'Jeer', chiLimitDuration: ctx.boon, maxRoundsOrPhases: ctx.reduced }),
+    Key: (ctx) => ({ facet: 'Key', requiredAnswers: ctx.draw, revealsClues: ctx.reduced }),
+    Liberty: (ctx) => ({ facet: 'Liberty', strangeElementsCount: ctx.reduced }),
+    Miasma: (ctx) => ({ facet: 'Miasma', toxicFalloutPips: ctx.reduced }),
+    Nature: (ctx) => ({ facet: 'Nature', requiresNaturalMedium: true, unnaturalPenalty: ctx.reduced }),
+    Orthodox: (ctx) => ({ facet: 'Orthodox', failureLevelsOnBreach: Math.max(1, ctx.draw), blocksInvalidTargets: true }),
+    Phoenix: (ctx) => ({ facet: 'Phoenix', volatilityThreshold: ctx.reduced, shiftsControlOnFailure: ctx.failed || ctx.doubles }),
+    Quiet: (ctx) => ({ facet: 'Quiet', usesBeforePenalty: Math.max(1, T13Boons.getBoonReduced(ctx.averageFacetBoon)), extraUsePenalty: Math.max(0, ctx.usesInScene - Math.max(1, T13Boons.getBoonReduced(ctx.averageFacetBoon))) }),
+    Rook: (ctx) => ({ facet: 'Rook', heraldWarnings: ctx.reduced, warningPhasesPrior: ctx.draw }),
+    Sin: (ctx) => ({ facet: 'Sin', maxUsesBeforeConsume: Math.max(1, 27 - ctx.boon), devouringLimit: 27 - ctx.boon }),
+    Trial: (ctx) => ({ facet: 'Trial', selfWoundPips: ctx.reduced, unsoakable: true }),
+    Virtue: (ctx) => ({ facet: 'Virtue', requiredStyleReserveCards: ctx.draw, cautiousReserveRequired: true }),
+    Wyrd: (ctx) => ({ facet: 'Wyrd', refereeHiddenDrawCount: ctx.draw }),
+    Yonder: (ctx) => ({ facet: 'Yonder', minOpenSpaceSize: ctx.reduced, blockedInConfined: ctx.locationSize < ctx.reduced }),
+    Zeal: (ctx) => ({ facet: 'Zeal', requiredTravelDistance: ctx.reduced })
+});
+
+export function evaluateAnnexTangle(tangleFacet, context = {}) {
+    const key = Object.keys(ANNEX_TANGLE_SPECS).find(k => k.toLowerCase() === String(tangleFacet || '').trim().toLowerCase());
+    const boon = Math.max(1, Number(context.annexBoon ?? context.boon ?? 13) || 13);
+    const ctx = {
+        boon,
+        reduced: Math.max(1, Number(T13Boons.getBoonReduced(boon)) || 1),
+        draw: Math.max(1, Number(T13Boons.getBoonDraw(boon)) || 1),
+        chiCost: Math.max(1, Number(context.chiCost ?? boon) || boon),
+        availableTaoSway: Number(context.availableTaoSway ?? 0),
+        opponentFacetScore: Number(context.opponentFacetScore ?? 0),
+        nimbedFacets: Array.isArray(context.nimbedFacets) ? context.nimbedFacets : [],
+        roll: context.roll ?? null,
+        cardPips: context.cardPips ?? null,
+        failed: Boolean(context.failed),
+        doubles: Boolean(context.doubles),
+        averageFacetBoon: Number(context.averageFacetBoon ?? boon),
+        usesInScene: Number(context.usesInScene ?? 0),
+        locationSize: Number(context.locationSize ?? 10)
+    };
+    if (!key) {
+        return { facet: tangleFacet || 'Unknown', recognized: false, boon, reduced: ctx.reduced, draw: ctx.draw };
+    }
+    return { recognized: true, ...ANNEX_TANGLE_SPECS[key](ctx) };
+}
+
 export default {
     ANNEX_TIE_MASKS,
     ANNEX_BASE_CHI,
@@ -777,5 +832,7 @@ export default {
     calculateSizeShift,
     lookupLocationSizeLabel,
     normalizeDescendantData,
-    normalizeLocationData
+    normalizeLocationData,
+    ANNEX_TANGLE_SPECS,
+    evaluateAnnexTangle
 };

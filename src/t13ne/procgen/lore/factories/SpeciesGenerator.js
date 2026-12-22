@@ -508,11 +508,11 @@ export class SpeciesGenerator {
 
         // Map biosphere to archetype
         const b = biosphere.toLowerCase();
-        if (b.includes('plasma')) archetypeId = 'ARCHETYPE_BIOLOGICAL_PLASMA';
-        else if (b.includes('magma') || b.includes('silicon') || b.includes('hydrate')) archetypeId = 'ARCHETYPE_BIOLOGICAL_SILICON';
+        if (b.includes('plasma') || b.includes('magnetospheric')) archetypeId = 'ARCHETYPE_BIOLOGICAL_PLASMA';
+        else if (b.includes('magma') || b.includes('silicon') || b.includes('hydrate') || b.includes('living metals')) archetypeId = 'ARCHETYPE_BIOLOGICAL_SILICON';
         else if (b.includes('energetic') || b.includes('aether')) archetypeId = 'ARCHETYPE_BIOLOGICAL_ENERGETIC';
         else if (b.includes('gaseous') || b.includes('atmospheric')) archetypeId = 'ARCHETYPE_BIOLOGICAL_GASEOUS';
-        else if (b.includes('crystalline')) archetypeId = 'ARCHETYPE_BIOLOGICAL_CRYSTALLINE';
+        else if (b.includes('crystalline') || b.includes('diamond') || b.includes('mineralized ice') || b.includes('piezoelectric') || b.includes('ring life')) archetypeId = 'ARCHETYPE_BIOLOGICAL_CRYSTALLINE';
 
         const foundations = LoreData.speciesFoundations || [];
         const archetype = foundations.find(s => s.id === archetypeId);

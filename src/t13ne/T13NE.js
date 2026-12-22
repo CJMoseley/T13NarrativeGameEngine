@@ -544,6 +544,14 @@ class T13NE {
         this.modules.ChronolithReplay = T13ChronolithReplay;
         this.modules.SpeciesPortraitRenderer = SpeciesPortraitRenderer;
 
+        try {
+            const { default: T13NE_Music } = await import('./modules/audio/t13ne-music.js');
+            this.modules.Music = T13NE_Music;
+            this.modules.T13NE_Music = T13NE_Music;
+        } catch (err) {
+            Logger.warn('T13NE: Music module unavailable in current environment.', err?.message || err);
+        }
+
         // Auto-detect Ollama model if provider is ollama but no model is specified
         if (this.config.ai.provider === 'ollama' && !this.config.ai.model) {
             try {

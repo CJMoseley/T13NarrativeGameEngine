@@ -2,6 +2,7 @@
 import AIService from "../ai/AIService.js";
 import T13NECardsAPI from "../mechanics/t13ne-cards-api.js";
 import { characterGuidance, guidanceForPrompt } from "../characters/t13ne-character-guidance.js";
+import T13NE_PRNG from "../systems/t13ne-prng.js";
 
 export const FACET_NARRATION_TECHNIQUES = [
     { id: 1, name: 'Foreshadowing', facet: 'Omen', description: 'Plant a subtle clue or sign of an upcoming complication.' },
@@ -56,7 +57,7 @@ class T13YarnTeller {
 
         if (voice === 'random') {
             const keys = Object.keys(styles);
-            selectedVoice = keys[Math.floor(Math.random() * keys.length)];
+            selectedVoice = keys[T13NE_PRNG.nextInt(0, keys.length - 1)];
             styleData = styles[selectedVoice];
             styleDescription = styleData.description;
             styleTemp = styleData.temperature;
@@ -83,7 +84,7 @@ class T13YarnTeller {
                 const keys = Object.keys(styles);
                 const picked = [];
                 for (let i = 0; i < n && keys.length > 0; i++) {
-                    const idx = Math.floor(Math.random() * keys.length);
+                    const idx = T13NE_PRNG.nextInt(0, keys.length - 1);
                     picked.push(keys[idx]);
                     keys.splice(idx, 1);
                 }
@@ -414,9 +415,18 @@ Narrate the shift or revelation that changes the perception of the event to the 
         Logger.message(`YarnTeller: Bending scene '${scene.Type}' with card ${card.name} in position ${position}.`);
 
         // Logic to replace the card in the scene structure
-        if (scene.Spread) {
+        if (scene && typeof scene === 'object') {
             scene.bent = true;
             scene.bentCard = card;
+            if (scene.Spread && typeof scene.Spread === 'object') {
+                scene.Spread[position] = card;
+            } else if (position === 'Beat') {
+                scene.beatCard = card;
+            } else if (position === 'Significator') {
+                scene.significator = card;
+            } else {
+                scene[position] = card;
+            }
             return `The scene shifts as ${card.name} influences the ${position}.`;
         }
         return "Scene bending failed.";
@@ -449,6 +459,37 @@ Narrate the shift or revelation that changes the perception of the event to the 
             }
         };
         return bet;
+    }
+
+    /**
+     * Proposes a blind "I Bet It's..." detail edit (docs/rules/Yarn-Tellers-Weavers-and-Plots.md:87-88).
+     * Requires unanimous acceptance for refund; any rejection forfeits the wagered Yarn.
+     */
+    proposeEditBet({ detail, detailTier = 'Skill', yarnWager = 1, targetScene = null } = {}) {
+        const TIER_COSTS = { Skill: 1, Talent: 2, Power: 3, 'Super-Annex': 4, Location: 4, Pact: 5, Artefact: 6, Province: 6 };
+        const minCost = TIER_COSTS[detailTier] ?? 1;
+        if (yarnWager < minCost) {
+            throw new Error(`Edit bet requires at least ${minCost} Yarn for tier '${detailTier}'.`);
+        }
+        this._spendYarn(this.character, yarnWager);
+        return {
+            detail,
+            detailTier,
+            wager: yarnWager,
+            resolved: false,
+            resolveVotes: (votes = []) => {
+                const unanimous = Array.isArray(votes) && votes.length > 0 && votes.every(Boolean);
+                if (unanimous) {
+                    this._gainYarn(this.character, yarnWager);
+                    if (targetScene && typeof targetScene === 'object') {
+                        if (!Array.isArray(targetScene.editedDetails)) targetScene.editedDetails = [];
+                        targetScene.editedDetails.push(detail);
+                    }
+                    return { accepted: true, refunded: yarnWager, detail };
+                }
+                return { accepted: false, forfeited: yarnWager, detail };
+            }
+        };
     }
 
     /**

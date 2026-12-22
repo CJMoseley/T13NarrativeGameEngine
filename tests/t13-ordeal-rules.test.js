@@ -19,9 +19,9 @@ test('Stage Difficulty is set by 1 to 3 cards (Ordeal-Stages)', () => {
     assert.equal(MAX_STAGE_CARDS, 3);
 });
 
-test('Obstacle Difficulty is given by 1 or 2 cards after the type card (Ordeal-Rounds)', () => {
+test('Obstacle Difficulty is given by 1 to 3 cards after the type card (Card-Spreads)', () => {
     assert.equal(MIN_OBSTACLE_DIFFICULTY_CARDS, 1);
-    assert.equal(MAX_OBSTACLE_DIFFICULTY_CARDS, 2);
+    assert.equal(MAX_OBSTACLE_DIFFICULTY_CARDS, 3);
 });
 
 test('sumPips adds the Pips of the cards, reading string Pips values', () => {

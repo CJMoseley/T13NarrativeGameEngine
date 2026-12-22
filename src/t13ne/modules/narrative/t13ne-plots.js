@@ -19,6 +19,42 @@ import WasmManager from "../../wasm/WasmManager.js";
 
 import { SuperKnot } from "../mechanics/t13ne-knots.js";
 
+export const PLOT_DESCENDANT_YARN_BY_TYPE = Object.freeze({
+    Skill: 1,
+    Talent: 2,
+    Power: 2,
+    Trophy: 3,
+    'Super-Annex': 4,
+    Monolith: 4,
+    Location: 4,
+    Seat: 4,
+    'Real Estate': 5,
+    Pact: 5,
+    Artefact: 6,
+    Province: 6,
+    MacGuffin: 3,
+    Coupon: 1,
+    Device: 2
+});
+
+export function calculatePlotLocationYarn({ locationSize = 0, conflictAnnexSize = 0, existingFreeLocationUsed = false } = {}) {
+    const size = Math.max(0, Number(locationSize) || 0);
+    const conflictSize = Math.max(0, Number(conflictAnnexSize) || 0);
+    if (!existingFreeLocationUsed && size <= conflictSize) {
+        return 0;
+    }
+    return 4 + size;
+}
+
+export function calculatePlotDescendantYarn({ type = 'Trophy', tier = null } = {}) {
+    return PLOT_DESCENDANT_YARN_BY_TYPE[tier || type] ?? 3;
+}
+
+export function calculatePlotPactYarn({ basePactYarn = 5, groupSizeYarn = 1, maxCharacterTypeYarn = 1 } = {}) {
+    const base = basePactYarn === 6 ? 6 : 5;
+    return base + Math.max(Number(groupSizeYarn) || 0, Number(maxCharacterTypeYarn) || 0);
+}
+
 export const PLOT_EMBODIMENTS = Object.freeze([
     'Antagonist', 'Catalyst', 'Guardian', 'Herald', 'Mentor', 'Shadow', 'Trickster',
     'Ally', 'Threshold', 'Artifact', 'Sanctuary', 'Maze', 'Prophecy', 'Betrayal',
@@ -201,7 +237,7 @@ class T13Plot extends SuperKnot {
         if (genre.match(/Mystery/i)) genreVoices.push('The Interrogator', 'The Journalist', 'The Noire', 'The Investigator', 'The Academic');
         if (genreVoices.length > 0) flavor = genreVoices;
 
-        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        const pick = (arr) => arr[PRNG.nextInt(0, arr.length - 1)];
         const v1 = pick(structure);
         const v2 = pick(mood);
         const v3 = pick(flavor);
@@ -412,7 +448,7 @@ class T13Plot extends SuperKnot {
             const subPlotRank = hierarchy[currentIndex + 1];
 
             // Create a sub-plot (simplified logic: create 1-3 sub-plots)
-            const numSubPlots = Math.floor(Math.random() * 3) + 1;
+            const numSubPlots = PRNG.nextInt(1, 3);
             for (let i = 0; i < numSubPlots; i++) {
                 const subPlotData = {
                     Name: `${this.Name} -  ${i + 1}`,
@@ -446,7 +482,7 @@ class T13Plot extends SuperKnot {
         }
 
         // 2. Create MacGuffin/Device (50% chance)
-        if (Math.random() > 0.5) {
+        if (PRNG.nextDouble() > 0.5) {
             this.plotDescendants.push({
                 Type: 'Prop',
                 Name: 'Plot Device',
@@ -1547,6 +1583,31 @@ class T13Plot extends SuperKnot {
         return this.getDescendantYarnLedger();
     }
 
+    registerPlotDescendant(descendant = {}, options = {}) {
+        const kind = String(descendant.kind || descendant.type || 'Trophy');
+        let yarnAdded = 0;
+        if (kind === 'Location') {
+            yarnAdded = calculatePlotLocationYarn({
+                locationSize: descendant.size ?? options.locationSize ?? 0,
+                conflictAnnexSize: options.conflictAnnexSize ?? 0,
+                existingFreeLocationUsed: Boolean(options.existingFreeLocationUsed)
+            });
+        } else if (kind === 'Pact') {
+            yarnAdded = calculatePlotPactYarn({
+                basePactYarn: options.basePactYarn ?? 5,
+                groupSizeYarn: options.groupSizeYarn ?? 1,
+                maxCharacterTypeYarn: options.maxCharacterTypeYarn ?? 1
+            });
+        } else {
+            yarnAdded = calculatePlotDescendantYarn({ type: kind, tier: descendant.tier || options.tier });
+        }
+        const id = String(descendant.id || `plot-desc-${Object.keys(this.descendantYarn).length + 1}`);
+        this.descendantYarn[id] = Number(this.descendantYarn[id] || 0) + yarnAdded;
+        this.yarnPoints = Number(this.yarnPoints || 0) + yarnAdded;
+        this.gainYarnPool = Number(this.gainYarnPool || 0) + yarnAdded;
+        return { id, kind, yarnAdded, plotYarn: this.yarnPoints, gainYarnPool: this.gainYarnPool };
+    }
+
     getDescendantYarnLedger() {
         const totalAllocated = Object.values(this.descendantYarn).reduce((sum, v) => sum + Number(v || 0), 0);
         return {
@@ -1679,7 +1740,7 @@ class T13NE_Plots {
      */
     getRandomEmbodimentType() {
         if (!this.embodimentTypes || this.embodimentTypes.length === 0) return null;
-        return this.embodimentTypes[Math.floor(Math.random() * this.embodimentTypes.length)];
+        return this.embodimentTypes[PRNG.nextInt(0, this.embodimentTypes.length - 1)];
     }
 
     /**
@@ -1688,7 +1749,7 @@ class T13NE_Plots {
      */
     getRandomConflictEmbodiment() {
         if (!this.conflictEmbodiments || this.conflictEmbodiments.length === 0) return null;
-        return this.conflictEmbodiments[Math.floor(Math.random() * this.conflictEmbodiments.length)];
+        return this.conflictEmbodiments[PRNG.nextInt(0, this.conflictEmbodiments.length - 1)];
     }
 
     /**

@@ -4,6 +4,8 @@
  * and articulated mouthpart/mandible rotation on non-humanoid body plans.
  */
 
+import { synchronizeDimorphicSkeletonAndIBMs, applyDimorphismMaterialUniforms } from './ProceduralDimorphism.js';
+
 function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 }
@@ -128,5 +130,18 @@ export class MorphManager {
             this.mesh.material.uniforms.uMouthFrame = { value: mouthFrame };
             this.mesh.material.uniforms.uEyeFrame = { value: eyeFrame };
         }
+    }
+
+    /**
+     * Updates procedural dimorphism g ∈ [-1, 1], synchronizes rest-pose joints and IBMs,
+     * and updates uDimorphism material uniform.
+     */
+    setDimorphism(g, seed = 'dimorph') {
+        if (!this.mesh) return null;
+        const state = synchronizeDimorphicSkeletonAndIBMs(this.mesh, g, seed);
+        applyDimorphismMaterialUniforms(this.mesh.material, state.g);
+        this.mesh.userData = this.mesh.userData || {};
+        this.mesh.userData.dimorphismState = state;
+        return state;
     }
 }

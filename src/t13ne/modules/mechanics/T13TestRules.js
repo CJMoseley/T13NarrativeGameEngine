@@ -354,7 +354,9 @@ export function resolveCooperativeValueTest(params = {}) {
         mode = 'adhoc',
         rollD100 = null,
         actorSuit = null,
-        targetSuit = null
+        targetSuit = null,
+        opposedFacet = null,
+        geometry = null
     } = params;
 
     const effectiveTargetBoon = targetDifficulty !== null && targetDifficulty !== undefined
@@ -367,17 +369,43 @@ export function resolveCooperativeValueTest(params = {}) {
     const aval = T13Boons.getBoonValue(finalActorBoon);
     const bval = T13Boons.getBoonValue(effectiveTargetBoon);
     const total = aval + bval;
-    const smallerVal = Math.min(aval, bval);
     const winProb = total > 0 ? (aval / total) : 0.5;
+    const requiredPercent = total > 0 ? Math.max(1, Math.min(99, Math.round(winProb * 100))) : 50;
 
     let success = false;
     let isTie = false;
     let roll = null;
+    let successLevels = 0;
+    let failureLevels = 0;
 
     if (typeof rollD100 === 'number') {
         roll = rollD100;
-        const pctThreshold = Math.floor(winProb * 100);
-        success = roll < pctThreshold;
+        success = roll < requiredPercent;
+
+        if (hasEndingDoubles(roll)) {
+            if (success) successLevels += 1;
+            else failureLevels += 1;
+        }
+        if (success && requiredPercent > 0) {
+            for (const mult of [2, 3, 4]) {
+                if (Math.floor(requiredPercent / mult) >= 1 && roll <= Math.floor(requiredPercent / mult)) {
+                    successLevels += 1;
+                }
+            }
+        } else if (!success && requiredPercent > 0) {
+            let mult = 2;
+            while (roll >= requiredPercent * mult && requiredPercent * mult <= 100) {
+                failureLevels += 1;
+                mult++;
+            }
+        }
+        if (geometry) {
+            const crunch = numerologyCrunch(roll);
+            const charGeo = geometry?.Geo?.Number ?? geometry?.Geo?.Geometry ?? geometry?.geometryNumber ?? null;
+            if (charGeo && charGeo === crunch) {
+                successLevels += 1;
+            }
+        }
     } else if (aval === bval) {
         isTie = true;
         success = false;
@@ -385,22 +413,28 @@ export function resolveCooperativeValueTest(params = {}) {
         success = aval > bval;
     }
 
-    let failureLevel = 0;
-    if (!success && !isTie) {
-        failureLevel = Math.max(1, Math.ceil(smallerVal / 10));
-        if (actorSuit && targetSuit) {
-            const c1 = suitColor(actorSuit);
-            const c2 = suitColor(targetSuit);
-            if (c1 !== c2) failureLevel += 1;
-            const isYinYang = (s) => (s === 'Hearts' || s === 'Spades' || s === 2 || s === 4);
-            if (isYinYang(actorSuit) === isYinYang(targetSuit)) failureLevel += 1;
-        }
-        if (roll !== null && roll > 0 && roll % 11 === 0) failureLevel += 1;
-        if (roll !== null && roll > 0 && (roll % 10 === 0 || roll % 25 === 0)) failureLevel += 1;
-        if (roll !== null && roll >= 1 && roll <= 13) failureLevel += 1;
+    if (actorSuit && targetSuit && !opposedFacet) {
+        const c1 = suitColor(actorSuit);
+        const c2 = suitColor(targetSuit);
+        if (c1 !== c2) failureLevels += 1;
+        const isYinYang = (s) => (s === 'Hearts' || s === 'Spades' || s === 2 || s === 4);
+        if (isYinYang(actorSuit) === isYinYang(targetSuit)) failureLevels += 1;
     }
 
-    return { success, isTie, finalActorBoon, aval, bval, winProb, roll, failureLevel };
+    return {
+        success,
+        isTie,
+        finalActorBoon,
+        aval,
+        bval,
+        winProb,
+        requiredPercent,
+        roll,
+        successLevel: successLevels,
+        successLevels,
+        failureLevel: failureLevels,
+        failureLevels
+    };
 }
 
 export function calculateChi(score, potency = 'Intrepid') {
@@ -1075,6 +1109,8 @@ export function resolveValueTest(params = {}) {
         opponentValue = null,
         difficulty = 0,
         difficultyAsBoon = false,
+        difficultyAsScore = null,
+        rawDifficultyValue = false,
         method = 'direct',
         geometry = null,
         annex = null,
@@ -1094,9 +1130,19 @@ export function resolveValueTest(params = {}) {
         resolvedActorValue = T13Boons.getBoonValue((Number(boon) || 0) + (Number(scaleModifier) || 0));
     }
 
-    const targetValue = opponentValue !== null && opponentValue !== undefined
-        ? (Number(opponentValue) || 0)
-        : (difficultyAsBoon ? T13Boons.getBoonValue(Number(difficulty) || 0) : (Number(difficulty) || 0));
+    let targetValue = 0;
+    if (opponentValue !== null && opponentValue !== undefined && Number(opponentValue) > 0) {
+        targetValue = Number(opponentValue) || 0;
+    } else if (Number(difficulty) > 0) {
+        if (difficultyAsBoon === true) {
+            targetValue = T13Boons.getBoonValue(Number(difficulty));
+        } else if (rawDifficultyValue === true || difficultyAsScore === false) {
+            targetValue = Number(difficulty);
+        } else {
+            // Canonical Test-Value.md:5: treat Difficulty as Score -> Super-Value (e.g. 13 -> 1087)
+            targetValue = T13Boons.getBoonSuperValue(Number(difficulty));
+        }
+    }
     const details = [];
     let successLevels = 0;
     let failureLevels = 0;
@@ -1138,7 +1184,7 @@ export function resolveValueTest(params = {}) {
 
         result.roll = roll;
         result.chance = chance;
-        result.success = roll <= chance;
+        result.success = roll < chance;
 
         if (isRuleEnabled(ruleSettings, 'diceDoubles') && hasEndingDoubles(roll)) {
             if (result.success) result.successLevels++;
@@ -1203,12 +1249,9 @@ export function resolveValueTest(params = {}) {
             }
         }
     } else {
-        result.success = resolvedActorValue >= targetValue;
-        if (result.success) {
-            result.successLevels += 1 + Math.floor((resolvedActorValue - targetValue) / Math.max(1, targetValue || 10));
-        } else {
-            result.failureLevels += 1 + Math.floor((targetValue - resolvedActorValue) / Math.max(1, targetValue || 10));
-        }
+        result.isTie = resolvedActorValue === targetValue;
+        result.success = resolvedActorValue > targetValue;
+        result.resultType = result.success ? 'Pass' : (result.isTie ? 'Tie (Fail)' : 'Fail');
     }
 
     return result;

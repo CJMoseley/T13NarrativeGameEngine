@@ -9,6 +9,70 @@
 import Logger from "../../core/Logger.js";
 import CodexLoader from "../codex/CodexLoader.js";
 import dice from "../mechanics/t13ne-dice.js";
+import T13NE_PRNG from "../systems/t13ne-prng.js";
+
+export const LORE_TIER_RULES = Object.freeze({
+    Distinction: Object.freeze({ minCards: 2, maxCards: 3, allowedAnnexes: ['Skill', 'Talent'], allowedHitches: ['Quirk'] }),
+    Reputation: Object.freeze({ minCards: 2, maxCards: 8, allowedAnnexes: ['Skill', 'Talent', 'Power'], allowedHitches: ['Quirk', 'Flaw'] }),
+    Legend: Object.freeze({ minCards: 4, maxCards: Infinity, allowedAnnexes: ['Skill', 'Talent', 'Power', 'Super-Annex'], allowedHitches: ['Quirk', 'Flaw', 'Woe'], superAnnexRequiresTwoFacetPairs: true })
+});
+
+export function calculateLoreHitchBoon(scale = 0, pips = 0) {
+    return Math.max(0, (Number(scale) || 0) + (Number(pips) || 0) - 1);
+}
+
+export function validateLoreTier({ category = 'Distinction', cards = [], annexTypes = [], hitchTiers = [] } = {}) {
+    const rule = LORE_TIER_RULES[category] || LORE_TIER_RULES.Distinction;
+    const errors = [];
+    const list = Array.isArray(cards) ? cards : [];
+    if (list.length < rule.minCards || list.length > rule.maxCards) {
+        errors.push(`${category} Lore requires ${rule.minCards}-${rule.maxCards === Infinity ? '∞' : rule.maxCards} Revelation cards (got ${list.length}).`);
+    }
+    for (const aType of (Array.isArray(annexTypes) ? annexTypes : [])) {
+        if (!rule.allowedAnnexes.includes(aType)) {
+            errors.push(`${category} Lore does not allow '${aType}' Annexes.`);
+        }
+    }
+    for (const hTier of (Array.isArray(hitchTiers) ? hitchTiers : [])) {
+        if (!rule.allowedHitches.includes(hTier)) {
+            errors.push(`${category} Lore does not allow '${hTier}' Hitches.`);
+        }
+    }
+    if (category === 'Legend' && Array.isArray(annexTypes) && annexTypes.includes('Super-Annex')) {
+        const counts = new Map();
+        for (const c of list) {
+            const f = c?.facet || c?.Facet || 'Unknown';
+            counts.set(f, (counts.get(f) || 0) + 1);
+        }
+        const pairCount = Array.from(counts.values()).reduce((sum, n) => sum + Math.floor(n / 2), 0);
+        if (pairCount < 2) {
+            errors.push('Legend Super-Annex requires at least two pairs of the same Facet in Revelation cards.');
+        }
+    }
+    return { valid: errors.length === 0, errors, rule };
+}
+
+export function buildLoreFromRevelationCards({ topic = 'Lore', category = 'Distinction', scale = 0, cards = [], annexTypes = [], hitchTiers = [] } = {}) {
+    const validation = validateLoreTier({ category, cards, annexTypes, hitchTiers });
+    const stackedPips = new Map();
+    for (const c of (Array.isArray(cards) ? cards : [])) {
+        const facet = c?.facet || c?.Facet || 'General';
+        const pips = Number(c?.pips ?? c?.Pips ?? 0) || 0;
+        stackedPips.set(facet, (stackedPips.get(facet) || 0) + pips);
+    }
+    const facetBoons = {};
+    const hitchBoons = {};
+    for (const [facet, pips] of stackedPips.entries()) {
+        facetBoons[facet] = 11 + Number(scale || 0) + pips;
+        hitchBoons[facet] = calculateLoreHitchBoon(scale, pips);
+    }
+    const lore = new T13Lore({ topic, category, scale, pips: Array.from(stackedPips.values()).reduce((a, b) => a + b, 0) });
+    lore.cards = Array.isArray(cards) ? [...cards] : [];
+    lore.facetBoons = facetBoons;
+    lore.hitchBoons = hitchBoons;
+    lore.validation = validation;
+    return lore;
+}
 
 export function calculateDistinctionLore(scale = 0, pips = 0) {
     return 11 + Number(scale || 0) + Number(pips || 0);
@@ -44,7 +108,7 @@ export class T13Lore {
         this.source = data.source || "Unknown"; // Where did this come from? (e.g., "Old Diary")
         this.value = data.value || 1; // Narrative value/Boon equivalent
         this.tags = data.tags || []; // e.g., ['Secret', 'History', 'Tech']
-        this.id = data.id || `lore-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        this.id = data.id || `lore-${T13NE_PRNG.nextInt(100000, 999999)}`;
         this.acquiredAt = data.acquiredAt || Date.now();
         this.category = data.category || data.loreType || 'General';
         this.scale = Number(data.scale || 0);

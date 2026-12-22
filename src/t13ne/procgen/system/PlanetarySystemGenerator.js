@@ -3,6 +3,12 @@ import ProcGen from '../ProcGen.js';
 import Logger from '../../core/Logger.js';
 import { ResourceFactory } from '../lore/factories/ResourceFactory.js';
 import { PlanetGenerator } from './PlanetGenerator.js';
+import {
+    resolveStellarBoundaryConditions,
+    calculateTransitAndCommLag,
+    simulateUniversalPlanet
+} from '../planet/UniversalPlanetaryModel.js';
+import { enforceFourTierSystemBiosphereGuarantee } from '../biosphere/BiosphereSimulation.js';
 import CodexLoader from '../../modules/codex/CodexLoader.js';
 import { createT13Pact, drawSocialAge } from '../../modules/mechanics/T13PactSocialAges.js';
 import {
@@ -87,7 +93,12 @@ export class PlanetarySystemGenerator {
 
         // Calculate initial period for the starting distance (0.2 AU)
         // Kepler's 3rd Law: T^2 = a^3 / M (T in years, a in AU, M in Solar Masses)
-        const starMass = this.getStarMass(systemData.star?.starClass);
+        const stellarBoundary = resolveStellarBoundaryConditions({
+            ...(systemData.star || {}),
+            metallicityFeH: systemData.star?.metallicityFeH ?? systemData.metallicityFeH,
+            seed: systemData.seeds.join(',')
+        });
+        const starMass = stellarBoundary.massSolar || this.getStarMass(systemData.star?.starClass);
         let currentPeriod = Math.sqrt(Math.pow(lastDistance, 3) / starMass);
 
 
@@ -276,6 +287,17 @@ export class PlanetarySystemGenerator {
                 name: planetName
             };
 
+            const universalSim = simulateUniversalPlanet({
+                name: planetName,
+                seed: planetSeed,
+                stellarBoundary,
+                orbitalDistanceAU: orbitalDistance,
+                radiusEarth: planetRadius,
+                typeHint: classificationData.type,
+                hasRings: moons.some(m => m.isRing)
+            }, { gridWidth: 24, gridHeight: 12, plateCount: 24 });
+            const transitLag = calculateTransitAndCommLag({ distanceAU: orbitalDistance });
+
             planets.push({
                 index: i,
                 name: planetName,
@@ -302,7 +324,14 @@ export class PlanetarySystemGenerator {
                 inclination: inclination.toFixed(2),
                 story: planetStory,
                 meshConfig: meshConfig,
-                seeds: [innerSeed, outerSeed, moonSeed, nameSeed]
+                seeds: [innerSeed, outerSeed, moonSeed, nameSeed],
+                stellarBoundary,
+                transitLag,
+                regimeTags: universalSim.requirementVector.regime_tags,
+                crustalMode: universalSim.relief.crustalMode,
+                hydrologySummary: universalSim.hydrology.summary,
+                epochalEvents: universalSim.epochalEvents,
+                requirementVector: universalSim.requirementVector
             });
         }
 
@@ -336,46 +365,15 @@ export class PlanetarySystemGenerator {
             Logger.message(`${funcName}: Forced moon generation on ${host.name} to ensure system variety.`);
         }
 
-        // 2. Ensure at least one biosphere exists in the system
+        // 2. Ensure at least one biosphere exists in the system (4-tier fallback)
         const hasLife = planets.some(p => (p.biosphere && p.biosphere !== 'None' && p.biosphere !== 'Extinct') || p.moons.some(m => m.biosphere && m.biosphere !== 'None'));
         if (planets.length > 0 && !hasLife) {
-            // Pick a random planet to host life if none exists
-            // Pick a deterministic planet to host life if none exists
-            const lifePRNG = ProcGen.createPRNG(seeds.join(',') + '_life_guarantee');
-            const lifeHost = planets[Math.floor(lifePRNG.nextDouble() * planets.length)];
-            const temp = parseFloat(lifeHost.temperature);
-
-            let bioType = 'Native Biosphere';
-            let bioDesc = '';
-
-            if (temp > 600) { // Extreme Heat / Lava
-                bioType = 'Complex Hydrate Extremophiles';
-                bioDesc = ' Organisms utilizing high-pressure crystalline lattices to maintain biological integrity in molten conditions.';
-            } else if (temp > 450) { // Very Hot / Plasma
-                bioType = 'Self-Assembling Plasma Entities';
-                bioDesc = ' Coherent electromagnetic structures that metabolize ambient radiation and solar wind.';
-            } else if (temp > 373) { // > 100 C
-                bioType = 'Thermosynthetic Biota';
-                bioDesc = ' Silicon-based lifeforms thrive in the extreme heat, metabolizing temperature gradients.';
-            } else if (temp < 150) { // Very Cold
-                bioType = 'Cryo-Crystalline Entities';
-                bioDesc = ' Super-conductive organisms that process information at near-zero temperatures.';
-            } else if (lifeHost.type.includes('Gas')) {
-                if (temp > 250) {
-                    bioType = 'Living Plasma Gases';
-                    bioDesc = ' Sentient gas clouds maintaining coherence through complex magnetic fluctuations.';
-                } else {
-                    bioType = 'Atmospheric Floaters';
-                    bioDesc = ' Massive bioluminescent organisms drift through the high-pressure clouds.';
-                }
-            } else {
-                bioType = 'Verdant Global Ecosystem';
-                bioDesc = ' A rich, living biosphere covering the planet in strange, colorful growth.';
+            const guarantee = enforceFourTierSystemBiosphereGuarantee(planets, seeds.join(','));
+            const lifeHost = planets.find(p => p.name === guarantee.hostName) || planets[0];
+            if (lifeHost && lifeHost.biosphereDescription) {
+                lifeHost.description = `${lifeHost.description || ''} ${lifeHost.biosphereDescription}`.trim();
             }
-
-            lifeHost.biosphere = bioType;
-            lifeHost.description += bioDesc;
-            Logger.message(`${funcName}: Forced biosphere '${bioType}' on ${lifeHost.name} to ensure life exists in system.`);
+            Logger.message(`${funcName}: 4-Tier Biosphere Guarantee (Tier ${guarantee.tierUsed}) '${lifeHost?.biosphere}' on ${guarantee.hostName}.`);
         }
 
         // 3. Final Homeworld Guarantee & Sentience Check

@@ -22,6 +22,10 @@ import {
     createEar, createUprightEar, createSnout, createHairLock, createWingMembrane,
     createAntenna, createHorn, createBeak, createCrystal
 } from './AvatarLowPoly.js';
+import {
+    synchronizeDimorphicSkeletonAndIBMs,
+    applyDimorphismMaterialUniforms
+} from './ProceduralDimorphism.js';
 
 // Face morphs are region-based deltas on head vertices, shared by every body plan.
 const FACE_MORPHS = ['eyeBlinkLeft', 'eyeBlinkRight', 'browDownLeft', 'browDownRight', 'browInnerUp', 'jawOpen', 'mouthPucker', 'mouthFunnel', 'mouthSmileLeft', 'mouthSmileRight'];
@@ -347,6 +351,17 @@ export class AvatarEngine {
             nodeCount: resolvedNodeCount ?? null,
             harmonicColors: [...resolvedHarmonics]
         };
+
+        if (Number.isFinite(Number(this.variant.dimorphism))) {
+            const gVal = Number(this.variant.dimorphism);
+            const dimorphState = synchronizeDimorphicSkeletonAndIBMs(
+                { mesh, skeleton, rootBone },
+                gVal,
+                this.variant.dimorphismSeed || this.variant.name || 'avatar'
+            );
+            applyDimorphismMaterialUniforms(material, gVal);
+            mesh.userData.dimorphismState = dimorphState;
+        }
 
         return mesh;
     }

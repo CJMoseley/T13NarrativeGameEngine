@@ -1,0 +1,39 @@
+{
+  "domainBands": {
+    "surface_environmental": {
+      "defaultInertia": 0.20,
+      "driftRate": 0.14,
+      "defaultAlphaSubstrate": 0.62,
+      "defaultBetaAbsorbed": 0.20,
+      "kappaConvergence": 0.35
+    },
+    "institutional_legal": {
+      "defaultInertia": 0.86,
+      "driftRate": 0.025,
+      "defaultAlphaSubstrate": 0.10,
+      "defaultBetaAbsorbed": 0.12,
+      "kappaConvergence": 0.08
+    },
+    "imported_immigrant": {
+      "defaultInertia": 0.55,
+      "driftRate": 0.06,
+      "defaultAlphaSubstrate": 0.22,
+      "defaultBetaAbsorbed": 0.48,
+      "kappaConvergence": 0.20
+    }
+  },
+  "archaicPreservation": {
+    "lagDampingCoeff": 1.35,
+    "minRetentionFloor": 0.08
+  },
+  "networkExternality": {
+    "baseSwitchingCost": 0.25,
+    "pactBoonLogScale": 0.18,
+    "yonderBurdenGravityWeight": 0.04
+  },
+  "gematriaRebound": {
+    "dissonanceThreshold": 2,
+    "identitySharpeningFactor": 0.28,
+    "creoleSmoothingThreshold": 0.35
+  }
+}

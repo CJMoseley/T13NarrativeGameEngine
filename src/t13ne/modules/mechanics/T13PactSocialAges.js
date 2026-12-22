@@ -298,6 +298,35 @@ export function buildPactDemographics({
  * Instantiates a canonical T13 Pact Descendant (`descendantType: 'Pact'`, `incarna: 'Dominion'`,
  * `masterAnnex.annexType: 'Pact'`) with an active Yarn Card Social Age and demographic distribution.
  */
+export const CHARACTER_TYPE_CHI_COSTS = Object.freeze({
+    Vex: 1,
+    Extra: 1,
+    Chorus: 2,
+    Cast: 3,
+    Grunt: 5,
+    Hero: 13,
+    Mercari: 13,
+    Solo: 16,
+    'Yarn-Teller': 21,
+    'Force-of-Nature': 34
+});
+
+export function resolveMostPowerfulMemberChi(members = [], explicitMaxCharacterType = null, fallbackChi = 2) {
+    if (explicitMaxCharacterType && CHARACTER_TYPE_CHI_COSTS[explicitMaxCharacterType] !== undefined) {
+        return CHARACTER_TYPE_CHI_COSTS[explicitMaxCharacterType];
+    }
+    if (Array.isArray(members) && members.length > 0) {
+        let best = 0;
+        for (const m of members) {
+            const tier = m?.characterTier || m?.characterType || m?.type || 'Grunt';
+            const chi = Number(m?.characterTypeChi ?? CHARACTER_TYPE_CHI_COSTS[tier] ?? 0);
+            if (chi > best) best = chi;
+        }
+        if (best > 0) return best;
+    }
+    return Math.max(1, Number(fallbackChi) || 2);
+}
+
 export function createT13Pact(spec = {}) {
     const pactCategory = String(spec.pactCategory || 'society').toLowerCase();
     const pactRecord = resolvePactTypeRecord(spec.pactType, pactCategory);
@@ -338,10 +367,16 @@ export function createT13Pact(spec = {}) {
                 : 'Common'
     );
     const state = spec.state || 'Pristine';
+    const mostPowerfulMemberChi = resolveMostPowerfulMemberChi(
+        members,
+        spec.mostPowerfulCharacterType || spec.maxCharacterType || null,
+        Number(pactRecord.Chi) || 2
+    );
+    const pactAnnexBoon = mostPowerfulMemberChi + groupSize.chi;
     const pricing = costDescendant({
         type: 'Pact',
         incarna: 'Dominion',
-        annexChi: Math.max(Number(pactRecord.Chi) || 2, groupSize.chi),
+        annexChi: pactAnnexBoon,
         commonality,
         state
     });
@@ -363,9 +398,11 @@ export function createT13Pact(spec = {}) {
             name: `${name} Pact`,
             annexType: 'Pact',
             pactType: pactRecord.Type,
+            mostPowerfulMemberChi,
             groupSizeChi: groupSize.chi,
             groupSizeLabel: groupSize.label,
-            boon: Math.max(13, (Number(pactRecord.Chi) || 2) + Math.min(20, Math.floor(groupSize.chi / 4))),
+            boon: pactAnnexBoon,
+            annexChi: pactAnnexBoon,
             facet: 'Dominion'
         },
         socialAge,
