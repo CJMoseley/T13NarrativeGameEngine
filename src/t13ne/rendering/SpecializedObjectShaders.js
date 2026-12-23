@@ -243,3 +243,76 @@ export function createPlanetarySurfaceMaterial(params = {}) {
     mat.userData = { shaderId: 'planetary_surface', wgslSource: PLANETARY_SURFACE_WGSL };
     return mat;
 }
+
+export const ETCHING_ENGRAVING_WGSL = /* wgsl */ `
+@fragment
+fn fs_etching_engraving(@location(0) uv : vec2<f32>, @location(1) normal : vec3<f32>, @location(2) viewDir : vec3<f32>) -> @location(0) vec4<f32> {
+    let n = normalize(normal);
+    let l = normalize(vec3<f32>(0.45, 0.78, 0.42));
+    let luma = max(dot(n, l), 0.0);
+    let rim = pow(1.0 - max(dot(n, normalize(viewDir)), 0.0), 3.0);
+    let hatchA = step(0.5, fract((uv.x + uv.y) * 48.0));
+    let hatchB = step(0.5, fract((uv.x - uv.y) * 48.0));
+    var ink = 0.0;
+    if (luma < 0.72) { ink = max(ink, hatchA * 0.55); }
+    if (luma < 0.42) { ink = max(ink, hatchB * 0.85); }
+    ink = clamp(ink + rim * 0.85, 0.0, 1.0);
+    let paper = vec3<f32>(0.95, 0.91, 0.85);
+    let inkCol = vec3<f32>(0.09, 0.08, 0.06);
+    return vec4<f32>(mix(paper, inkCol, ink), 1.0);
+}
+`;
+
+export function createEtchingPortraitMaterial(params = {}) {
+    const mat = new THREE.ShaderMaterial({
+        uniforms: {
+            uLineDensity: { value: params.lineDensity ?? 48.0 },
+            uCrossHatchThreshold: { value: params.crossHatchThreshold ?? 0.45 },
+            uInkColor: { value: new THREE.Color(params.inkColor ?? 0x181410) },
+            uPaperColor: { value: new THREE.Color(params.paperColor ?? 0xf2e9d8) },
+            uPaperGrain: { value: params.paperGrain ?? 0.18 },
+            uContourStrength: { value: params.contourStrength ?? 0.85 }
+        },
+        vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            void main() {
+                vUv = uv;
+                vNormal = normalize(normalMatrix * normal);
+                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                vViewPos = -mv.xyz;
+                gl_Position = projectionMatrix * mv;
+            }
+        `,
+        fragmentShader: /* glsl */ `
+            uniform float uLineDensity;
+            uniform float uCrossHatchThreshold;
+            uniform vec3 uInkColor;
+            uniform vec3 uPaperColor;
+            uniform float uPaperGrain;
+            uniform float uContourStrength;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            void main() {
+                vec3 n = normalize(vNormal);
+                vec3 v = normalize(vViewPos);
+                float ndotl = max(dot(n, normalize(vec3(0.45, 0.78, 0.42))), 0.0);
+                float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * uContourStrength;
+                float hatchA = step(0.55, fract((vUv.x + vUv.y) * uLineDensity));
+                float hatchB = step(0.55, fract((vUv.x - vUv.y) * uLineDensity));
+                float stipple = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+                float ink = 0.0;
+                if (ndotl < 0.75) ink = max(ink, hatchA * 0.65);
+                if (ndotl < uCrossHatchThreshold) ink = max(ink, hatchB * 0.9);
+                if (ndotl < 0.18 && stipple > 0.35) ink = 1.0;
+                ink = clamp(ink + rim, 0.0, 1.0);
+                vec3 paper = uPaperColor * (1.0 - (stipple - 0.5) * uPaperGrain * 0.25);
+                gl_FragColor = vec4(mix(paper, uInkColor, ink), 1.0);
+            }
+        `
+    });
+    mat.userData = { shaderId: 'etching_engraving', wgslSource: ETCHING_ENGRAVING_WGSL };
+    return mat;
+}

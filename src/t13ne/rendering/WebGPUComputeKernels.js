@@ -93,6 +93,14 @@ export const WEBGPU_KERNEL_SPECS = Object.freeze({
         workgroupSize: [8, 8, 1],
         stage: 'compute',
         slotBindings: Object.freeze({ in: 'SWAPCHAIN', out: 'SWAPCHAIN' })
+    }),
+    post_etching_engraving: Object.freeze({
+        id: 'post_etching_engraving',
+        label: 'W6e Copperplate Etching / Cross-Hatch Engraving Illustration Pass',
+        entryPoint: 'cs_etching_engraving',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 'SWAPCHAIN', out: 'SWAPCHAIN' })
     })
 });
 
@@ -353,6 +361,13 @@ fn cs_upscale_pixel_art(@builtin(global_invocation_id) gid : vec3<u32>) {
     post_voxel_blur_vignette_grade: /* wgsl */ `
 @compute @workgroup_size(8, 8, 1)
 fn cs_post_grade(@builtin(global_invocation_id) gid : vec3<u32>) {
+    _ = gid;
+}
+`,
+
+    post_etching_engraving: /* wgsl */ `
+@compute @workgroup_size(8, 8, 1)
+fn cs_etching_engraving(@builtin(global_invocation_id) gid : vec3<u32>) {
     _ = gid;
 }
 `

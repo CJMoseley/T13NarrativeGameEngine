@@ -7,6 +7,57 @@ import { SobelOperatorShader } from 'three/examples/jsm/shaders/SobelOperatorSha
 import { RenderStyleManager } from './RenderStyleManager.js';
 import { createNeuralUpscalerPass } from './UnifiedRenderPipeline.js';
 
+export const ETCHING_ENGRAVING_SHADER = Object.freeze({
+    uniforms: {
+        tDiffuse: { value: null },
+        uResolution: { value: new THREE.Vector2(1280, 720) },
+        uLineDensity: { value: 48.0 },
+        uCrossHatchThreshold: { value: 0.45 },
+        uInkColor: { value: new THREE.Color(0x181410) },
+        uPaperColor: { value: new THREE.Color(0xf2e9d8) },
+        uPaperGrain: { value: 0.18 },
+        uContourStrength: { value: 0.85 }
+    },
+    vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+    `,
+    fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uResolution;
+        uniform float uLineDensity;
+        uniform float uCrossHatchThreshold;
+        uniform vec3 uInkColor;
+        uniform vec3 uPaperColor;
+        uniform float uPaperGrain;
+        uniform float uContourStrength;
+        varying vec2 vUv;
+        void main() {
+            vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+            vec3 c = texture2D(tDiffuse, vUv).rgb;
+            vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb;
+            vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+            vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
+            vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+            float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float edge = (length(n - s) + length(e - w)) * uContourStrength;
+            float hatchA = step(0.55, fract((vUv.x + vUv.y) * uLineDensity));
+            float hatchB = step(0.55, fract((vUv.x - vUv.y) * uLineDensity));
+            float grain = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+            float ink = 0.0;
+            if (luma < 0.75) ink = max(ink, hatchA * 0.6);
+            if (luma < uCrossHatchThreshold) ink = max(ink, hatchB * 0.85);
+            if (luma < 0.16 && grain > 0.35) ink = 1.0;
+            ink = clamp(ink + smoothstep(0.14, 0.55, edge), 0.0, 1.0);
+            vec3 paper = uPaperColor * (1.0 - (grain - 0.5) * uPaperGrain * 0.25);
+            gl_FragColor = vec4(mix(paper, uInkColor, ink), 1.0);
+        }
+    `
+});
+
 export const VOXEL_BLUR_SHADER = Object.freeze({
     uniforms: {
         tDiffuse: { value: null },
@@ -237,6 +288,11 @@ export class PostProcessingManager {
         this.effectGrading.uniforms.uResolution.value.set(w * dpr, h * dpr);
         this.effectGrading.enabled = true;
         this.composer.addPass(this.effectGrading);
+
+        this.effectEtching = new ShaderPass(ETCHING_ENGRAVING_SHADER);
+        this.effectEtching.uniforms.uResolution.value.set(w * dpr, h * dpr);
+        this.effectEtching.enabled = false;
+        this.composer.addPass(this.effectEtching);
     }
 
     applyRenderEngineSettings(settings = {}) {
@@ -270,6 +326,16 @@ export class PostProcessingManager {
             }
             if (c.gamma !== undefined) u.uGamma.value = c.gamma;
             if (c.brightness !== undefined) u.uBrightness.value = c.brightness;
+        }
+        if (a.etching && this.effectEtching) {
+            this.effectEtching.enabled = Boolean(a.etching.enabled);
+            const eu = this.effectEtching.uniforms;
+            eu.uLineDensity.value = a.etching.lineDensity ?? 48.0;
+            eu.uCrossHatchThreshold.value = a.etching.crossHatchThreshold ?? 0.45;
+            eu.uPaperGrain.value = a.etching.paperGrain ?? 0.18;
+            eu.uContourStrength.value = a.etching.contourStrength ?? 0.85;
+            if (a.etching.inkColor) eu.uInkColor.value.set(a.etching.inkColor);
+            if (a.etching.paperColor) eu.uPaperColor.value.set(a.etching.paperColor);
         }
     }
 

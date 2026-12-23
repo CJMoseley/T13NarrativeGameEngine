@@ -6,6 +6,7 @@ import {
     UPSCALER_PROFILES,
     VIGNETTE_MODES,
     COLOR_GRADING_PRESETS,
+    ATMOSPHERIC_LIGHTNING_SPECTRA,
     WATER_SHADER_TIERS,
     RenderEngineSettingsManager
 } from '../src/t13ne/rendering/RenderEngineSettings.js';
@@ -13,7 +14,8 @@ import {
     createSimpleWaterMaterial,
     createComplexWaterMaterial,
     createWormholeShieldMaterial,
-    createPlanetarySurfaceMaterial
+    createPlanetarySurfaceMaterial,
+    createEtchingPortraitMaterial
 } from '../src/t13ne/rendering/SpecializedObjectShaders.js';
 import {
     createEnergyBeamMaterial,
@@ -22,6 +24,7 @@ import {
 } from '../src/t13ne/rendering/ParticleAndBeamShaders.js';
 import { InteractableVisualSystem } from '../src/t13ne/rendering/InteractableVisualSystem.js';
 import {
+    ETCHING_ENGRAVING_SHADER,
     VOXEL_BLUR_SHADER,
     VIGNETTE_COLOR_GRADING_GAMMA_SHADER,
     PIXEL_ART_UPSCALER_SHADER
@@ -77,6 +80,19 @@ test('Wave 11B.2: Specialized shaders (Water, Shield, Planet, Beams, Particles, 
     assert.ok(VOXEL_BLUR_SHADER.fragmentShader.includes('uEdgeThreshold'));
     assert.ok(VIGNETTE_COLOR_GRADING_GAMMA_SHADER.fragmentShader.includes('uGamma'));
     assert.ok(PIXEL_ART_UPSCALER_SHADER.fragmentShader.includes('sharpUv'));
+    assert.ok(ETCHING_ENGRAVING_SHADER.fragmentShader.includes('uCrossHatchThreshold'));
+
+    const etchingMat = createEtchingPortraitMaterial({ lineDensity: 60 });
+    assert.ok(etchingMat.isShaderMaterial);
+    assert.ok(etchingMat.userData.wgslSource.includes('fs_etching_engraving'));
+
+    // Spectrally accurate cryo-alkane tholin haze (warm amber-ochre) & lightning spectra
+    assert.ok(COLOR_GRADING_PRESETS.cryo_alkane_tholin.temperature > 0.2);
+    assert.ok(COLOR_GRADING_PRESETS.methane_clear_cyan.temperature < -0.2);
+    assert.ok(ATMOSPHERIC_LIGHTNING_SPECTRA.cryo_alkane_tholin.notes.includes('tholin'));
+    for (const key of ['arcade_90s', 'sepia_archival', 'matrix_green', 'nightvision_p43', 'gaslight_horror']) {
+        assert.ok(COLOR_GRADING_PRESETS[key], `Missing genre preset ${key}`);
+    }
 });
 
 test('Wave 11B.3: InteractableVisualSystem, NodeBasedRenderEngine, GameSettingsStore & RenderGraphEditorUI', () => {
