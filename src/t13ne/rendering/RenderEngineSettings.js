@@ -33,7 +33,26 @@ export const WATER_SHADER_TIERS = Object.freeze({
     complex_water: Object.freeze({ id: 'complex_water', label: 'Complex Water (Depth Fog, Reflection, Refraction & Caustics)' })
 });
 
+export const FANTASY_MAGIC_PALETTES = Object.freeze({
+    arcane_violet: Object.freeze({ coreHex: '#f0d6ff', glowHex: '#8b4dff', sparkHex: '#d5a8ff', pulseHz: 3.2, branchFactor: 0.45, description: 'Classic arcane runic discharge.' }),
+    wyrd_eldritch: Object.freeze({ coreHex: '#b8ffda', glowHex: '#18c78a', sparkHex: '#7dffcf', pulseHz: 2.1, branchFactor: 0.65, description: 'Unnatural Wyrd geometric lightning.' }),
+    phoenix_solar: Object.freeze({ coreHex: '#fff5cc', glowHex: '#ff6e1a', sparkHex: '#ffbe33', pulseHz: 4.5, branchFactor: 0.35, description: 'Incandescent Phoenix rebirth arc.' }),
+    fury_crimson: Object.freeze({ coreHex: '#ffd1d1', glowHex: '#e6193c', sparkHex: '#ff526f', pulseHz: 6.0, branchFactor: 0.72, description: 'Jagged Fury plasma-crimson arcs.' }),
+    miasma_necrotic: Object.freeze({ coreHex: '#e3ffc4', glowHex: '#5fa318', sparkHex: '#92cf38', pulseHz: 1.4, branchFactor: 0.55, description: 'Sickly Miasma corrosive tendrils.' }),
+    gossamer_frost: Object.freeze({ coreHex: '#e8fbff', glowHex: '#63d8ff', sparkHex: '#b8f2ff', pulseHz: 1.8, branchFactor: 0.30, description: 'Crystalline Gossamer frost arcs.' }),
+    awe_celestial: Object.freeze({ coreHex: '#ffffff', glowHex: '#7cb5ff', sparkHex: '#ffe899', pulseHz: 2.6, branchFactor: 0.25, description: 'Radiant Awe halo filaments.' }),
+    key_runic_gold: Object.freeze({ coreHex: '#fff8d6', glowHex: '#e8b923', sparkHex: '#ffd966', pulseHz: 3.0, branchFactor: 0.40, description: 'Sovereign Key golden harmonic chain.' })
+});
+
 export const ATMOSPHERIC_LIGHTNING_SPECTRA = Object.freeze({
+    earth: Object.freeze({
+        composition: 'N2 / O2 / H2O Rayleigh scattering (Earth reference)',
+        skyCast: 'azure Rayleigh sky',
+        dominantBands: Object.freeze(['N2 (337–400 nm)', 'O II', 'H-alpha (656 nm)']),
+        coreHex: '#d6ebff',
+        scatteredHex: '#f5c2ff',
+        notes: 'Classic blue-white Earth lightning core with occasional pink H-alpha fringe.'
+    }),
     cryo_alkane_tholin: Object.freeze({
         composition: 'N2 + CH4/C2H6 photochemical tholin haze (Titan-type)',
         skyCast: 'warm amber-ochre / butterscotch',
@@ -102,6 +121,10 @@ export const ATMOSPHERIC_LIGHTNING_SPECTRA = Object.freeze({
 
 export const COLOR_GRADING_PRESETS = Object.freeze({
     neutral: Object.freeze({ exposure: 1.0, contrast: 1.0, saturation: 1.0, temperature: 0.0, tint: 0.0, lift: 0.0, gamma: 1.0, gain: 1.0 }),
+    earth: Object.freeze({ exposure: 1.0, contrast: 1.02, saturation: 1.04, temperature: -0.02, tint: 0.0, lift: 0.0, gamma: 1.0, gain: 1.0 }),
+    earth_daylight: Object.freeze({ exposure: 1.0, contrast: 1.02, saturation: 1.04, temperature: -0.02, tint: 0.0, lift: 0.0, gamma: 1.0, gain: 1.0 }),
+    earth_golden_hour: Object.freeze({ exposure: 1.04, contrast: 1.08, saturation: 1.16, temperature: 0.26, tint: 0.02, lift: 0.01, gamma: 1.02, gain: 1.06 }),
+    earth_twilight: Object.freeze({ exposure: 0.94, contrast: 1.14, saturation: 1.12, temperature: -0.18, tint: 0.08, lift: -0.02, gamma: 0.98, gain: 1.02 }),
     terrestrial_n2_o2: Object.freeze({ exposure: 1.0, contrast: 1.0, saturation: 1.0, temperature: 0.0, tint: 0.0, lift: 0.0, gamma: 1.0, gain: 1.0 }),
     cryo_alkane_tholin: Object.freeze({ exposure: 0.98, contrast: 1.12, saturation: 1.16, temperature: 0.30, tint: 0.06, lift: -0.01, gamma: 1.02, gain: 1.04 }),
     methane_clear_cyan: Object.freeze({ exposure: 1.04, contrast: 1.12, saturation: 1.15, temperature: -0.26, tint: -0.06, lift: 0.01, gamma: 0.98, gain: 1.02 }),
