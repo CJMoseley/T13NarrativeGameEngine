@@ -16,6 +16,16 @@ export const FOUNTAIN_PRESETS = Object.freeze({
     debris_burst: Object.freeze({ emitter: 'sphere_burst', count: 32, speed: 5.2, gravity: -12.0, life: 1.5, color: '#8f7d6a' })
 });
 
+let _vfxWasm = null;
+
+export function setVfxWasm(vfxWasm) {
+    _vfxWasm = vfxWasm || null;
+}
+
+export function getVfxWasm() {
+    return _vfxWasm;
+}
+
 export const EXPLOSION_TIERS = Object.freeze(['sprite_sheet_2d', 'hybrid_particles_glow', 'volumetric_splat_sim']);
 
 export const GLOW_HALO_WGSL = /* wgsl */ `

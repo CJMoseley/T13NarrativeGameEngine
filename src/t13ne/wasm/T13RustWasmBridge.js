@@ -271,6 +271,69 @@ export class T13VfxPortraitWasmBridge {
     this.exports.t13_vtuber_viseme_step(visemeId >>> 0, emotionId >>> 0, energy, timeSec, dt);
     return this.getBlendshapesView();
   }
+
+  // --- Wave 14 Production Depth Upgrades ---
+  evaluateElementChainBatch(descs, seed = 42n, time = 0.0) {
+    const count = Math.min(descs.length, 128);
+    if (count === 0) return { chainCount: 0, totalVerts: 0, verts: new Float32Array(0) };
+    const descPtr = this.exports.t13_batch_chain_descs_ptr();
+    const descView = new Float32Array(this.memory.buffer, descPtr, count * 8);
+    for (let i = 0; i < count; i++) {
+      const d = descs[i];
+      const b = i * 8;
+      descView[b] = d.start[0];
+      descView[b + 1] = d.start[1];
+      descView[b + 2] = d.start[2];
+      descView[b + 3] = d.end[0];
+      descView[b + 4] = d.end[1];
+      descView[b + 5] = d.end[2];
+      descView[b + 6] = d.jitter ?? 0.4;
+      descView[b + 7] = d.segments ?? 12;
+    }
+    const totalVerts = this.exports.t13_element_chain_eval_batch(count >>> 0, BigInt(seed), time);
+    const vertsPtr = this.exports.t13_batch_chain_verts_ptr();
+    const verts = new Float32Array(this.memory.buffer, vertsPtr, count * 16 * 4);
+    return { chainCount: count, totalVerts, verts };
+  }
+
+  getPyroDensityView() {
+    return new Float32Array(this.memory.buffer, this.exports.t13_pyro_density_ptr(), 4096);
+  }
+
+  getPyroTempView() {
+    return new Float32Array(this.memory.buffer, this.exports.t13_pyro_temp_ptr(), 4096);
+  }
+
+  injectPyroSphere(center, radius, density = 1.0, temp = 1.5) {
+    return this.exports.t13_pyro_inject_sphere(center[0], center[1], center[2], radius, density, temp);
+  }
+
+  stepPyroBuoyancy(dt, buoyancy = 1.5, dissipation = 0.08) {
+    return this.exports.t13_pyro_step_buoyancy(dt, buoyancy, dissipation);
+  }
+
+  getFractureShardsView(count = 64) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_fracture_shards_ptr(), Math.min(count, 64) * 8);
+  }
+
+  spawnVoronoiFracture(seed, shardCount, impactPoint, force, brittleness = 0.8) {
+    return this.exports.t13_voronoi_fracture_spawn(
+      BigInt(seed), shardCount >>> 0, impactPoint[0], impactPoint[1], impactPoint[2], force, brittleness
+    );
+  }
+
+  stepVoronoiShards(shardCount, dt, gravity = -9.81) {
+    return this.exports.t13_voronoi_shards_step(shardCount >>> 0, dt, gravity);
+  }
+
+  stepVtuberFromAudio(samples, emotionId = 0, timeSec = 0.0, dt = 1 / 60) {
+    const n = Math.min(samples.length, 512);
+    const audioPtr = this.exports.t13_vtuber_audio_ptr();
+    const audioView = new Float32Array(this.memory.buffer, audioPtr, n);
+    audioView.set(samples.subarray ? samples.subarray(0, n) : samples.slice(0, n));
+    const visemeId = this.exports.t13_vtuber_step_from_audio(n >>> 0, emotionId >>> 0, timeSec, dt);
+    return { visemeId, weights: this.getBlendshapesView() };
+  }
 }
 
 export class T13EngineDodWasmBridge {

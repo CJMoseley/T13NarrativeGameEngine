@@ -1211,6 +1211,22 @@ export class ViewManager {
         return this.renderBackend.getDiagnostics();
     }
 
+    getVFXManager() {
+        if (!this._vfxManager) {
+            // Lazy dynamic creation to avoid heavy startup cost when headless
+            this._vfxManager = null;
+        }
+        return this._vfxManager;
+    }
+
+    async ensureVFXManager() {
+        if (!this._vfxManager) {
+            const { SceneVFXManager } = await import('../rendering/SceneVFXManager.js');
+            this._vfxManager = new SceneVFXManager();
+        }
+        return this._vfxManager;
+    }
+
     applyRenderEngineSettings(patch = {}) {
         const engine = this.getNodeRenderEngine();
         const next = engine.applyRenderSettings(patch);

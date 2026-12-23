@@ -14,11 +14,31 @@ export const DAMAGE_MATERIAL_PROFILES = Object.freeze({
     flesh: Object.freeze({ malleability: 1.1, crinkle: 0.2, scorchSpread: 1.0 })
 });
 
+let _damageWasm = null;
+
+export function setDamageWasm(vfxWasm) {
+    _damageWasm = vfxWasm || null;
+}
+
+export function getDamageWasm() {
+    return _damageWasm;
+}
+
 export class MeshDamageDeformer {
     constructor() {
         this.restPositions = null;
         this.impactCount = 0;
         this.totalDisplacement = 0;
+    }
+
+    spawnFractureShards(impactPoint = [0, 0, 0], force = 4.0, materialClass = 'stone', shardCount = 16, seed = 1337) {
+        const prof = DAMAGE_MATERIAL_PROFILES[materialClass] || DAMAGE_MATERIAL_PROFILES.stone;
+        const brittleness = prof.crinkle || 0.8;
+        if (_damageWasm && typeof _damageWasm.spawnVoronoiFracture === 'function') {
+            const count = _damageWasm.spawnVoronoiFracture(seed, shardCount, impactPoint, force, brittleness);
+            return { backend: 'wasm', count, view: _damageWasm.getFractureShardsView(count) };
+        }
+        return { backend: 'js', count: shardCount, view: null };
     }
 
     captureRestPose(geometry) {

@@ -34,6 +34,18 @@ class WasmManager {
         } catch (err) {
             console.warn("WasmManager: T13Boons Rust bridge attach skipped:", err);
         }
+        try {
+            const [ec, vfxSys, dmg] = await Promise.all([
+                import('../rendering/ElementChainSystem.js'),
+                import('../rendering/VFXFountainAndExplosionSystem.js'),
+                import('../rendering/MeshDamageDeformer.js'),
+            ]);
+            ec.setElementChainWasm?.(vfx);
+            vfxSys.setVfxWasm?.(vfx);
+            dmg.setDamageWasm?.(vfx);
+        } catch (err) {
+            console.warn("WasmManager: VFX Rust bridge attach skipped:", err);
+        }
         return { engine, rules, vfx };
     }
 

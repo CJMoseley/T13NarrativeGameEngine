@@ -1,0 +1,60 @@
+name: Build Native Rust Client
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            bin: t13-client-native.exe
+          - os: macos-latest
+            platform: macos
+            bin: t13-client-native
+          - os: ubuntu-latest
+            platform: linux
+            bin: t13-client-native
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Export shared WGSL shaders
+        run: npm run wgsl:export
+
+      - name: Build native Rust client
+        run: cargo build --manifest-path crates/Cargo.toml --bin t13-client-native --release
+
+      - name: Verify native binary
+        run: |
+          ./crates/target/release/${{ matrix.bin }} --self-test
+          ./crates/target/release/${{ matrix.bin }} --info
+
+      - name: Package client artifact & SHA-256
+        run: npm run client:package
+
+      - name: Upload client artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: T13NE-Client-${{ matrix.platform }}
+          path: dist-client/

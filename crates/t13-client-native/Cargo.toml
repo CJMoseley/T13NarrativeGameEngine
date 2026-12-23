@@ -1,0 +1,11 @@
+[package]
+name = "t13-client-native"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "t13-client-native"
+path = "src/main.rs"
+
+[dependencies]
+t13-abi = { path = "../t13-abi" }

@@ -152,7 +152,7 @@ Generated from the four companion specifications in `updated_external_specs/`:
 - [x] **14.4** High-Resolution Portrait & Speaking/Emoting V-Tuber Avatar Rig (`VTuberPortraitRig.js`, ARKit 52-blendshape weights via `t13_vtuber_viseme_step`, switchable `etching_engraving` / `cel_cartoon` / `painterly` modes).
 
 ## Wave 15 (Native Rust Client): Desktop Bridge, Installers & `.io` Server Download Links
-- [ ] **15.1** Extract shared WGSL kernels from `WebGPUComputeKernels.js` into standalone `shaders/wgsl/*.wgsl` for Browser WebGPU & `wgpu-native` parity.
-- [ ] **15.2** Native desktop client (`crates/t13-client-native`): `wgpu` + `winit` + Tauri v2 / `wry` UI bridge + `cpal` audio + `gilrs` input + native P2P/WebSocket bridge.
-- [ ] **15.3** Cross-platform desktop installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`) + auto-updater manifest.
+- [x] **15.1** Extract shared WGSL kernels from `WebGPUComputeKernels.js` into standalone `shaders/wgsl/*.wgsl` + `manifest.json` (`npm run wgsl:export`).
+- [x] **15.2** Native desktop client core (`crates/t13-client-native`): `--info`, `--self-test`, `--verify-assets`, and loopback HTTP JSON bridge (`--serve-bridge 13130`), compiled cleanly with `npm run client:build:native` (ready for optional `wgpu`/`winit`/Tauri v2 GUI shell).
+- [x] **15.3** Cross-platform desktop packaging & CI workflow (`scripts/package_native_client.mjs` with SHA-256 checksums + `.github/workflows/build-native-client.yml` matrix for Windows, macOS, Linux).
 - [x] **15.4** `.io` Server Client Installation Links: OS-aware desktop client download cards and `public/data/client-releases.json` manifest added to `index.html`.

@@ -1,0 +1,174 @@
+{
+  "version": "1.0.0",
+  "generatedBy": "scripts/export_wgsl_shaders.mjs",
+  "shaders": [
+    {
+      "id": "wormhole_wall",
+      "file": "wormhole_wall.wgsl",
+      "entryPoint": "cs_wormhole_wall",
+      "stage": "compute",
+      "workgroupSize": [
+        64,
+        1,
+        1
+      ],
+      "bytes": 2193
+    },
+    {
+      "id": "kinematics_pbd_field",
+      "file": "kinematics_pbd_field.wgsl",
+      "entryPoint": "cs_kinematics_pbd",
+      "stage": "compute",
+      "workgroupSize": [
+        64,
+        1,
+        1
+      ],
+      "bytes": 877
+    },
+    {
+      "id": "sbvh_cull",
+      "file": "sbvh_cull.wgsl",
+      "entryPoint": "cs_sbvh_cull",
+      "stage": "compute",
+      "workgroupSize": [
+        64,
+        1,
+        1
+      ],
+      "bytes": 892
+    },
+    {
+      "id": "splat_radix_sort",
+      "file": "splat_radix_sort.wgsl",
+      "entryPoint": "cs_splat_radix_sort",
+      "stage": "compute",
+      "workgroupSize": [
+        256,
+        1,
+        1
+      ],
+      "bytes": 472
+    },
+    {
+      "id": "splat_raster",
+      "file": "splat_raster.wgsl",
+      "entryPoint": "fs_splat_raster",
+      "stage": "render",
+      "workgroupSize": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 341
+    },
+    {
+      "id": "surface_gbuffer",
+      "file": "surface_gbuffer.wgsl",
+      "entryPoint": "fs_surface_gbuffer",
+      "stage": "render",
+      "workgroupSize": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 1051
+    },
+    {
+      "id": "neural_upscale_ink",
+      "file": "neural_upscale_ink.wgsl",
+      "entryPoint": "cs_neural_upscale_ink",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 871
+    },
+    {
+      "id": "upscale_cel_shaded",
+      "file": "upscale_cel_shaded.wgsl",
+      "entryPoint": "cs_upscale_cel_shaded",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 124
+    },
+    {
+      "id": "upscale_photoreal_taa",
+      "file": "upscale_photoreal_taa.wgsl",
+      "entryPoint": "cs_upscale_photoreal_taa",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 127
+    },
+    {
+      "id": "upscale_pixel_art",
+      "file": "upscale_pixel_art.wgsl",
+      "entryPoint": "cs_upscale_pixel_art",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 123
+    },
+    {
+      "id": "post_voxel_blur_vignette_grade",
+      "file": "post_voxel_blur_vignette_grade.wgsl",
+      "entryPoint": "cs_post_grade",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 116
+    },
+    {
+      "id": "post_etching_engraving",
+      "file": "post_etching_engraving.wgsl",
+      "entryPoint": "cs_etching_engraving",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 123
+    },
+    {
+      "id": "element_chain_compute",
+      "file": "element_chain_compute.wgsl",
+      "entryPoint": "cs_element_chain_eval",
+      "stage": "compute",
+      "workgroupSize": [
+        64,
+        1,
+        1
+      ],
+      "bytes": 398
+    },
+    {
+      "id": "particle_pyro_sim",
+      "file": "particle_pyro_sim.wgsl",
+      "entryPoint": "cs_particle_pyro_sim",
+      "stage": "compute",
+      "workgroupSize": [
+        64,
+        1,
+        1
+      ],
+      "bytes": 615
+    }
+  ]
+}

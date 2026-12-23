@@ -9,6 +9,7 @@ members = [
     "t13-engine-voxel-sdf",
     "t13-engine-planet-wfc",
     "t13-engine-audio-dsp",
+    "t13-client-native",
 ]
 
 [profile.release]

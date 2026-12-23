@@ -18,6 +18,16 @@ export const ELEMENT_CHAIN_PROFILES = Object.freeze({
     chain_links: Object.freeze({ id: 'chain_links', segments: 20, jitter: 0.04, branches: 0, radius: 0.14, waveAmp: 0.08 })
 });
 
+let _elementChainWasm = null;
+
+export function setElementChainWasm(vfxWasm) {
+    _elementChainWasm = vfxWasm || null;
+}
+
+export function getElementChainWasm() {
+    return _elementChainWasm;
+}
+
 function _makeRng(seed = 1337) {
     let s = (Number(seed) || 1337) >>> 0;
     return () => {

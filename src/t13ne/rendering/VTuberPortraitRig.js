@@ -88,6 +88,29 @@ export class VTuberPortraitRig {
     return this.weights;
   }
 
+  /**
+   * Drive visemes, lip-sync energy, blink & eye saccades directly from an audio frame.
+   * @param {Float32Array|number[]} samples
+   * @param {string|number} emotion
+   * @param {number} dt
+   */
+  stepFromAudio(samples, emotion = 'neutral', dt = 1 / 60) {
+    this.timeSec += dt;
+    const eId = typeof emotion === 'number' ? emotion : (EMOTION_IDS[emotion] ?? 0);
+    if (this.vfxWasm && typeof this.vfxWasm.stepVtuberFromAudio === 'function') {
+      const res = this.vfxWasm.stepVtuberFromAudio(samples, eId, this.timeSec, dt);
+      this.weights.set(res.weights);
+      return { visemeId: res.visemeId, weights: this.weights };
+    }
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    const rms = samples.length ? Math.sqrt(sumSq / samples.length) : 0;
+    const energy = Math.min(1, rms * 3.0);
+    const visemeId = rms < 0.02 ? 0 : 1;
+    this.step(visemeId, eId, energy, dt);
+    return { visemeId, weights: this.weights };
+  }
+
   getWeight(name) {
     const idx = ARKIT_52_BLENDSHAPES.indexOf(name);
     return idx >= 0 ? this.weights[idx] : 0;
