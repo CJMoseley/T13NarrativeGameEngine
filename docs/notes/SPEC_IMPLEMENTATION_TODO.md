@@ -122,9 +122,9 @@ Generated from the four companion specifications in `updated_external_specs/`:
 
 ## Wave 11: WebGPU Backend, `OffscreenCanvas` Render Worker, WGSL Compute & WebNN Node 7
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§§2–3)
-- [ ] **11.1** `WebGPURenderBackend.js`: 4-tier capability negotiation (`WEBGPU_ULTIMATE`, `WEBGPU_COMPUTE`, `WEBGL2_MRT_WASM`, `WEBGL2_FORWARD_LITE`) + `OffscreenCanvas` Render Worker.
-- [ ] **11.2** WGSL Compute Kernels W1–W3: `wormhole_wall.wgsl` (12D Perlin + 32-ship waves), `kinematics_pbd_field.wgsl` (Nodes 1–2), `sbvh_cull.wgsl` (`subgroup` compaction + DQS + `drawIndexedIndirect`).
-- [ ] **11.3** WGSL Compute & Render Kernels W4–W6: `splat_radix_sort.wgsl` + `splat_raster.wgsl` (Node 5), `surface_gbuffer.wgsl` (Node 6 `f16` 4-MRT + `GPURenderBundle`), and Node 7 WebNN `MLTensor` zero-copy / `shader-f16` temporal upscaler.
+- [x] **11.1** `WebGPURenderBackend.js`: 4-tier capability negotiation (`WEBGPU_ULTIMATE`, `WEBGPU_COMPUTE`, `WEBGL2_MRT_WASM`, `WEBGL2_FORWARD_LITE`) + `OffscreenCanvas` Render Worker (`WebGPURenderWorker.js`).
+- [x] **11.2** WGSL Compute Kernels W1–W3: `wormhole_wall.wgsl` (12D Perlin + 32-ship waves), `kinematics_pbd_field.wgsl` (Nodes 1–2), `sbvh_cull.wgsl` (`subgroup` compaction + DQS + `drawIndexedIndirect`).
+- [x] **11.3** WGSL Compute & Render Kernels W4–W6: `splat_radix_sort.wgsl` + `splat_raster.wgsl` (Node 5), `surface_gbuffer.wgsl` (Node 6 `f16` 4-MRT + `GPURenderBundle`), and Node 7 WebNN `MLTensor` zero-copy / `shader-f16` temporal upscaler (`WebGPUComputeKernels.js`).
 
 ## Wave 12: Spatial, Avatar, Voxel/SDF, Planet/WFC & Audio Rust WASM SIMD Crates (E1–E5)
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§4, §6)

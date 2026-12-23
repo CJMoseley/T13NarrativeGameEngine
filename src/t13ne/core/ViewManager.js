@@ -21,6 +21,7 @@ import { ViewportRegionManager } from '../rendering/ViewportRegionManager.js';
 import { RenderStyleManager, RENDER_PIPELINE_PRESETS } from '../rendering/RenderStyleManager.js';
 import { computeInternalResolution } from '../rendering/UnifiedRenderPipeline.js';
 import { NodeBasedRenderEngine } from '../rendering/NodeBasedRenderEngine.js';
+import { WebGPURenderBackend } from '../rendering/WebGPURenderBackend.js';
 import { PanoramicVisionRenderer } from '../rendering/PanoramicVisionRenderer.js';
 
 /**
@@ -66,6 +67,7 @@ export class ViewManager {
 
         this.viewportManager = new ViewportRegionManager();
         this.renderStyleManager = new RenderStyleManager();
+        this.renderBackend = new WebGPURenderBackend();
         this.panoramicRenderer = new PanoramicVisionRenderer({ mode: 'multi_eye' });
         this.activeRenderPipelinePreset = this.renderStyleManager.activePipelinePreset;
 
@@ -1199,6 +1201,14 @@ export class ViewManager {
                 menu.classList.add('menu-reveal');
             }
         }
+    }
+
+    async initWebGPUBackend(options = {}) {
+        return await this.renderBackend.initialize(options);
+    }
+
+    getRenderBackendDiagnostics() {
+        return this.renderBackend.getDiagnostics();
     }
 
     getNodeRenderEngine() {

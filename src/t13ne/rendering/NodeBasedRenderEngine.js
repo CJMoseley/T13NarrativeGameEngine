@@ -14,6 +14,7 @@ import {
     SHADING_MODES,
     computeInternalResolution
 } from './UnifiedRenderPipeline.js';
+import { WebGPURenderBackend } from './WebGPURenderBackend.js';
 
 const SHORTHAND_PRESET_MAP = Object.freeze({
     PAINTERLY_540P: 'preset_hybrid_brushstroke',
@@ -53,6 +54,7 @@ export class NodeBasedRenderEngine {
         this.splatRenderer = new GaussianSplatRenderer();
         this.surfaceMesh = null;
         this.materialBuffer = packMaterialUniformContract(options.materialParams || {});
+        this.backend = options.backend || new WebGPURenderBackend({ width: this.displayWidth, height: this.displayHeight });
         this.frameIndex = 0;
         this.instance = null;
         this.activePresetKey = null;
@@ -158,6 +160,14 @@ export class NodeBasedRenderEngine {
         }
     }
 
+    async initBackend(options = {}) {
+        return await this.backend.initialize({
+            width: this.displayWidth,
+            height: this.displayHeight,
+            ...options
+        });
+    }
+
     setMaterialUniforms(structOr128BBuffer) {
         if (structOr128BBuffer instanceof ArrayBuffer || ArrayBuffer.isView(structOr128BBuffer)) {
             this.materialBuffer = structOr128BBuffer;
@@ -214,6 +224,18 @@ export class NodeBasedRenderEngine {
         }
 
         const plan = this.instance.plan;
+        const gpuDispatches = [];
+        if (this.backend?.isWebGPUActive()) {
+            if (slotPool.get(0)?.poseHeader) this.backend.writeSlotBuffer(0, slotPool.get(0).poseHeader);
+            if (splatSlot?.splatBuffer64) this.backend.writeSlotBuffer(4, splatSlot.splatBuffer64);
+            this.backend.writeSlotBuffer(5, this.materialBuffer);
+            const active = new Set(plan.activeNodes);
+            if (active.has(2)) gpuDispatches.push(this.backend.dispatchComputeKernel('kinematics_pbd_field', [1, 1, 1]));
+            if (active.has(4)) gpuDispatches.push(this.backend.dispatchComputeKernel('sbvh_cull', [1, 1, 1]));
+            if (active.has(5)) gpuDispatches.push(this.backend.dispatchComputeKernel('splat_radix_sort', [1, 1, 1]));
+            if (active.has(7)) gpuDispatches.push(this.backend.dispatchComputeKernel('neural_upscale_ink', [Math.ceil(displayW / 8), Math.ceil(displayH / 8), 1]));
+        }
+
         const internalRes = computeInternalResolution(
             displayW,
             displayH,
@@ -235,6 +257,8 @@ export class NodeBasedRenderEngine {
             slotSummary: slotPool.summarize(),
             swapchainFrame,
             rootGroup: this.rootGroup,
+            backendTier: this.backend?.tier?.id || 'WEBGL2_FORWARD_LITE',
+            gpuDispatches,
             warnings: plan.warnings
         };
     }
@@ -248,7 +272,9 @@ export class NodeBasedRenderEngine {
             effectiveResolutionScale: plan?.effectiveResolutionScale ?? 1.0,
             warnings: plan?.warnings ? [...plan.warnings] : [],
             binaryConfigBytes: plan?.binaryConfig?.byteLength ?? 512,
-            slotLinks: plan?.slotLinks ? [...plan.slotLinks] : []
+            slotLinks: plan?.slotLinks ? [...plan.slotLinks] : [],
+            backendTier: this.backend?.tier?.id || 'WEBGL2_FORWARD_LITE',
+            backendDiagnostics: this.backend?.getDiagnostics?.() || null
         };
     }
 

@@ -11,6 +11,7 @@ import { Scene } from '../core/Scene.js';
 import { Controls } from '../core/Controls.js';
 import { WormholeEnvironment } from '../procgen/galaxy/WormholeEnvironment.js';
 import { createWormholeShaderMaterial } from '../rendering/WormholeShader.js';
+import { packWormholeWallUniforms } from '../rendering/WebGPUComputeKernels.js';
 import { buildPlanetCourse } from '../modules/minigames/adapters/planetSurface/planetCourse.js';
 import { createBasicWormholeRacer } from '../procgen/ships/T13ShipBlueprint.js';
 import { WormholeFlightController } from '../games/wormhole-racers/WormholeFlightController.js';
@@ -1442,5 +1443,24 @@ export class WormholeRaceScene extends Scene {
                 vortexHarmony: this.playerFlight.harmonyScore
             })
         };
+    }
+
+    attachWebGPUBackend(backend) {
+        this.webgpuBackend = backend || null;
+        return this.webgpuBackend;
+    }
+
+    dispatchWebGPUWallCompute(tick = 0) {
+        if (!this.webgpuBackend || !this.webgpuBackend.isWebGPUActive()) {
+            return { executed: false, backend: 'cpu' };
+        }
+        const ships = [this.playerFlight, ...this.opponents.map(o => o.flight)].filter(Boolean);
+        const packed = packWormholeWallUniforms(this.wormholeEnv, ships, tick);
+        this.webgpuBackend.writeSlotBuffer('wormhole_wall_uniforms', packed);
+        const axial = this.wormholeEnv?.axialSegments ?? 240;
+        const radial = this.wormholeEnv?.radialSegments ?? 24;
+        const totalVerts = (axial + 1) * (radial + 1);
+        const workgroupsX = Math.max(1, Math.ceil(totalVerts / 64));
+        return this.webgpuBackend.dispatchComputeKernel('wormhole_wall', [workgroupsX, 1, 1]);
     }
 }
