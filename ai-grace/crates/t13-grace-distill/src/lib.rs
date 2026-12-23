@@ -1,0 +1,22 @@
+//! `t13-grace-distill`: Offline-only bounded-memory streaming GGUF/Safetensors
+//! reader, native Ollama store resolver, T13 curriculum builder, Stage 1
+//! warm-start, and progressive Gemma 4 -> `T13-Grace` KL distillation harness.
+
+pub mod curriculum;
+pub mod distill;
+pub mod gguf;
+pub mod ollama_store;
+pub mod ollama_teacher;
+pub mod safetensors;
+pub mod stage1_warmstart;
+
+pub use curriculum::{build_t13_curriculum, CurriculumSummary};
+pub use distill::{
+    kl_divergence, softmax, DistillationReport, DistillationStage, MockGemmaTeacher,
+    SsmDistillStudent, TeacherLogitProvider,
+};
+pub use gguf::{dequantize_panel_sample, ggml_type_name, GgufHeader, GgufTensorInfo};
+pub use ollama_store::{discover_ollama_models, resolve_gemma4_model, OllamaModelEntry, VramTier};
+pub use ollama_teacher::{run_stage2a_pipeline, OllamaHttpClient, Stage2aRunReport};
+pub use safetensors::{SafetensorsHeader, SafetensorsTensorInfo};
+pub use stage1_warmstart::{run_stage1_warmstart, Stage1Summary};

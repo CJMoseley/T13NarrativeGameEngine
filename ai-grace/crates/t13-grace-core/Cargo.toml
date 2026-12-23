@@ -1,0 +1,8 @@
+[package]
+name = "t13-grace-core"
+version = "0.1.0"
+edition = "2021"
+description = "64 KiB zero-alloc Fibre Pages, GELE packets, DNGE Dual-Mode, UTID lexicon, and T13 scope/terminology contracts"
+
+[dependencies]
+t13-grace-algebra = { path = "../t13-grace-algebra" }

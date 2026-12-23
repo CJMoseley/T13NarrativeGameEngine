@@ -1,0 +1,9 @@
+[package]
+name = "t13-grace-memory"
+version = "0.1.0"
+edition = "2021"
+description = "OmniVector256 manifold, durable 4-CF tiered persistence, Krait Familiarizer Engrams, and Phasm Ghost Splats/Verisimilitude"
+
+[dependencies]
+t13-grace-algebra = { path = "../t13-grace-algebra" }
+t13-grace-core = { path = "../t13-grace-core" }

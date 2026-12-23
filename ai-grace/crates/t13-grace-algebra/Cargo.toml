@@ -1,0 +1,7 @@
+[package]
+name = "t13-grace-algebra"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-allocation 4D Clifford Algebra Cl(4,0) and Portolan Odometer v4 SWAR engine for T13-Grace"
+
+[dependencies]

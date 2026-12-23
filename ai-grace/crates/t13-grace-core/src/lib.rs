@@ -1,0 +1,17 @@
+//! `t13-grace-core`: Memory-bounded 64 KiB `FibrePage` layouts, `GelePacket`,
+//! `PCodeHeader`, DNGE Dual-Mode latency governor, `UTID` Universal Tokenizer
+//! mapping, and canonical T13 `scopes.json` / terminology guards.
+
+pub mod dnge;
+pub mod fibre;
+pub mod scopes;
+pub mod utid;
+
+pub use dnge::{ExecutionMode, HomeostaticGovernor, PrecisionTier};
+pub use fibre::{
+    FibreExecutionLifecycle, FibrePage, FibreStateMachine, GelePacket, ModalState,
+    PCodeAttractionResolver, PCodeHeader, TileBlock, LOCAL_CTX_SLOTS, PAGE_SIZE_BYTES,
+    SSM_STATE_DIM, TILE_DIM, TILE_ELEMENTS,
+};
+pub use scopes::{redact_for_scope, validate_t13_terminology, ScopeLevel, ScopedItem};
+pub use utid::{ModelVocabMap, UniversalLexicon, Utid};

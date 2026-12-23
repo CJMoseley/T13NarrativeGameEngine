@@ -94,4 +94,4 @@ Distributed compute is optional and separate from authoritative game decisions. 
 
 ## Initial architecture decisions to resolve
 
-Record owner-approved decisions before freezing public interfaces: canonical engine source and packaging; rules authority; multiplayer topology and trust model; referee/player visibility; race-to-ordeal mapping; save and content version policy; optional AI role; and which game-creation tools constitute the first release. Support JavaScript-first deployment without claiming Unity/Unreal feature parity or a native runtime.
+Record owner-approved decisions before freezing public interfaces: canonical engine source and packaging; rules authority; multiplayer topology and trust model; referee/player visibility; race-to-ordeal mapping; save and content version policy; optional AI role (see [Local AI & Cognitive Architecture Specification](./LOCAL_AI_COGNITIVE_SPECIFICATION.md)); and which game-creation tools constitute the first release. Support JavaScript-first deployment without claiming Unity/Unreal feature parity or a native runtime.

@@ -1,0 +1,22 @@
+# T13-Grace Offline Gemma 4 Distillation Configuration
+[paths]
+ollama_models_dir = 'D:\comfy\ComfyUI_windows_portable\ComfyUI\models\ollamas'
+output_dir = "distill_out"
+
+[hardware]
+gpu_name = "NVIDIA GeForce RTX 4060"
+active_vram_budget_mib = 6144
+
+[teachers]
+fast = "gemma4:e2b"        # 3.26 GB (fits in 8 GB VRAM)
+balanced = "gemma4:e4b"    # 5.12 GB (fits in 8 GB VRAM)
+overnight = "gemma4:26b"   # 16.75 GB (CPU/GPU split overnight)
+max_quality = "gemma4:31b" # 18.50 GB (CPU/GPU split overnight)
+
+[distill]
+ollama_url = "127.0.0.1:11434"
+stage1_max_panel_bytes = 65536
+stage2a_target_kl = 0.01
+stage2a_default_steps = 200
+stage2a_max_prompts = 16
+slerp_gamma = 0.01

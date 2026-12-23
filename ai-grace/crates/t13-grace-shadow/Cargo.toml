@@ -1,0 +1,10 @@
+[package]
+name = "t13-grace-shadow"
+version = "0.1.0"
+edition = "2021"
+description = "Blue-Green Shadow Brain, Anchor Validation Firewall, SLERP soft-merge, swappable BivectorDeltaPack, and deterministic Sleep Dreaming"
+
+[dependencies]
+t13-grace-algebra = { path = "../t13-grace-algebra" }
+t13-grace-core = { path = "../t13-grace-core" }
+t13-grace-memory = { path = "../t13-grace-memory" }
