@@ -104,6 +104,47 @@ These three reference game concepts are **not** hardcoded into the engine; they 
 | **`t13-rules`** | Canonical T13 rules (upgrades `t13-rules-wasm`: Boons, 54-card shoe MC, 512×24 Psychosocial, 3,899-Proficiency bitset, Gematria, Action Spaces) | WASM + Native |
 | **`t13-render` / `t13-client-native`** | Shared `shaders/wgsl/*.wgsl` 7-node pipeline + Multi-Spectrum Sensory Lens & Fog-of-War shaders + native `wgpu` desktop client & loopback bridge | WebGPU + Native |
 
+### §4.1A Universal Temporal & Time-Slicing Bridge (`TemporalOrchestrator` in `crates/t13-core-ecs`)
+
+#### Current V1 Baseline (Why Unification Is Needed)
+In V1, real-time↔turn-based and rhythm timing live in four separate places:
+- `T13SimulationBridge.js` — pure event translator (physics impulse, thermal load, dissonance → T13 Stakes / `WOUND_LEVELS` 1–6 / Stress on `T13CueBus`). Does **not** measure Ordeal Rounds or pace actor speeds.
+- `RacingOrdealBridge.js` — idempotent game-specific adapter dispatching `Ordeal:Start` / `Ordeal:AdvanceRound` / `Ordeal:Resolve` / `Wound:Apply` / `Hitch:Evaluate` into `T13Session`.
+- `WormholeFlightController._cardCadenceSec` (default `0.5s`) — local silent-ordeal card-draw timer scaling `driveCadenceFactor`.
+- `WormholeFlightController.rhythmBeatPhase` — standalone modulo clock (`gTime % (60 / relayBpm)`, ±`0.11s` window) granting a `+45` velocity impulse on a rising action press during the beat window. It is **not** tied to T13 turn/initiative sequencing.
+
+#### Unified Author 2.0 Design: One Clock, Four Temporal Modes
+`TemporalOrchestrator` owns a single deterministic **Ordeal Round / Stage / Initiative** clock inside `crates/t13-core-ecs` so NPCs and player characters always share the same movement and action budget appropriate to their initiative, Ordeal type, and active ruleset:
+
+| Mode | Active Clock Behavior | Typical Games / Ordeal Types |
+| :--- | :--- | :--- |
+| **`STRICT_TURN`** | `timeScale = 0` between actor actions; discrete T13 Ordeal Round/Stage steps advance strictly in initiative order. | Classic VTT, Social Ordeals, Card Spreads |
+| **`HYBRID_TIME_SLICED`** | Real-time execution runs for a fixed slice duration `T_slice` per turn/round. Waypoint distance scales actor gait (`sneak → walk → jog → run → sprint`) so every actor finishes within the slice; NPCs are capped to the same initiative-scaled action budget as players. | *Pardon Me Boys* (top-down plan → FP on-rails slice) |
+| **`CONTINUOUS_INITIATIVE_PACED`** | World runs continuously, but every actor's `actionCooldown` / `cadenceWindow` is derived directly from T13 Initiative / Boon rank (e.g., `SilentOrdealPool` draw cadence). | *The Dusk Guard* (real-time hunt/vigil), open-space combat |
+| **`RHYTHM_QUANTIZED_TURN`** | Continuous clock where each actor's turn window phase-locks to a musical/relay beat clock (`bpmSource`). Acting inside `±windowSec` executes an **on-time synchronized turn** (rewarding a Rhythm Boost / harmonic bonus). | *Wormhole Racers* |
+
+#### Opt-In Rhythm Quantization Contract
+Each Scene / Ordeal Type declares a single declarative block in `.scene.json` (defaulting to disabled):
+```json
+{
+  "temporalMode": "RHYTHM_QUANTIZED_TURN",
+  "rhythmQuantization": {
+    "enabled": true,
+    "bpmSource": "song_or_relay_bpm",
+    "windowSec": 0.11,
+    "onSyncHook": "vm:rhythm_boost_impulse"
+  }
+}
+```
+- When `enabled: true` (*Wormhole Racers*), pressing a rising action inside the actor's quantized beat window triggers the turn action with a synchronized bonus via `t13-vm` / `t13-physics`.
+- When `enabled: false` (*Pardon Me Boys*, *The Dusk Guard*, VTT), beat-window bonuses are completely inert while the exact same `TemporalOrchestrator` clock still drives Round/Stage progression, NPC initiative pacing, and action budgets.
+
+#### Mid-Slice Interrupt & Overwatch Preemption
+- Any `t13-vm` trigger (Overwatch, Snapfire, Reaction, Wound Stun) can request `TemporalOrchestrator.preempt(actorId, reason)`:
+  - Pauses or dilates `timeScale` cleanly inside the fixed-timestep loop.
+  - Evaluates the trigger predicate deterministically.
+  - Optionally summons camera/input focus into the reacting actor before resuming or ending the interrupted slice (and lifting one random stun deterministically if all party actors are stunned simultaneously).
+
 ---
 
 ## §5. Author Mode 2.0 Studio Specification
