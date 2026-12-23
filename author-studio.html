@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>T13 NGE — Author Mode 2.0 Studio</title>
+  <style>
+    :root { --bg:#0b1120; --panel:#111827; --border:rgba(255,255,255,0.12); --accent:#38bdf8; --text:#f1f5f9; --dim:#94a3b8; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; padding:1.25rem; }
+    header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:0.75rem; margin-bottom:1rem; }
+    h1 { font-size:1.4rem; color:var(--accent); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:1rem; margin-bottom:1rem; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:0.75rem; padding:1rem; display:flex; flex-direction:column; gap:0.6rem; }
+    h2 { font-size:0.95rem; color:var(--accent); }
+    select,input,button { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:0.4rem; padding:0.45rem 0.65rem; font-size:0.85rem; }
+    button { cursor:pointer; background:#0284c7; border:none; font-weight:600; }
+    button:hover { background:#0369a1; }
+    .row { display:flex; gap:0.4rem; flex-wrap:wrap; }
+    pre { background:#020617; border:1px solid var(--border); border-radius:0.6rem; padding:0.85rem; max-height:360px; overflow:auto; font-size:0.8rem; color:#e2e8f0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>T13 NGE — Author Mode 2.0 Studio</h1>
+    <span id="studio-status" style="color:var(--dim);font-size:0.85rem;">Initializing...</span>
+  </header>
+  <section class="grid">
+    <div class="card">
+      <h2>New Game Wizard</h2>
+      <input id="wizard-name" type="text" value="My T13 Prototype" placeholder="Game name" />
+      <select id="wizard-template">
+        <option value="3d_action_racer">3D Action / Racer</option>
+        <option value="3d_tactical_vtt" selected>3D Tactical / VTT</option>
+        <option value="2d_game_rpg">2D Game / RPG</option>
+        <option value="visual_novel_chronicle">Visual Novel / Chronicle</option>
+      </select>
+      <button id="btn-create-project">Generate .t13project.json v2</button>
+    </div>
+    <div class="card">
+      <h2>Play-in-Editor (PIE)</h2>
+      <div class="row">
+        <button id="btn-pie-play">Play</button>
+        <button id="btn-pie-step">Step</button>
+        <button id="btn-pie-stop">Stop &amp; Revert</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Visual 2D GUI Designer</h2>
+      <select id="gui-preset">
+        <option value="cockpit_hud">Cockpit HUD</option>
+        <option value="overwatch_emote_wheel">Overwatch / Emote Wheel</option>
+        <option value="title">Title Screen</option>
+        <option value="pause">Pause Menu</option>
+      </select>
+      <button id="btn-gui-preview">Evaluate Layout Preview</button>
+    </div>
+    <div class="card">
+      <h2>t13-vm Node Graph &amp; Tools</h2>
+      <div class="row">
+        <button id="btn-vm-run">Run Sample Graph (10+32)</button>
+        <button id="btn-input-export">Export Input Map</button>
+        <button id="btn-bridge-probe">Probe Native Bridge</button>
+      </div>
+    </div>
+  </section>
+  <pre id="studio-output">Studio ready. Select an action above to inspect live WASM/package output.</pre>
+  <script type="module" src="./src/t13ne/studio/AuthorStudioUI.js"></script>
+</body>
+</html>

@@ -42,11 +42,11 @@
 - [x] **20.4** Dynamic Graph Mutator (`mutateRegion`), Multi-Spectrum Signature/Disguise Mimic evaluator (`SENSORY_CHANNEL_BITS`), and exported `sensory_lens_composite.wgsl` + `fog_of_war_visibility.wgsl` WGSL compute shaders.
 
 ## Wave 21: Author Mode 2.0 Studio
-- [ ] **21.1** New Game Wizard (3D Action/Racer, 3D Tactical/VTT, 2D Game/RPG, Visual Novel/Chronicle).
-- [ ] **21.2** Scene Hierarchy + Live 2D/3D Viewport + Transform/Spline/Collider Gizmos + Prefab Browser + Play-in-Editor (PIE).
-- [ ] **21.3** Visual 2D GUI/HUD Designer with drag-and-drop widgets, live `bind:` preview, and multi-aspect ratios.
-- [ ] **21.4** Entity Origin, `u128` Tag Library & Component Module Inspector.
-- [ ] **21.5** Visual `t13-vm` Node Graph Editor + Input Action Map Editor + Local Native Client Bridge Inspector (`127.0.0.1:13130`).
+- [x] **21.1** New Game Wizard (`NewGameWizard.js`: 3D Action/Racer, 3D Tactical/VTT, 2D Game/RPG, Visual Novel/Chronicle templates generating v2 `.t13project.json` manifests).
+- [x] **21.2** Scene Hierarchy + Prefab Browser + Transform/Spline/Collider Gizmos + Undo/Redo + Fog-of-War/Sensory overlays + Play-in-Editor (PIE) snapshot/revert (`SceneStudioController.js`).
+- [x] **21.3** Visual 2D GUI/HUD Designer (`VisualGuiDesignerController.js`): widget palette, live `bind:` preview, node modifiers/shader filters, and multi-aspect ratios via `t13_2d_gui.wasm`.
+- [x] **21.4** Entity Origin, `u128` Tag Library & Component Module Inspector (`EntityTagInspectorController.js`) with Origin immutability guard and live `t13_core_ecs.wasm` sync.
+- [x] **21.5** Visual `t13-vm` Node Graph Compiler (`VmNodeGraphEditor`), Input Action Map Editor (`InputActionMapEditor`), Local Native Client Bridge Inspector (`NativeClientBridgeInspector`), and `author-studio.html` shell.
 
 ## Wave 22: Wormhole Racers Migration, 2D Mini-Game Proof & Local Verification Gate
 - [ ] **22.1** Extract remaining Wormhole Racers systems into `T13 NGE` core crates (`t13-ai-sim`, `t13-net`, `t13-physics`, `t13-audio`, `t13-2d-gui`).
