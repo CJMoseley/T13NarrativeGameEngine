@@ -8,6 +8,7 @@
 
 import { EventBus } from './EventBus.js';
 import { Controls, normalizeBindingCode } from './Controls.js';
+import { DEFAULT_RENDER_ENGINE_SETTINGS } from '../rendering/RenderEngineSettings.js';
 
 export const DEFAULT_GAME_SETTINGS = Object.freeze({
     camera: Object.freeze({
@@ -68,7 +69,8 @@ export const DEFAULT_GAME_SETTINGS = Object.freeze({
         dynamicResolution: true,
         subViewportScale: 0.5,
         audioOnlyHarmonics: true
-    })
+    }),
+    renderEngine: DEFAULT_RENDER_ENGINE_SETTINGS
 });
 
 function cloneDefaults() {
@@ -84,7 +86,8 @@ function cloneDefaults() {
         t13Rules: {},
         profile: { ...DEFAULT_GAME_SETTINGS.profile },
         galaxy: { ...DEFAULT_GAME_SETTINGS.galaxy },
-        graphics: { ...DEFAULT_GAME_SETTINGS.graphics }
+        graphics: { ...DEFAULT_GAME_SETTINGS.graphics },
+        renderEngine: structuredClone(DEFAULT_RENDER_ENGINE_SETTINGS)
     };
 }
 
@@ -162,7 +165,8 @@ export class GameSettingsStore {
             t13Rules: { ...this.settings.t13Rules },
             profile: { ...this.settings.profile },
             galaxy: { ...this.settings.galaxy },
-            graphics: { ...this.settings.graphics }
+            graphics: { ...this.settings.graphics },
+            renderEngine: structuredClone(this.settings.renderEngine || DEFAULT_RENDER_ENGINE_SETTINGS)
         };
     }
 
@@ -187,6 +191,13 @@ export class GameSettingsStore {
 
     updateSettings(partial = {}, { persist = true, emit = true } = {}) {
         if (!partial || typeof partial !== 'object') return this.getSettings();
+
+        if (partial.renderEngine && typeof partial.renderEngine === 'object') {
+            this.settings.renderEngine = {
+                author: { ...(this.settings.renderEngine?.author || {}), ...(partial.renderEngine.author || {}) },
+                client: { ...(this.settings.renderEngine?.client || {}), ...(partial.renderEngine.client || {}) }
+            };
+        }
 
         if (partial.camera && typeof partial.camera === 'object') {
             const c = partial.camera;

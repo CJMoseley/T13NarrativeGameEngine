@@ -89,6 +89,30 @@ export class RenderGraphEditorUI {
         return { ...this.materialParams };
     }
 
+    setUpscalerProfile(profileId) {
+        return this.engine.applyRenderSettings({ author: { upscalerProfile: profileId } });
+    }
+
+    setWaterTier(waterTier) {
+        return this.engine.applyRenderSettings({ author: { waterTier } });
+    }
+
+    setVignetteMode(mode, extra = {}) {
+        return this.engine.applyRenderSettings({ author: { vignette: { mode, ...extra } } });
+    }
+
+    setColorGradingPreset(preset) {
+        return this.engine.applyRenderSettings({ author: { colorGrading: { preset } } });
+    }
+
+    setVoxelBlur(enabled, extra = {}) {
+        return this.engine.applyRenderSettings({ author: { voxelBlur: { enabled, ...extra } } });
+    }
+
+    setClientVideoSettings(clientPatch = {}) {
+        return this.engine.applyRenderSettings({ client: clientPatch });
+    }
+
     compileAndPreview(inputs = {}) {
         this.engine.setMaterialUniforms(this.materialParams);
         this.lastExecution = this.engine.executeFrame({

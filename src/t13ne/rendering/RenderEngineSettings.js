@@ -1,0 +1,202 @@
+/**
+ * @module Rendering/RenderEngineSettings
+ * @description Wave 11B: Unified Author & Client Render Engine Settings,
+ * Multi-Mode Upscaler Profiles with Fallback Chains, Alien/Fantasy Color Grading Presets,
+ * Vignette Modes, Voxel Blur, and Water Shader Tiers.
+ */
+
+export const UPSCALER_PROFILES = Object.freeze({
+    cel_shaded_sr: Object.freeze({
+        id: 'cel_shaded_sr',
+        label: 'Cel-Shaded / Painterly SR (Anime4K/ESPCN-style)',
+        wgslKernel: 'upscale_cel_shaded',
+        fallbackChain: Object.freeze(['webnn_f16_cnn', 'wgsl_f16_cnn', 'wgsl_easu_ink', 'webgl2_cas_ink'])
+    }),
+    photoreal_taa_fsr: Object.freeze({
+        id: 'photoreal_taa_fsr',
+        label: 'Photo-Real Temporal (TAA + EASU/RCAS)',
+        wgslKernel: 'upscale_photoreal_taa',
+        fallbackChain: Object.freeze(['webnn_temporal_sr', 'wgsl_taa_easu', 'webgl2_cas', 'bilinear'])
+    }),
+    pixel_art_sharp: Object.freeze({
+        id: 'pixel_art_sharp',
+        label: 'Pixel-Art Crisp (Sharp-Bilinear / xBRZ-style)',
+        wgslKernel: 'upscale_pixel_art',
+        fallbackChain: Object.freeze(['wgsl_pixel_art_xbr', 'webgl2_sharp_bilinear', 'nearest'])
+    })
+});
+
+export const VIGNETTE_MODES = Object.freeze(['none', 'shaded', 'blurred', 'hybrid']);
+
+export const WATER_SHADER_TIERS = Object.freeze({
+    simple_water: Object.freeze({ id: 'simple_water', label: 'Simple Water (Multi-Sine Normals & Sparkles)' }),
+    complex_water: Object.freeze({ id: 'complex_water', label: 'Complex Water (Depth Fog, Reflection, Refraction & Caustics)' })
+});
+
+export const COLOR_GRADING_PRESETS = Object.freeze({
+    neutral: Object.freeze({ exposure: 1.0, contrast: 1.0, saturation: 1.0, temperature: 0.0, tint: 0.0, lift: 0.0, gamma: 1.0, gain: 1.0 }),
+    alien_bioluminescent: Object.freeze({ exposure: 1.08, contrast: 1.15, saturation: 1.28, temperature: -0.18, tint: 0.14, lift: -0.02, gamma: 1.04, gain: 1.08 }),
+    cryo_alkane_cyan: Object.freeze({ exposure: 1.04, contrast: 1.12, saturation: 1.15, temperature: -0.32, tint: -0.04, lift: 0.01, gamma: 0.98, gain: 1.02 }),
+    volcanic_obsidian: Object.freeze({ exposure: 0.98, contrast: 1.24, saturation: 1.22, temperature: 0.34, tint: 0.06, lift: -0.04, gamma: 0.96, gain: 1.10 }),
+    high_fantasy_golden: Object.freeze({ exposure: 1.06, contrast: 1.08, saturation: 1.18, temperature: 0.22, tint: -0.02, lift: 0.02, gamma: 1.05, gain: 1.06 }),
+    eldritch_violet: Object.freeze({ exposure: 0.94, contrast: 1.22, saturation: 1.20, temperature: -0.12, tint: 0.28, lift: -0.03, gamma: 1.0, gain: 1.04 }),
+    cyber_synthwave: Object.freeze({ exposure: 1.02, contrast: 1.20, saturation: 1.38, temperature: -0.08, tint: 0.22, lift: -0.02, gamma: 1.02, gain: 1.08 }),
+    noir_ink: Object.freeze({ exposure: 1.0, contrast: 1.35, saturation: 0.12, temperature: 0.0, tint: 0.0, lift: -0.05, gamma: 0.95, gain: 1.12 })
+});
+
+export const DEFAULT_RENDER_ENGINE_SETTINGS = Object.freeze({
+    author: Object.freeze({
+        pipelinePreset: 'preset_hybrid_brushstroke',
+        upscalerProfile: 'cel_shaded_sr',
+        waterTier: 'simple_water',
+        voxelBlur: Object.freeze({ enabled: false, radius: 1.5, edgeThreshold: 0.18 }),
+        vignette: Object.freeze({ mode: 'shaded', intensity: 0.35, radius: 0.72, softness: 0.35, blurStrength: 0.4, color: '#05060b' }),
+        colorGrading: Object.freeze({ preset: 'neutral', exposure: 1.0, contrast: 1.0, saturation: 1.0, temperature: 0.0, tint: 0.0 }),
+        selectionOutline: Object.freeze({ color: '#38e8ff', thickness: 1.03, pulseSpeed: 2.8 }),
+        specializedShaders: Object.freeze({ wormholeShield: true, wormholeTunnel: true, planetarySurface: true })
+    }),
+    client: Object.freeze({
+        backendPreference: 'auto',
+        upscalerFallbackPolicy: 'auto',
+        gamma: 1.0,
+        brightness: 1.0,
+        resolutionScale: 1.0,
+        shadowQuality: 'high',
+        particleDensity: 1.0,
+        waterQualityOverride: 'auto',
+        interactiveHudEnabled: true,
+        tutorialPopupsEnabled: true,
+        selectionOutlinesEnabled: true,
+        hudScale: 1.0,
+        reducedMotion: false
+    })
+});
+
+function clamp(v, lo, hi) {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : lo;
+}
+
+export class RenderEngineSettingsManager {
+    constructor(initial = {}) {
+        this.settings = structuredClone(DEFAULT_RENDER_ENGINE_SETTINGS);
+        if (initial.author) this.updateAuthorSettings(initial.author);
+        if (initial.client) this.updateClientSettings(initial.client);
+    }
+
+    getSettings() {
+        return structuredClone(this.settings);
+    }
+
+    updateAuthorSettings(patch = {}) {
+        const a = this.settings.author;
+        if (typeof patch.pipelinePreset === 'string') a.pipelinePreset = patch.pipelinePreset;
+        if (patch.upscalerProfile && UPSCALER_PROFILES[patch.upscalerProfile]) a.upscalerProfile = patch.upscalerProfile;
+        if (patch.waterTier && WATER_SHADER_TIERS[patch.waterTier]) a.waterTier = patch.waterTier;
+        if (patch.voxelBlur && typeof patch.voxelBlur === 'object') {
+            a.voxelBlur = {
+                ...a.voxelBlur,
+                ...patch.voxelBlur,
+                radius: clamp(patch.voxelBlur.radius ?? a.voxelBlur.radius, 0.25, 6.0),
+                edgeThreshold: clamp(patch.voxelBlur.edgeThreshold ?? a.voxelBlur.edgeThreshold, 0.01, 1.0)
+            };
+        }
+        if (patch.vignette && typeof patch.vignette === 'object') {
+            const mode = VIGNETTE_MODES.includes(patch.vignette.mode) ? patch.vignette.mode : a.vignette.mode;
+            a.vignette = {
+                ...a.vignette,
+                ...patch.vignette,
+                mode,
+                intensity: clamp(patch.vignette.intensity ?? a.vignette.intensity, 0.0, 1.0),
+                radius: clamp(patch.vignette.radius ?? a.vignette.radius, 0.1, 1.2),
+                softness: clamp(patch.vignette.softness ?? a.vignette.softness, 0.01, 1.0),
+                blurStrength: clamp(patch.vignette.blurStrength ?? a.vignette.blurStrength, 0.0, 1.0)
+            };
+        }
+        if (patch.colorGrading && typeof patch.colorGrading === 'object') {
+            if (patch.colorGrading.preset && COLOR_GRADING_PRESETS[patch.colorGrading.preset]) {
+                this.applyColorGradingPreset(patch.colorGrading.preset);
+            }
+            a.colorGrading = { ...a.colorGrading, ...patch.colorGrading };
+        }
+        if (patch.selectionOutline && typeof patch.selectionOutline === 'object') {
+            a.selectionOutline = { ...a.selectionOutline, ...patch.selectionOutline };
+        }
+        if (patch.specializedShaders && typeof patch.specializedShaders === 'object') {
+            a.specializedShaders = { ...a.specializedShaders, ...patch.specializedShaders };
+        }
+        return this.getSettings();
+    }
+
+    updateClientSettings(patch = {}) {
+        const c = this.settings.client;
+        if (typeof patch.backendPreference === 'string') c.backendPreference = patch.backendPreference;
+        if (typeof patch.upscalerFallbackPolicy === 'string') c.upscalerFallbackPolicy = patch.upscalerFallbackPolicy;
+        if (patch.gamma !== undefined) c.gamma = clamp(patch.gamma, 0.5, 2.5);
+        if (patch.brightness !== undefined) c.brightness = clamp(patch.brightness, 0.5, 1.5);
+        if (patch.resolutionScale !== undefined) c.resolutionScale = clamp(patch.resolutionScale, 0.5, 2.0);
+        if (typeof patch.shadowQuality === 'string') c.shadowQuality = patch.shadowQuality;
+        if (patch.particleDensity !== undefined) c.particleDensity = clamp(patch.particleDensity, 0.0, 1.0);
+        if (typeof patch.waterQualityOverride === 'string') c.waterQualityOverride = patch.waterQualityOverride;
+        if (patch.interactiveHudEnabled !== undefined) c.interactiveHudEnabled = Boolean(patch.interactiveHudEnabled);
+        if (patch.tutorialPopupsEnabled !== undefined) c.tutorialPopupsEnabled = Boolean(patch.tutorialPopupsEnabled);
+        if (patch.selectionOutlinesEnabled !== undefined) c.selectionOutlinesEnabled = Boolean(patch.selectionOutlinesEnabled);
+        if (patch.hudScale !== undefined) c.hudScale = clamp(patch.hudScale, 0.75, 1.5);
+        if (patch.reducedMotion !== undefined) c.reducedMotion = Boolean(patch.reducedMotion);
+        return this.getSettings();
+    }
+
+    applyColorGradingPreset(presetId) {
+        const p = COLOR_GRADING_PRESETS[presetId];
+        if (!p) return false;
+        this.settings.author.colorGrading = {
+            preset: presetId,
+            exposure: p.exposure,
+            contrast: p.contrast,
+            saturation: p.saturation,
+            temperature: p.temperature,
+            tint: p.tint
+        };
+        return true;
+    }
+
+    resolveEffectiveUpscaler(capabilities = {}) {
+        const profileId = this.settings.author.upscalerProfile;
+        const profile = UPSCALER_PROFILES[profileId] || UPSCALER_PROFILES.cel_shaded_sr;
+        const policy = this.settings.client.upscalerFallbackPolicy;
+        if (policy === 'force_nearest') {
+            return { profileId: profile.id, activeMethod: 'nearest', wgslKernel: profile.wgslKernel };
+        }
+        if (policy === 'force_analytic') {
+            const fallback = profile.id === 'pixel_art_sharp' ? 'webgl2_sharp_bilinear' : 'webgl2_cas_ink';
+            return { profileId: profile.id, activeMethod: fallback, wgslKernel: profile.wgslKernel };
+        }
+        if (capabilities.hasWebNN && capabilities.tierRank === 0) {
+            return { profileId: profile.id, activeMethod: profile.fallbackChain[0], wgslKernel: profile.wgslKernel };
+        }
+        if (capabilities.isWebGPU) {
+            return { profileId: profile.id, activeMethod: profile.fallbackChain[Math.min(1, profile.fallbackChain.length - 1)], wgslKernel: profile.wgslKernel };
+        }
+        return { profileId: profile.id, activeMethod: profile.fallbackChain[profile.fallbackChain.length - 1], wgslKernel: profile.wgslKernel };
+    }
+
+    resolveEffectiveWaterTier(capabilities = {}) {
+        const override = this.settings.client.waterQualityOverride;
+        if (override && WATER_SHADER_TIERS[override]) return override;
+        if (this.settings.author.waterTier === 'complex_water' && capabilities.tierRank === 3) {
+            return 'simple_water';
+        }
+        return this.settings.author.waterTier;
+    }
+
+    toJSON() {
+        return JSON.stringify(this.settings);
+    }
+
+    fromJSON(jsonStr) {
+        const parsed = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        if (parsed?.author) this.updateAuthorSettings(parsed.author);
+        if (parsed?.client) this.updateClientSettings(parsed.client);
+        return this.getSettings();
+    }
+}
