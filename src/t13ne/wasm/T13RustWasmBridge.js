@@ -1042,20 +1042,90 @@ export class T13VmWasmBridge {
   }
 }
 
+export class T13AiSimWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_ai_sim.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13AiSimWasmBridge(instance);
+  }
+
+  get memory() { return this.exports.memory; }
+  getAgentsView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_aisim_agents_ptr(), Math.min(count, 64) * 8); }
+  getSteerOutView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_aisim_steer_out_ptr(), Math.min(count, 64) * 4); }
+  getMarketsView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_aisim_markets_ptr(), Math.min(count, 64) * 4); }
+  getBracketSeedsView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_aisim_bracket_seeds_ptr(), Math.min(count, 64)); }
+  getBracketWinnersView(count = 32) { return new Uint32Array(this.memory.buffer, this.exports.t13_aisim_bracket_winners_ptr(), Math.min(count, 32)); }
+  getFactionsView(count = 32) { return new Float32Array(this.memory.buffer, this.exports.t13_aisim_factions_ptr(), Math.min(count, 32) * 4); }
+
+  steerBatch(agentCount, dt, sepWeight = 2.0, arriveRadius = 2.0) {
+    return this.exports.t13_aisim_steer_batch(agentCount >>> 0, dt, sepWeight, arriveRadius);
+  }
+  economyTick(count, elasticity = 0.5, damping = 0.3) {
+    return this.exports.t13_aisim_economy_tick(count >>> 0, elasticity, damping);
+  }
+  bracketAdvance(entrantCount, seed = 42n) {
+    return this.exports.t13_aisim_bracket_advance(entrantCount >>> 0, BigInt(seed));
+  }
+  factionSimStep(count, dt = 1.0) {
+    return this.exports.t13_aisim_faction_sim_step(count >>> 0, dt);
+  }
+}
+
+export class T13NetWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_net.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13NetWasmBridge(instance);
+  }
+
+  get memory() { return this.exports.memory; }
+  getPrevStateView(count = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_net_prev_state_ptr(), Math.min(count, 256) * 8); }
+  getCurrStateView(count = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_net_curr_state_ptr(), Math.min(count, 256) * 8); }
+  getDeltaIdsView(count = 256) { return new Uint32Array(this.memory.buffer, this.exports.t13_net_delta_ids_ptr(), Math.min(count, 256)); }
+  getEntityMasksView(count = 256) { return new Uint32Array(this.memory.buffer, this.exports.t13_net_entity_masks_ptr(), Math.min(count, 256)); }
+  getVisibleIdsView(count = 256) { return new Uint32Array(this.memory.buffer, this.exports.t13_net_visible_ids_ptr(), Math.min(count, 256)); }
+
+  deltaEncode(entityCount, epsilon = 1e-4) {
+    const n = this.exports.t13_net_delta_encode(entityCount >>> 0, epsilon);
+    return Array.from(this.getDeltaIdsView(n));
+  }
+  snapshotChecksum(entityCount) { return this.exports.t13_net_snapshot_checksum(entityCount >>> 0); }
+  redactForRole(entityCount, viewerRoleMask) {
+    const n = this.exports.t13_net_redact_for_role(entityCount >>> 0, viewerRoleMask >>> 0);
+    return Array.from(this.getVisibleIdsView(n));
+  }
+  lobbyReset() { this.exports.t13_net_lobby_reset(); }
+  lobbyAssignSeat(seatIdx, peerId) { return this.exports.t13_net_lobby_assign_seat(seatIdx >>> 0, peerId | 0); }
+  lobbySetReady(seatIdx, ready) { return this.exports.t13_net_lobby_set_ready(seatIdx >>> 0, ready ? 1 : 0); }
+  lobbyReadyCount(seatCount = 32) { return this.exports.t13_net_lobby_ready_count(seatCount >>> 0); }
+}
+
 export async function loadT13EngineWasmSuite() {
-  const [ecs, physics, audio, gui2d, vm, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+  const [ecs, physics, audio, gui2d, vm, aiSim, net, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
     T13CoreEcsWasmBridge.load(),
     T13PhysicsWasmBridge.load(),
     T13AudioWasmBridge.load(),
     T13Gui2dWasmBridge.load(),
     T13VmWasmBridge.load(),
+    T13AiSimWasmBridge.load(),
+    T13NetWasmBridge.load(),
     T13EngineDodWasmBridge.load(),
     T13EngineAvatarWasmBridge.load(),
     T13EngineVoxelSdfWasmBridge.load(),
     T13EnginePlanetWfcWasmBridge.load(),
     T13EngineAudioDspWasmBridge.load(),
   ]);
-  return { ecs, physics, audio, gui2d, vm, dod, avatar, voxelSdf, planetWfc, audioDsp };
+  return { ecs, physics, audio, gui2d, vm, aiSim, net, dod, avatar, voxelSdf, planetWfc, audioDsp };
 }
 
 export async function loadAllT13RustWasm() {

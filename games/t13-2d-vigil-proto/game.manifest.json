@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 2,
+  "id": "t13-2d-vigil-proto",
+  "title": "T13 2D Vigil Prototype",
+  "version": "0.1.0",
+  "templateId": "2d_game_rpg",
+  "enabledPacks": ["core", "horror"],
+  "scope": "game",
+  "temporalMode": "FREE_FORM",
+  "presentation": "2D_TOP_DOWN",
+  "entry": "./index.html",
+  "scenes": ["./scenes/courtyard.scene.json"],
+  "ui": ["./ui/vigil_hud.gui.json"],
+  "rulesEntry": "./rules/vigil_2d_runtime.js"
+}

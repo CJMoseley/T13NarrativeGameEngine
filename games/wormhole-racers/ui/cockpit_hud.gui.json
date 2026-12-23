@@ -1,0 +1,16 @@
+{
+  "id": "wormhole_cockpit_hud",
+  "root": {
+    "name": "cockpit_root",
+    "widget": "box",
+    "anchor": [0.5, 0.5],
+    "widthPct": 1.0,
+    "heightPct": 1.0,
+    "children": [
+      { "name": "shield_bar", "widget": "bar", "anchor": [0.05, 0.05], "width": 240, "height": 22, "bind": "ship.shield" },
+      { "name": "heat_bar", "widget": "bar", "anchor": [0.05, 0.10], "width": 240, "height": 18, "bind": "ship.heatRatio" },
+      { "name": "speed_dial", "widget": "dial", "anchor": [0.95, 0.90], "width": 120, "height": 120, "bind": "ship.forwardSpeed" },
+      { "name": "mismatch_alert", "widget": "banner", "anchor": [0.5, 0.10], "width": 320, "height": 40, "bind": "ship.harmonicMismatchWarning" }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>T13 2D Vigil Prototype</title>
+  <style>body{background:#0b1120;color:#e2e8f0;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:1rem;gap:0.6rem;}canvas{border:1px solid #334155;background:#020617;}</style>
+</head>
+<body>
+  <h2>T13 2D Vigil Prototype (WASD move · E toggle Thermal-IR Lens)</h2>
+  <canvas id="c" width="480" height="480"></canvas>
+  <div id="info">Loading WASM...</div>
+  <script type="module">
+    import WasmManager from '../../src/t13ne/wasm/WasmManager.js';
+    import { Vigil2DGameRuntime } from './rules/vigil_2d_runtime.js';
+    const ctx = document.getElementById('c').getContext('2d');
+    const info = document.getElementById('info');
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyE') game?.toggleLens(); });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+    let game = null;
+    WasmManager.initializeRust().then((rust) => {
+      game = new Vigil2DGameRuntime(rust.engine);
+      const tick = () => {
+        const mx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+        const my = (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0);
+        const s = game.step(1 / 60, { moveX: mx, moveY: my });
+        ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, 480, 480);
+        ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(s.playerPos[0] * 40, s.playerPos[1] * 40, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = s.mimicsRevealed > 0 ? '#ef4444' : '#475569';
+        ctx.fillRect(9.5 * 40 - 12, 2.5 * 40 - 12, 24, 24);
+        info.textContent = `Lens: ${game.lensActive ? 'ON (Thermal-IR)' : 'OFF'} · Mimics Revealed: ${s.mimicsRevealed}`;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  </script>
+</body>
+</html>

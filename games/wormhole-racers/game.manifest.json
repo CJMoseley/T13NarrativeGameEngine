@@ -1,9 +1,22 @@
 {
+  "manifestVersion": 2,
+  "engineVersion": "2.0.0",
+  "status": "pre-playtest-wip",
   "id": "wormhole-racers",
   "title": "Wormhole Racers",
   "version": "1.0.0",
   "description": "High-speed acoustic-harmonic wormhole racing across Galactic Leagues, featuring dual Pilot + Engineer ship systems, wireframe League Simulators, modular Story Packs, and P2P Co-op / Vs. multiplayer.",
   "entry": "./index.html",
+  "enabledPacks": ["core", "science-fiction", "sports"],
+  "temporalMode": "RHYTHM_QUANTIZED_TURN",
+  "scenes": ["./scenes/wormhole_track.scene.json"],
+  "ui": ["./ui/cockpit_hud.gui.json"],
+  "rulesEntry": "./rules/wormhole_rules.js",
+  "wipBacklog": [
+    "playtest_piloting_physics",
+    "engineer_repair_minigame",
+    "gunner_targeting_minigame"
+  ],
   "catalog": {
     "package": "./data/wormhole-racers/wormhole-racers-catalog.package.json",
     "techTree": "./data/wormhole-racers/wormhole-racers-tech-tree.json",

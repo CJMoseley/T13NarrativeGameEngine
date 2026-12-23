@@ -1,0 +1,10 @@
+{
+  "id": "courtyard",
+  "name": "Outer Courtyard",
+  "width": 12,
+  "height": 12,
+  "tileSize": 40,
+  "playerSpawn": [1, 1],
+  "mimicPatrol": [[9, 2], [9, 9]],
+  "exitTile": [10, 10]
+}

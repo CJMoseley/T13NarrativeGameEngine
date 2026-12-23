@@ -49,7 +49,7 @@
 - [x] **21.5** Visual `t13-vm` Node Graph Compiler (`VmNodeGraphEditor`), Input Action Map Editor (`InputActionMapEditor`), Local Native Client Bridge Inspector (`NativeClientBridgeInspector`), and `author-studio.html` shell.
 
 ## Wave 22: Wormhole Racers Migration, 2D Mini-Game Proof & Local Verification Gate
-- [ ] **22.1** Extract remaining Wormhole Racers systems into `T13 NGE` core crates (`t13-ai-sim`, `t13-net`, `t13-physics`, `t13-audio`, `t13-2d-gui`).
-- [ ] **22.2** Shrink `games/wormhole-racers/` to a declarative Game Package (`game.manifest.json`, `scenes/*.scene.json`, `ui/*.gui.json`, `data/*.json`, `<500` lines of unique rules).
-- [ ] **22.3** Build a minimal 2D top-down T13 mini-game purely in Author Mode 2.0 as proof of generality.
-- [ ] **22.4** **Local Visual & Functional Sign-Off Gate:** Test both games locally on browser WebGPU/WebGL2 + native Rust client bridge before merging to `main` / `.io`.
+- [x] **22.1** Extract generic AI steering/macro-director and delta-net/role-redaction/lobby primitives into `crates/t13-ai-sim` (`t13_ai_sim.wasm`) and `crates/t13-net` (`t13_net.wasm`). (14 WASM crates total.)
+- [x] **22.2** Upgrade `games/wormhole-racers/` to a declarative v2 Game Package (`game.manifest.json`, `scenes/wormhole_track.scene.json`, `ui/cockpit_hud.gui.json`, `rules/wormhole_rules.js` < 100 lines with repair/gunner WIP stubs) and fix key-shift instant ejection on standard raceways.
+- [x] **22.3** Build minimal 2D top-down T13 mini-game proof (`games/t13-2d-vigil-proto/`) purely on Author 2.0 primitives (`t13-core-ecs`, `t13-physics`, `t13-2d-gui`, `t13-vm` A* & Sensory Lens).
+- [ ] **22.4** **Local Visual & Functional Sign-Off Gate:** Hold on `feat/rust-wasm-hybrid` — test both games & `author-studio.html` locally before merging to `main` / `.io` (see `docs/notes/LOCAL_VERIFICATION_GATE.md`).

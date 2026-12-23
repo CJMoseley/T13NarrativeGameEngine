@@ -83,6 +83,8 @@ export class WormholeFlightController {
             ? [...options.tuning]
             : [...(shipBlueprint.currentTuning?.ratio || openingNotes[0] || [1, 1])];
         this.harmonyThreshold = Number.isFinite(options.harmonyThreshold) ? options.harmonyThreshold : 0.42;
+        this.wormholeDangerClass = options.wormholeDangerClass || wormholeEnv?.dangerClass || 'standard';
+        this.harmonicMismatchWarning = false;
 
         // Shield slide / jump / jump-cancel state & unified waveform profile
         this.tuningOverrides = options.tuningOverrides || {};
@@ -726,12 +728,20 @@ export class WormholeFlightController {
         if (this.radialOffset >= wallLimit) {
             const impactSpeed = Math.max(0, this.radialVelocity);
             const sharedCount = this.getSharedNotesWithTunnel().length;
-            if ((sharedCount === 0 && !this.overdriveActive && (lane.surface === 'unsolid' || impactSpeed > 18)) || Boolean(controls.forceBreach)) {
-                // Only eject on zero shared notes between ship & tunnel modes (or explicit forceBreach)
+            const envInstability = Number(this.env?.getStateAt?.(this.u)?.instability ?? lane.instability ?? 0);
+            const isExtremeWormhole = this.wormholeDangerClass === 'extreme' || envInstability >= 0.82;
+            this.harmonicMismatchWarning = sharedCount === 0;
+            if ((sharedCount === 0 && !this.overdriveActive && isExtremeWormhole && (lane.surface === 'unsolid' || impactSpeed > 18)) || Boolean(controls.forceBreach)) {
+                // Only eject on zero shared notes inside extreme/unstable wormholes (or explicit forceBreach)
                 this.ejected = true;
                 this.ejectionReason = lane.surface === 'unsolid' ? 'unsolid-fork-collapse' : 'harmonic-discord-breach';
                 this.radialOffset = wallLimit + 4;
             } else {
+                if (sharedCount === 0 && !isExtremeWormhole) {
+                    // Standard raceway: keep ship contained with harmonic drag & shield heat instead of instant ejection
+                    this.forwardSpeed *= Math.max(0.88, 1 - 0.35 * stepDt);
+                    this.heat += 14 * stepDt;
+                }
                 // Force-based non-penetrating shield-on-wall contact
                 this.radialOffset = wallLimit;
                 if (this.radialVelocity > 0) {
@@ -1021,7 +1031,9 @@ export class WormholeFlightController {
             this.bellyAlignment = bellyAlignment;
             const cushioned = Boolean(controls.compressShield) || this._landingCushionTimer > 0;
             const effectiveImpact = vOut * (1.25 - 0.65 * bellyAlignment) * (1.15 - 0.55 * (this.harmonyScore ?? 0.8)) * (cushioned ? 0.35 : 1.0);
-            if ((this.airborne && bellyAlignment < 0.4 && effectiveImpact > 52) || (sharedCount === 0 && !this.overdriveActive && vOut > 24) || postR > postActualWallRadius + 14.0 || Boolean(controls.forceBreach)) {
+            const isExtreme3d = this.wormholeDangerClass === 'extreme' || Number(this.env?.getStateAt?.(this.u)?.instability ?? 0) >= 0.82;
+            this.harmonicMismatchWarning = sharedCount === 0;
+            if ((this.airborne && bellyAlignment < 0.4 && effectiveImpact > 52) || (sharedCount === 0 && !this.overdriveActive && isExtreme3d && vOut > 24) || postR > postActualWallRadius + 14.0 || Boolean(controls.forceBreach)) {
                 this.ejected = true;
                 this.ejectionReason = (this.airborne && bellyAlignment < 0.4 && effectiveImpact > 52) ? 'high-speed-wall-impact' : 'wormhole-wall-breach';
                 this.radialOffset = postR;
@@ -1224,6 +1236,8 @@ export class WormholeFlightController {
             inHarmony: this.inHarmony,
             ejected: this.ejected,
             ejectionReason: this.ejectionReason,
+            harmonicMismatchWarning: this.harmonicMismatchWarning,
+            wormholeDangerClass: this.wormholeDangerClass,
             shieldCompressed: this.shieldCompressed,
             shieldJumpCount: this.shieldJumpCount,
             jumpCancelBoostCount: this.jumpCancelBoostCount,

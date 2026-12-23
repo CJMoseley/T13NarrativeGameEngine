@@ -1662,7 +1662,13 @@ function animate(now) {
             const relDist = flight.mesh.position.clone().sub(boundFrame.position);
             relDist.addScaledVector(boundFrame.tangent, -relDist.dot(boundFrame.tangent));
             if (relDist.length() > boundSample.totalRadius + 1.5) {
-                flight.ejected = true;
+                if (flight.wormholeDangerClass === 'extreme') {
+                    flight.ejected = true;
+                } else {
+                    const clampDir = relDist.clone().normalize();
+                    flight.mesh.position.copy(boundFrame.position).addScaledVector(clampDir, Math.max(1, boundSample.totalRadius - 0.5));
+                    flight.triggerShieldFlare?.(0.75);
+                }
             }
             // Black hole gravitational anomaly slowdown around u=0.78
             if (flight.u > 0.76 && flight.u < 0.80) {
