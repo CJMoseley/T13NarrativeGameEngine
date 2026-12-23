@@ -441,6 +441,42 @@
             </a>
         </section>
 
+        <h2>Desktop Native Client (Rust + wgpu)</h2>
+        <section class="ai-panel" id="native-client-downloads" aria-label="Native Desktop Client Downloads">
+            <p>
+                Prefer native performance, full local save vaults, and Vulkan / DirectX 12 / Metal rendering?
+                Install the standalone <strong>T13NE Native Rust Client</strong> (coming via Wave 15 CI builds).
+                <span id="client-os-status" style="color: var(--accent-2); margin-left: 6px;"></span>
+            </p>
+            <div class="grid" style="margin-top: 12px;">
+                <a class="card" id="client-dl-windows" href="https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest" target="_blank" rel="noopener">
+                    <div>
+                        <div class="card-title">Windows (x64 Installer)</div>
+                        <p class="card-desc">Native DirectX 12 / Vulkan client package (<code>.msi</code> / <code>.exe</code>).</p>
+                    </div>
+                    <span class="card-link">Download for Windows &rarr;</span>
+                </a>
+                <a class="card" id="client-dl-macos" href="https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest" target="_blank" rel="noopener">
+                    <div>
+                        <div class="card-title">macOS (Universal DMG)</div>
+                        <p class="card-desc">Native Metal client package for Apple Silicon &amp; Intel (<code>.dmg</code>).</p>
+                    </div>
+                    <span class="card-link">Download for macOS &rarr;</span>
+                </a>
+                <a class="card" id="client-dl-linux" href="https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest" target="_blank" rel="noopener">
+                    <div>
+                        <div class="card-title">Linux (AppImage / DEB)</div>
+                        <p class="card-desc">Native Vulkan client package (<code>.AppImage</code> / <code>.deb</code>).</p>
+                    </div>
+                    <span class="card-link">Download for Linux &rarr;</span>
+                </a>
+            </div>
+            <div class="ai-hint" style="margin-top: 12px;">
+                <a id="client-all-releases" href="https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest" target="_blank" rel="noopener" style="color: var(--accent);">All Releases &amp; Checksums</a>
+                &bull; WebGPU Status: <span id="client-webgpu-status">Checking browser...</span>
+            </div>
+        </section>
+
         <h2>Local AI (Recommended for Best Performance)</h2>
         <section class="ai-panel" aria-label="Local AI Configuration">
             <p>
@@ -569,6 +605,38 @@
           navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
         });
       }
+      (async function () {
+        const osStatus = document.getElementById('client-os-status');
+        const gpuStatus = document.getElementById('client-webgpu-status');
+        if (gpuStatus) {
+          gpuStatus.textContent = ('gpu' in navigator)
+            ? 'WebGPU supported (native client optional for max performance).'
+            : 'WebGPU unavailable — WebGL2 fallback active (native client recommended).';
+        }
+        const plat = String((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase();
+        const detected = plat.includes('win') ? 'windows' : (plat.includes('mac') ? 'macos' : (plat.includes('linux') ? 'linux' : null));
+        if (detected && osStatus) {
+          osStatus.textContent = 'Detected OS: ' + detected.charAt(0).toUpperCase() + detected.slice(1) + '.';
+          const recCard = document.getElementById('client-dl-' + detected);
+          if (recCard) recCard.style.borderColor = 'rgba(94, 234, 212, 0.7)';
+        }
+        try {
+          const res = await fetch('./data/client-releases.json');
+          if (!res.ok) return;
+          const manifest = await res.json();
+          if (manifest.releasesUrl) {
+            const allLink = document.getElementById('client-all-releases');
+            if (allLink) allLink.href = manifest.releasesUrl;
+          }
+          const platforms = manifest.platforms || {};
+          ['windows', 'macos', 'linux'].forEach((key) => {
+            const el = document.getElementById('client-dl-' + key);
+            if (el && platforms[key] && platforms[key].url) {
+              el.href = platforms[key].url;
+            }
+          });
+        } catch (e) {}
+      })();
     </script>
 </body>
 </html>

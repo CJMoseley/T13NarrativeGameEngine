@@ -132,10 +132,20 @@ class T13Boons {
      * - mode: 'horde' caps at 2 × Super-Value (or maxSingleValue if legacyCap is true)
      * Supports numeric Boons and { boon, scale, count } batch entries.
      */
+    static _rustWasm = null;
+
+    static attachRustWasm(rulesBridge) {
+        this._rustWasm = rulesBridge || null;
+    }
+
     static combineCooperativeValues(entries = [], options = {}) {
         const mode = options.mode || 'adhoc';
         const legacyCap = Boolean(options.legacyCap);
         if (!Array.isArray(entries) || entries.length === 0) return 0;
+
+        if (this._rustWasm && entries.length <= 1024 && typeof this._rustWasm.combineCooperativeBatch === 'function') {
+            return this._rustWasm.combineCooperativeBatch(entries, { mode, legacyCap });
+        }
 
         let totalValue = 0;
         let anchorBoon = 0;

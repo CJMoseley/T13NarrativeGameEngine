@@ -28,6 +28,12 @@ class WasmManager {
         this.rustRules = rules;
         this.rustVfx = vfx;
         this.rustReady = true;
+        try {
+            const { default: T13Boons } = await import('../modules/mechanics/t13ne-boon.js');
+            T13Boons.attachRustWasm(rules);
+        } catch (err) {
+            console.warn("WasmManager: T13Boons Rust bridge attach skipped:", err);
+        }
         return { engine, rules, vfx };
     }
 

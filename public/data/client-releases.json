@@ -1,0 +1,25 @@
+{
+  "version": "0.1.0-preview",
+  "channel": "preview",
+  "releasesUrl": "https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest",
+  "platforms": {
+    "windows": {
+      "label": "Windows (x64 Installer)",
+      "format": ".msi / .exe",
+      "url": "https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest",
+      "assetPattern": "T13NE-Client-*-x64.msi"
+    },
+    "macos": {
+      "label": "macOS (Universal DMG)",
+      "format": ".dmg",
+      "url": "https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest",
+      "assetPattern": "T13NE-Client-*-universal.dmg"
+    },
+    "linux": {
+      "label": "Linux (AppImage / DEB)",
+      "format": ".AppImage / .deb",
+      "url": "https://github.com/CJMoseley/T13NarrativeGameEngine/releases/latest",
+      "assetPattern": "T13NE-Client-*-x86_64.AppImage"
+    }
+  }
+}

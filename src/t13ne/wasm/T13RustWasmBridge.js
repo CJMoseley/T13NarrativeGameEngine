@@ -112,6 +112,102 @@ export class T13RulesWasmBridge {
   redactVisibilityMask(dataMask, viewerClearanceMask) {
     return this.exports.t13_redact_visibility_mask(BigInt(dataMask), BigInt(viewerClearanceMask));
   }
+
+  // --- Wave 13 Canonical Spec Upgrades ---
+  canonicalBoonValue(boon) {
+    return this.exports.t13_canonical_boon_value(Number(boon));
+  }
+
+  canonicalBoonSuperValue(boon) {
+    return this.exports.t13_canonical_boon_super_value(Number(boon));
+  }
+
+  canonicalBoonReduced(val, scoreMode = false) {
+    return this.exports.t13_canonical_boon_reduced(Number(val), scoreMode ? 1 : 0);
+  }
+
+  combineCooperativeBatch(entries = [], { mode = 'adhoc', legacyCap = false } = {}) {
+    const n = Math.min(entries.length, 1024);
+    if (n === 0) return 0;
+    const ptr = this.exports.t13_coop_entries_ptr();
+    const buf = new Float64Array(this.memory.buffer, ptr, n * 3);
+    for (let i = 0; i < n; i++) {
+      const e = entries[i];
+      if (typeof e === 'number') {
+        buf[i * 3] = e;
+        buf[i * 3 + 1] = 0;
+        buf[i * 3 + 2] = 1;
+      } else if (e && typeof e === 'object') {
+        buf[i * 3] = Number(e.boon ?? 0);
+        buf[i * 3 + 1] = Number(e.scale ?? 0);
+        buf[i * 3 + 2] = Number(e.count ?? 1);
+      } else {
+        buf[i * 3] = 0;
+        buf[i * 3 + 1] = 0;
+        buf[i * 3 + 2] = 0;
+      }
+    }
+    return this.exports.t13_combine_cooperative_batch(n >>> 0, mode === 'horde' ? 1 : 0, legacyCap ? 1 : 0);
+  }
+
+  monteCarloShoeEV(seed, trials, decks, drawCount, targetScore, profDieSides = 6, shockedLock = false) {
+    return this.exports.t13_mc_shoe_test_ev(
+      BigInt(seed), trials >>> 0, decks >>> 0, drawCount >>> 0, targetScore >>> 0, profDieSides >>> 0, shockedLock ? 1 : 0
+    );
+  }
+
+  getPsycho24Views(agentCount = 512) {
+    const n = Math.min(agentCount, 512);
+    const mem = this.memory.buffer;
+    return {
+      state: new Float32Array(mem, this.exports.t13_psycho24_state_ptr(), n * 24),
+      momentum: new Float32Array(mem, this.exports.t13_psycho24_momentum_ptr(), n * 24),
+      locks: new Uint32Array(mem, this.exports.t13_psycho24_locks_ptr(), n),
+      nightmare: new Uint8Array(mem, this.exports.t13_psycho24_nightmare_ptr(), n),
+    };
+  }
+
+  psycho24StepContagion(agentCount, dt, damping = 0.2, contagionRate = 0.15) {
+    return this.exports.t13_psycho24_step_contagion(agentCount >>> 0, dt, damping, contagionRate);
+  }
+
+  getProfTableView(count = 4096) {
+    return new BigUint64Array(this.memory.buffer, this.exports.t13_prof_table_ptr(), Math.min(count, 4096));
+  }
+
+  getProfMatchOutView(count = 4096) {
+    return new Uint32Array(this.memory.buffer, this.exports.t13_prof_match_out_ptr(), Math.min(count, 4096));
+  }
+
+  queryProficiencyTable(profCount, actorFacetMask, requireAll = true) {
+    const hits = this.exports.t13_prof_query_bitset(profCount >>> 0, BigInt(actorFacetMask), requireAll ? 1 : 0);
+    return new Uint32Array(this.memory.buffer, this.exports.t13_prof_match_out_ptr(), hits);
+  }
+
+  gematriaDualReduce(text) {
+    const encoded = textEncoder.encode(String(text));
+    const ptr = this.exports.t13_scratch_ptr();
+    const view = new Uint8Array(this.memory.buffer, ptr, Math.min(encoded.length, 4096));
+    view.set(encoded.subarray(0, view.length));
+    const packed = this.exports.t13_gematria_dual_reduce(view.length);
+    return { primary: (packed >>> 8) & 0xff, secondary: packed & 0xff };
+  }
+
+  tacticalSpaceBoon(distanceM, spaceKind = 0, hipFire = false, crawling = false) {
+    return this.exports.t13_tactical_space_boon(distanceM, spaceKind >>> 0, hipFire ? 1 : 0, crawling ? 1 : 0);
+  }
+
+  galacticConvergenceStep(systemCount, dtYears, kappa = 0.05) {
+    return this.exports.t13_galactic_convergence_step(systemCount >>> 0, dtYears, kappa);
+  }
+
+  getSessionRecordsView(recordCount = 512) {
+    return new BigUint64Array(this.memory.buffer, this.exports.t13_session_records_ptr(), Math.min(recordCount, 512) * 2);
+  }
+
+  sessionRedactRecords(recordCount, viewerRoleMask) {
+    return this.exports.t13_session_redact_records(recordCount >>> 0, BigInt(viewerRoleMask));
+  }
 }
 
 export class T13VfxPortraitWasmBridge {

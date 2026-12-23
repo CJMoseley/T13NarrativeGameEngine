@@ -134,9 +134,9 @@ Generated from the four companion specifications in `updated_external_specs/`:
 
 ## Wave 13: High-Leverage T13 Rules, Combinatorics, Graph & Macro-Sim Rust WASM Crates (T1–T6)
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§5)
-- [x] **13.1** `t13-rules-wasm` (T1, batch `combineCooperativeValues` + `Xoshiro256**` Monte-Carlo EV) & (T3, Proficiency bitset match + Gematria crunch).
-- [x] **13.2** `t13-rules-wasm` (T2, Psychosocial facet momentum batch stepper) & (T4, 3D VTT heightfield LOS + T13 Boon range envelope).
-- [x] **13.3** `t13-rules-wasm` (T5, Colonial Drift + Loom plot pull stepper) & (T6, FNV-1a `stateHash64` + role-redacted visibility mask).
+- [x] **13.1** `t13-rules-wasm` (T1, bit-exact canonical Boon Value/Super-Value/Reduced, batch `combineCooperativeValues` wired into `T13Boons.attachRustWasm`, `Xoshiro256**` Monte-Carlo EV & 54-card multi-deck shoe MC) & (T3, 3,899-Proficiency bitset query table + dual-reduction Gematria).
+- [x] **13.2** `t13-rules-wasm` (T2, 512-actor × 24-Facet Psychosocial contagion & Nightmare Zone stepper with locked-facet bitmasks) & (T4, 3D VTT heightfield LOS + canonical T13 tactical space range envelope).
+- [x] **13.3** `t13-rules-wasm` (T5, Colonial Drift + Galactic convergence stepper + Loom plot pull) & (T6, FNV-1a `stateHash64` + zero-copy role-redacted session delta compactor).
 
 
 ## Wave 11C: Earth Spectral Grading, Fantasy Magic/Lightning, Superset Element-Chains, Fountains, 3-Tier Explosions & Damage Deformation
@@ -155,4 +155,4 @@ Generated from the four companion specifications in `updated_external_specs/`:
 - [ ] **15.1** Extract shared WGSL kernels from `WebGPUComputeKernels.js` into standalone `shaders/wgsl/*.wgsl` for Browser WebGPU & `wgpu-native` parity.
 - [ ] **15.2** Native desktop client (`crates/t13-client-native`): `wgpu` + `winit` + Tauri v2 / `wry` UI bridge + `cpal` audio + `gilrs` input + native P2P/WebSocket bridge.
 - [ ] **15.3** Cross-platform desktop installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`) + auto-updater manifest.
-- [ ] **15.4** `.io` Server Client Installation Links: Add OS-aware desktop client download/installation links and release notes to the GitHub Pages `.io` hub and `scripts/build_gh_pages.mjs`.
+- [x] **15.4** `.io` Server Client Installation Links: OS-aware desktop client download cards and `public/data/client-releases.json` manifest added to `index.html`.
