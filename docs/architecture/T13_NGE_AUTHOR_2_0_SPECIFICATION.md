@@ -215,3 +215,11 @@ games/wormhole-racers/
 - **Wave 20 — 81-Opcode Spatial/Logic VM (`crates/t13-vm`), Celestial/Biorhythm Engine, Slime-Mold/Irregular-WFC & Sensory Lens Shaders**
 - **Wave 21 — Author Mode 2.0 Studio (Viewport + Gizmos, Prefabs, Tag/Component Inspector, Input Map, Node Graph, PIE, New Game Wizard)**
 - **Wave 22 — Wormhole Racers Migration to Minimal Game Package + 2D Mini-Game Proof + Local Verification Gate (before any `.io` push)**
+
+---
+
+## §8. Sovereign Local AI & Cognitive Extension — `T13-Grace` (Waves 23–27)
+
+See [Local AI & Cognitive Architecture Specification](./LOCAL_AI_COGNITIVE_SPECIFICATION.md) for the full design. **`T13-Grace`** (informally called *"Grace"*) is **T13NGE's distinct sovereign Rust AI system**—not the standalone `Project-Grace` repo itself—combining `Project-Grace`'s 6-crate Rust spine with offline **Gemma 4 distillation** (`t13-grace-distill`, zero Gemma 4 at runtime), **`Phantasm`** narrative/Gematria ports (`T13AgenticGematria` harmonics wired to `t13-audio`/`T13ProceduralComposer`, `LoomGraphAnalytics`, and `.ng` DAGs), **`Project-Krait`**'s Director/Familiarizer/`t13-grace-imagination` (<5 MB Neural-CA 32×32 tiles & low-poly 3D mesh descriptors for Author Mode 2.0), **`DNGE`** Dual-Mode Latency, and **`Trivial-Scout`** OPFS/WebGPU browser delivery.
+
+All `t13-grace-*` crates live in an **optional native Rust companion workspace** bridged via `t13-client-native` (`127.0.0.1:13130`) or `server/` (`localhost:5713`), keeping T13NGE's 14 core `crates/t13-*-wasm` modules strictly zero-external-dependency.

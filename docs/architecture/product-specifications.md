@@ -76,6 +76,17 @@ Status: proposed first slices. They are intentionally narrow and prove reuse bef
 
 **Acceptance:** fixture tests cover valid and corrupt audio, duplicate files, multichannel data, unknown rights, uncertain tempo/key, deterministic reruns and unchanged source files. A representative sample can be discovered, auditioned and validated for a game package.
 
+## 8. Sovereign local AI and narrative cognition slice (`T13-Grace`)
+
+**Actors:** player, referee, game creator. **Preconditions:** versioned T13 rules/content, `scopes.json` role projections, and an optional local `T13-Grace` companion daemon. (`T13-Grace` / *"Grace"* is T13NGE's distinct sovereign Rust AI system, distilled offline from Gemma 4; see [LOCAL_AI_COGNITIVE_SPECIFICATION.md](./LOCAL_AI_COGNITIVE_SPECIFICATION.md).)
+
+1. **Layer 0 (Deterministic Core & Offline Fallback):** Compute `T13AgenticGematria` identity layers, harmonics (modulating `T13ProceduralComposer`), and pairwise NPC Impression Matrices deterministically in TS/WASM with zero AI daemon required.
+2. **Layer 1 (Pure Rust `T13-Grace` Runtime):** Stream narrative/dialogue suggestions asynchronously from `t13-grace-*` over a COOP/COEP-safe local proxy (`server/` `:5713` or `t13-client-native` `:13130`) with explicit user consent, `AbortSignal` cancellation, and schema-validated JSON output.
+3. **Layer 2 (`Phantasm` Orchestration & Privacy):** Assemble bounded prompts via 4-tier `ContextCompaction` + `StateMask` + `mcp/t13-knowledge-index.json`, `SkillTreeManager`, and `T13OracleBreaker`, stripping Referee-private (`3=ref`) material before player-side inference.
+4. **Layer 3 (Anchor Firewall & Continuous Adaptation):** Stage any `t13-grace-shadow` SLERP bivector updates against deterministic `AnchorTestCase` invariants via the **Anchor Validation Firewall**; AI suggests, and rules commands or Referee confirmation commit authoritative state.
+
+**Acceptance:** Gematria TS↔WASM↔PHP parity across ≥100 fixture strings; zero `3=ref` secret leakage in player-scoped prompts; Anchor Firewall rejects disallowed mutations/terminology (`HP`/`XP`); full offline determinism with no daemon running; `EnginePerformanceGovernor` 60/30/15 FPS budgets preserved.
+
 ## Cross-cutting acceptance matrix
 
 | Concern | Required proof |
@@ -87,3 +98,4 @@ Status: proposed first slices. They are intentionally narrow and prove reuse bef
 | Compatibility | Both products consume a canonical core; legacy imports and saves have tested migration paths. |
 | Creation | Authored data validates, previews, exports, imports and runs without manual repair. |
 | Extensibility | A second game adapter uses documented public contracts, not game-specific internals. |
+| Local AI | Distinct Rust `T13-Grace` runtime stays isolated from zero-dep WASM core; AI suggests, authority commits; offline fallback verified. |

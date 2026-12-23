@@ -40,7 +40,7 @@ Detailed task checklists live in [TODO.md](TODO.md).
 - [ ] **T05 / M0-E2E**: Run `npm run test:playwright` locally in an environment without `http_proxy` intercepting `localhost:5713/health`.
 - [ ] **H01-Bench**: Execute live browser 60 FPS / 100-racer WebGL stress benchmark across target desktop & mobile GPUs.
 - [x] **A03**: Build a small non-racing genre demo game (`games/t13-chronicle-demo/`) proving zero Wormhole Racers coupling in `src/t13ne/`.
-- [ ] **H04**: Interactive live LLM consent/streaming polish against local Ollama/Bitnet endpoints.
+- [ ] **H04**: Interactive live LLM consent/streaming polish against local endpoints — full Waves 23–27 architecture for T13NGE's distinct sovereign Rust AI (`T13-Grace` / "Grace", Gemma 4-distilled) + `Phantasm` ports specified in [LOCAL_AI_COGNITIVE_SPECIFICATION.md](./LOCAL_AI_COGNITIVE_SPECIFICATION.md).
 
 ## Future Native Engine & Cross-Engine Plugins (Stage 18+)
 - [ ] **Native Rust (or C++) Engine Branch**: Port the canonical T13 Narrative Game Engine core into a native Rust or C++ library on a dedicated branch.
