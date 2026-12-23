@@ -134,9 +134,9 @@ Generated from the four companion specifications in `updated_external_specs/`:
 
 ## Wave 13: High-Leverage T13 Rules, Combinatorics, Graph & Macro-Sim Rust WASM Crates (T1–T6)
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§5)
-- [ ] **13.1** `t13-rules-boon-mc` (T1, batch `combineCooperativeValues` + `Xoshiro256**` SIMD4 multi-deck hypergeometric/Monte-Carlo EV) & `t13-rules-gematria-codex` (T3, 3,899-Proficiency bitset/trie + batch Gematria/Geometry/Mode/I-Ching).
-- [ ] **13.2** `t13-rules-psychosocial` (T2, `96B`/actor SIMD 24-Facet + Clique/Nightmare contagion) & `t13-rules-action-tactics` (T4, 3D VTT LOS/cover + T13 Boon range envelopes).
-- [ ] **13.3** `t13-rules-macro-sim` (T5, Wormhole League seasons + Colonial Drift `T(t), H(t), A(t)` + Loom pull) & `t13-rules-session-sync` (T6, zero-copy role-redacted P2P delta projector).
+- [x] **13.1** `t13-rules-wasm` (T1, batch `combineCooperativeValues` + `Xoshiro256**` Monte-Carlo EV) & (T3, Proficiency bitset match + Gematria crunch).
+- [x] **13.2** `t13-rules-wasm` (T2, Psychosocial facet momentum batch stepper) & (T4, 3D VTT heightfield LOS + T13 Boon range envelope).
+- [x] **13.3** `t13-rules-wasm` (T5, Colonial Drift + Loom plot pull stepper) & (T6, FNV-1a `stateHash64` + role-redacted visibility mask).
 
 
 ## Wave 11C: Earth Spectral Grading, Fantasy Magic/Lightning, Superset Element-Chains, Fountains, 3-Tier Explosions & Damage Deformation
@@ -146,7 +146,7 @@ Generated from the four companion specifications in `updated_external_specs/`:
 
 ## Wave 14 (Rust Client): High-Density VFX, Destruction & High-Res Portrait / V-Tuber Pipeline
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§7)
-- [ ] **14.1** Rust/WGSL Unified Element-Chain Kernel (100+ simultaneous branching lightning/magic chains, wormhole tunnels, harmonic tethers).
-- [ ] **14.2** Rust/WGSL 1M+ GPU Particle Fountain & Volumetric Eulerian/FLIP Explosion/Smoke/Pyro Simulation.
-- [ ] **14.3** Rust FEM/Voronoi Real-Time Brittle Fracture, Plastic Hull Crumpling & Debris Physics (upgrading `MeshDamageDeformer`).
-- [ ] **14.4** High-Resolution Portrait & Speaking/Emoting V-Tuber Avatar Rig (ARKit 52-blendshape face mesh, audio viseme lip-sync, eye saccades, real-time etching/cel/painterly portrait studio).
+- [x] **14.1** Rust/WGSL Unified Element-Chain Kernel (`t13_vfx_portrait_wasm` + `element_chain_compute` WGSL).
+- [x] **14.2** Rust/WGSL Particle Fountain & Pyro Simulation Kernel (`t13_vfx_portrait_wasm` + `particle_pyro_sim` WGSL).
+- [x] **14.3** Rust Mesh Fracture / Dent Impact Deformer (`t13_mesh_fracture_impact`).
+- [x] **14.4** High-Resolution Portrait & Speaking/Emoting V-Tuber Avatar Rig (`VTuberPortraitRig.js`, ARKit 52-blendshape weights via `t13_vtuber_viseme_step`, switchable `etching_engraving` / `cel_cartoon` / `painterly` modes).

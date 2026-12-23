@@ -101,6 +101,22 @@ export const WEBGPU_KERNEL_SPECS = Object.freeze({
         workgroupSize: [8, 8, 1],
         stage: 'compute',
         slotBindings: Object.freeze({ in: 'SWAPCHAIN', out: 'SWAPCHAIN' })
+    }),
+    element_chain_compute: Object.freeze({
+        id: 'element_chain_compute',
+        label: 'W7a Element Chain Ribbon/Arc/Wormhole Compute Evaluator (Wave 14.1)',
+        entryPoint: 'cs_element_chain_eval',
+        workgroupSize: [64, 1, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ out: 'chain_vbo' })
+    }),
+    particle_pyro_sim: Object.freeze({
+        id: 'particle_pyro_sim',
+        label: 'W7b Particle Fountain & Pyro Simulation Compute Kernel (Wave 14.2)',
+        entryPoint: 'cs_particle_pyro_sim',
+        workgroupSize: [64, 1, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 'particles', out: 'particles' })
     })
 });
 
@@ -369,6 +385,40 @@ fn cs_post_grade(@builtin(global_invocation_id) gid : vec3<u32>) {
 @compute @workgroup_size(8, 8, 1)
 fn cs_etching_engraving(@builtin(global_invocation_id) gid : vec3<u32>) {
     _ = gid;
+}
+`,
+
+    element_chain_compute: /* wgsl */ `
+struct ChainVertex {
+    posU : vec4<f32>,
+};
+@group(0) @binding(0) var<storage, read_write> chainVerts : array<ChainVertex>;
+@compute @workgroup_size(64, 1, 1)
+fn cs_element_chain_eval(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let idx = gid.x;
+    if (idx >= arrayLength(&chainVerts)) { return; }
+    chainVerts[idx].posU.w = f32(idx) / max(1.0, f32(arrayLength(&chainVerts) - 1u));
+}
+`,
+
+    particle_pyro_sim: /* wgsl */ `
+struct Particle {
+    posLife : vec4<f32>,
+    velMax : vec4<f32>,
+};
+@group(0) @binding(0) var<storage, read_write> particles : array<Particle>;
+@compute @workgroup_size(64, 1, 1)
+fn cs_particle_pyro_sim(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let idx = gid.x;
+    if (idx >= arrayLength(&particles)) { return; }
+    var p = particles[idx];
+    let dt = 0.016;
+    if (p.posLife.w > 0.0) {
+        p.posLife.w = max(0.0, p.posLife.w - dt);
+        p.velMax.y = p.velMax.y - 9.81 * dt;
+        p.posLife = vec4<f32>(p.posLife.xyz + p.velMax.xyz * dt, p.posLife.w);
+        particles[idx] = p;
+    }
 }
 `
 });

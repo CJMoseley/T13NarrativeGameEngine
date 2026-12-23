@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "t13-abi",
+    "t13-rules-wasm",
+    "t13-vfx-portrait-wasm",
+]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

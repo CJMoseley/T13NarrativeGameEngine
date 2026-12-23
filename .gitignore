@@ -8,6 +8,7 @@ dist-games/
 *.mp3
 *.wav
 *.mid
+crates/target/
 
 # Local model assets and bundled textures
 /public/data/models/
@@ -35,3 +36,4 @@ dist-games/
 *.ds_store
 .DS_Store
 *.mid
+crates/target/
