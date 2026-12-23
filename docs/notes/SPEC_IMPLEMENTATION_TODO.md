@@ -128,9 +128,9 @@ Generated from the four companion specifications in `updated_external_specs/`:
 
 ## Wave 12: Spatial, Avatar, Voxel/SDF, Planet/WFC & Audio Rust WASM SIMD Crates (E1–E5)
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§4, §6)
-- [ ] **12.1** Workspace `crates/t13-abi` + `t13-engine-dod` (E1, 64k+ instances) & `t13-engine-avatar` (E2, SIMD tube tessellation, IBM, shelf UV packer, PNG codec).
-- [ ] **12.2** `t13-engine-voxel-sdf` (E3, Morton 64-tree SVO, `f32x4` CSG/SDF, Greedy/QEF Dual Contouring) & `t13-engine-planet-wfc` (E4, bitset WFC + SIMD D8 chunk erosion).
-- [ ] **12.3** `t13-engine-audio-dsp` (E5, `no_std` `AudioWorklet` Mode/breakbeat/VoiceFX DSP) + retire legacy Emscripten `embind` copies.
+- [x] **12.1** Workspace `crates/t13-abi` + `t13-engine-dod` (E1, 65,536 SoA instances + frustum/sphere cull, wired into `DODInstancePool.js`) & `t13-engine-avatar` (E2, tube tessellation, 5-channel dimorphism + 4×4 IBM inversion, shelf UV packer, seam-safe clamped brush).
+- [x] **12.2** `t13-engine-voxel-sdf` (E3, Morton 64-tree SVO, `smin`/chamferUnion, capsule voxelizer, Greedy Mesher & Dual Contouring) & `t13-engine-planet-wfc` (E4, `u64` bitset WFC + D8 hydraulic/thermal chunk erosion).
+- [x] **12.3** `t13-engine-audio-dsp` (E5, zero-alloc `AudioWorklet`-safe Mode synth, Euclidean rhythm & VoiceFX radio filter) + `npm run wasm:build` (`scripts/build_rust_wasm.mjs`) & `WasmManager.initializeRust()` / `getPipelineWasmBindings()`.
 
 ## Wave 13: High-Leverage T13 Rules, Combinatorics, Graph & Macro-Sim Rust WASM Crates (T1–T6)
 > Specification: `docs/architecture/WEBGPU_RUST_WASM_SPECIFICATION.md` (§5)
@@ -150,3 +150,9 @@ Generated from the four companion specifications in `updated_external_specs/`:
 - [x] **14.2** Rust/WGSL Particle Fountain & Pyro Simulation Kernel (`t13_vfx_portrait_wasm` + `particle_pyro_sim` WGSL).
 - [x] **14.3** Rust Mesh Fracture / Dent Impact Deformer (`t13_mesh_fracture_impact`).
 - [x] **14.4** High-Resolution Portrait & Speaking/Emoting V-Tuber Avatar Rig (`VTuberPortraitRig.js`, ARKit 52-blendshape weights via `t13_vtuber_viseme_step`, switchable `etching_engraving` / `cel_cartoon` / `painterly` modes).
+
+## Wave 15 (Native Rust Client): Desktop Bridge, Installers & `.io` Server Download Links
+- [ ] **15.1** Extract shared WGSL kernels from `WebGPUComputeKernels.js` into standalone `shaders/wgsl/*.wgsl` for Browser WebGPU & `wgpu-native` parity.
+- [ ] **15.2** Native desktop client (`crates/t13-client-native`): `wgpu` + `winit` + Tauri v2 / `wry` UI bridge + `cpal` audio + `gilrs` input + native P2P/WebSocket bridge.
+- [ ] **15.3** Cross-platform desktop installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`) + auto-updater manifest.
+- [ ] **15.4** `.io` Server Client Installation Links: Add OS-aware desktop client download/installation links and release notes to the GitHub Pages `.io` hub and `scripts/build_gh_pages.mjs`.

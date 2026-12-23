@@ -7,6 +7,41 @@ name = "t13-abi"
 version = "0.1.0"
 
 [[package]]
+name = "t13-engine-audio-dsp"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
+name = "t13-engine-avatar"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
+name = "t13-engine-dod"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
+name = "t13-engine-planet-wfc"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
+name = "t13-engine-voxel-sdf"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
 name = "t13-rules-wasm"
 version = "0.1.0"
 dependencies = [

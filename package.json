@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "wasm:build": "node scripts/build_rust_wasm.mjs",
     "build:pages": "node scripts/build_gh_pages.mjs",
     "preview": "vite preview",
     "dev:player": "vite --mode player",

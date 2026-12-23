@@ -4,6 +4,11 @@ members = [
     "t13-abi",
     "t13-rules-wasm",
     "t13-vfx-portrait-wasm",
+    "t13-engine-dod",
+    "t13-engine-avatar",
+    "t13-engine-voxel-sdf",
+    "t13-engine-planet-wfc",
+    "t13-engine-audio-dsp",
 ]
 
 [profile.release]

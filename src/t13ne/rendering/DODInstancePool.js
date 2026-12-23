@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const DEFAULT_CAPACITY = 32768;
+const DEFAULT_CAPACITY = 65536;
 
 /**
  * Data-Oriented Design (SoA) zero-copy WASM instance pool for Three.js InstancedMesh & BatchedMesh.
@@ -22,6 +22,8 @@ export class DODInstancePool {
         this.rotY = new Float32Array(this.capacity);
         this.scale = new Float32Array(this.capacity);
         this.swayPhase = new Float32Array(this.capacity);
+        this.boundingRadius = new Float32Array(this.capacity);
+        this.boundingRadius.fill(1.0);
         this.matrices = new Float32Array(this.capacity * 16);
     }
 
@@ -29,15 +31,25 @@ export class DODInstancePool {
         if (this.wasm) return this.wasm;
         if (this._initPromise) return this._initPromise;
         this._initPromise = (async () => {
+            const loadBytes = async (relPath) => {
+                const wasmUrl = new URL(relPath, import.meta.url);
+                if (typeof globalThis.process !== 'undefined' && typeof globalThis.process.getBuiltinModule === 'function') {
+                    const fs = globalThis.process.getBuiltinModule('node:fs');
+                    const path = globalThis.process.getBuiltinModule('node:path');
+                    const url = globalThis.process.getBuiltinModule('node:url');
+                    return fs.readFileSync(path.resolve(url.fileURLToPath(wasmUrl)));
+                }
+                const res = await fetch(wasmUrl);
+                if (!res.ok) throw new Error(`HTTP ${res.status} for ${relPath}`);
+                return await res.arrayBuffer();
+            };
+
             try {
-                const wasmUrl = new URL('../wasm/dod_instances.wasm', import.meta.url);
                 let bytes;
-                if (typeof fetch === 'function' && wasmUrl.protocol !== 'file:') {
-                    const res = await fetch(wasmUrl);
-                    bytes = await res.arrayBuffer();
-                } else {
-                    const fs = await import('node:fs');
-                    bytes = fs.readFileSync(wasmUrl);
+                try {
+                    bytes = await loadBytes('../wasm/t13_engine_dod.wasm');
+                } catch {
+                    bytes = await loadBytes('../wasm/dod_instances.wasm');
                 }
                 const { instance } = await WebAssembly.instantiate(bytes, {});
                 const exp = instance.exports;
@@ -50,6 +62,9 @@ export class DODInstancePool {
                 const wRotY = new Float32Array(mem, exp.rot_y_ptr(), cap);
                 const wScale = new Float32Array(mem, exp.scale_ptr(), cap);
                 const wPhase = new Float32Array(mem, exp.sway_phase_ptr(), cap);
+                const wRadius = typeof exp.bounding_radius_ptr === 'function'
+                    ? new Float32Array(mem, exp.bounding_radius_ptr(), cap)
+                    : this.boundingRadius;
                 const wMatrices = new Float32Array(mem, exp.matrices_ptr(), cap * 16);
 
                 // Migrate any batches already registered before WASM finished loading
@@ -61,6 +76,9 @@ export class DODInstancePool {
                     wRotY.set(this.rotY.subarray(0, used));
                     wScale.set(this.scale.subarray(0, used));
                     wPhase.set(this.swayPhase.subarray(0, used));
+                    if (wRadius !== this.boundingRadius) {
+                        wRadius.set(this.boundingRadius.subarray(0, used));
+                    }
                     wMatrices.set(this.matrices.subarray(0, used * 16));
                 }
 
@@ -71,6 +89,7 @@ export class DODInstancePool {
                 this.rotY = wRotY;
                 this.scale = wScale;
                 this.swayPhase = wPhase;
+                this.boundingRadius = wRadius;
                 this.matrices = wMatrices;
                 this.wasm = exp;
 
@@ -88,6 +107,21 @@ export class DODInstancePool {
             }
         })();
         return this._initPromise;
+    }
+
+    updateBatchFrustum(batch, cam, forward, cosHalfFov, time = 0) {
+        if (this.wasm && typeof this.wasm.t13_dod_update_batch_frustum === 'function') {
+            const visible = this.wasm.t13_dod_update_batch_frustum(
+                batch.start, batch.count,
+                cam.x, cam.y, cam.z,
+                forward.x, forward.y, forward.z,
+                cosHalfFov, batch.maxDistSq, time, batch.swayAmp
+            );
+            batch.mesh.count = visible;
+            batch.mesh.instanceMatrix.needsUpdate = true;
+            return visible;
+        }
+        return this._runBatchUpdate(batch, cam.x, cam.z, batch.maxDistSq, time);
     }
 
     registerBatch(name, geometry, material, points, { maxDist = 260, swayAmp = 0.08, colors = null } = {}) {

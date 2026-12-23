@@ -177,10 +177,274 @@ export class T13VfxPortraitWasmBridge {
   }
 }
 
+export class T13EngineDodWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_engine_dod.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13EngineDodWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  get maxInstances() {
+    return this.exports.max_instances();
+  }
+
+  getViews(capacity = this.maxInstances) {
+    const mem = this.memory.buffer;
+    const cap = Math.min(capacity, this.maxInstances);
+    return {
+      posX: new Float32Array(mem, this.exports.pos_x_ptr(), cap),
+      posY: new Float32Array(mem, this.exports.pos_y_ptr(), cap),
+      posZ: new Float32Array(mem, this.exports.pos_z_ptr(), cap),
+      rotY: new Float32Array(mem, this.exports.rot_y_ptr(), cap),
+      scale: new Float32Array(mem, this.exports.scale_ptr(), cap),
+      swayPhase: new Float32Array(mem, this.exports.sway_phase_ptr(), cap),
+      boundingRadius: new Float32Array(mem, this.exports.bounding_radius_ptr(), cap),
+      matrices: new Float32Array(mem, this.exports.matrices_ptr(), cap * 16),
+    };
+  }
+
+  updateBatch(startIdx, count, camX, camZ, maxDistSq, time, swayAmp) {
+    return this.exports.update_batch(startIdx >>> 0, count >>> 0, camX, camZ, maxDistSq, time, swayAmp);
+  }
+
+  updateBatchFrustum(startIdx, count, cam, forward, cosHalfFov, maxDistSq, time, swayAmp) {
+    return this.exports.t13_dod_update_batch_frustum(
+      startIdx >>> 0, count >>> 0,
+      cam[0], cam[1], cam[2],
+      forward[0], forward[1], forward[2],
+      cosHalfFov, maxDistSq, time, swayAmp
+    );
+  }
+}
+
+export class T13EngineAvatarWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_engine_avatar.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13EngineAvatarWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  tessellateTube(radialSegs, rings, radiusBottom, radiusTop, height, gTorso = 0, gLimb = 0) {
+    const vertCount = this.exports.t13_avatar_tessellate_tube(
+      radialSegs >>> 0, rings >>> 0, radiusBottom, radiusTop, height, gTorso, gLimb
+    );
+    const indexCount = Math.max(0, (rings - 1) * radialSegs * 6);
+    const verts = new Float32Array(this.memory.buffer, this.exports.t13_avatar_tube_verts_ptr(), vertCount * 8);
+    const indices = new Uint32Array(this.memory.buffer, this.exports.t13_avatar_tube_indices_ptr(), indexCount);
+    return { vertCount, indexCount, verts, indices };
+  }
+
+  getBonesView(boneCount = 128) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_avatar_bones_ptr(), boneCount * 16);
+  }
+
+  getIbmView(boneCount = 128) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_avatar_ibm_ptr(), boneCount * 16);
+  }
+
+  applyDimorphismAndIBM(boneCount, gSkel = 0, gTorso = 0, gLimb = 0, gCranio = 0, gLarynx = 0) {
+    return this.exports.t13_avatar_apply_dimorphism_and_ibm(
+      boneCount >>> 0, gSkel, gTorso, gLimb, gCranio, gLarynx
+    );
+  }
+
+  getAtlasRectsView(rectCount = 256) {
+    return new Uint32Array(this.memory.buffer, this.exports.t13_atlas_rects_ptr(), rectCount * 4);
+  }
+
+  packShelfAtlas(rectCount, atlasW, atlasH, padding = 1) {
+    return this.exports.t13_atlas_pack_shelf(rectCount >>> 0, atlasW >>> 0, atlasH >>> 0, padding >>> 0);
+  }
+
+  getAtlasRgbaView(atlasW = 256, atlasH = 256) {
+    return new Uint8Array(this.memory.buffer, this.exports.t13_atlas_rgba_ptr(), atlasW * atlasH * 4);
+  }
+
+  paintClamped(atlasW, atlasH, clip, cx, cy, radius, rgba) {
+    return this.exports.t13_atlas_paint_clamped(
+      atlasW >>> 0, atlasH >>> 0,
+      clip[0] >>> 0, clip[1] >>> 0, clip[2] >>> 0, clip[3] >>> 0,
+      cx, cy, radius,
+      rgba[0] & 255, rgba[1] & 255, rgba[2] & 255, rgba[3] & 255
+    );
+  }
+}
+
+export class T13EngineVoxelSdfWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_engine_voxel_sdf.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13EngineVoxelSdfWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  morton3Encode(x, y, z) {
+    return this.exports.t13_morton3_encode(x >>> 0, y >>> 0, z >>> 0);
+  }
+
+  setVoxel(x, y, z, solid = 1) {
+    return this.exports.t13_svo_set_voxel(x >>> 0, y >>> 0, z >>> 0, solid ? 1 : 0);
+  }
+
+  occupancyCount() {
+    return this.exports.t13_svo_occupancy_count();
+  }
+
+  smin(a, b, k) {
+    return this.exports.t13_sdf_smin(a, b, k);
+  }
+
+  chamferUnion(a, b, r) {
+    return this.exports.t13_sdf_chamfer_union(a, b, r);
+  }
+
+  voxelizeCapsule(p0, p1, radius, clearFirst = true) {
+    return this.exports.t13_sdf_voxelize_capsule(
+      p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], radius, clearFirst ? 1 : 0
+    );
+  }
+
+  greedyMesh() {
+    const quadCount = this.exports.t13_voxel_greedy_mesh();
+    const verts = new Float32Array(this.memory.buffer, this.exports.t13_mesh_verts_ptr(), quadCount * 4 * 6);
+    return { quadCount, verts };
+  }
+
+  dualContourExtract(center, radius) {
+    const vertCount = this.exports.t13_sdf_dual_contour_extract(center[0], center[1], center[2], radius);
+    const verts = new Float32Array(this.memory.buffer, this.exports.t13_mesh_verts_ptr(), vertCount * 6);
+    return { vertCount, verts };
+  }
+}
+
+export class T13EnginePlanetWfcWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_engine_planet_wfc.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13EnginePlanetWfcWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  getWfcAdjView(tileCount = 64) {
+    return new BigUint64Array(this.memory.buffer, this.exports.t13_wfc_adj_ptr(), tileCount);
+  }
+
+  getWfcTilesView(cellCount = 1024) {
+    return new Uint32Array(this.memory.buffer, this.exports.t13_wfc_tiles_ptr(), cellCount);
+  }
+
+  collapseWfc(width, height, tileCount, seed) {
+    return this.exports.t13_wfc_collapse(width >>> 0, height >>> 0, tileCount >>> 0, BigInt(seed));
+  }
+
+  getHeightfieldView(cellCount = 4096) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_heightfield_ptr(), cellCount);
+  }
+
+  getErosionDeltaView(cellCount = 4096) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_erosion_delta_ptr(), cellCount);
+  }
+
+  erodeChunkD8(width, height, iterations, rainRate = 0.2, thermalTalus = 0.1, erosionRate = 0.3) {
+    return this.exports.t13_erode_chunk_d8(
+      width >>> 0, height >>> 0, iterations >>> 0, rainRate, thermalTalus, erosionRate
+    );
+  }
+}
+
+export class T13EngineAudioDspWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_engine_audio_dsp.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13EngineAudioDspWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  getAudioOutView(sampleCount = 1024) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_audio_out_ptr(), sampleCount);
+  }
+
+  synthModeBlock(sampleCount, sampleRate, rootHz, ratioNum, ratioDen, phaseIn = 0, gain = 0.5) {
+    return this.exports.t13_audio_synth_mode_block(
+      sampleCount >>> 0, sampleRate, rootHz, ratioNum >>> 0, ratioDen >>> 0, phaseIn, gain
+    );
+  }
+
+  euclideanPattern(pulses, steps, rotation = 0) {
+    return this.exports.t13_audio_euclidean_pattern(pulses >>> 0, steps >>> 0, rotation >>> 0);
+  }
+
+  voiceFxRadioBlock(sampleCount, sampleRate, drive = 2.0, bandHz = 2800.0) {
+    return this.exports.t13_audio_voicefx_radio_block(sampleCount >>> 0, sampleRate, drive, bandHz);
+  }
+}
+
 export async function loadT13RustWasmSuite() {
   const [rules, vfx] = await Promise.all([
     T13RulesWasmBridge.load(),
     T13VfxPortraitWasmBridge.load(),
   ]);
   return { rules, vfx };
+}
+
+export async function loadT13EngineWasmSuite() {
+  const [dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+    T13EngineDodWasmBridge.load(),
+    T13EngineAvatarWasmBridge.load(),
+    T13EngineVoxelSdfWasmBridge.load(),
+    T13EnginePlanetWfcWasmBridge.load(),
+    T13EngineAudioDspWasmBridge.load(),
+  ]);
+  return { dod, avatar, voxelSdf, planetWfc, audioDsp };
+}
+
+export async function loadAllT13RustWasm() {
+  const [engine, rules, vfx] = await Promise.all([
+    loadT13EngineWasmSuite(),
+    T13RulesWasmBridge.load(),
+    T13VfxPortraitWasmBridge.load(),
+  ]);
+  return { engine, rules, vfx };
 }
