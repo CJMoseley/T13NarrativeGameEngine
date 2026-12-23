@@ -11,6 +11,7 @@ const releaseDir = path.join(rootDir, 'crates', 'target', 'wasm32-unknown-unknow
 const destDir = path.join(rootDir, 'src', 't13ne', 'wasm');
 
 const WASM_ARTIFACTS = [
+  't13_core_ecs.wasm',
   't13_rules_wasm.wasm',
   't13_vfx_portrait_wasm.wasm',
   't13_engine_dod.wasm',

@@ -24,6 +24,7 @@ import { VOIPManager } from './VOIPManager.js';
 import { EventBus } from './EventBus.js';
 import Logger from './Logger.js';
 import { Controls } from './Controls.js';
+import { composeGenrePacks } from '../packs/GenrePackRegistry.js';
 
 /**
  * @class GameEngine
@@ -35,19 +36,32 @@ export class GameEngine {
     /**
      * @constructor
      */
-    constructor(engine) {
+    constructor(engine, options = {}) {
         const funcName = 'GameEngine.constructor';
         Logger.start(funcName);
 
         this.engine = engine; // Reference to T13NE Engine Core
+        this.genrePacks = Array.isArray(options.genrePacks) && options.genrePacks.length > 0
+            ? options.genrePacks
+            : ['core', 'science-fiction'];
+        this.eras = Array.isArray(options.eras) && options.eras.length > 0
+            ? options.eras
+            : ['future'];
+        this.scope = options.scope || 'game';
+        this.genreProfile = composeGenrePacks(this.genrePacks, this.eras);
 
         // Core Systems
         this.physicsEngine = new AdvancedPhysicsEngine(this);
         this.pluginManager = this.engine ? this.engine.pluginManager : new PluginManager(this);
         this.soundEngine = this.engine ? this.engine.soundEngine : new SoundEngine();
         this.hyperphysicsEngine = new HyperphysicsEngine(this.physicsEngine);
-        this.componentGenerator = new ProceduralComponentGenerator();
-        this.shipFactory = new ShipFactory(this, this.physicsEngine.physx);
+        if (this.genreProfile.requiresSpacePack) {
+            this.componentGenerator = new ProceduralComponentGenerator();
+            this.shipFactory = new ShipFactory(this, this.physicsEngine.physx);
+        } else {
+            this.componentGenerator = null;
+            this.shipFactory = null;
+        }
         this.loreMaster = null;
 
         // Sound Generators (to be managed by scenes)

@@ -588,15 +588,113 @@ export async function loadT13RustWasmSuite() {
   return { rules, vfx };
 }
 
+export class T13CoreEcsWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_core_ecs.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13CoreEcsWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  reset() {
+    this.exports.t13_ecs_reset();
+  }
+
+  spawn(origin = 0, tagsLo = 0n, tagsHi = 0n) {
+    return this.exports.t13_ecs_spawn(origin >>> 0, BigInt(tagsLo), BigInt(tagsHi));
+  }
+
+  despawn(handle) {
+    return this.exports.t13_ecs_despawn(handle >>> 0) === 1;
+  }
+
+  isAlive(handle) {
+    return this.exports.t13_ecs_is_alive(handle >>> 0) === 1;
+  }
+
+  aliveCount() {
+    return this.exports.t13_ecs_alive_count();
+  }
+
+  setScope(handle, scopeId) {
+    return this.exports.t13_ecs_set_scope(handle >>> 0, scopeId >>> 0) === 1;
+  }
+
+  getScope(handle) {
+    return this.exports.t13_ecs_get_scope(handle >>> 0);
+  }
+
+  setTags(handle, tagsLo, tagsHi = 0n) {
+    return this.exports.t13_ecs_set_tags(handle >>> 0, BigInt(tagsLo), BigInt(tagsHi)) === 1;
+  }
+
+  hasAllTags(handle, reqLo, reqHi = 0n) {
+    return this.exports.t13_ecs_has_all_tags(handle >>> 0, BigInt(reqLo), BigInt(reqHi)) === 1;
+  }
+
+  queryTags(reqLo, reqHi = 0n, originFilter = -1) {
+    const hits = this.exports.t13_ecs_query_tags(BigInt(reqLo), BigInt(reqHi), originFilter | 0);
+    return new Uint32Array(this.memory.buffer, this.exports.t13_ecs_query_out_ptr(), hits);
+  }
+
+  queryScoped(reqLo, reqHi = 0n, allowedScopeMask = 0x3ff) {
+    const hits = this.exports.t13_ecs_query_scoped(BigInt(reqLo), BigInt(reqHi), allowedScopeMask >>> 0);
+    return new Uint32Array(this.memory.buffer, this.exports.t13_ecs_query_out_ptr(), hits);
+  }
+
+  getTransformsView(count = 4096) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_ecs_transforms_ptr(), Math.min(count, 4096) * 8);
+  }
+
+  swayChiToTicks(chiTier, tickHz = 60, roundSec = 6.0) {
+    return this.exports.t13_sway_chi_to_ticks(chiTier >>> 0, tickHz >>> 0, roundSec);
+  }
+
+  distanceToGait(distanceM, sliceSec = 3.0) {
+    return this.exports.t13_distance_to_gait(distanceM, sliceSec);
+  }
+
+  rhythmWindowCheck(timeSec, bpm = 140, windowSec = 0.11, enabled = true) {
+    return this.exports.t13_rhythm_window_check(timeSec, bpm, windowSec, enabled ? 1 : 0) === 1;
+  }
+
+  getActorsView(actorCount = 256) {
+    return new Uint32Array(this.memory.buffer, this.exports.t13_temporal_actors_ptr(), Math.min(actorCount, 256) * 8);
+  }
+
+  beginFreeformAction(actorIdx, chargeTicks, activeTicks, recoveryTicks, cooldownTicks) {
+    return this.exports.t13_temporal_begin_freeform_action(
+      actorIdx >>> 0, chargeTicks >>> 0, activeTicks >>> 0, recoveryTicks >>> 0, cooldownTicks >>> 0
+    ) === 1;
+  }
+
+  stepActors(actorCount, ticks = 1) {
+    return this.exports.t13_temporal_step_actors(actorCount >>> 0, ticks >>> 0);
+  }
+
+  resolveStunDeadlock(partyCount, seed = 1337n) {
+    return this.exports.t13_temporal_resolve_stun_deadlock(partyCount >>> 0, BigInt(seed));
+  }
+}
+
 export async function loadT13EngineWasmSuite() {
-  const [dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+  const [ecs, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+    T13CoreEcsWasmBridge.load(),
     T13EngineDodWasmBridge.load(),
     T13EngineAvatarWasmBridge.load(),
     T13EngineVoxelSdfWasmBridge.load(),
     T13EnginePlanetWfcWasmBridge.load(),
     T13EngineAudioDspWasmBridge.load(),
   ]);
-  return { dod, avatar, voxelSdf, planetWfc, audioDsp };
+  return { ecs, dod, avatar, voxelSdf, planetWfc, audioDsp };
 }
 
 export async function loadAllT13RustWasm() {

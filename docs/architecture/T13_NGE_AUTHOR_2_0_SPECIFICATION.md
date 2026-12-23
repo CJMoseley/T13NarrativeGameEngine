@@ -174,6 +174,12 @@ Author Mode 2.0 upgrades `t13ne-workbench.js` into a unified local studio over `
 7. **Input Action Map Editor:** Rebindable actions for Keyboard, Mouse, Gamepad, and HOTAS.
 8. **Local Client Bridge & One-Click Export:** Connects to `t13-client-native --serve-bridge 13130` for native desktop testing and packages web or native releases only after local sign-off.
 
+### §5.1 Game Directory CRUD, Composable Genre/Era Packs, Canonical Scope Tags & 7-Axis Schema
+- **Game Directory CRUD (`src/t13ne/modules/systems/t13ne-game.js`):** Full `createGame`, `updateGame`, `deleteGame`, `duplicateGame`, `listGamesByGenre` / `Era` / `Scope`, and `.t13project.json` v2 `exportProjectManifest` / `importProjectManifest`. `Core` games (`type === 'Core'`, `scope === 'omni'`) are immutable unless explicitly unlocked.
+- **Canonical Scope Tags (`src/t13ne/data/tagging/scopes.json` → `T13_SCOPE_TAGS` & `t13-core-ecs`):** All 10 canonical scopes (`0=dev`, `1=omni`, `2=limited`, `3=ref`, `4=multi`, `5=game`, `6=verse`, `7=location`, `8=plot`, `9=private`) enforced at both the ECS query layer (`t13_ecs_query_scoped`) and JS visibility layer (`isScopeAccessible`), including hiding `dev` from exports, restricting `ref` to Referee/Author, and supporting nested `locationChain` inheritance.
+- **Composable Genre & Era Packs (`src/t13ne/packs/GenrePackRegistry.js`):** `composeGenrePacks(genreSlugs, eraSlugs, scopeSlugs)` merges any omniversal genre mash (`core`, `science-fiction`, `sports`, `war`, `horror`, `fantasy`, `science-fantasy`, `weird`, `crime`, `historical`) with era profiles (`swayPotencyDefault`, `gridWeight`, `techTier`). `GameEngine` uses this to conditionally load `SpaceGenrePack` systems (`ShipFactory`, `ProceduralComponentGenerator`).
+- **7-Axis Game Configuration:** Combines the **4 canonical Tabletop Axes** (`Types-of-Games.json`: `narrative`, `simulationist`, `tactical`, `creative`) with **3 Video-Game Axes** (`temporalMode`, `presentation`, `controlLoop`) alongside `gameTypes.json` container types and `gamePlayTypes.json` play emphases.
+
 ---
 
 ## §6. Minimal Game Package Structure (Proof of Generality)

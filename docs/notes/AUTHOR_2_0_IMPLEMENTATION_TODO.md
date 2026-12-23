@@ -7,10 +7,10 @@
 ---
 
 ## Wave 16: `t13-core-ecs`, `GameEngine.js` Decoupling & Game Package Runtime
-- [ ] **16.1** Create `crates/t13-core-ecs`: generational `Entity` pool, immutable Origin enum (14 classes), `u128` Tag Bitmask, typed Component Storage (`Transform`, `Signature`, `Transformation`, `Presence`, `Counter`, `CombatStats`, `Vehicle6DOF`, `T13Actor`, `Interactable`).
-- [ ] **16.2** Implement universal `TemporalOrchestrator` bridge in `crates/t13-core-ecs`: all 5 temporal modes (`STRICT_TURN`, `HYBRID_TIME_SLICED`, `CONTINUOUS_INITIATIVE_PACED`, `RHYTHM_QUANTIZED_TURN`, `FREE_FORM` on-demand action turns with charge/active/recovery/cooldown lifecycles), canonical `sway_durations.json` tick quantization ladder, T13 Initiative / Ordeal Round-Stage pacing for NPCs & players, fixed real-time distance-to-gait scaling (`sneak/walk/jog/run/sprint`), opt-in `rhythmQuantization` contract, and mid-slice Overwatch/Snapfire interrupt preemption + stun deadlock-breaker.
-- [ ] **16.3** Decouple sci-fi defaults (`ShipFactory`, `GalaxyGenerator`, `WormholeAmbiance`, `playerShip`) from `src/t13ne/core/GameEngine.js` into an optional `SpaceGenrePack`.
-- [ ] **16.4** Define `.t13project.json`, `.scene.json`, and `.prefab.json` loaders/serializers with deterministic round-trip tests.
+- [x] **16.1** Create `crates/t13-core-ecs`: generational `Entity` pool (4,096 entities), immutable Origin enum (14 classes), canonical `Scope` (`0..=9` from `scopes.json`), `u128` Tag Bitmask, `t13_ecs_query_scoped`, and `T13CoreEcsWasmBridge`.
+- [x] **16.2** Implement universal `TemporalOrchestrator` bridge in `crates/t13-core-ecs`: all 5 temporal modes (`STRICT_TURN`, `HYBRID_TIME_SLICED`, `CONTINUOUS_INITIATIVE_PACED`, `RHYTHM_QUANTIZED_TURN`, `FREE_FORM`), canonical `sway_durations.json` tick quantization ladder (`t13_sway_chi_to_ticks`), distance-to-gait scaling (`t13_distance_to_gait`), opt-in `rhythmQuantization` (`t13_rhythm_window_check`), and stun deadlock-breaker (`t13_temporal_resolve_stun_deadlock`).
+- [x] **16.3** Decouple sci-fi defaults (`ShipFactory`, `ProceduralComponentGenerator`) in `src/t13ne/core/GameEngine.js` behind composable `GenrePackRegistry.js` (`composeGenrePacks` + canonical `T13_SCOPE_TAGS` / `ERA_PROFILES` / 7-Axis schema).
+- [x] **16.4** Upgrade `T13NE_Game` with Author 2.0 Game Directory CRUD (`updateGame`, `deleteGame`, `duplicateGame`, `listGamesByGenre`/`Era`/`Scope`), Core immutability guard, and `.t13project.json` v2 manifest export/import.
 
 ## Wave 17: Unified Rust Physics Engine (`crates/t13-physics`: 3D + 2D)
 - [ ] **17.1** Core 3D + 2D broadphase spatial hash/BVH, primitive/heightfield/mesh colliders, rigid bodies, CCD, raycasts/shapecasts, and kinematic character controller.

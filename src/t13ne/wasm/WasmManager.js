@@ -52,6 +52,7 @@ class WasmManager {
     getPipelineWasmBindings() {
         if (!this.rustReady) return null;
         return {
+            ecs: this.rustEngine?.ecs?.exports || null,
             dod: this.rustEngine?.dod?.exports || null,
             avatar: this.rustEngine?.avatar?.exports || null,
             voxelSdf: this.rustEngine?.voxelSdf?.exports || null,

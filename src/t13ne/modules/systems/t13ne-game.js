@@ -3,6 +3,7 @@ import T13Name from "../characters/t13ne-names.js";
 import PRNG from "./t13ne-prng.js";
 import ProcGen from "../../procgen/ProcGen.js";
 import WasmManager from "../../wasm/WasmManager.js";
+import { composeGenrePacks } from "../../packs/GenrePackRegistry.js";
 
 /**
  * Represents a T13 Game instance.
@@ -20,8 +21,31 @@ export class T13Game {
         this.t13Name = t13n.asArray;
 
         this.type = data.type || 'Campaign';
+        this.playType = data.playType || 'Narrative';
         this.description = data.description || '';
         this.seed = data.seed || `seed-${this.name}-${this.id}`;
+        this.manifestVersion = data.manifestVersion || 2;
+        this.scope = data.scope || (this.type === 'Core' ? 'omni' : 'game');
+        this.universeId = data.universeId || 't13-prime';
+        this.genres = Array.isArray(data.genres) && data.genres.length ? [...data.genres] : ['core'];
+        this.eras = Array.isArray(data.eras) && data.eras.length ? [...data.eras] : ['timeless'];
+        this.axes = {
+            narrative: data.axes?.narrative || 'strong',
+            simulationist: data.axes?.simulationist || 'loose',
+            tactical: data.axes?.tactical || 'cinematic',
+            creative: data.axes?.creative || 'world_building',
+            temporalMode: data.axes?.temporalMode || 'STRICT_TURN',
+            presentation: data.axes?.presentation || 'VTT_TABLETOP',
+            controlLoop: data.axes?.controlLoop || 'POINT_AND_CLICK',
+        };
+        this.rhythmQuantization = {
+            enabled: Boolean(data.rhythmQuantization?.enabled),
+            bpmSource: data.rhythmQuantization?.bpmSource || null,
+            windowSec: Number(data.rhythmQuantization?.windowSec) || 0.11,
+        };
+        this.scenes = Array.isArray(data.scenes) ? [...data.scenes] : [];
+        this.prefabs = Array.isArray(data.prefabs) ? [...data.prefabs] : [];
+        this.guiLayouts = Array.isArray(data.guiLayouts) ? [...data.guiLayouts] : [];
 
         // Members of the game (IDs)
         this.plots = data.plots || [];
@@ -117,8 +141,19 @@ export class T13Game {
             id: this.id,
             name: this.name,
             type: this.type,
+            playType: this.playType,
             description: this.description,
             seed: this.seed,
+            manifestVersion: this.manifestVersion,
+            scope: this.scope,
+            universeId: this.universeId,
+            genres: this.genres,
+            eras: this.eras,
+            axes: this.axes,
+            rhythmQuantization: this.rhythmQuantization,
+            scenes: this.scenes,
+            prefabs: this.prefabs,
+            guiLayouts: this.guiLayouts,
             plots: this.plots,
             characters: this.characters,
             descendants: this.descendants,
@@ -273,6 +308,97 @@ class T13NE_Game {
 
     getAllGames() {
         return this.games;
+    }
+
+    updateGame(id, patch = {}, { allowCoreEdit = false } = {}) {
+        const game = this.getGame(id);
+        if (!game) return { ok: false, error: 'GAME_NOT_FOUND' };
+        if (game.type === 'Core' && !allowCoreEdit) {
+            return { ok: false, error: 'CORE_GAME_IMMUTABLE' };
+        }
+        const editable = [
+            'name', 'Name', 'description', 'type', 'playType', 'seed', 'scope',
+            'universeId', 'genres', 'eras', 'rhythmQuantization',
+            'scenes', 'prefabs', 'guiLayouts'
+        ];
+        for (const key of editable) {
+            if (key in patch) {
+                game[key] = patch[key];
+                if (key === 'name') game.Name = patch[key];
+                if (key === 'Name') game.name = patch[key];
+            }
+        }
+        if (patch.axes && typeof patch.axes === 'object') {
+            game.axes = { ...game.axes, ...patch.axes };
+        }
+        game.lastModified = Date.now();
+        return { ok: true, game };
+    }
+
+    deleteGame(id, { allowCoreDelete = false } = {}) {
+        const idx = this.games.findIndex(g => g.id === id);
+        if (idx === -1) return { ok: false, error: 'GAME_NOT_FOUND' };
+        const game = this.games[idx];
+        if (game.type === 'Core' && !allowCoreDelete) {
+            return { ok: false, error: 'CORE_GAME_IMMUTABLE' };
+        }
+        this.games.splice(idx, 1);
+        this.entityVault.delete(id);
+        if (this.activeGameId === id) {
+            this.activeGameId = this.games[0]?.id || null;
+        }
+        return { ok: true, deletedId: id };
+    }
+
+    duplicateGame(id, newName = null) {
+        const source = this.getGame(id);
+        if (!source) return null;
+        const data = JSON.parse(JSON.stringify(source.serialize()));
+        delete data.id;
+        data.name = newName || `${source.name} (Copy)`;
+        if (data.type === 'Core') {
+            data.type = 'Campaign';
+            data.scope = 'game';
+        }
+        data.seed = `${source.seed}-copy-${Math.floor(PRNG.nextDouble() * 10000)}`;
+        data.created = Date.now();
+        data.lastModified = data.created;
+        return this.createGame(data);
+    }
+
+    listGamesByGenre(slug) {
+        return this.games.filter(g => Array.isArray(g.genres) && g.genres.includes(slug));
+    }
+
+    listGamesByEra(slug) {
+        return this.games.filter(g => Array.isArray(g.eras) && g.eras.includes(slug));
+    }
+
+    listGamesByScope(slug) {
+        return this.games.filter(g => g.scope === slug);
+    }
+
+    exportProjectManifest(id, { includeDev = false } = {}) {
+        const game = this.getGame(id);
+        if (!game) return null;
+        const data = game.serialize();
+        if (!includeDev && data.scope === 'dev') {
+            return null;
+        }
+        return {
+            format: 't13project',
+            manifestVersion: 2,
+            ...data,
+            genreProfile: composeGenrePacks(data.genres, data.eras, includeDev ? ['dev', 'omni', 'multi', 'game'] : ['omni', 'multi', 'game'])
+        };
+    }
+
+    importProjectManifest(manifest) {
+        if (!manifest || typeof manifest !== 'object') return null;
+        const copy = { ...manifest };
+        delete copy.genreProfile;
+        delete copy.format;
+        return this.createGame(copy);
     }
 
     /**
