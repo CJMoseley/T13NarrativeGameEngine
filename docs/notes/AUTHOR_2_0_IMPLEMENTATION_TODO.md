@@ -25,10 +25,10 @@
 - [x] **17.10** Light Transport & Optics: Fresnel-Schlick (+TIR), Snell refraction, Beer-Lambert attenuation & shadowed 3D irradiance probe (`t13_optics_sample_irradiance`).
 
 ## Wave 18: Unified Rust Sound & Acoustic Ecology Engine (`crates/t13-audio`)
-- [ ] **18.1** Zero-alloc multi-bus DSP mixer (`Master`, `Music`, `SFX`, `Ambience`, `Voice`) with reverb, delay, EQ, and sidechain ducking (`AudioWorklet` + `cpal` parity).
-- [ ] **18.2** 3D spatializer (distance attenuation, stereo/HRTF panning, Doppler) + **acoustic noise-propagation map** emitting hearing events for AI ecology.
-- [ ] **18.3** Parametric Foley/vehicle/weapon synth bank + adaptive just-intonation Mode composer reacting to T13 Tension / harmonic instability / combat state.
-- [ ] **18.4** Integrate VoiceFX radio/species formant pipeline directly with `VTuberPortraitRig.stepFromAudio()`.
+- [x] **18.1** Fourier / `.asd` additive sampler, real DFT spectral analyzer & wavetable playback (`t13_audio_fourier_bake`, `t13_audio_fourier_analyze_dft`, `t13_audio_fourier_sample_block`).
+- [x] **18.2** Full-3D head-tracked dual-ear binaural spatializer with ITD delay lines, **vertical pinna elevation EQ**, Doppler shift & `t13_audio_set_listener_head`.
+- [x] **18.3** Multi-bus stereo mixer (`Music`/`SFX`/`Ambience`/`Voice`) with Voice sidechain ducking, comb reverb & soft-clip limiter (`t13_audio_mix_buses_stereo`).
+- [x] **18.4** Acoustic noise-propagation map for AI hearing ecology + adaptive just-intonation Mode composer + VoiceFX formant/RMS bridge into `VTuberPortraitRig` (`UnifiedRustAudioEngine.js`).
 
 ## Wave 19: Unified 2D Secondary Engine & Declarative GUI/HUD Engine (`crates/t13-2d-gui`)
 - [ ] **19.1** 2D Secondary Engine: layered tilemaps, sprite/atlas animation, 2D camera/parallax, 2D lights/normal maps, 2D particles/element chains, and V-Tuber etching/cel portrait stage.

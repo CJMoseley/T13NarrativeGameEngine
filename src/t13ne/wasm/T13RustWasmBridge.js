@@ -815,17 +815,87 @@ export class T13PhysicsWasmBridge {
   }
 }
 
+export class T13AudioWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_audio.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13AudioWasmBridge(instance);
+  }
+
+  get memory() { return this.exports.memory; }
+
+  getPartialsView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_audio_partials_ptr(), Math.min(count, 64) * 3); }
+  getTableView(len = 2048) { return new Float32Array(this.memory.buffer, this.exports.t13_audio_table_ptr(), Math.min(len, 2048)); }
+  getMonoInView(count = 1024) { return new Float32Array(this.memory.buffer, this.exports.t13_audio_mono_in_ptr(), Math.min(count, 1024)); }
+  getStereoOutView(frames = 1024) { return new Float32Array(this.memory.buffer, this.exports.t13_audio_stereo_out_ptr(), Math.min(frames, 1024) * 2); }
+  getSpatialTelemetry() { return new Float32Array(this.memory.buffer, this.exports.t13_audio_spatial_telemetry_ptr(), 8); }
+  getEarsPositions() { return new Float32Array(this.memory.buffer, this.exports.t13_audio_ears_ptr(), 6); }
+  getBusBufView(busId, frames = 1024) { return new Float32Array(this.memory.buffer, this.exports.t13_audio_bus_buf_ptr(busId >>> 0), Math.min(frames, 1024) * 2); }
+  getBusGainsView() { return new Float32Array(this.memory.buffer, this.exports.t13_audio_bus_gains_ptr(), 6); }
+
+  bakeFourier(partialCount, tableLen = 2048) { return this.exports.t13_audio_fourier_bake(partialCount >>> 0, tableLen >>> 0); }
+  analyzeFourierDft(sampleCount, maxPartials = 32) { return this.exports.t13_audio_fourier_analyze_dft(sampleCount >>> 0, maxPartials >>> 0); }
+  sampleFourierBlock(sampleCount, sampleRate, freqHz, tableLen = 2048, phaseIn = 0, gain = 1.0) {
+    return this.exports.t13_audio_fourier_sample_block(sampleCount >>> 0, sampleRate, freqHz, tableLen >>> 0, phaseIn, gain);
+  }
+
+  setListenerHead(headPos, fwd, up, earSpacing = 0.18, vel = [0, 0, 0]) {
+    this.exports.t13_audio_set_listener_head(
+      headPos[0], headPos[1], headPos[2],
+      fwd[0], fwd[1], fwd[2],
+      up[0], up[1], up[2],
+      earSpacing,
+      vel[0], vel[1], vel[2]
+    );
+  }
+
+  spatializeStereoBlock(sampleCount, sampleRate, sourcePos, sourceVel = [0, 0, 0], speedOfSound = 343.0) {
+    return this.exports.t13_audio_spatialize_stereo_block(
+      sampleCount >>> 0, sampleRate,
+      sourcePos[0], sourcePos[1], sourcePos[2],
+      sourceVel[0], sourceVel[1], sourceVel[2],
+      speedOfSound
+    );
+  }
+
+  mixBusesStereo(sampleCount, sampleRate = 48000, reverbWet = 0.15, eqTilt = 0.0) {
+    return this.exports.t13_audio_mix_buses_stereo(sampleCount >>> 0, sampleRate, reverbWet, eqTilt);
+  }
+
+  noiseClear() { this.exports.t13_audio_noise_clear(); }
+  noiseEmit(pos, loudnessDb, sourceId, factionId = 0) {
+    return this.exports.t13_audio_noise_emit(pos[0], pos[1], pos[2], loudnessDb, sourceId >>> 0, factionId >>> 0);
+  }
+  noiseQueryLoudest(listenerPos, minAudibleDb = 20, ignoreFaction = -1) {
+    return this.exports.t13_audio_noise_query_loudest(listenerPos[0], listenerPos[1], listenerPos[2], minAudibleDb, ignoreFaction | 0);
+  }
+
+  adaptiveModeStep(sampleCount, sampleRate, rootHz, tension = 0.5, instability = 0.0, phaseIn = 0.0) {
+    return this.exports.t13_audio_adaptive_mode_step(sampleCount >>> 0, sampleRate, rootHz, tension, instability, phaseIn);
+  }
+
+  voiceFxFormantBlock(sampleCount, sampleRate = 48000, drive = 2.0, bandHz = 2800.0) {
+    return this.exports.t13_audio_voicefx_formant_block(sampleCount >>> 0, sampleRate, drive, bandHz);
+  }
+}
+
 export async function loadT13EngineWasmSuite() {
-  const [ecs, physics, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+  const [ecs, physics, audio, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
     T13CoreEcsWasmBridge.load(),
     T13PhysicsWasmBridge.load(),
+    T13AudioWasmBridge.load(),
     T13EngineDodWasmBridge.load(),
     T13EngineAvatarWasmBridge.load(),
     T13EngineVoxelSdfWasmBridge.load(),
     T13EnginePlanetWfcWasmBridge.load(),
     T13EngineAudioDspWasmBridge.load(),
   ]);
-  return { ecs, physics, dod, avatar, voxelSdf, planetWfc, audioDsp };
+  return { ecs, physics, audio, dod, avatar, voxelSdf, planetWfc, audioDsp };
 }
 
 export async function loadAllT13RustWasm() {

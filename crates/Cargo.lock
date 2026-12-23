@@ -7,6 +7,13 @@ name = "t13-abi"
 version = "0.1.0"
 
 [[package]]
+name = "t13-audio"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
 name = "t13-client-native"
 version = "0.1.0"
 dependencies = [
