@@ -1211,6 +1211,13 @@ export class ViewManager {
         return this.renderBackend.getDiagnostics();
     }
 
+    applyRenderEngineSettings(patch = {}) {
+        const engine = this.getNodeRenderEngine();
+        const next = engine.applyRenderSettings(patch);
+        this.settingsStore?.updateSettings?.({ renderEngine: next });
+        return next;
+    }
+
     getNodeRenderEngine() {
         if (!this.nodeRenderEngine) {
             this.nodeRenderEngine = new NodeBasedRenderEngine({

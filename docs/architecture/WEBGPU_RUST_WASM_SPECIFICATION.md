@@ -131,3 +131,11 @@ T13NarrativeGameEngine/
   - *Gate:* Legacy `src/cpp/{core,prng,audio}/*.cpp` retired; 100-avatar `prewarmRoster` `<150 ms`; chunk erosion `<5 ms`; `AudioWorklet` zero-allocation DSP verified.
 - **Wave 13 — High-Leverage T13 Rules, Monte-Carlo EV, Psychosocial Graph, Gematria/Codex, VTT Tactics & Macro-Sim Crates (T1–T6):**
   - *Gate:* 100% bit-exact parity with canonical JS T13 rules (`T13Boons`, `T13TestRules`, `T13GeometryRuntime`, `T13PsychosocialStateMachine`, `T13PhysicalActionSpaces`); 3,899-Proficiency index `<2 ms`; 100k Monte-Carlo T13 test trials `<1.5 ms`; 1,000-NPC psychosocial tick `<0.3 ms`.
+
+---
+
+## §8. Wave 14 (Rust Client): High-Density VFX, Destruction & High-Res V-Tuber Portrait Pipeline
+- **14.1 Unified Element-Chain Kernel (`element_chain.wgsl` + Rust):** Generalizes Wormhole tunnel splines, branching atmospheric/fantasy lightning, energy beams, ribbons, and harmonic tethers into a single GPU-driven curve/ribbon kernel supporting 100+ active chains per frame.
+- **14.2 1M+ GPU Particle Fountain & Volumetric Pyro/Smoke:** Replaces JS particle pools and 2D flipbook fallbacks with indirect GPU particle buffers and coarse-grid Eulerian/FLIP volumetric smoke & fire simulation on Tier 0/1 and native `wgpu`.
+- **14.3 FEM/Voronoi Brittle Fracture & Hull Crumpling:** Upgrades `MeshDamageDeformer.js` with precomputed Voronoi fracture cells and real-time plastic buckling on ship hulls, buildings, and asteroids.
+- **14.4 High-Res Speaking & Emoting V-Tuber Portrait Rig:** Dedicated high-poly portrait rig with 52 ARKit blendshapes, real-time audio viseme lip-sync (coupled to `t13-wasm-audio-dsp`), eye saccades/blinks, and live Etching / Cel / Painterly portrait rendering.

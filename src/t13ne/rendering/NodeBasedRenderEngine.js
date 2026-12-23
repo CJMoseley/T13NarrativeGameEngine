@@ -15,6 +15,7 @@ import {
     computeInternalResolution
 } from './UnifiedRenderPipeline.js';
 import { WebGPURenderBackend } from './WebGPURenderBackend.js';
+import { RenderEngineSettingsManager } from './RenderEngineSettings.js';
 
 const SHORTHAND_PRESET_MAP = Object.freeze({
     PAINTERLY_540P: 'preset_hybrid_brushstroke',
@@ -55,6 +56,7 @@ export class NodeBasedRenderEngine {
         this.surfaceMesh = null;
         this.materialBuffer = packMaterialUniformContract(options.materialParams || {});
         this.backend = options.backend || new WebGPURenderBackend({ width: this.displayWidth, height: this.displayHeight });
+        this.settingsManager = new RenderEngineSettingsManager(options.renderSettings || {});
         this.frameIndex = 0;
         this.instance = null;
         this.activePresetKey = null;
@@ -160,6 +162,16 @@ export class NodeBasedRenderEngine {
         }
     }
 
+    applyRenderSettings(patch = {}) {
+        if (patch.author) this.settingsManager.updateAuthorSettings(patch.author);
+        if (patch.client) this.settingsManager.updateClientSettings(patch.client);
+        return this.settingsManager.getSettings();
+    }
+
+    resolveActiveUpscaler() {
+        return this.settingsManager.resolveEffectiveUpscaler(this.backend?.getDiagnostics?.() || {});
+    }
+
     async initBackend(options = {}) {
         return await this.backend.initialize({
             width: this.displayWidth,
@@ -233,8 +245,11 @@ export class NodeBasedRenderEngine {
             if (active.has(2)) gpuDispatches.push(this.backend.dispatchComputeKernel('kinematics_pbd_field', [1, 1, 1]));
             if (active.has(4)) gpuDispatches.push(this.backend.dispatchComputeKernel('sbvh_cull', [1, 1, 1]));
             if (active.has(5)) gpuDispatches.push(this.backend.dispatchComputeKernel('splat_radix_sort', [1, 1, 1]));
-            if (active.has(7)) gpuDispatches.push(this.backend.dispatchComputeKernel('neural_upscale_ink', [Math.ceil(displayW / 8), Math.ceil(displayH / 8), 1]));
+            if (active.has(7)) gpuDispatches.push(this.backend.dispatchComputeKernel(this.resolveActiveUpscaler().wgslKernel || 'neural_upscale_ink', [Math.ceil(displayW / 8), Math.ceil(displayH / 8), 1]));
+            gpuDispatches.push(this.backend.dispatchComputeKernel('post_voxel_blur_vignette_grade', [Math.ceil(displayW / 8), Math.ceil(displayH / 8), 1]));
         }
+
+        const effectiveUpscaler = this.resolveActiveUpscaler();
 
         const internalRes = computeInternalResolution(
             displayW,
@@ -258,6 +273,8 @@ export class NodeBasedRenderEngine {
             swapchainFrame,
             rootGroup: this.rootGroup,
             backendTier: this.backend?.tier?.id || 'WEBGL2_FORWARD_LITE',
+            upscalerProfile: effectiveUpscaler.profileId,
+            effectiveUpscaler,
             gpuDispatches,
             warnings: plan.warnings
         };

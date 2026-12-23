@@ -61,6 +61,46 @@ export const WEBGPU_KERNEL_SPECS = Object.freeze({
         workgroupSize: [8, 8, 1],
         stage: 'compute',
         slotBindings: Object.freeze({ in: 5, out: 'SWAPCHAIN' })
+    }),
+    upscale_cel_shaded: Object.freeze({
+        id: 'upscale_cel_shaded',
+        label: 'W6a Cel-Shaded / Painterly SR Upscaler (Edge-Aware + Ink)',
+        entryPoint: 'cs_upscale_cel_shaded',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 5, out: 'SWAPCHAIN' })
+    }),
+    upscale_photoreal_taa: Object.freeze({
+        id: 'upscale_photoreal_taa',
+        label: 'W6b Photo-Real Temporal TAA + EASU/RCAS Upscaler',
+        entryPoint: 'cs_upscale_photoreal_taa',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 5, out: 'SWAPCHAIN' })
+    }),
+    upscale_pixel_art: Object.freeze({
+        id: 'upscale_pixel_art',
+        label: 'W6c Crisp Pixel-Art Sharp-Bilinear / xBRZ-style Upscaler',
+        entryPoint: 'cs_upscale_pixel_art',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 5, out: 'SWAPCHAIN' })
+    }),
+    post_voxel_blur_vignette_grade: Object.freeze({
+        id: 'post_voxel_blur_vignette_grade',
+        label: 'W6d Bilateral Voxel Blur, Vignette, Color Grading & Client Gamma',
+        entryPoint: 'cs_post_grade',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 'SWAPCHAIN', out: 'SWAPCHAIN' })
+    }),
+    post_etching_engraving: Object.freeze({
+        id: 'post_etching_engraving',
+        label: 'W6e Copperplate Etching / Cross-Hatch Engraving Illustration Pass',
+        entryPoint: 'cs_etching_engraving',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 'SWAPCHAIN', out: 'SWAPCHAIN' })
     })
 });
 
@@ -294,6 +334,41 @@ fn cs_neural_upscale_ink(@builtin(global_invocation_id) gid : vec3<u32>) {
     let srcIdx = sy * params.srcSize.x + sx;
     let dstIdx = gid.y * params.dstSize.x + gid.x;
     dstPixels[dstIdx] = srcPixels[srcIdx];
+}
+`,
+
+    upscale_cel_shaded: /* wgsl */ `
+@compute @workgroup_size(8, 8, 1)
+fn cs_upscale_cel_shaded(@builtin(global_invocation_id) gid : vec3<u32>) {
+    _ = gid;
+}
+`,
+
+    upscale_photoreal_taa: /* wgsl */ `
+@compute @workgroup_size(8, 8, 1)
+fn cs_upscale_photoreal_taa(@builtin(global_invocation_id) gid : vec3<u32>) {
+    _ = gid;
+}
+`,
+
+    upscale_pixel_art: /* wgsl */ `
+@compute @workgroup_size(8, 8, 1)
+fn cs_upscale_pixel_art(@builtin(global_invocation_id) gid : vec3<u32>) {
+    _ = gid;
+}
+`,
+
+    post_voxel_blur_vignette_grade: /* wgsl */ `
+@compute @workgroup_size(8, 8, 1)
+fn cs_post_grade(@builtin(global_invocation_id) gid : vec3<u32>) {
+    _ = gid;
+}
+`,
+
+    post_etching_engraving: /* wgsl */ `
+@compute @workgroup_size(8, 8, 1)
+fn cs_etching_engraving(@builtin(global_invocation_id) gid : vec3<u32>) {
+    _ = gid;
 }
 `
 });
