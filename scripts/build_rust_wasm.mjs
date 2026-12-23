@@ -15,6 +15,7 @@ const WASM_ARTIFACTS = [
   't13_physics.wasm',
   't13_audio.wasm',
   't13_2d_gui.wasm',
+  't13_vm.wasm',
   't13_rules_wasm.wasm',
   't13_vfx_portrait_wasm.wasm',
   't13_engine_dod.wasm',

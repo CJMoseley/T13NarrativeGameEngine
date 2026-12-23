@@ -56,6 +56,7 @@ class WasmManager {
             physics: this.rustEngine?.physics?.exports || null,
             audio: this.rustEngine?.audio?.exports || null,
             gui2d: this.rustEngine?.gui2d?.exports || null,
+            vm: this.rustEngine?.vm?.exports || null,
             dod: this.rustEngine?.dod?.exports || null,
             avatar: this.rustEngine?.avatar?.exports || null,
             voxelSdf: this.rustEngine?.voxelSdf?.exports || null,

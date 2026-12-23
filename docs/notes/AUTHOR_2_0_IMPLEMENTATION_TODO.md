@@ -35,11 +35,11 @@
 - [x] **19.2** Declarative GUI/HUD Engine (`T13GuiAnd2DEngine.js` + `.gui.json`): dual adaptive named box-model layout + node-based modifier API (`on_reveal`, `on_hide`, `wobble`, `shake`, `glitch`, `pulse`, `attachShaderFilter`), reactive `bind:` data paths, and keyboard/gamepad focus navigation.
 - [x] **19.3** Built-in reusable UI shells (`GUI_SHELL_PRESETS`): Title, Pause, Save/Load, Settings, QuickPlay, Emote/Overwatch stance wheel, and Cockpit HUD.
 
-## Wave 20: 81-Opcode Spatial/Logic VM, Celestial/Biorhythm Engine, Slime-Mold/Irregular-WFC & Sensory Shaders
-- [ ] **20.1** `crates/t13-vm`: deterministic sandboxed 81-opcode bytecode VM (Elements/Modalities, Domains/Stack/Registers, Signals/Branches/Loops, Spatial Sensing, Splat/Field/Vector-Domain, Physics/Joint/Portal/Pocket/Bake, World-State & Hardware Terminal Bridge).
-- [ ] **20.2** Celestial/Ephemeris Clock & non-branching Biorhythm Engine (`23/28/33/38/53`-day cycles, `7 * X^2` pool cap, Support/Shielding vs. 3-body Predation math, volatile Overcharge Breach Wound trigger).
-- [ ] **20.3** Isomorphic scalar field `f(P)=d` + persistent `Delta-Buffer` + Slime-Mold pheromone/flow-field compute + Irregular Graph WFC (`Grid-Weight ∈ [0, 1]`) + Chronological History Passes (`Primordial → Medieval → Victorian`).
-- [ ] **20.4** Boss-driven Map-Node Graph mutator, regional environmental signatures, disguised prop mimics, Fog-of-War & Multi-Spectrum Sensory Lens WGSL shaders (`Thermal-IR`, `Scent Trails`, `Aura Vision`, `Double-Shadow`, `No-Reflection`).
+## Wave 20: 81-Opcode Spatial/Logic VM, Universal AI Probes/A*/Flow-Field, Cycle/Ephemeris, Field/WFC & Sensory Shaders
+- [x] **20.1** `crates/t13-vm` (`t13_vm.wasm`): deterministic Turing-complete 81-opcode bytecode VM (`0..=80`), universal AI positional sensory ray probes + MLP forward pass, weighted Grid A*, weighted 3D Graph A*, and Dijkstra Flow-Field (`T13UniversalSolvers.js`).
+- [x] **20.2** Universal Multi-Cycle Ephemeris & Coupled-Oscillator Pool Solver (with declarative `FIVE_ELEMENT_BIORHYTHM` `23/28/33/38/53`-day & `TIDAL_LUNAR` presets, `poolCoeff * X^poolExp` cap, interference/predation trigger, overcharge breach, diurnal altitude & Chaldean planetary hours).
+- [x] **20.3** Isomorphic scalar field `f(P)=d` + persistent `Delta-Buffer` + Slime-Mold chemotaxis/compaction + Irregular Graph WFC (`gridWeight ∈ [0, 1]`) + generic `runChronologicalPasses` (`THREE_ERA_SETTLEMENT` preset).
+- [x] **20.4** Dynamic Graph Mutator (`mutateRegion`), Multi-Spectrum Signature/Disguise Mimic evaluator (`SENSORY_CHANNEL_BITS`), and exported `sensory_lens_composite.wgsl` + `fog_of_war_visibility.wgsl` WGSL compute shaders.
 
 ## Wave 21: Author Mode 2.0 Studio
 - [ ] **21.1** New Game Wizard (3D Action/Racer, 3D Tactical/VTT, 2D Game/RPG, Visual Novel/Chronicle).

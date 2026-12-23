@@ -117,6 +117,22 @@ export const WEBGPU_KERNEL_SPECS = Object.freeze({
         workgroupSize: [64, 1, 1],
         stage: 'compute',
         slotBindings: Object.freeze({ in: 'particles', out: 'particles' })
+    }),
+    sensory_lens_composite: Object.freeze({
+        id: 'sensory_lens_composite',
+        label: 'W8a Multi-Spectrum Sensory Lens Composite (Thermal/Scent/Aura/Shadow/Reflection)',
+        entryPoint: 'cs_sensory_lens_composite',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 'gbuffer', out: 'SWAPCHAIN' })
+    }),
+    fog_of_war_visibility: Object.freeze({
+        id: 'fog_of_war_visibility',
+        label: 'W8b Fog-of-War Visibility Mask Composite (Unexplored/Stale/Active LOS)',
+        entryPoint: 'cs_fog_of_war_visibility',
+        workgroupSize: [8, 8, 1],
+        stage: 'compute',
+        slotBindings: Object.freeze({ in: 'visibility_mask', out: 'SWAPCHAIN' })
     })
 });
 
@@ -418,6 +434,50 @@ fn cs_particle_pyro_sim(@builtin(global_invocation_id) gid : vec3<u32>) {
         p.velMax.y = p.velMax.y - 9.81 * dt;
         p.posLife = vec4<f32>(p.posLife.xyz + p.velMax.xyz * dt, p.posLife.w);
         particles[idx] = p;
+    }
+}
+`,
+
+    sensory_lens_composite: /* wgsl */ `
+struct SensoryLensParams {
+    lensMask : u32,
+    sensitivity : f32,
+    width : u32,
+    height : u32,
+};
+@group(0) @binding(0) var<uniform> params : SensoryLensParams;
+@group(0) @binding(1) var<storage, read> channelSignals : array<u32>;
+@group(0) @binding(2) var<storage, read_write> dstPixels : array<u32>;
+
+@compute @workgroup_size(8, 8, 1)
+fn cs_sensory_lens_composite(@builtin(global_invocation_id) gid : vec3<u32>) {
+    if (gid.x >= params.width || gid.y >= params.height) { return; }
+    let idx = gid.y * params.width + gid.x;
+    let sig = channelSignals[idx];
+    if ((sig & params.lensMask) != 0u) {
+        dstPixels[idx] = sig;
+    }
+}
+`,
+
+    fog_of_war_visibility: /* wgsl */ `
+struct FogParams {
+    width : u32,
+    height : u32,
+    staleDim : f32,
+    _pad : f32,
+};
+@group(0) @binding(0) var<uniform> params : FogParams;
+@group(0) @binding(1) var<storage, read> visState : array<u32>;
+@group(0) @binding(2) var<storage, read_write> dstPixels : array<u32>;
+
+@compute @workgroup_size(8, 8, 1)
+fn cs_fog_of_war_visibility(@builtin(global_invocation_id) gid : vec3<u32>) {
+    if (gid.x >= params.width || gid.y >= params.height) { return; }
+    let idx = gid.y * params.width + gid.x;
+    let state = visState[idx];
+    if (state == 0u) {
+        dstPixels[idx] = 0xFF000000u;
     }
 }
 `

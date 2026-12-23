@@ -940,19 +940,122 @@ export class T13Gui2dWasmBridge {
   }
 }
 
+export class T13VmWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_vm.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13VmWasmBridge(instance);
+  }
+
+  get memory() { return this.exports.memory; }
+
+  // --- VM Buffers & Execution ---
+  getOpcodesView(len = 2048) { return new Uint8Array(this.memory.buffer, this.exports.t13_vm_opcodes_ptr(), Math.min(len, 2048)); }
+  getArgsView(len = 2048) { return new Float32Array(this.memory.buffer, this.exports.t13_vm_args_ptr(), Math.min(len, 2048)); }
+  getRegsView() { return new Float32Array(this.memory.buffer, this.exports.t13_vm_regs_ptr(), 32); }
+  getRamView(len = 1024) { return new Float32Array(this.memory.buffer, this.exports.t13_vm_ram_ptr(), Math.min(len, 1024)); }
+  getWorldView() { return new Float32Array(this.memory.buffer, this.exports.t13_vm_world_ptr(), 64); }
+  getTermInView() { return new Float32Array(this.memory.buffer, this.exports.t13_vm_term_in_ptr(), 64); }
+  getTermOutView() { return new Float32Array(this.memory.buffer, this.exports.t13_vm_term_out_ptr(), 64); }
+  getCmdOutView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_vm_cmd_out_ptr(), Math.min(count, 64) * 4); }
+
+  opcodeCount() { return this.exports.t13_vm_opcode_count(); }
+  reset(seed = 0x9e3779b97f4a7c15n) { this.exports.t13_vm_reset(BigInt(seed)); }
+  exec(codeLen, maxSteps = 10000) { return this.exports.t13_vm_exec(codeLen >>> 0, maxSteps >>> 0); }
+  stackTop() { return this.exports.t13_vm_stack_top(); }
+  cmdCount() { return this.exports.t13_vm_cmd_count(); }
+
+  // --- AI Sensory Probes & MLP ---
+  getAiEntitiesView(count = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_ai_entities_ptr(), Math.min(count, 256) * 8); }
+  getAiProbeOutView(rays = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_ai_probe_out_ptr(), Math.min(rays, 64) * 8); }
+  getAiNnInView(len = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_ai_nn_in_ptr(), Math.min(len, 256)); }
+  getAiNnWeightsView(len = 4096) { return new Float32Array(this.memory.buffer, this.exports.t13_ai_nn_weights_ptr(), Math.min(len, 4096)); }
+  getAiNnBiasView(len = 128) { return new Float32Array(this.memory.buffer, this.exports.t13_ai_nn_bias_ptr(), Math.min(len, 128)); }
+  getAiNnOutView(len = 128) { return new Float32Array(this.memory.buffer, this.exports.t13_ai_nn_out_ptr(), Math.min(len, 128)); }
+
+  probeScan(entityCount, ox, oy, oz, headingRad, fovRad, maxRange, numRays) {
+    return this.exports.t13_ai_probe_scan(entityCount >>> 0, ox, oy, oz, headingRad, fovRad, maxRange, numRays >>> 0);
+  }
+  mlpForward(inDim, outDim, activationId = 0) {
+    return this.exports.t13_ai_mlp_forward(inDim >>> 0, outDim >>> 0, activationId >>> 0);
+  }
+
+  // --- Navigation: Grid A*, Graph A*, Flow Field ---
+  getNavGridCostView(cells = 4096) { return new Float32Array(this.memory.buffer, this.exports.t13_nav_grid_cost_ptr(), Math.min(cells, 4096)); }
+  getNavPathOutView(len = 512) { return new Uint32Array(this.memory.buffer, this.exports.t13_nav_path_out_ptr(), Math.min(len, 512) * 2); }
+  getFlowVecOutView(cells = 4096) { return new Float32Array(this.memory.buffer, this.exports.t13_flow_vec_out_ptr(), Math.min(cells, 4096) * 2); }
+  getNavGraphCoordsView(nodes = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_nav_graph_coords_ptr(), Math.min(nodes, 256) * 3); }
+  getNavGraphEdgesView(nodes = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_nav_graph_edges_ptr(), Math.min(nodes, 256) * 16); }
+  getNavGraphPathOutView(nodes = 256) { return new Uint32Array(this.memory.buffer, this.exports.t13_nav_graph_path_out_ptr(), Math.min(nodes, 256)); }
+  getGraphNodeTagsView(nodes = 256) { return new Uint32Array(this.memory.buffer, this.exports.t13_graph_node_tags_ptr(), Math.min(nodes, 256)); }
+
+  astarGrid(w, h, sx, sy, gx, gy, allowDiag = false) {
+    return this.exports.t13_nav_astar_grid(w >>> 0, h >>> 0, sx >>> 0, sy >>> 0, gx >>> 0, gy >>> 0, allowDiag ? 1 : 0);
+  }
+  astarGraph(nodeCount, startNode, goalNode) {
+    return this.exports.t13_nav_astar_graph(nodeCount >>> 0, startNode >>> 0, goalNode >>> 0);
+  }
+  flowField(w, h, gx, gy) {
+    return this.exports.t13_nav_flow_field(w >>> 0, h >>> 0, gx >>> 0, gy >>> 0);
+  }
+
+  // --- Multi-Cycle & Ephemeris ---
+  getCyclesCfgView(count = 16) { return new Float32Array(this.memory.buffer, this.exports.t13_cycles_cfg_ptr(), Math.min(count, 16) * 6); }
+  getCyclesOutView(count = 16) { return new Float32Array(this.memory.buffer, this.exports.t13_cycles_out_ptr(), Math.min(count, 16) * 4); }
+  evalCycleSystem(timeDays, cycleCount, poolCoeff, poolExp, interferenceTriggerCount = 0, activeThreshold = 0.0) {
+    return this.exports.t13_cycle_eval_system(timeDays, cycleCount >>> 0, poolCoeff, poolExp, interferenceTriggerCount >>> 0, activeThreshold);
+  }
+  diurnalAltitude(latRad, declRad, hourAngleRad) { return this.exports.t13_ephemeris_diurnal_altitude(latRad, declRad, hourAngleRad); }
+  planetaryHour(weekday, hourIdx) { return this.exports.t13_ephemeris_planetary_hour(weekday >>> 0, hourIdx >>> 0); }
+
+  // --- Isomorphic Field, Delta-Buffer, Slime-Mold & Irregular WFC ---
+  deltaClear() { this.exports.t13_field_delta_clear(); }
+  deltaAdd(x, y, z, radius, deltaVal) { return this.exports.t13_field_delta_add(x, y, z, radius, deltaVal); }
+  evalIsomorphicField(seed, x, y, z) { return this.exports.t13_field_eval_isomorphic(BigInt(seed), x, y, z); }
+  getPheromoneGridView(cells = 4096) { return new Float32Array(this.memory.buffer, this.exports.t13_pheromone_grid_ptr(), Math.min(cells, 4096)); }
+  getCompactionGridView(cells = 4096) { return new Float32Array(this.memory.buffer, this.exports.t13_compaction_grid_ptr(), Math.min(cells, 4096)); }
+  getSlimeAgentsView(count = 256) { return new Float32Array(this.memory.buffer, this.exports.t13_slime_agents_ptr(), Math.min(count, 256) * 4); }
+  slimeMoldStep(w, h, agentCount, dt, deposit = 0.5, decay = 0.05, diffuse = 0.15) {
+    return this.exports.t13_field_slime_mold_step(w >>> 0, h >>> 0, agentCount >>> 0, dt, deposit, decay, diffuse);
+  }
+  getWfcGraphAdjView(nodes = 128) { return new Int32Array(this.memory.buffer, this.exports.t13_wfc_graph_adj_ptr(), Math.min(nodes, 128) * 8); }
+  getWfcStateRulesView(states = 64) { return new BigUint64Array(this.memory.buffer, this.exports.t13_wfc_state_rules_ptr(), Math.min(states, 64)); }
+  getWfcCollapseOutView(nodes = 128) { return new Int32Array(this.memory.buffer, this.exports.t13_wfc_collapse_out_ptr(), Math.min(nodes, 128)); }
+  collapseIrregularGraphWfc(nodeCount, stateCount, gridWeight = 0.5, seed = 42n) {
+    return this.exports.t13_wfc_irregular_graph_collapse(nodeCount >>> 0, stateCount >>> 0, gridWeight, BigInt(seed));
+  }
+
+  // --- Graph Mutator & Multi-Spectrum Signatures ---
+  mutateGraphRegion(nodeCount, sourceNode, maxHops, costScale, tagOrMask, sealEdges = false) {
+    return this.exports.t13_graph_mutate_region(nodeCount >>> 0, sourceNode >>> 0, maxHops >>> 0, costScale, tagOrMask >>> 0, sealEdges ? 1 : 0);
+  }
+  getSigMasksView(count = 128) { return new Uint32Array(this.memory.buffer, this.exports.t13_sig_masks_ptr(), Math.min(count, 128)); }
+  getSigParamsView(count = 128) { return new Float32Array(this.memory.buffer, this.exports.t13_sig_params_ptr(), Math.min(count, 128) * 3); }
+  getSigDetectOutView(count = 128) { return new Float32Array(this.memory.buffer, this.exports.t13_sig_detect_out_ptr(), Math.min(count, 128)); }
+  evaluateSignatures(entityCount, observerMask, observerSensitivity = 1.0) {
+    return this.exports.t13_signature_evaluate(entityCount >>> 0, observerMask >>> 0, observerSensitivity);
+  }
+}
+
 export async function loadT13EngineWasmSuite() {
-  const [ecs, physics, audio, gui2d, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+  const [ecs, physics, audio, gui2d, vm, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
     T13CoreEcsWasmBridge.load(),
     T13PhysicsWasmBridge.load(),
     T13AudioWasmBridge.load(),
     T13Gui2dWasmBridge.load(),
+    T13VmWasmBridge.load(),
     T13EngineDodWasmBridge.load(),
     T13EngineAvatarWasmBridge.load(),
     T13EngineVoxelSdfWasmBridge.load(),
     T13EnginePlanetWfcWasmBridge.load(),
     T13EngineAudioDspWasmBridge.load(),
   ]);
-  return { ecs, physics, audio, gui2d, dod, avatar, voxelSdf, planetWfc, audioDsp };
+  return { ecs, physics, audio, gui2d, vm, dod, avatar, voxelSdf, planetWfc, audioDsp };
 }
 
 export async function loadAllT13RustWasm() {

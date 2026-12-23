@@ -169,6 +169,30 @@
         1
       ],
       "bytes": 615
+    },
+    {
+      "id": "sensory_lens_composite",
+      "file": "sensory_lens_composite.wgsl",
+      "entryPoint": "cs_sensory_lens_composite",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 653
+    },
+    {
+      "id": "fog_of_war_visibility",
+      "file": "fog_of_war_visibility.wgsl",
+      "entryPoint": "cs_fog_of_war_visibility",
+      "stage": "compute",
+      "workgroupSize": [
+        8,
+        8,
+        1
+      ],
+      "bytes": 609
     }
   ]
 }
