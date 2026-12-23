@@ -8,7 +8,7 @@
 
 ## Wave 16: `t13-core-ecs`, `GameEngine.js` Decoupling & Game Package Runtime
 - [ ] **16.1** Create `crates/t13-core-ecs`: generational `Entity` pool, immutable Origin enum (14 classes), `u128` Tag Bitmask, typed Component Storage (`Transform`, `Signature`, `Transformation`, `Presence`, `Counter`, `CombatStats`, `Vehicle6DOF`, `T13Actor`, `Interactable`).
-- [ ] **16.2** Implement universal `TemporalOrchestrator` bridge in `crates/t13-core-ecs`: all 4 temporal modes (`STRICT_TURN`, `HYBRID_TIME_SLICED`, `CONTINUOUS_INITIATIVE_PACED`, `RHYTHM_QUANTIZED_TURN`), canonical T13 Initiative / Ordeal Round-Stage pacing for NPCs & players, fixed real-time distance-to-gait scaling (`sneak/walk/jog/run/sprint`), opt-in `rhythmQuantization` contract, and mid-slice Overwatch/Snapfire interrupt preemption + stun deadlock-breaker.
+- [ ] **16.2** Implement universal `TemporalOrchestrator` bridge in `crates/t13-core-ecs`: all 5 temporal modes (`STRICT_TURN`, `HYBRID_TIME_SLICED`, `CONTINUOUS_INITIATIVE_PACED`, `RHYTHM_QUANTIZED_TURN`, `FREE_FORM` on-demand action turns with charge/active/recovery/cooldown lifecycles), canonical `sway_durations.json` tick quantization ladder, T13 Initiative / Ordeal Round-Stage pacing for NPCs & players, fixed real-time distance-to-gait scaling (`sneak/walk/jog/run/sprint`), opt-in `rhythmQuantization` contract, and mid-slice Overwatch/Snapfire interrupt preemption + stun deadlock-breaker.
 - [ ] **16.3** Decouple sci-fi defaults (`ShipFactory`, `GalaxyGenerator`, `WormholeAmbiance`, `playerShip`) from `src/t13ne/core/GameEngine.js` into an optional `SpaceGenrePack`.
 - [ ] **16.4** Define `.t13project.json`, `.scene.json`, and `.prefab.json` loaders/serializers with deterministic round-trip tests.
 

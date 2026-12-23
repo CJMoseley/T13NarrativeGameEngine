@@ -113,7 +113,7 @@ In V1, real-time↔turn-based and rhythm timing live in four separate places:
 - `WormholeFlightController._cardCadenceSec` (default `0.5s`) — local silent-ordeal card-draw timer scaling `driveCadenceFactor`.
 - `WormholeFlightController.rhythmBeatPhase` — standalone modulo clock (`gTime % (60 / relayBpm)`, ±`0.11s` window) granting a `+45` velocity impulse on a rising action press during the beat window. It is **not** tied to T13 turn/initiative sequencing.
 
-#### Unified Author 2.0 Design: One Clock, Four Temporal Modes
+#### Unified Author 2.0 Design: One Clock, Five Temporal Modes
 `TemporalOrchestrator` owns a single deterministic **Ordeal Round / Stage / Initiative** clock inside `crates/t13-core-ecs` so NPCs and player characters always share the same movement and action budget appropriate to their initiative, Ordeal type, and active ruleset:
 
 | Mode | Active Clock Behavior | Typical Games / Ordeal Types |
@@ -122,6 +122,21 @@ In V1, real-time↔turn-based and rhythm timing live in four separate places:
 | **`HYBRID_TIME_SLICED`** | Real-time execution runs for a fixed slice duration `T_slice` per turn/round. Waypoint distance scales actor gait (`sneak → walk → jog → run → sprint`) so every actor finishes within the slice; NPCs are capped to the same initiative-scaled action budget as players. | *Pardon Me Boys* (top-down plan → FP on-rails slice) |
 | **`CONTINUOUS_INITIATIVE_PACED`** | World runs continuously, but every actor's `actionCooldown` / `cadenceWindow` is derived directly from T13 Initiative / Boon rank (e.g., `SilentOrdealPool` draw cadence). | *The Dusk Guard* (real-time hunt/vigil), open-space combat |
 | **`RHYTHM_QUANTIZED_TURN`** | Continuous clock where each actor's turn window phase-locks to a musical/relay beat clock (`bpmSource`). Acting inside `±windowSec` executes an **on-time synchronized turn** (rewarding a Rhythm Boost / harmonic bonus). | *Wormhole Racers* |
+| **`FREE_FORM`** | Traditional real-time play with no forced background turn loop. A T13 Turn / Action Slice is dynamically **allocated on demand** the moment an actor initiates an action, governing wind-up/attack charging, active frames, recovery, and cooldowns via canonical Sway Durations. | Real-time action RPGs, exploration, free-form combat |
+
+#### Canonical Sway Duration Quantization Ladder (`sway_durations.json`)
+Because the fixed-timestep engine runs at deterministic clock rates (`60 Hz` / `120 Hz`), **all temporal limits** (attack charge times, cooldowns, buff/debuff durations, Overwatch windows, beat windows, and celestial triggers) quantize to exact integer tick counts mapped from `src/t13ne/data/json/sway/sway_durations.json`:
+
+| Chi Tier | Canonical `Extend_Duration` | Quantization Role in `TemporalOrchestrator` | Dual `Limit_Duration` Ceiling |
+| :---: | :--- | :--- | :--- |
+| **0** | Instant | 1 fixed simulation tick (`1/60s` or `1/120s`) | Forever |
+| **1** | An Action / Ordeal Phase | On-demand `FREE_FORM` action slice (charge / active / recovery) | A Millennia |
+| **2** | Seconds / Ordeal Stage | Short cooldowns, beat windows, Stun/Stage durations | A Century |
+| **3** | Ordeal Round | Full tactical Round / `HYBRID_TIME_SLICED` `T_slice` | A Decade |
+| **4** | A Moment (3 Rounds) | Multi-round lingering effects, burns, overwatch holds | A Year |
+| **5–11** | `<5 min` to `<16 hr` / Scenes | Scene-scoped conditions, vigils, scouting phases | 6 Months → 8 Weeks |
+| **12–15** | Until Dawn / Dusk / Noon / Midnight | Celestial/Ephemeris Clock anchor transitions | 7 Weeks → 4 Weeks |
+| **16+** | Lunar Phase / Days | Campaign, biorhythm (`23/28/33/38/53`-day), & colonial cycles | 21 Days → 3 Days |
 
 #### Opt-In Rhythm Quantization Contract
 Each Scene / Ordeal Type declares a single declarative block in `.scene.json` (defaulting to disabled):
