@@ -21,6 +21,12 @@ Superseded scratch checklists, inline-critiqued control notes, and historical fi
 - `jules-implementation-pass.md`
 - `TODO-avatars.md`
 
+### `specs-v1/`
+Completed V1 specifications and implementation checklists (Waves 1–15), archived and superseded by [`T13_NGE_AUTHOR_2_0_SPECIFICATION.md`](../architecture/T13_NGE_AUTHOR_2_0_SPECIFICATION.md) and [`AUTHOR_2_0_IMPLEMENTATION_TODO.md`](../notes/AUTHOR_2_0_IMPLEMENTATION_TODO.md):
+- `WEBGPU_RUST_WASM_SPECIFICATION.md`
+- `SPEC_IMPLEMENTATION_TODO.md`
+- `MISSING_SYSTEMS_SPEC_AND_TODO.md`
+
 ### `prompts/`
 Legacy AI task prompts:
 - `AnimationModulePrompt.md`
