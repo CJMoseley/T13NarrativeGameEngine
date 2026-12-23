@@ -685,16 +685,87 @@ export class T13CoreEcsWasmBridge {
   }
 }
 
+export class T13PhysicsWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_physics.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13PhysicsWasmBridge(instance);
+  }
+
+  get memory() {
+    return this.exports.memory;
+  }
+
+  reset() { this.exports.t13_phys_reset(); }
+  getPosView(count = 1024) { return new Float32Array(this.memory.buffer, this.exports.t13_phys_pos_ptr(), Math.min(count, 1024) * 3); }
+  getVelView(count = 1024) { return new Float32Array(this.memory.buffer, this.exports.t13_phys_vel_ptr(), Math.min(count, 1024) * 3); }
+  getFlagsView(count = 1024) { return new Uint32Array(this.memory.buffer, this.exports.t13_phys_flags_ptr(), Math.min(count, 1024)); }
+  getRayHitView() { return new Float32Array(this.memory.buffer, this.exports.t13_phys_ray_hit_ptr(), 7); }
+
+  addBody(x, y, z, radius = 0.5, mass = 1.0, restitution = 0.4, flags = 0) {
+    return this.exports.t13_phys_add_body(x, y, z, radius, mass, restitution, flags >>> 0);
+  }
+  removeBody(id) { return this.exports.t13_phys_remove_body(id >>> 0) === 1; }
+  bodyCount() { return this.exports.t13_phys_body_count(); }
+  applyImpulse(id, ix, iy, iz) { return this.exports.t13_phys_apply_impulse(id >>> 0, ix, iy, iz) === 1; }
+  setVelocity(id, vx, vy, vz) { return this.exports.t13_phys_set_velocity(id >>> 0, vx, vy, vz) === 1; }
+  step3D(dt, gx = 0, gy = -9.81, gz = 0, groundY = 0) { return this.exports.t13_phys_step_3d(dt, gx, gy, gz, groundY); }
+  step2D(dt, gx = 0, gy = 0, boundsW = 100, boundsH = 100) { return this.exports.t13_phys_step_2d(dt, gx, gy, boundsW, boundsH); }
+
+  raycast(origin, dir, maxDist = 1000) {
+    const id = this.exports.t13_phys_raycast(origin[0], origin[1], origin[2], dir[0], dir[1], dir[2], maxDist);
+    if (id < 0) return null;
+    const h = this.getRayHitView();
+    return { bodyId: id, t: h[0], point: [h[1], h[2], h[3]], normal: [h[4], h[5], h[6]] };
+  }
+
+  shapecastSphere(center, radius) {
+    const count = this.exports.t13_phys_shapecast_sphere(center[0], center[1], center[2], radius);
+    return new Uint32Array(this.memory.buffer, this.exports.t13_phys_overlap_out_ptr(), count);
+  }
+
+  kinematicMove(id, dx, dy, dz) { return this.exports.t13_phys_kinematic_move(id >>> 0, dx, dy, dz); }
+  step6DofVehicle(id, dt, tx, ty, tz, drag = 0.1, maxSpeed = 500) {
+    return this.exports.t13_phys_step_6dof_vehicle(id >>> 0, dt, tx, ty, tz, drag, maxSpeed);
+  }
+  constrainSplineTube(id, cx, cy, cz, tubeRadius, wallStiffness = 20, dt = 0.016) {
+    return this.exports.t13_phys_constrain_spline_tube(id >>> 0, cx, cy, cz, tubeRadius, wallStiffness, dt);
+  }
+  harmonicShieldResponse(waveformId, impactSpeed, harmonyScore = 1.0, overdrive = false) {
+    return this.exports.t13_phys_harmonic_shield_response(waveformId >>> 0, impactSpeed, harmonyScore, overdrive ? 1 : 0);
+  }
+  addTether(bodyA, bodyB, restLen, stiffness = 20, damping = 1.0) {
+    return this.exports.t13_phys_add_tether(bodyA >>> 0, bodyB >>> 0, restLen, stiffness, damping);
+  }
+  stepTethers(dt) { return this.exports.t13_phys_step_tethers(dt); }
+  lockBody(id, locked = true) { return this.exports.t13_phys_lock_body(id >>> 0, locked ? 1 : 0) === 1; }
+  bakeBody(id) { return this.exports.t13_phys_bake_body(id >>> 0) === 1; }
+  registerPortal(a, radius, b) {
+    return this.exports.t13_phys_register_portal(a[0], a[1], a[2], radius, b[0], b[1], b[2]);
+  }
+  stepPortals() { return this.exports.t13_phys_step_portals(); }
+  registerPocket(extCenter, extRadius, scaleRatio) {
+    return this.exports.t13_phys_register_pocket(extCenter[0], extCenter[1], extCenter[2], extRadius, scaleRatio);
+  }
+  pocketScaleAt(x, y, z) { return this.exports.t13_phys_pocket_scale_at(x, y, z); }
+}
+
 export async function loadT13EngineWasmSuite() {
-  const [ecs, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+  const [ecs, physics, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
     T13CoreEcsWasmBridge.load(),
+    T13PhysicsWasmBridge.load(),
     T13EngineDodWasmBridge.load(),
     T13EngineAvatarWasmBridge.load(),
     T13EngineVoxelSdfWasmBridge.load(),
     T13EnginePlanetWfcWasmBridge.load(),
     T13EngineAudioDspWasmBridge.load(),
   ]);
-  return { ecs, dod, avatar, voxelSdf, planetWfc, audioDsp };
+  return { ecs, physics, dod, avatar, voxelSdf, planetWfc, audioDsp };
 }
 
 export async function loadAllT13RustWasm() {

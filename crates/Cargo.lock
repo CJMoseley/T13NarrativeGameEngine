@@ -56,6 +56,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "t13-physics"
+version = "0.1.0"
+dependencies = [
+ "t13-abi",
+]
+
+[[package]]
 name = "t13-rules-wasm"
 version = "0.1.0"
 dependencies = [

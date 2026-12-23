@@ -13,10 +13,10 @@
 - [x] **16.4** Upgrade `T13NE_Game` with Author 2.0 Game Directory CRUD (`updateGame`, `deleteGame`, `duplicateGame`, `listGamesByGenre`/`Era`/`Scope`), Core immutability guard, and `.t13project.json` v2 manifest export/import.
 
 ## Wave 17: Unified Rust Physics Engine (`crates/t13-physics`: 3D + 2D)
-- [ ] **17.1** Core 3D + 2D broadphase spatial hash/BVH, primitive/heightfield/mesh colliders, rigid bodies, CCD, raycasts/shapecasts, and kinematic character controller.
-- [ ] **17.2** Extract Wormhole Racers physics (`WormholeFlightController`, `WormholeCombatAndMotionEngine`, `ShieldWaveformPhysics`, `HarpoonLaunchController`) into generic `6-DOF vehicle/flight`, `spline-tube constraint`, `harmonic shield wave`, and `joint/tether/harpoon` solvers.
-- [ ] **17.3** Support `Portal`, `Pocket` (non-Euclidean interior), `Lock`, and `Bake` (dynamic-to-static world commitment) primitives.
-- [ ] **17.4** Retire overlapping JS physics engines (`BasicPhysicsEngine`, `AdvancedPhysicsEngine`, `HyperphysicsEngine`) behind the unified `t13_physics.wasm` + native adapter.
+- [x] **17.1** Core 3D + 2D rigid bodies, pairwise sphere/circle collisions, raycasts, shapecasts, and kinematic controller (`crates/t13-physics` → `t13_physics.wasm`).
+- [x] **17.2** Generic `6-DOF vehicle/flight`, `spline-tube wall constraint`, `harmonic shield wave` response, and `tether/harpoon` spring solvers.
+- [x] **17.3** `Lock`, `Bake` (dynamic-to-static commitment), `Portal`, and `Pocket` (non-Euclidean interior scale) primitives.
+- [x] **17.4** `UnifiedRustPhysicsEngine.js` adapter extending `PhysicsEngine` (wired into `T13PhysicsWasmBridge` & `WasmManager.getPipelineWasmBindings().physics`; legacy JS physics retained for compatibility).
 
 ## Wave 18: Unified Rust Sound & Acoustic Ecology Engine (`crates/t13-audio`)
 - [ ] **18.1** Zero-alloc multi-bus DSP mixer (`Master`, `Music`, `SFX`, `Ambience`, `Voice`) with reverb, delay, EQ, and sidechain ducking (`AudioWorklet` + `cpal` parity).

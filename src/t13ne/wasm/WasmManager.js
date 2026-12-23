@@ -53,6 +53,7 @@ class WasmManager {
         if (!this.rustReady) return null;
         return {
             ecs: this.rustEngine?.ecs?.exports || null,
+            physics: this.rustEngine?.physics?.exports || null,
             dod: this.rustEngine?.dod?.exports || null,
             avatar: this.rustEngine?.avatar?.exports || null,
             voxelSdf: this.rustEngine?.voxelSdf?.exports || null,

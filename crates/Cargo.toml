@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "t13-abi",
     "t13-core-ecs",
+    "t13-physics",
     "t13-rules-wasm",
     "t13-vfx-portrait-wasm",
     "t13-engine-dod",
