@@ -5,6 +5,7 @@ members = [
     "t13-core-ecs",
     "t13-physics",
     "t13-audio",
+    "t13-2d-gui",
     "t13-rules-wasm",
     "t13-vfx-portrait-wasm",
     "t13-engine-dod",

@@ -884,18 +884,75 @@ export class T13AudioWasmBridge {
   }
 }
 
+export class T13Gui2dWasmBridge {
+  constructor(instance) {
+    this.instance = instance;
+    this.exports = instance.exports;
+  }
+
+  static async load() {
+    const bytes = await loadWasmBytes('t13_2d_gui.wasm');
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new T13Gui2dWasmBridge(instance);
+  }
+
+  get memory() { return this.exports.memory; }
+
+  reset() { this.exports.t13_gui_reset(); }
+
+  getLayoutInView(count = 512) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_gui_layout_in_ptr(), Math.min(count, 512) * 12);
+  }
+
+  getAnimInView(count = 512) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_gui_anim_in_ptr(), Math.min(count, 512) * 8);
+  }
+
+  getRectOutView(count = 512) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_gui_rect_out_ptr(), Math.min(count, 512) * 10);
+  }
+
+  layoutAndAnimate(nodeCount, viewportW, viewportH, timeSec, dt = 1 / 60) {
+    return this.exports.t13_gui_layout_and_animate(nodeCount >>> 0, viewportW, viewportH, timeSec, dt);
+  }
+
+  hitTest(nodeCount, px, py) {
+    return this.exports.t13_gui_hit_test(nodeCount >>> 0, px, py);
+  }
+
+  getSprites2dView(count = 1024) {
+    return new Float32Array(this.memory.buffer, this.exports.t13_2d_sprites_ptr(), Math.min(count, 1024) * 8);
+  }
+
+  stepSpritesAndCull(spriteCount, dt, camX, camY, viewW, viewH) {
+    const visibleCount = this.exports.t13_2d_step_sprites_and_cull(
+      spriteCount >>> 0, dt, camX, camY, viewW, viewH
+    );
+    return new Uint32Array(this.memory.buffer, this.exports.t13_2d_visible_sprites_ptr(), visibleCount);
+  }
+
+  tilemapVisibleBounds(camX, camY, viewW, viewH, tileSize, mapW, mapH) {
+    const ptr = this.exports.t13_2d_tilemap_visible_bounds(
+      camX, camY, viewW, viewH, tileSize, mapW >>> 0, mapH >>> 0
+    );
+    const v = new Int32Array(this.memory.buffer, ptr, 4);
+    return { minX: v[0], minY: v[1], maxX: v[2], maxY: v[3] };
+  }
+}
+
 export async function loadT13EngineWasmSuite() {
-  const [ecs, physics, audio, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
+  const [ecs, physics, audio, gui2d, dod, avatar, voxelSdf, planetWfc, audioDsp] = await Promise.all([
     T13CoreEcsWasmBridge.load(),
     T13PhysicsWasmBridge.load(),
     T13AudioWasmBridge.load(),
+    T13Gui2dWasmBridge.load(),
     T13EngineDodWasmBridge.load(),
     T13EngineAvatarWasmBridge.load(),
     T13EngineVoxelSdfWasmBridge.load(),
     T13EnginePlanetWfcWasmBridge.load(),
     T13EngineAudioDspWasmBridge.load(),
   ]);
-  return { ecs, physics, audio, dod, avatar, voxelSdf, planetWfc, audioDsp };
+  return { ecs, physics, audio, gui2d, dod, avatar, voxelSdf, planetWfc, audioDsp };
 }
 
 export async function loadAllT13RustWasm() {

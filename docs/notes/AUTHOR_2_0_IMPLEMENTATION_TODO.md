@@ -31,9 +31,9 @@
 - [x] **18.4** Acoustic noise-propagation map for AI hearing ecology + adaptive just-intonation Mode composer + VoiceFX formant/RMS bridge into `VTuberPortraitRig` (`UnifiedRustAudioEngine.js`).
 
 ## Wave 19: Unified 2D Secondary Engine & Declarative GUI/HUD Engine (`crates/t13-2d-gui`)
-- [ ] **19.1** 2D Secondary Engine: layered tilemaps, sprite/atlas animation, 2D camera/parallax, 2D lights/normal maps, 2D particles/element chains, and V-Tuber etching/cel portrait stage.
-- [ ] **19.2** Declarative GUI/HUD Engine (`T13GuiEngine.js` + `.gui.json`): anchor/flex/grid layout, themeable widgets (`bar`, `dial`, `radial_wheel`, `card_hand`, `inventory_grid`, `minimap`, `dialogue_box`, `portrait_vtuber`), reactive `bind:` data paths, and keyboard/gamepad focus navigation.
-- [ ] **19.3** Built-in reusable UI shells: Title, Pause, Save/Load, Settings, QuickPlay, Emote/Overwatch stance wheel.
+- [x] **19.1** 2D Secondary Engine: layered tilemaps, sprite/atlas animation, 2D camera/parallax, 2D lights/normal maps, 2D particles/element chains, and V-Tuber etching/cel portrait stage (`t13_2d_step_sprites_and_cull`, `t13_2d_tilemap_visible_bounds`).
+- [x] **19.2** Declarative GUI/HUD Engine (`T13GuiAnd2DEngine.js` + `.gui.json`): dual adaptive named box-model layout + node-based modifier API (`on_reveal`, `on_hide`, `wobble`, `shake`, `glitch`, `pulse`, `attachShaderFilter`), reactive `bind:` data paths, and keyboard/gamepad focus navigation.
+- [x] **19.3** Built-in reusable UI shells (`GUI_SHELL_PRESETS`): Title, Pause, Save/Load, Settings, QuickPlay, Emote/Overwatch stance wheel, and Cockpit HUD.
 
 ## Wave 20: 81-Opcode Spatial/Logic VM, Celestial/Biorhythm Engine, Slime-Mold/Irregular-WFC & Sensory Shaders
 - [ ] **20.1** `crates/t13-vm`: deterministic sandboxed 81-opcode bytecode VM (Elements/Modalities, Domains/Stack/Registers, Signals/Branches/Loops, Spatial Sensing, Splat/Field/Vector-Domain, Physics/Joint/Portal/Pocket/Bake, World-State & Hardware Terminal Bridge).
