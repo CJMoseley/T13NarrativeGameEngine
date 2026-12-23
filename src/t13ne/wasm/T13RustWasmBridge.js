@@ -753,6 +753,66 @@ export class T13PhysicsWasmBridge {
     return this.exports.t13_phys_register_pocket(extCenter[0], extCenter[1], extCenter[2], extRadius, scaleRatio);
   }
   pocketScaleAt(x, y, z) { return this.exports.t13_phys_pocket_scale_at(x, y, z); }
+
+  // --- Wave 17B Multi-Physics Expansion (17.5-17.10) ---
+  getSoftNodesView(count = 512) { return new Float32Array(this.memory.buffer, this.exports.t13_soft_nodes_ptr(), Math.min(count, 512) * 8); }
+  addSoftConstraint(idx, a, b, restLen, compliance = 0.001) { return this.exports.t13_soft_add_constraint(idx >>> 0, a >>> 0, b >>> 0, restLen, compliance) === 1; }
+  getSoftRestLen(idx) { return this.exports.t13_soft_get_rest_len(idx >>> 0); }
+  stepSoftXpbd(nodeCount, constraintCount, dt, substeps = 4, gravity = [0, -9.81, 0], groundY = 0, yieldStrain = 0.25, plasticCreep = 0.0) {
+    return this.exports.t13_soft_step_xpbd(
+      nodeCount >>> 0, constraintCount >>> 0, dt, substeps >>> 0,
+      gravity[0], gravity[1], gravity[2], groundY, yieldStrain, plasticCreep
+    );
+  }
+
+  addRagdollJoint(idx, parentId, childId, boneLen, cosMaxAngle = 0.5, damping = 0.2, refAxis = [0, -1, 0]) {
+    return this.exports.t13_ragdoll_add_joint(
+      idx >>> 0, parentId >>> 0, childId >>> 0, boneLen, cosMaxAngle, damping,
+      refAxis[0], refAxis[1], refAxis[2]
+    ) === 1;
+  }
+  stepRagdoll(jointCount, dt = 0.016, iterations = 4) { return this.exports.t13_ragdoll_step(jointCount >>> 0, dt, iterations >>> 0); }
+
+  getIkChainView(jointCount = 32) { return new Float32Array(this.memory.buffer, this.exports.t13_ik_chain_ptr(), Math.min(jointCount, 32) * 3); }
+  solveTwoBoneIk(root, len1, len2, target, pole = [0, 0, 1]) {
+    return this.exports.t13_ik_solve_two_bone(
+      root[0], root[1], root[2], len1, len2,
+      target[0], target[1], target[2],
+      pole[0], pole[1], pole[2]
+    );
+  }
+  solveFabrikIk(jointCount, target, iterations = 12, tolerance = 0.001) {
+    return this.exports.t13_ik_solve_fabrik(jointCount >>> 0, target[0], target[1], target[2], iterations >>> 0, tolerance);
+  }
+
+  getMuscleJointsView(count = 128) { return new Float32Array(this.memory.buffer, this.exports.t13_muscle_joints_ptr(), Math.min(count, 128) * 8); }
+  stepMuscleBatch(jointCount, dt, inertia = 1.0, neuralExcitation = 1.0) {
+    return this.exports.t13_muscle_step_batch(jointCount >>> 0, dt, inertia, neuralExcitation);
+  }
+
+  applyFluidBuoyancy(bodyId, waterLevelY, fluidDensity = 1.0, bodyVolume = 1.0, dragCoeff = 0.5, current = [0, 0], dt = 0.016) {
+    return this.exports.t13_fluid_apply_buoyancy(bodyId >>> 0, waterLevelY, fluidDensity, bodyVolume, dragCoeff, current[0], current[1], dt);
+  }
+  getWaterHeightView() { return new Float32Array(this.memory.buffer, this.exports.t13_water_height_ptr(), 1024); }
+  resetWater() { this.exports.t13_water_reset(); }
+  disturbWater(gx, gy, radius, impulse) { return this.exports.t13_water_disturb(gx, gy, radius, impulse); }
+  stepWaterWaves(dt = 0.016, waveSpeed = 4.0, damping = 0.2) { return this.exports.t13_water_step_waves(dt, waveSpeed, damping); }
+
+  getOpticsOutView() { return new Float32Array(this.memory.buffer, this.exports.t13_optics_out_ptr(), 8); }
+  getOpticsLightsView(count = 64) { return new Float32Array(this.memory.buffer, this.exports.t13_optics_lights_ptr(), Math.min(count, 64) * 8); }
+  fresnelSchlick(cosTheta, n1 = 1.0, n2 = 1.333) { return this.exports.t13_optics_fresnel_schlick(cosTheta, n1, n2); }
+  snellRefract(incident, normal, n1 = 1.0, n2 = 1.333) {
+    const ok = this.exports.t13_optics_snell_refract(incident[0], incident[1], incident[2], normal[0], normal[1], normal[2], n1, n2);
+    if (!ok) return null;
+    const out = this.getOpticsOutView();
+    return [out[0], out[1], out[2]];
+  }
+  beerLambert(intensity, absorptionCoeff, distance) { return this.exports.t13_optics_beer_lambert(intensity, absorptionCoeff, distance); }
+  sampleIrradiance(point, lightCount, checkOcclusion = true) {
+    const lum = this.exports.t13_optics_sample_irradiance(point[0], point[1], point[2], lightCount >>> 0, checkOcclusion ? 1 : 0);
+    const out = this.getOpticsOutView();
+    return { lum, r: out[1], g: out[2], b: out[3] };
+  }
 }
 
 export async function loadT13EngineWasmSuite() {

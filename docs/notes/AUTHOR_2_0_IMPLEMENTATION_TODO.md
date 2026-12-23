@@ -17,6 +17,12 @@
 - [x] **17.2** Generic `6-DOF vehicle/flight`, `spline-tube wall constraint`, `harmonic shield wave` response, and `tether/harpoon` spring solvers.
 - [x] **17.3** `Lock`, `Bake` (dynamic-to-static commitment), `Portal`, and `Pocket` (non-Euclidean interior scale) primitives.
 - [x] **17.4** `UnifiedRustPhysicsEngine.js` adapter extending `PhysicsEngine` (wired into `T13PhysicsWasmBridge` & `WasmManager.getPipelineWasmBindings().physics`; legacy JS physics retained for compatibility).
+- [x] **17.5** Soft-Body XPBD & elastic/plastic deformation (`t13_soft_step_xpbd`, `t13_soft_add_constraint`).
+- [x] **17.6** Articulated Ragdoll solver with bone-length & cone-angle joint limits (`t13_ragdoll_add_joint`, `t13_ragdoll_step`).
+- [x] **17.7** Inverse Kinematics: analytical 2-Bone IK (`t13_ik_solve_two_bone`) & multi-joint FABRIK (`t13_ik_solve_fabrik`).
+- [x] **17.8** Neuro-Muscle Force-Based Kinematics: Hill-type muscle + PD reflex torque + metabolic fatigue (`t13_muscle_step_batch`).
+- [x] **17.9** Water & Fluid Physics: Archimedes buoyancy + hydrodynamic drag + 32×32 shallow-water wave PDE (`t13_fluid_apply_buoyancy`, `t13_water_step_waves`).
+- [x] **17.10** Light Transport & Optics: Fresnel-Schlick (+TIR), Snell refraction, Beer-Lambert attenuation & shadowed 3D irradiance probe (`t13_optics_sample_irradiance`).
 
 ## Wave 18: Unified Rust Sound & Acoustic Ecology Engine (`crates/t13-audio`)
 - [ ] **18.1** Zero-alloc multi-bus DSP mixer (`Master`, `Music`, `SFX`, `Ambience`, `Voice`) with reverb, delay, EQ, and sidechain ducking (`AudioWorklet` + `cpal` parity).

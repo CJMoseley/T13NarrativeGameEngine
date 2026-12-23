@@ -715,3 +715,650 @@ pub extern "C" fn t13_phys_pocket_scale_at(x: f32, y: f32, z: f32) -> f32 {
     }
     1.0
 }
+
+// ===========================================================================
+// Wave 17B Multi-Physics Expansion (17.5–17.10)
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// 17.5: Soft-Body XPBD & Plastic/Elastic Deformation
+// ---------------------------------------------------------------------------
+const MAX_SOFT_NODES: usize = 512;
+const MAX_SOFT_CONSTRAINTS: usize = 1024;
+// Stride 8: [px, py, pz, inv_mass, vx, vy, vz, strain]
+static mut SOFT_NODES: [f32; MAX_SOFT_NODES * 8] = [0.0; MAX_SOFT_NODES * 8];
+static mut SOFT_CON_NODES: [u32; MAX_SOFT_CONSTRAINTS * 2] = [0; MAX_SOFT_CONSTRAINTS * 2];
+// Stride 2: [rest_len, compliance]
+static mut SOFT_CON_PARAMS: [f32; MAX_SOFT_CONSTRAINTS * 2] = [0.0; MAX_SOFT_CONSTRAINTS * 2];
+
+#[no_mangle]
+pub extern "C" fn t13_soft_nodes_ptr() -> *mut f32 {
+    core::ptr::addr_of_mut!(SOFT_NODES) as *mut f32
+}
+
+#[no_mangle]
+pub extern "C" fn t13_soft_add_constraint(
+    idx: u32,
+    a: u32,
+    b: u32,
+    rest_len: f32,
+    compliance: f32,
+) -> u32 {
+    let i = idx as usize;
+    if i >= MAX_SOFT_CONSTRAINTS || a as usize >= MAX_SOFT_NODES || b as usize >= MAX_SOFT_NODES {
+        return 0;
+    }
+    unsafe {
+        SOFT_CON_NODES[i * 2] = a;
+        SOFT_CON_NODES[i * 2 + 1] = b;
+        SOFT_CON_PARAMS[i * 2] = rest_len.max(0.001);
+        SOFT_CON_PARAMS[i * 2 + 1] = compliance.max(0.0);
+    }
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn t13_soft_get_rest_len(idx: u32) -> f32 {
+    let i = idx as usize;
+    if i >= MAX_SOFT_CONSTRAINTS {
+        return 0.0;
+    }
+    unsafe { SOFT_CON_PARAMS[i * 2] }
+}
+
+#[no_mangle]
+pub extern "C" fn t13_soft_step_xpbd(
+    node_count: u32,
+    constraint_count: u32,
+    dt: f32,
+    substeps: u32,
+    gx: f32,
+    gy: f32,
+    gz: f32,
+    ground_y: f32,
+    yield_strain: f32,
+    plastic_creep: f32,
+) -> f32 {
+    let nc = (node_count as usize).min(MAX_SOFT_NODES);
+    let cc = (constraint_count as usize).min(MAX_SOFT_CONSTRAINTS);
+    let subs = substeps.max(1).min(16);
+    let h = dt / subs as f32;
+    let h2 = (h * h).max(1e-8);
+    let mut peak_strain: f32 = 0.0;
+
+    unsafe {
+        for _ in 0..subs {
+            for i in 0..nc {
+                let b = i * 8;
+                let im = SOFT_NODES[b + 3];
+                if im <= 0.0 {
+                    continue;
+                }
+                SOFT_NODES[b + 4] += gx * h;
+                SOFT_NODES[b + 5] += gy * h;
+                SOFT_NODES[b + 6] += gz * h;
+                SOFT_NODES[b] += SOFT_NODES[b + 4] * h;
+                SOFT_NODES[b + 1] += SOFT_NODES[b + 5] * h;
+                SOFT_NODES[b + 2] += SOFT_NODES[b + 6] * h;
+            }
+
+            for c in 0..cc {
+                let a = SOFT_CON_NODES[c * 2] as usize;
+                let b = SOFT_CON_NODES[c * 2 + 1] as usize;
+                if a >= nc || b >= nc {
+                    continue;
+                }
+                let ba = a * 8;
+                let bb = b * 8;
+                let ima = SOFT_NODES[ba + 3];
+                let imb = SOFT_NODES[bb + 3];
+                let w_sum = ima + imb;
+                if w_sum <= 0.0 {
+                    continue;
+                }
+                let dx = SOFT_NODES[bb] - SOFT_NODES[ba];
+                let dy = SOFT_NODES[bb + 1] - SOFT_NODES[ba + 1];
+                let dz = SOFT_NODES[bb + 2] - SOFT_NODES[ba + 2];
+                let d = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-6);
+                let mut rest = SOFT_CON_PARAMS[c * 2];
+                let alpha = SOFT_CON_PARAMS[c * 2 + 1] / h2;
+                let err = d - rest;
+                let strain = (err / rest.max(1e-4)).abs();
+                if strain > peak_strain {
+                    peak_strain = strain;
+                }
+                SOFT_NODES[ba + 7] = SOFT_NODES[ba + 7].max(strain);
+                SOFT_NODES[bb + 7] = SOFT_NODES[bb + 7].max(strain);
+
+                if yield_strain > 0.0 && strain > yield_strain && plastic_creep > 0.0 {
+                    rest += err * plastic_creep.clamp(0.0, 1.0);
+                    SOFT_CON_PARAMS[c * 2] = rest.max(0.001);
+                }
+
+                let lambda = -err / (w_sum + alpha);
+                let nx = dx / d;
+                let ny = dy / d;
+                let nz = dz / d;
+                let ca = -lambda * ima;
+                let cb = lambda * imb;
+                SOFT_NODES[ba] += nx * ca;
+                SOFT_NODES[ba + 1] += ny * ca;
+                SOFT_NODES[ba + 2] += nz * ca;
+                SOFT_NODES[bb] += nx * cb;
+                SOFT_NODES[bb + 1] += ny * cb;
+                SOFT_NODES[bb + 2] += nz * cb;
+                SOFT_NODES[ba + 4] += (nx * ca) / h * 0.25;
+                SOFT_NODES[ba + 5] += (ny * ca) / h * 0.25;
+                SOFT_NODES[ba + 6] += (nz * ca) / h * 0.25;
+                SOFT_NODES[bb + 4] += (nx * cb) / h * 0.25;
+                SOFT_NODES[bb + 5] += (ny * cb) / h * 0.25;
+                SOFT_NODES[bb + 6] += (nz * cb) / h * 0.25;
+            }
+
+            for i in 0..nc {
+                let b = i * 8;
+                if SOFT_NODES[b + 1] < ground_y {
+                    SOFT_NODES[b + 1] = ground_y;
+                    if SOFT_NODES[b + 5] < 0.0 {
+                        SOFT_NODES[b + 5] = -SOFT_NODES[b + 5] * 0.2;
+                    }
+                }
+            }
+        }
+    }
+    peak_strain
+}
+
+// ---------------------------------------------------------------------------
+// 17.6: Articulated Ragdoll Solver with Bone-Length & Cone-Angle Limits
+// ---------------------------------------------------------------------------
+const MAX_RAGDOLL_JOINTS: usize = 128;
+static mut RAGDOLL_BODIES: [u32; MAX_RAGDOLL_JOINTS * 2] = [0; MAX_RAGDOLL_JOINTS * 2];
+// [bone_len, cos_max_angle, damping, ref_x, ref_y, ref_z]
+static mut RAGDOLL_PARAMS: [f32; MAX_RAGDOLL_JOINTS * 6] = [0.0; MAX_RAGDOLL_JOINTS * 6];
+
+#[no_mangle]
+pub extern "C" fn t13_ragdoll_add_joint(
+    idx: u32,
+    parent_id: u32,
+    child_id: u32,
+    bone_len: f32,
+    cos_max_angle: f32,
+    damping: f32,
+    ref_x: f32,
+    ref_y: f32,
+    ref_z: f32,
+) -> u32 {
+    let i = idx as usize;
+    if i >= MAX_RAGDOLL_JOINTS || parent_id as usize >= MAX_BODIES || child_id as usize >= MAX_BODIES {
+        return 0;
+    }
+    let rl = (ref_x * ref_x + ref_y * ref_y + ref_z * ref_z).sqrt().max(1e-5);
+    unsafe {
+        RAGDOLL_BODIES[i * 2] = parent_id;
+        RAGDOLL_BODIES[i * 2 + 1] = child_id;
+        let p = i * 6;
+        RAGDOLL_PARAMS[p] = bone_len.max(0.01);
+        RAGDOLL_PARAMS[p + 1] = cos_max_angle.clamp(-1.0, 1.0);
+        RAGDOLL_PARAMS[p + 2] = damping.clamp(0.0, 1.0);
+        RAGDOLL_PARAMS[p + 3] = ref_x / rl;
+        RAGDOLL_PARAMS[p + 4] = ref_y / rl;
+        RAGDOLL_PARAMS[p + 5] = ref_z / rl;
+    }
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn t13_ragdoll_step(joint_count: u32, _dt: f32, iterations: u32) -> u32 {
+    let jc = (joint_count as usize).min(MAX_RAGDOLL_JOINTS);
+    let iters = iterations.max(1).min(16);
+    let mut solved = 0u32;
+    unsafe {
+        for _ in 0..iters {
+            solved = 0;
+            for j in 0..jc {
+                let pa = RAGDOLL_BODIES[j * 2] as usize;
+                let ch = RAGDOLL_BODIES[j * 2 + 1] as usize;
+                let p = j * 6;
+                let bone_len = RAGDOLL_PARAMS[p];
+                let cos_lim = RAGDOLL_PARAMS[p + 1];
+                let damp = 1.0 - RAGDOLL_PARAMS[p + 2];
+                let rx = RAGDOLL_PARAMS[p + 3];
+                let ry = RAGDOLL_PARAMS[p + 4];
+                let rz = RAGDOLL_PARAMS[p + 5];
+
+                let ba = pa * 3;
+                let bc = ch * 3;
+                let dx = BODY_POS[bc] - BODY_POS[ba];
+                let dy = BODY_POS[bc + 1] - BODY_POS[ba + 1];
+                let dz = BODY_POS[bc + 2] - BODY_POS[ba + 2];
+                let d = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-5);
+                let mut nx = dx / d;
+                let mut ny = dy / d;
+                let mut nz = dz / d;
+
+                // Enforce cone-angle limit around reference axis
+                let dot = nx * rx + ny * ry + nz * rz;
+                if dot < cos_lim {
+                    let sin_lim = (1.0 - cos_lim * cos_lim).max(0.0).sqrt();
+                    let tx = nx - rx * dot;
+                    let ty = ny - ry * dot;
+                    let tz = nz - rz * dot;
+                    let tl = (tx * tx + ty * ty + tz * tz).sqrt().max(1e-5);
+                    nx = rx * cos_lim + (tx / tl) * sin_lim;
+                    ny = ry * cos_lim + (ty / tl) * sin_lim;
+                    nz = rz * cos_lim + (tz / tl) * sin_lim;
+                }
+
+                if (BODY_FLAGS[ch] & FLAG_STATIC) == 0 {
+                    BODY_POS[bc] = BODY_POS[ba] + nx * bone_len;
+                    BODY_POS[bc + 1] = BODY_POS[ba + 1] + ny * bone_len;
+                    BODY_POS[bc + 2] = BODY_POS[ba + 2] + nz * bone_len;
+                    BODY_VEL[bc] *= damp;
+                    BODY_VEL[bc + 1] *= damp;
+                    BODY_VEL[bc + 2] *= damp;
+                }
+                solved += 1;
+            }
+        }
+    }
+    solved
+}
+
+// ---------------------------------------------------------------------------
+// 17.7: Inverse Kinematics (Analytical 2-Bone IK + Multi-Joint FABRIK)
+// ---------------------------------------------------------------------------
+const MAX_IK_JOINTS: usize = 32;
+static mut IK_CHAIN_BUF: [f32; MAX_IK_JOINTS * 3] = [0.0; MAX_IK_JOINTS * 3];
+
+#[no_mangle]
+pub extern "C" fn t13_ik_chain_ptr() -> *mut f32 {
+    core::ptr::addr_of_mut!(IK_CHAIN_BUF) as *mut f32
+}
+
+#[no_mangle]
+pub extern "C" fn t13_ik_solve_two_bone(
+    ax: f32, ay: f32, az: f32,
+    len1: f32, len2: f32,
+    tx: f32, ty: f32, tz: f32,
+    pole_x: f32, pole_y: f32, pole_z: f32,
+) -> f32 {
+    let l1 = len1.max(0.001);
+    let l2 = len2.max(0.001);
+    let vx = tx - ax;
+    let vy = ty - ay;
+    let vz = tz - az;
+    let raw_d = (vx * vx + vy * vy + vz * vz).sqrt().max(1e-5);
+    let max_reach = l1 + l2 - 1e-4;
+    let min_reach = (l1 - l2).abs() + 1e-4;
+    let d = raw_d.clamp(min_reach, max_reach);
+
+    let dx = vx / raw_d;
+    let dy = vy / raw_d;
+    let dz = vz / raw_d;
+
+    let cos_a = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0);
+    let sin_a = (1.0 - cos_a * cos_a).max(0.0).sqrt();
+
+    // Orthogonalize pole vector against target axis
+    let px_dot = pole_x * dx + pole_y * dy + pole_z * dz;
+    let mut ox = pole_x - dx * px_dot;
+    let mut oy = pole_y - dy * px_dot;
+    let mut oz = pole_z - dz * px_dot;
+    let ol = (ox * ox + oy * oy + oz * oz).sqrt();
+    if ol < 1e-5 {
+        ox = 0.0; oy = 1.0; oz = 0.0;
+    } else {
+        ox /= ol; oy /= ol; oz /= ol;
+    }
+
+    let mx = ax + dx * (l1 * cos_a) + ox * (l1 * sin_a);
+    let my = ay + dy * (l1 * cos_a) + oy * (l1 * sin_a);
+    let mz = az + dz * (l1 * cos_a) + oz * (l1 * sin_a);
+
+    let ex = ax + dx * d;
+    let ey = ay + dy * d;
+    let ez = az + dz * d;
+
+    unsafe {
+        IK_CHAIN_BUF[0] = ax; IK_CHAIN_BUF[1] = ay; IK_CHAIN_BUF[2] = az;
+        IK_CHAIN_BUF[3] = mx; IK_CHAIN_BUF[4] = my; IK_CHAIN_BUF[5] = mz;
+        IK_CHAIN_BUF[6] = ex; IK_CHAIN_BUF[7] = ey; IK_CHAIN_BUF[8] = ez;
+    }
+    ((ex - tx) * (ex - tx) + (ey - ty) * (ey - ty) + (ez - tz) * (ez - tz)).sqrt()
+}
+
+#[no_mangle]
+pub extern "C" fn t13_ik_solve_fabrik(
+    joint_count: u32,
+    tx: f32,
+    ty: f32,
+    tz: f32,
+    iterations: u32,
+    tolerance: f32,
+) -> f32 {
+    let n = (joint_count as usize).clamp(2, MAX_IK_JOINTS);
+    let mut lengths = [0.0f32; MAX_IK_JOINTS];
+    let (rx, ry, rz);
+    unsafe {
+        rx = IK_CHAIN_BUF[0];
+        ry = IK_CHAIN_BUF[1];
+        rz = IK_CHAIN_BUF[2];
+        for i in 0..(n - 1) {
+            let b0 = i * 3;
+            let b1 = (i + 1) * 3;
+            let dx = IK_CHAIN_BUF[b1] - IK_CHAIN_BUF[b0];
+            let dy = IK_CHAIN_BUF[b1 + 1] - IK_CHAIN_BUF[b0 + 1];
+            let dz = IK_CHAIN_BUF[b1 + 2] - IK_CHAIN_BUF[b0 + 2];
+            lengths[i] = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
+        }
+
+        for _ in 0..iterations.max(1).min(32) {
+            // Backward pass: pin end effector to target
+            let last = (n - 1) * 3;
+            IK_CHAIN_BUF[last] = tx;
+            IK_CHAIN_BUF[last + 1] = ty;
+            IK_CHAIN_BUF[last + 2] = tz;
+            for i in (0..(n - 1)).rev() {
+                let b0 = i * 3;
+                let b1 = (i + 1) * 3;
+                let dx = IK_CHAIN_BUF[b0] - IK_CHAIN_BUF[b1];
+                let dy = IK_CHAIN_BUF[b0 + 1] - IK_CHAIN_BUF[b1 + 1];
+                let dz = IK_CHAIN_BUF[b0 + 2] - IK_CHAIN_BUF[b1 + 2];
+                let d = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-5);
+                let s = lengths[i] / d;
+                IK_CHAIN_BUF[b0] = IK_CHAIN_BUF[b1] + dx * s;
+                IK_CHAIN_BUF[b0 + 1] = IK_CHAIN_BUF[b1 + 1] + dy * s;
+                IK_CHAIN_BUF[b0 + 2] = IK_CHAIN_BUF[b1 + 2] + dz * s;
+            }
+            // Forward pass: re-pin root
+            IK_CHAIN_BUF[0] = rx;
+            IK_CHAIN_BUF[1] = ry;
+            IK_CHAIN_BUF[2] = rz;
+            for i in 0..(n - 1) {
+                let b0 = i * 3;
+                let b1 = (i + 1) * 3;
+                let dx = IK_CHAIN_BUF[b1] - IK_CHAIN_BUF[b0];
+                let dy = IK_CHAIN_BUF[b1 + 1] - IK_CHAIN_BUF[b0 + 1];
+                let dz = IK_CHAIN_BUF[b1 + 2] - IK_CHAIN_BUF[b0 + 2];
+                let d = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-5);
+                let s = lengths[i] / d;
+                IK_CHAIN_BUF[b1] = IK_CHAIN_BUF[b0] + dx * s;
+                IK_CHAIN_BUF[b1 + 1] = IK_CHAIN_BUF[b0 + 1] + dy * s;
+                IK_CHAIN_BUF[b1 + 2] = IK_CHAIN_BUF[b0 + 2] + dz * s;
+            }
+            let ex = IK_CHAIN_BUF[last] - tx;
+            let ey = IK_CHAIN_BUF[last + 1] - ty;
+            let ez = IK_CHAIN_BUF[last + 2] - tz;
+            let err = (ex * ex + ey * ey + ez * ez).sqrt();
+            if err <= tolerance {
+                return err;
+            }
+        }
+        let last = (n - 1) * 3;
+        let ex = IK_CHAIN_BUF[last] - tx;
+        let ey = IK_CHAIN_BUF[last + 1] - ty;
+        let ez = IK_CHAIN_BUF[last + 2] - tz;
+        (ex * ex + ey * ey + ez * ez).sqrt()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 17.8: Neuro-Muscle Force-Based Kinematics (Hill-Type Muscle + PD Reflex)
+// ---------------------------------------------------------------------------
+const MAX_MUSCLES: usize = 128;
+// Stride 8: [angle, angular_vel, target_angle, activation, max_force, kp, kd, fatigue]
+static mut MUSCLE_JOINTS: [f32; MAX_MUSCLES * 8] = [0.0; MAX_MUSCLES * 8];
+
+#[no_mangle]
+pub extern "C" fn t13_muscle_joints_ptr() -> *mut f32 {
+    core::ptr::addr_of_mut!(MUSCLE_JOINTS) as *mut f32
+}
+
+#[no_mangle]
+pub extern "C" fn t13_muscle_step_batch(
+    joint_count: u32,
+    dt: f32,
+    inertia: f32,
+    neural_excitation: f32,
+) -> f32 {
+    let n = (joint_count as usize).min(MAX_MUSCLES);
+    let inv_i = 1.0 / inertia.max(0.01);
+    let exc = neural_excitation.clamp(0.0, 1.0);
+    let mut sum_abs_tau: f32 = 0.0;
+
+    unsafe {
+        for i in 0..n {
+            let b = i * 8;
+            let angle = MUSCLE_JOINTS[b];
+            let vel = MUSCLE_JOINTS[b + 1];
+            let target = MUSCLE_JOINTS[b + 2];
+            let act_prev = MUSCLE_JOINTS[b + 3];
+            let max_f = MUSCLE_JOINTS[b + 4].max(0.0);
+            let kp = MUSCLE_JOINTS[b + 5];
+            let kd = MUSCLE_JOINTS[b + 6];
+            let fatigue_prev = MUSCLE_JOINTS[b + 7].clamp(0.0, 0.95);
+
+            // Calcium activation dynamics
+            let act = (act_prev + (exc - act_prev) * (dt * 10.0).min(1.0)).clamp(0.0, 1.0);
+            // Hill force-length * force-velocity factor (bounded positive)
+            let err = target - angle;
+            let f_len = (1.0 - 0.15 * err * err).clamp(0.2, 1.0);
+            let f_vel = (1.0 - 0.12 * vel.abs()).clamp(0.2, 1.0);
+            let muscle_cap = max_f * act * (1.0 - fatigue_prev) * f_len * f_vel;
+            let raw_tau = kp * err - kd * vel;
+            let tau = raw_tau.clamp(-muscle_cap, muscle_cap);
+
+            let new_vel = vel + tau * inv_i * dt;
+            let new_angle = angle + new_vel * dt;
+            let new_fatigue = (fatigue_prev + act * dt * 0.05 - (1.0 - act) * dt * 0.02).clamp(0.0, 0.95);
+
+            MUSCLE_JOINTS[b] = new_angle;
+            MUSCLE_JOINTS[b + 1] = new_vel;
+            MUSCLE_JOINTS[b + 3] = act;
+            MUSCLE_JOINTS[b + 7] = new_fatigue;
+            sum_abs_tau += tau.abs();
+        }
+    }
+    sum_abs_tau
+}
+
+// ---------------------------------------------------------------------------
+// 17.9: Water & Fluid Physics (Buoyancy + Drag + 32x32 Shallow-Water Waves)
+// ---------------------------------------------------------------------------
+const WATER_DIM: usize = 32;
+const WATER_CELLS: usize = WATER_DIM * WATER_DIM;
+static mut WATER_H: [f32; WATER_CELLS] = [0.0; WATER_CELLS];
+static mut WATER_V: [f32; WATER_CELLS] = [0.0; WATER_CELLS];
+
+#[no_mangle]
+pub extern "C" fn t13_fluid_apply_buoyancy(
+    body_id: u32,
+    water_level_y: f32,
+    fluid_density: f32,
+    body_volume: f32,
+    drag_coeff: f32,
+    cur_x: f32,
+    cur_z: f32,
+    dt: f32,
+) -> f32 {
+    let i = body_id as usize;
+    unsafe {
+        if i >= MAX_BODIES || (BODY_FLAGS[i] & FLAG_ALIVE) == 0 || (BODY_FLAGS[i] & FLAG_STATIC) != 0 {
+            return 0.0;
+        }
+        let b = i * 3;
+        let r = BODY_RADIUS[i];
+        let depth = water_level_y - (BODY_POS[b + 1] - r);
+        let sub = (depth / (2.0 * r)).clamp(0.0, 1.0);
+        if sub > 0.0 {
+            let buoy_force = fluid_density * body_volume * sub * 9.81;
+            let im = BODY_INV_MASS[i];
+            BODY_VEL[b + 1] += buoy_force * im * dt;
+            let damp = (1.0 - drag_coeff * sub * dt).max(0.0);
+            BODY_VEL[b] = (BODY_VEL[b] + cur_x * sub * dt) * damp;
+            BODY_VEL[b + 1] *= damp;
+            BODY_VEL[b + 2] = (BODY_VEL[b + 2] + cur_z * sub * dt) * damp;
+        }
+        sub
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn t13_water_height_ptr() -> *mut f32 {
+    core::ptr::addr_of_mut!(WATER_H) as *mut f32
+}
+
+#[no_mangle]
+pub extern "C" fn t13_water_reset() {
+    unsafe {
+        WATER_H = [0.0; WATER_CELLS];
+        WATER_V = [0.0; WATER_CELLS];
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn t13_water_disturb(gx: f32, gy: f32, radius: f32, impulse: f32) -> u32 {
+    let r2 = (radius * radius).max(0.01);
+    let mut hits = 0u32;
+    unsafe {
+        for y in 0..WATER_DIM {
+            for x in 0..WATER_DIM {
+                let dx = x as f32 - gx;
+                let dy = y as f32 - gy;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= r2 {
+                    let f = 1.0 - (d2.sqrt() / radius.max(0.1));
+                    WATER_V[y * WATER_DIM + x] += impulse * f;
+                    hits += 1;
+                }
+            }
+        }
+    }
+    hits
+}
+
+#[no_mangle]
+pub extern "C" fn t13_water_step_waves(dt: f32, wave_speed: f32, damping: f32) -> f32 {
+    let c2 = wave_speed * wave_speed;
+    let damp = (1.0 - damping.clamp(0.0, 1.0) * dt).max(0.0);
+    let mut energy = 0.0f32;
+    unsafe {
+        for y in 1..(WATER_DIM - 1) {
+            for x in 1..(WATER_DIM - 1) {
+                let idx = y * WATER_DIM + x;
+                let lap = WATER_H[idx - 1] + WATER_H[idx + 1] + WATER_H[idx - WATER_DIM] + WATER_H[idx + WATER_DIM] - 4.0 * WATER_H[idx];
+                WATER_V[idx] = (WATER_V[idx] + lap * c2 * dt) * damp;
+            }
+        }
+        for i in 0..WATER_CELLS {
+            WATER_H[i] += WATER_V[i] * dt;
+            energy += WATER_H[i].abs() + WATER_V[i].abs();
+        }
+    }
+    energy
+}
+
+// ---------------------------------------------------------------------------
+// 17.10: Light Transport & Optical Physics (Fresnel, Snell, Beer-Lambert, Irradiance)
+// ---------------------------------------------------------------------------
+static mut OPTICS_OUT: [f32; 8] = [0.0; 8];
+const MAX_LIGHTS: usize = 64;
+// Stride 8: [lx, ly, lz, intensity, r, g, b, range]
+static mut OPTICS_LIGHTS: [f32; MAX_LIGHTS * 8] = [0.0; MAX_LIGHTS * 8];
+
+#[no_mangle]
+pub extern "C" fn t13_optics_out_ptr() -> *mut f32 {
+    core::ptr::addr_of_mut!(OPTICS_OUT) as *mut f32
+}
+
+#[no_mangle]
+pub extern "C" fn t13_optics_lights_ptr() -> *mut f32 {
+    core::ptr::addr_of_mut!(OPTICS_LIGHTS) as *mut f32
+}
+
+#[no_mangle]
+pub extern "C" fn t13_optics_fresnel_schlick(cos_theta: f32, n1: f32, n2: f32) -> f32 {
+    let ct = cos_theta.clamp(0.0, 1.0);
+    let eta = n1 / n2.max(1e-4);
+    let sin2_t = eta * eta * (1.0 - ct * ct);
+    if sin2_t > 1.0 {
+        return 1.0; // Total internal reflection
+    }
+    let f0 = ((n1 - n2) / (n1 + n2).max(1e-4)).powi(2);
+    f0 + (1.0 - f0) * (1.0 - ct).powi(5)
+}
+
+#[no_mangle]
+pub extern "C" fn t13_optics_snell_refract(
+    ix: f32, iy: f32, iz: f32,
+    nx: f32, ny: f32, nz: f32,
+    n1: f32, n2: f32,
+) -> u32 {
+    let il = (ix * ix + iy * iy + iz * iz).sqrt().max(1e-5);
+    let nl = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-5);
+    let (ux, uy, uz) = (ix / il, iy / il, iz / il);
+    let (vx, vy, vz) = (nx / nl, ny / nl, nz / nl);
+    let eta = n1 / n2.max(1e-4);
+    let cos_i = -(ux * vx + uy * vy + uz * vz);
+    let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+    if k < 0.0 {
+        return 0; // Total internal reflection
+    }
+    let s = eta * cos_i - k.sqrt();
+    unsafe {
+        OPTICS_OUT[0] = eta * ux + s * vx;
+        OPTICS_OUT[1] = eta * uy + s * vy;
+        OPTICS_OUT[2] = eta * uz + s * vz;
+    }
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn t13_optics_beer_lambert(intensity: f32, absorption_coeff: f32, distance: f32) -> f32 {
+    intensity.max(0.0) * (-absorption_coeff.max(0.0) * distance.max(0.0)).exp()
+}
+
+#[no_mangle]
+pub extern "C" fn t13_optics_sample_irradiance(
+    px: f32,
+    py: f32,
+    pz: f32,
+    light_count: u32,
+    check_occlusion: u32,
+) -> f32 {
+    let lc = (light_count as usize).min(MAX_LIGHTS);
+    let mut sum_r = 0.0f32;
+    let mut sum_g = 0.0f32;
+    let mut sum_b = 0.0f32;
+    unsafe {
+        for i in 0..lc {
+            let b = i * 8;
+            let dx = OPTICS_LIGHTS[b] - px;
+            let dy = OPTICS_LIGHTS[b + 1] - py;
+            let dz = OPTICS_LIGHTS[b + 2] - pz;
+            let d2 = (dx * dx + dy * dy + dz * dz).max(0.01);
+            let d = d2.sqrt();
+            let range = OPTICS_LIGHTS[b + 7];
+            if range > 0.0 && d > range {
+                continue;
+            }
+            if check_occlusion != 0 {
+                let hit = t13_phys_raycast(px, py, pz, dx, dy, dz, d - 0.05);
+                if hit >= 0 {
+                    continue;
+                }
+            }
+            let att = OPTICS_LIGHTS[b + 3] / d2;
+            sum_r += OPTICS_LIGHTS[b + 4] * att;
+            sum_g += OPTICS_LIGHTS[b + 5] * att;
+            sum_b += OPTICS_LIGHTS[b + 6] * att;
+        }
+        let lum = 0.2126 * sum_r + 0.7152 * sum_g + 0.0722 * sum_b;
+        OPTICS_OUT[0] = lum;
+        OPTICS_OUT[1] = sum_r;
+        OPTICS_OUT[2] = sum_g;
+        OPTICS_OUT[3] = sum_b;
+        lum
+    }
+}
