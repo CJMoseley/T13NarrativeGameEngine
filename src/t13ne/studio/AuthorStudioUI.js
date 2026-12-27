@@ -6,6 +6,7 @@
 
 import WasmManager from '../wasm/WasmManager.js';
 import { T13BytecodeVM } from '../simulation/T13UniversalSolvers.js';
+import AIService from '../modules/ai/AIService.js';
 import {
   NewGameWizard,
   SceneStudioController,
@@ -14,7 +15,26 @@ import {
   VmNodeGraphEditor,
   InputActionMapEditor,
   NativeClientBridgeInspector,
+  WorkspaceWindowManager,
+  NarrativeDagEngine,
+  SkillTreeManager,
+  T13OracleBreaker,
 } from './index.js';
+import { mountStateMachineGraphPanel } from './editor/StateMachineGraphPanel.js';
+import { mountNarrativeNodeGraphPanel } from './editor/NarrativeNodeGraphPanel.js';
+import { mountCodeJsonEditorPanel } from './editor/CodeJsonEditorPanel.js';
+import { mountT13GematriaInspectorPanel } from './editor/T13GematriaInspectorPanel.js';
+import { mountAiBudgetAndDiagnosticsPanel } from './editor/AiBudgetAndDiagnosticsPanel.js';
+
+const panelRegistry = [];
+
+export function registerStudioPanel({ id, label, mount }) {
+  if (!id || typeof mount !== 'function') return;
+  const idx = panelRegistry.findIndex((p) => p.id === id);
+  const entry = { id: String(id), label: String(label || id), mount };
+  if (idx >= 0) panelRegistry[idx] = entry;
+  else panelRegistry.push(entry);
+}
 
 export async function mountAuthorStudio() {
   const wizard = new NewGameWizard();
@@ -24,6 +44,10 @@ export async function mountAuthorStudio() {
   const vmGraph = new VmNodeGraphEditor();
   const inputMap = new InputActionMapEditor();
   const bridge = new NativeClientBridgeInspector(13130);
+  const windowManager = new WorkspaceWindowManager();
+  const narrativeDag = new NarrativeDagEngine();
+  const skillTree = new SkillTreeManager();
+  const oracle = new T13OracleBreaker({ seed: 13 });
 
   let vm = null;
   const statusEl = document.getElementById('studio-status');
@@ -90,6 +114,99 @@ export async function mountAuthorStudio() {
   // Show default input map
   document.getElementById('btn-input-export')?.addEventListener('click', () => {
     writeOut(inputMap.exportJson());
+  });
+
+  // Mount Phantasm editor panels into the tab registry
+  let aiPanelHandle = null;
+  const studioContext = {
+    wizard,
+    scene,
+    guiDesigner,
+    inspector,
+    vmGraph,
+    inputMap,
+    bridge,
+    vm,
+    aiService: AIService,
+    windowManager,
+    narrativeDag,
+    skillTree,
+    oracle,
+    writeOut,
+    onDiagnostic: (item) => aiPanelHandle?.addDiagnostic(item),
+  };
+
+  registerStudioPanel({ id: 'panel-statemachine', label: 'State Machine & Loom', mount: mountStateMachineGraphPanel });
+  registerStudioPanel({ id: 'panel-nodegraph', label: 'Narrative Node Graph', mount: mountNarrativeNodeGraphPanel });
+  registerStudioPanel({ id: 'panel-code', label: 'Code & JSON Editor', mount: mountCodeJsonEditorPanel });
+  registerStudioPanel({ id: 'panel-gematria', label: 'T13 Gematria & Impressions', mount: mountT13GematriaInspectorPanel });
+  registerStudioPanel({
+    id: 'panel-ai-budget',
+    label: 'AI Workbench & Budget',
+    mount: (el, ctx) => {
+      aiPanelHandle = mountAiBudgetAndDiagnosticsPanel(el, ctx);
+      return aiPanelHandle;
+    },
+  });
+
+  const tabsEl = document.getElementById('studio-tabs');
+  const panels = Array.from(document.querySelectorAll('.studio-panel'));
+  const showTab = (tabId) => {
+    panels.forEach((p) => {
+      p.style.display = p.id === tabId ? '' : 'none';
+    });
+    if (tabsEl) {
+      tabsEl.querySelectorAll('button[data-tab]').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-tab') === tabId);
+      });
+    }
+  };
+
+  if (tabsEl) {
+    tabsEl.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-tab]');
+      if (!btn) return;
+      showTab(btn.getAttribute('data-tab'));
+    });
+  }
+
+  for (const def of panelRegistry) {
+    const mountEl = document.getElementById(def.id);
+    if (mountEl) def.mount(mountEl, studioContext);
+  }
+
+  // Optional Floating Windows Mode powered by Phantasm's WorkspaceWindowManager
+  const floatBtn = document.getElementById('btn-toggle-floating');
+  const floatHost = document.getElementById('studio-floating-host');
+  let floatingMounted = false;
+  floatBtn?.addEventListener('click', () => {
+    if (!floatHost) return;
+    if (!floatingMounted) {
+      floatingMounted = true;
+      let offset = 0;
+      for (const def of panelRegistry) {
+        const el = document.getElementById(def.id);
+        if (!el) continue;
+        el.style.display = '';
+        windowManager.registerWindow({
+          id: def.id,
+          title: def.label,
+          x: 20 + offset * 28,
+          y: 12 + offset * 24,
+          width: 560,
+          height: 360,
+          contentEl: el,
+        });
+        offset += 1;
+      }
+      windowManager.mountFloatingLayer(floatHost);
+      floatHost.style.display = '';
+      floatBtn.textContent = 'Docked Tabs Mode';
+    } else {
+      const isHidden = floatHost.style.display === 'none';
+      floatHost.style.display = isHidden ? '' : 'none';
+      floatBtn.textContent = isHidden ? 'Docked Tabs Mode' : 'Floating Windows Mode';
+    }
   });
 }
 

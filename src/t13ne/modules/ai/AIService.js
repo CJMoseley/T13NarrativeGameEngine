@@ -21,6 +21,13 @@
 class AIService {
     constructor() {
         this.openai = null;
+        this.consent = { mock: true };
+        this.usageMetrics = {
+            freeTokens: 0,
+            paidTokens: 0,
+            estimatedSpendUsd: 0,
+            requests: 0,
+        };
         this.config = {
             provider: 'mock', // 'openai', 'gemini', 'ollama', 'mock'
             apiKey: '',
@@ -57,6 +64,137 @@ class AIService {
         });
         Logger.message("AIService: OpenAI SDK initialized.");
         return this.openai;
+    }
+
+    get isInitialized() {
+        if (this.config.provider === 'mock') return true;
+        if (!this.hasConsent(this.config.provider)) return false;
+        if (this.config.provider === 'ollama') return Boolean(this.config.baseUrl);
+        return Boolean(this.config.apiKey);
+    }
+
+    setConsent(provider, granted) {
+        this.consent[String(provider || this.config.provider)] = Boolean(granted);
+    }
+
+    hasConsent(provider = this.config.provider) {
+        const key = String(provider || 'mock');
+        if (key === 'mock') return true;
+        return this.consent[key] === true;
+    }
+
+    /**
+     * Strips `<think>...</think>` reasoning blocks emitted by local reasoning models.
+     * @param {string} text
+     * @returns {{ visible: string, thinking: string }}
+     */
+    stripThinkTags(text = '') {
+        const raw = String(text || '');
+        const thoughts = [];
+        const visible = raw.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+            thoughts.push(inner.trim());
+            return '';
+        }).trim();
+        return { visible, thinking: thoughts.join('\n') };
+    }
+
+    getUsageMetrics() {
+        return { ...this.usageMetrics };
+    }
+
+    resetUsageMetrics() {
+        this.usageMetrics = { freeTokens: 0, paidTokens: 0, estimatedSpendUsd: 0, requests: 0 };
+        this._persistUsageMetrics();
+    }
+
+    _recordUsage(provider, prompt, output) {
+        const tokens = Math.ceil((String(prompt || '').length + String(output || '').length) / 4);
+        this.usageMetrics.requests += 1;
+        if (provider === 'openai' || provider === 'gemini') {
+            this.usageMetrics.paidTokens += tokens;
+            this.usageMetrics.estimatedSpendUsd = Number((this.usageMetrics.estimatedSpendUsd + tokens * 0.000002).toFixed(6));
+        } else {
+            this.usageMetrics.freeTokens += tokens;
+        }
+        this._persistUsageMetrics();
+    }
+
+    _persistUsageMetrics() {
+        try {
+            if (typeof localStorage !== 'undefined') {
+                localStorage.setItem('t13_ai_usage_metrics', JSON.stringify(this.usageMetrics));
+            }
+        } catch {
+            // Ignore storage quota / private mode failures.
+        }
+    }
+
+    /**
+     * Streaming text generation with consent check, `<think>` stripping, and `AbortSignal`.
+     * Closes Roadmap H04.
+     */
+    async generateTextStream(prompt, options = {}) {
+        if (!prompt) return '';
+        const { onToken, onComplete, onError, signal, consentGranted } = options;
+        const provider = this.config.provider;
+
+        if (signal?.aborted) {
+            const err = new Error('Generation aborted');
+            if (onError) onError(err);
+            throw err;
+        }
+
+        if (provider !== 'mock' && !consentGranted && !this.hasConsent(provider)) {
+            const err = new Error(`Consent required before calling provider '${provider}'. Call AIService.setConsent('${provider}', true) or pass { consentGranted: true }.`);
+            if (onError) onError(err);
+            throw err;
+        }
+
+        if (provider === 'mock') {
+            const full = await this._generateMock(prompt, options);
+            const parts = full.match(/.{1,24}/gs) || [full];
+            let acc = '';
+            for (const part of parts) {
+                if (signal?.aborted) {
+                    const err = new Error('Generation aborted');
+                    if (onError) onError(err);
+                    throw err;
+                }
+                acc += part;
+                if (onToken) onToken(part, acc);
+            }
+            this._recordUsage(provider, prompt, full);
+            if (onComplete) onComplete(full);
+            return full;
+        }
+
+        const full = await this.generateText(prompt, options);
+        const { visible } = this.stripThinkTags(full);
+        if (onToken) onToken(visible, visible);
+        this._recordUsage(provider, prompt, visible);
+        if (onComplete) onComplete(visible);
+        return visible;
+    }
+
+    /**
+     * Schema-validated JSON generation with deterministic fallback on parse/validation failure.
+     */
+    async generateJson(prompt, validator = null, options = {}) {
+        const raw = await this.generateText(prompt, options);
+        const { visible } = this.stripThinkTags(raw);
+        const match = visible.match(/\{[\s\S]*\}/);
+        if (!match) {
+            return { ok: false, data: options.fallback ?? null, raw: visible, error: 'No JSON object found' };
+        }
+        try {
+            const parsed = JSON.parse(match[0]);
+            if (typeof validator === 'function' && !validator(parsed)) {
+                return { ok: false, data: options.fallback ?? null, raw: visible, error: 'Schema validation failed' };
+            }
+            return { ok: true, data: parsed, raw: visible, error: null };
+        } catch (err) {
+            return { ok: false, data: options.fallback ?? null, raw: visible, error: err.message };
+        }
     }
 
     /**
@@ -221,4 +359,5 @@ class AIService {
     }
 }
 
+export { AIService };
 export default new AIService();
