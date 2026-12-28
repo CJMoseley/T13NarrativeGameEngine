@@ -34,6 +34,7 @@ GRACE_ROOT = Path(r"D:\GIthubreps\t13nge\T13NarrativeGameEngine.worktrees\t13-gr
 FACETS_PHP = REPO_MAIN / "wordpress_legacy" / "includes" / "class-t13-ne-facets.php"
 WORDCHAINS_PHP = REPO_MAIN / "wordpress_legacy" / "includes" / "class-t13-ne-wordchains.php"
 PROFS_JSON = REPO_MAIN / "dist" / "data" / "proficiencies.json"
+CHARS_PHP = REPO_MAIN / "wordpress_legacy" / "includes" / "class-t13-ne-chars.php"
 TOKENIZER_JSON = GRACE_ROOT / "models" / "t13-grace-gemma4-all-stage6" / "bpe_tokenizer.json"
 
 DISTILL_OUT = GRACE_ROOT / "distill_out"
@@ -178,6 +179,26 @@ def parse_wordchains_and_profs() -> list[tuple[str, list[int]]]:
             fn = row.get("facet", "").strip().lower()
             if name and fn in FACET_NAME_TO_IDX:
                 items.append((name, [FACET_NAME_TO_IDX[fn]]))
+    chars_count = 0
+    if CHARS_PHP.exists():
+        c_src = CHARS_PHP.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r"array\s*\(([^()]*'Prof'\s*=>[^()]*)\)", c_src):
+            blk = m.group(1)
+            pm = re.search(r"'Prof'\s*=>\s*'([^']+)'", blk)
+            fm = re.search(r"'Facet'\s*=>\s*'([^']+)'", blk)
+            dm = re.search(r"'Prof_Description'\s*=>\s*'((?:\\.|[^'])*)'", blk)
+            if pm and fm:
+                pname = pm.group(1).strip()
+                fname = fm.group(1).strip().lower()
+                if pname and fname in FACET_NAME_TO_IDX:
+                    fidx = FACET_NAME_TO_IDX[fname]
+                    items.append((pname, [fidx]))
+                    chars_count += 1
+                    if dm:
+                        desc = _strip_html(dm.group(1).replace("\\'", "'"))
+                        if desc:
+                            items.append((f"{pname}: {desc[:240]}", [fidx]))
+    print(f"  Parsed {chars_count} canonical Proficiencies from class-t13-ne-chars.php")
     return items
 
 

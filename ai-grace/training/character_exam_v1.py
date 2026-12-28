@@ -36,6 +36,7 @@ GRACE_ROOT = Path(r"D:\GIthubreps\t13nge\T13NarrativeGameEngine.worktrees\t13-gr
 REPO_MAIN = Path(r"D:\GIthubreps\t13nge\T13NarrativeGameEngine")
 DISTILL_OUT = GRACE_ROOT / "distill_out"
 CORPUS_TXT = DISTILL_OUT / "local_corpus" / "stage0_gutenberg.txt"
+CORPUS_STAGE1 = DISTILL_OUT / "local_corpus" / "stage1_novels_lore.txt"
 LEXICON_JSON = DISTILL_OUT / "t13_facet_lexicon.json"
 TEACHER_PT = DISTILL_OUT / "facet_jepa_bge.pt"
 EXAMS_DIR = DISTILL_OUT / "exams"
@@ -137,9 +138,31 @@ ROSTER = [
     },
     {
         "name": "Cavor",
+        "source": "stage0",
         "book_marker": "The First Men In The Moon",
         "search": ["Cavor"],
-        "aliases": ["Cavor", "Mr. Cavor"],
+        "aliases": ["Cavor", "Mr. Cavor", "Professor Cavor"],
+    },
+    {
+        "name": "Desi",
+        "source": "stage1",
+        "book_marker": "Paradox War / An0ma1y (Local Novels)",
+        "search": ["Desi"],
+        "aliases": ["Desi", "Desi Clary", "Des"],
+    },
+    {
+        "name": "Teucoi",
+        "source": "stage1",
+        "book_marker": "Paradox War / An0ma1y (Local Novels)",
+        "search": ["Teucoi"],
+        "aliases": ["Teucoi"],
+    },
+    {
+        "name": "Garner",
+        "source": "stage1",
+        "book_marker": "Paradox War / An0ma1y (Local Novels)",
+        "search": ["Garner"],
+        "aliases": ["Garner"],
     },
 ]
 
@@ -203,13 +226,23 @@ def value_to_boon(val: int) -> int:
     return best
 
 
-def parse_iching_names() -> dict[int, str]:
+def _strip_html_simple(s: str) -> str:
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = s.replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def parse_iching_names() -> dict[int, tuple[str, str]]:
     if not ICHING_PHP.exists():
         return {}
     src = ICHING_PHP.read_text(encoding="utf-8", errors="ignore")
-    out: dict[int, str] = {}
-    for m in re.finditer(r"'Hexagram_Name'\s*=>\s*'([^']+)'.*?'Logical'\s*=>\s*(\d+)", src, re.S):
-        out[int(m.group(2))] = m.group(1)
+    out: dict[int, tuple[str, str]] = {}
+    for m in re.finditer(
+        r"'Hexagram_Name'\s*=>\s*'([^']+)'.*?'Logical'\s*=>\s*(\d+).*?'Hexagram_Text'\s*=>\s*'((?:\\.|[^'])*)'",
+        src,
+        re.S,
+    ):
+        out[int(m.group(2))] = (m.group(1), _strip_html_simple(m.group(3).replace("\\'", "'")))
     return out
 
 
@@ -218,11 +251,28 @@ def parse_geometry_descriptions() -> dict[int, dict]:
         return {}
     src = GEOMETRY_PHP.read_text(encoding="utf-8", errors="ignore")
     out: dict[int, dict] = {}
-    for m in re.finditer(
-        r"'Name'\s*=>\s*'([^']+)',\s*'Geometry'\s*=>\s*(\d+),\s*'Geometry_Description'\s*=>\s*'([^']*)'",
-        src,
-    ):
-        out[int(m.group(2))] = {"name": m.group(1), "desc": m.group(3)}
+    starts = [m.start() for m in re.finditer(r"array\s*\(\s*'Name'\s*=>\s*'[^']+'\s*,\s*'Geometry'\s*=>\s*\d+", src)]
+    for i, st in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else src.find(");", st)
+        blk = src[st:end]
+        def _gf(k: str) -> str:
+            mm = re.search(rf"'{re.escape(k)}'\s*=>\s*'((?:\\.|[^'])*)'", blk, re.S)
+            return _strip_html_simple(mm.group(1).replace("\\'", "'")) if mm else ""
+        gm = re.search(r"'Geometry'\s*=>\s*(\d+)", blk)
+        if not gm:
+            continue
+        gnum = int(gm.group(1))
+        name = _gf("Name")
+        desc = _gf("Geometry_Description")
+        goal = _gf("Goal")
+        gift = _gf("Gift")
+        full = (
+            f"{name}: {desc} "
+            f"Goal ({goal}): {_gf('Goal_Description')} "
+            f"Gift ({gift}): {_gf('Gift_Description')} "
+            f"Chi: {_gf('Chi')} Yang: {_gf('Yang')} Yin: {_gf('Yin')} Stress: {_gf('Stress')}"
+        )
+        out[gnum] = {"name": name, "desc": desc, "goal": goal, "gift": gift, "full_profile": full}
     return out
 
 
@@ -290,7 +340,7 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
   "age_category": "Kid" | "Young-Adult" | "Adult" | "Aged",
   "experience_tier": "Fresh" | "Experienced" | "Veteran" | "Maxed",
   "is_supernatural_or_legendary": boolean,
-  "capabilities_and_domains": ["8 to 12 single broad atomic nouns/verbs like Bow, Arrows, Sword, Robbery, Forests, Woodcraft, Disguise, Stealth, Alchemy, Medicine — NO proper place names, NO filler words"],
+  "capabilities_and_domains": ["8 to 12 single clean broad atomic nouns/verbs with NO underscores (e.g. Physics, Gravity, Alchemy, Invention, Bow, Arrows, Sword, Robbery, Forests, Woodcraft, Disguise, Stealth, Diplomacy) — NO proper place names, NO filler words"],
   "location_and_lore_descendants": ["2 to 4 named places, items, or groups from the book"],
   "defining_actions_and_traits": ["8 to 10 concise modern-English sentences describing what the character actually does, fights for, excels at, and how they behave"],
   "resolved_past_struggles": ["1 to 3 past hardships, wars, crusades, or early flaws the character already survived or overcame"],
@@ -343,6 +393,15 @@ def norm_rows(m: np.ndarray) -> np.ndarray:
     return m / np.maximum(n, 1e-6)
 
 
+def centered_sim(protos: np.ndarray, query: np.ndarray) -> np.ndarray:
+    """Mean-centered cosine similarity to eliminate embedding hubness bias."""
+    mu = protos.mean(axis=0, keepdims=True)
+    pc = norm_rows(protos - mu)
+    qc = query - mu[0]
+    qc = qc / max(float(np.linalg.norm(qc)), 1e-6)
+    return pc @ qc
+
+
 def run_exam(seed: int | None = None, character: str | None = None) -> None:
     rng = random.Random(seed)
     EXAMS_DIR.mkdir(parents=True, exist_ok=True)
@@ -352,6 +411,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
 
     corpus = CORPUS_TXT.read_text(encoding="utf-8", errors="ignore")
     books = corpus.split("<|endoftext|>")
+    stage1_txt = CORPUS_STAGE1.read_text(encoding="utf-8", errors="ignore") if CORPUS_STAGE1.exists() else ""
     facets = json.loads(LEXICON_JSON.read_text(encoding="utf-8"))
     geo_descs = parse_geometry_descriptions()
     iching_names = parse_iching_names()
@@ -361,7 +421,10 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     for entry in ROSTER:
         if character and entry["name"].lower() != character.lower():
             continue
-        book_txt = next((b for b in books if entry["book_marker"].lower() in b[:2000].lower()), None)
+        if entry.get("source") == "stage1":
+            book_txt = stage1_txt if stage1_txt else None
+        else:
+            book_txt = next((b for b in books if entry["book_marker"].lower() in b[:2000].lower()), None)
         if not book_txt:
             continue
         passages = extract_passages(book_txt, entry["search"], max_passages=36)
@@ -376,7 +439,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
 
     # Stage 1: Offline plain-English literary facts
     facts = extract_literary_facts(name, chosen["book_marker"], passages)
-    cap_words = [str(w).strip() for w in facts.get("capabilities_and_domains", []) if str(w).strip()]
+    cap_words = [str(w).replace("_", " ").strip() for w in facts.get("capabilities_and_domains", []) if str(w).strip()]
     descendants = [str(d).strip() for d in facts.get("location_and_lore_descendants", []) if str(d).strip()]
     traits = [str(t).strip() for t in facts.get("defining_actions_and_traits", []) if str(t).strip()]
     raw_hitches = facts.get("flaws_duties_and_hazards", [])[:4]
@@ -473,7 +536,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     # Hitches with STRICT T13 Tier bounds (Quirk <= Facet/2, Flaw <= Facet, Woe > Facet)
     hitches = []
     if len(hit_sum_embs):
-        sim = norm_rows(hit_sum_embs) @ norm_rows(hit_proto_embs).T
+        sim = np.stack([centered_sim(hit_proto_embs, hit_sum_embs[j]) for j in range(len(hit_sum_embs))], axis=0)
         used_facets: set[int] = set()
         for idx_h, h in enumerate(raw_hitches):
             order = np.argsort(-sim[idx_h])
@@ -512,7 +575,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         res_texts.append("Surviving earlier trials and conflicts")
     if res_texts:
         res_embs = ollama_embed(res_texts[:3], batch_size=16)
-        r_sim = norm_rows(res_embs) @ norm_rows(hit_proto_embs).T
+        r_sim = np.stack([centered_sim(hit_proto_embs, res_embs[j]) for j in range(len(res_embs))], axis=0)
         used_r: set[int] = set()
         for r_idx, r_sum in enumerate(res_texts[:3]):
             order = np.argsort(-r_sim[r_idx])
@@ -541,11 +604,11 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                 "atomicity": round(float(cp_a[i]), 3),
             })
 
-    # Persona & Core matched against trait profile
+    # Persona & Core matched with mean-centered cosine similarity
     p_mean = tr_embs.mean(axis=0) if len(tr_embs) else ps_embs.mean(axis=0)
     p_mean /= max(np.linalg.norm(p_mean), 1e-6)
-    best_per = int(np.argmax(norm_rows(per_embs) @ p_mean))
-    best_cor = int(np.argmax(norm_rows(cor_embs) @ p_mean))
+    best_per = int(np.argmax(centered_sim(per_embs, p_mean)))
+    best_cor = int(np.argmax(centered_sim(cor_embs, p_mean)))
 
     # Build Annexes: Skills (2 Threads) + Talents (3 Threads for Experienced/Veteran/Maxed)
     annexes = []
@@ -588,15 +651,43 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                 "draw_play": f"{s_info[0]}/1",
             })
 
-    # Exact Name Geometry cross-check + Nominative Alternates sweep
+    # Holistic Character Vector: 65% Story Traits + 20% Persona/Core + 15% Present/Future I-Ching
+    p_info = iching_names.get(hex1_bits, (f"Hex#{hex1_bits}", ""))
+    f_info = iching_names.get(hex2_bits, (f"Hex#{hex2_bits}", ""))
+    iching_summary = f"Present: {p_info[0]} - {p_info[1]} Future: {f_info[0]} - {f_info[1]}"
+    all_gnums = list(range(1, 14))
+    g_texts = [geo_descs.get(g, {"full_profile": GEOMETRY_NAMES[g]})["full_profile"] for g in all_gnums]
+    batch_extra = ollama_embed([iching_summary] + g_texts, batch_size=16)
+    iching_emb = batch_extra[0]
+    iching_emb = iching_emb / max(float(np.linalg.norm(iching_emb)), 1e-6)
+    all13_embs = batch_extra[1:]
+
+    pc_vec = per_embs[best_per] + cor_embs[best_cor]
+    pc_vec = pc_vec / max(float(np.linalg.norm(pc_vec)), 1e-6)
+    holistic_vec = 0.65 * p_mean + 0.20 * pc_vec + 0.15 * iching_emb
+    holistic_vec = holistic_vec / max(float(np.linalg.norm(holistic_vec)), 1e-6)
+
+    g_sims = centered_sim(all13_embs, holistic_vec)
+    g_fit_map = {all_gnums[i]: round(float(g_sims[i]), 3) for i in range(len(all_gnums))}
+    ranked_13 = sorted(all_gnums, key=lambda g: -g_fit_map[g])
+    g_rank_map = {g: r + 1 for r, g in enumerate(ranked_13)}
+
+    calculated_best_fit_geometries = [
+        {
+            "rank": r + 1,
+            "geometry": g,
+            "name": geo_descs.get(g, {"name": GEOMETRY_NAMES[g]})["name"],
+            "holistic_fit": g_fit_map[g],
+            "goal": geo_descs.get(g, {}).get("goal", ""),
+            "gift": geo_descs.get(g, {}).get("gift", ""),
+        }
+        for r, g in enumerate(ranked_13[:3])
+    ]
+
     geo = calc_geometry(name)
     geo_info = geo_descs.get(geo["primary"], {"name": geo["primary_name"], "desc": ""})
+    geo_align = g_fit_map.get(geo["primary"], 0.0)
     alias_list = list(dict.fromkeys([name] + chosen.get("aliases", [])))
-    unique_gnums = sorted({calc_geometry(a)["primary"] for a in alias_list})
-    g_texts = [f"{geo_descs.get(g, {'name': GEOMETRY_NAMES[g]})['name']}: {geo_descs.get(g, {'desc': ''})['desc']}" for g in unique_gnums]
-    g_embs = norm_rows(ollama_embed(g_texts, batch_size=16))
-    g_align_map = {g: round(float(g_embs[idx] @ p_mean), 3) for idx, g in enumerate(unique_gnums)}
-    geo_align = g_align_map.get(geo["primary"], 0.0)
     nominative_alternates = []
     for alias in alias_list:
         ag = calc_geometry(alias)
@@ -607,9 +698,10 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             "nascent": ag["nascent"],
             "facade": ag["facade"],
             "soul": ag["soul"],
-            "story_alignment": g_align_map.get(ag["primary"], 0.0),
+            "holistic_fit": g_fit_map.get(ag["primary"], 0.0),
+            "rank_of_13": g_rank_map.get(ag["primary"], 13),
         })
-    nominative_alternates.sort(key=lambda x: -x["story_alignment"])
+    nominative_alternates.sort(key=lambda x: -x["holistic_fit"])
 
     exam = {
         "exam_version": "v2",
@@ -624,16 +716,18 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         "baseline_center": center,
         "geometry": geo,
         "geometry_description": geo_info["desc"],
-        "geometry_story_alignment": round(geo_align, 3),
+        "geometry_holistic_fit": round(geo_align, 3),
+        "geometry_rank_of_13": g_rank_map.get(geo["primary"], 13),
+        "calculated_best_fit_geometries": calculated_best_fit_geometries,
         "nominative_alternates": nominative_alternates,
         "persona": f"{facets[best_per]['persona'].get('Name', '')} ({facets[best_per]['name']})",
         "core": f"{facets[best_cor].get('core', '')} ({facets[best_cor]['name']})",
         "stat_block": stat_block,
         "iching": {
             "present_logical": hex1_bits,
-            "present_name": iching_names.get(hex1_bits, f"Hex#{hex1_bits}"),
+            "present_name": p_info[0],
             "future_logical": hex2_bits,
-            "future_name": iching_names.get(hex2_bits, f"Hex#{hex2_bits}"),
+            "future_name": f_info[0],
             "changing_lines": changing_lines,
         },
         "proficiencies": profs,
