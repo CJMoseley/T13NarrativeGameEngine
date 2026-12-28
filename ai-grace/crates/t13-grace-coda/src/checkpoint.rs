@@ -27,6 +27,8 @@ pub const CKPT_V3_MAGIC: [u8; 8] = *b"T13GCKP3";
 pub const CKPT_V3_VERSION: u32 = 3;
 pub const CKPT_V4_MAGIC: [u8; 8] = *b"T13GCKP4";
 pub const CKPT_V4_VERSION: u32 = 4;
+pub const CKPT_V5_MAGIC: [u8; 8] = *b"T13GCKP5";
+pub const CKPT_V5_VERSION: u32 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraceCheckpoint {
@@ -73,6 +75,12 @@ pub struct GraceCheckpoint {
     pub ln_gamma: Vec<f32>,
     /// Optional V4 final RMSNorm scale (`[d_ssm]`).
     pub final_ln_gamma: Vec<f32>,
+    /// Optional V5 depthwise causal Conv1D kernel (`[L * d_ssm * 4]`). Kills local stuttering.
+    pub conv_w: Vec<f32>,
+    /// Optional V5 Meta-Attention projection between Portolan SSMs (`[L * slot_dim * slot_dim]`).
+    pub meta_proj_w: Vec<f32>,
+    /// Optional V5 Global Meta-SSM coordinator decay (`[L * slot_dim]`).
+    pub meta_ssm_a: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` token embedding table.
     pub embed_proj: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` un-embedding projection (dimension-matched to `d_ssm`).
@@ -225,6 +233,9 @@ impl GraceCheckpoint {
             cp_o_proj: Vec::new(),
             ln_gamma: Vec::new(),
             final_ln_gamma: Vec::new(),
+            conv_w: Vec::new(),
+            meta_proj_w: Vec::new(),
+            meta_ssm_a: Vec::new(),
             embed_proj: (0..v * d).map(|_| next_f32()).collect(),
             lm_head: (0..v * d).map(|_| next_f32()).collect(),
         }
@@ -491,9 +502,7 @@ impl GraceCheckpoint {
         Ok(out)
     }
 
-    /// Transparently decodes `T13GCKP1` (FP32), `T13GCKP2` (canonical 2-bit ternary),
-    /// `T13GCKP3` (LittleBit-2 + cross-channel mixing + selective SSM + JEPA), and
-    /// `T13GCKP4` (Cross-Portolan Attention SSM + weight-tied LittleBit-2 vocab).
+    /// Transparently decodes `T13GCKP1`..`T13GCKP5` (V5 adds Causal Conv1D + Meta-Attention SSM).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() < 32 {
             return Err("Checkpoint buffer too small for T13GRACE header".into());
@@ -502,8 +511,10 @@ impl GraceCheckpoint {
         let is_v2 = bytes[0..8] == CKPT_V2_MAGIC;
         let is_v3 = bytes[0..8] == CKPT_V3_MAGIC;
         let is_v4 = bytes[0..8] == CKPT_V4_MAGIC;
-        if !is_v1 && !is_v2 && !is_v3 && !is_v4 {
-            return Err("Invalid checkpoint magic (expected T13GCKP1..4)".into());
+        let is_v5 = bytes[0..8] == CKPT_V5_MAGIC;
+        let is_v4_or_v5 = is_v4 || is_v5;
+        if !is_v1 && !is_v2 && !is_v3 && !is_v4_or_v5 {
+            return Err("Invalid checkpoint magic (expected T13GCKP1..5)".into());
         }
         let stored_crc = u32::from_le_bytes(
             bytes[bytes.len() - 4..]
@@ -525,6 +536,7 @@ impl GraceCheckpoint {
             || (is_v2 && version != CKPT_V2_VERSION)
             || (is_v3 && version != CKPT_V3_VERSION)
             || (is_v4 && version != CKPT_V4_VERSION)
+            || (is_v5 && version != CKPT_V5_VERSION)
         {
             return Err(format!("Unsupported checkpoint version {version}"));
         }
@@ -533,9 +545,9 @@ impl GraceCheckpoint {
         let d_ssm = read_u32(20);
         let num_layers = read_u32(24);
         let (mix_rank, littlebit2_rank, num_portolan_slots, slot_dim, tied_embeddings, mut cur) =
-            if is_v4 {
+            if is_v4_or_v5 {
                 if bytes.len() < 48 {
-                    return Err("Checkpoint buffer too small for T13GCKP4 header".into());
+                    return Err("Checkpoint buffer too small for T13GCKP4/5 header".into());
                 }
                 let flags = read_u32(44);
                 (
@@ -600,10 +612,10 @@ impl GraceCheckpoint {
             ]);
         }
 
-        let ssm_a = if is_v4 { vec![0.85_f32; d] } else { read_vec(&mut cur, d) };
-        let ssm_b = if is_v4 { vec![0.35_f32; d] } else { read_vec(&mut cur, d) };
-        let ssm_c = if is_v4 { vec![0.50_f32; d] } else { read_vec(&mut cur, d) };
-        let ssm_d = if is_v4 { vec![0.15_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_a = if is_v4_or_v5 { vec![0.85_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_b = if is_v4_or_v5 { vec![0.35_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_c = if is_v4_or_v5 { vec![0.50_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_d = if is_v4_or_v5 { vec![0.15_f32; d] } else { read_vec(&mut cur, d) };
 
         let p = num_portolan_slots as usize;
         let sd = slot_dim as usize;
@@ -620,18 +632,24 @@ impl GraceCheckpoint {
             cp_o_proj,
             ln_gamma,
             final_ln_gamma,
-        ) = if is_v4 {
+            conv_w,
+            meta_proj_w,
+            meta_ssm_a,
+        ) = if is_v4_or_v5 {
             let ca = read_vec(&mut cur, l * p * sd);
             let cd = read_vec(&mut cur, l * p * sd);
             let lng = read_vec(&mut cur, l * d);
             let flng = read_vec(&mut cur, d);
             let jh = read_vec(&mut cur, 6 * d);
+            let cw = if is_v5 { read_vec(&mut cur, l * d * 4) } else { Vec::new() };
+            let ma = if is_v5 { read_vec(&mut cur, l * sd) } else { Vec::new() };
             let mut rw = Vec::new();
             let mut ip = Vec::new();
             let mut qp = Vec::new();
             let mut op = Vec::new();
             let mut mu = Vec::new();
             let mut mv = Vec::new();
+            let mut mp = Vec::new();
             for _ in 0..l {
                 if p > 0 && sd > 0 {
                     rw.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, p, d)?);
@@ -643,8 +661,11 @@ impl GraceCheckpoint {
                     mu.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, d, mr)?);
                     mv.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, mr, d)?);
                 }
+                if is_v5 && sd > 0 {
+                    mp.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, sd, sd)?);
+                }
             }
-            (Vec::new(), jh, mu, mv, rw, ca, cd, ip, qp, op, lng, flng)
+            (Vec::new(), jh, mu, mv, rw, ca, cd, ip, qp, op, lng, flng, cw, mp, ma)
         } else if is_v3 {
             let dw = read_vec(&mut cur, d);
             let jh = read_vec(&mut cur, 6 * d);
@@ -658,9 +679,9 @@ impl GraceCheckpoint {
                     mv.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, mr, d)?);
                 }
             }
-            (dw, jh, mu, mv, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            (dw, jh, mu, mv, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
         } else {
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
         };
 
         let (embed_proj, lm_head) = if is_v1 {
@@ -671,7 +692,7 @@ impl GraceCheckpoint {
             let e = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
             let h = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
             (e, h)
-        } else if is_v4 {
+        } else if is_v4_or_v5 {
             let e = unpack_matrix_littlebit2_v3(payload_slice, &mut cur, v, d, lb_rank)?;
             let h = if tied_embeddings {
                 e.clone()
@@ -721,6 +742,9 @@ impl GraceCheckpoint {
             cp_o_proj,
             ln_gamma,
             final_ln_gamma,
+            conv_w,
+            meta_proj_w,
+            meta_ssm_a,
             embed_proj,
             lm_head,
         };

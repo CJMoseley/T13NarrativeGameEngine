@@ -334,6 +334,84 @@ fn main() {
                 path, v, c, d, l, top3, gen.tokens
             );
         }
+        "--benchmark" => {
+            let Some(path) = args.get(2) else { usage() };
+            let mut n_tok = 32usize;
+            let mut i = 3;
+            while i < args.len() {
+                if args[i] == "--tokens" && i + 1 < args.len() {
+                    n_tok = args[i + 1].parse().unwrap_or(32).max(1);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            let t_load = std::time::Instant::now();
+            let ckpt = match GraceCheckpoint::load_any(Path::new(path)) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Benchmark load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let load_ms = t_load.elapsed().as_secs_f64() * 1000.0;
+            let v = ckpt.vocab_size;
+            let c = ckpt.num_channels;
+            let d = ckpt.d_ssm;
+            let l = ckpt.num_layers;
+            let p_slots = ckpt.num_portolan_slots;
+            let weight_floats = ckpt.layer_bivectors.len() * 6
+                + ckpt.ssm_a.len()
+                + ckpt.ssm_b.len()
+                + ckpt.ssm_c.len()
+                + ckpt.ssm_d.len()
+                + ckpt.ssm_delta_w.len()
+                + ckpt.jepa_action_head.len()
+                + ckpt.layer_mix_u.len()
+                + ckpt.layer_mix_v.len()
+                + ckpt.cp_route_w.len()
+                + ckpt.cp_ssm_a.len()
+                + ckpt.cp_ssm_delta_w.len()
+                + ckpt.cp_in_proj.len()
+                + ckpt.cp_q_proj.len()
+                + ckpt.cp_o_proj.len()
+                + ckpt.ln_gamma.len()
+                + ckpt.final_ln_gamma.len()
+                + ckpt.conv_w.len()
+                + ckpt.meta_proj_w.len()
+                + ckpt.meta_ssm_a.len()
+                + ckpt.embed_proj.len()
+                + if ckpt.tied_embeddings { 0 } else { ckpt.lm_head.len() };
+            let weight_mib = (weight_floats * 4) as f64 / (1024.0 * 1024.0);
+            let mut engine = match GraceInferenceEngine::new(ckpt, 1337) {
+                Ok(e) => e,
+                Err(e) => {
+                    eprintln!("Engine init FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let state_bytes = (engine.ssm_state.len()
+                + engine.portolan_states.len()
+                + engine.conv_buf.len()
+                + engine.meta_states.len()
+                + engine.last_latent_y.len())
+                * 4;
+            let state_kib = state_bytes as f64 / 1024.0;
+            // Warmup 1 token
+            let _ = engine.step_token(1 % v, None, [0.0; 4], ScopeLevel::Player, 0.0);
+            let t_dec = std::time::Instant::now();
+            for t in 0..n_tok {
+                let _ = engine.step_token(((t + 2) as u32) % v, None, [0.0; 4], ScopeLevel::Player, 0.0);
+            }
+            let dec_ms = t_dec.elapsed().as_secs_f64() * 1000.0;
+            let ms_per_tok = dec_ms / (n_tok as f64);
+            let tps = 1000.0 / ms_per_tok.max(1e-6);
+            let _ = engine.last_latent_y.len();
+            println!(
+                "BENCH | path={} | V={} C={} D={} L={} P={} | load_ms={:.2} | weight_ram_mib={:.2} | state_kib={:.1} | cpu_ms_per_tok={:.2} | cpu_tps={:.2}",
+                path, v, c, d, l, p_slots, load_ms, weight_mib, state_kib, ms_per_tok, tps
+            );
+        }
         "--package-paged" => {
             let (Some(in_path), Some(out_dir)) = (args.get(2), args.get(3)) else {
                 usage()

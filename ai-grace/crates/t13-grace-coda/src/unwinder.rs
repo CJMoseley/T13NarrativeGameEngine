@@ -38,6 +38,10 @@ pub struct GraceInferenceEngine {
     pub ssm_state: Vec<f32>,
     /// V4 per-layer Cross-Portolan Attention SSM state bank (`[L * P * slot_dim]`).
     pub portolan_states: Vec<f32>,
+    /// V5 causal depthwise Conv1D(k=4) ring buffer (`[L * d_ssm * 4]`).
+    pub conv_buf: Vec<f32>,
+    /// V5 Global Meta-SSM coordinator state per layer (`[L * slot_dim]`).
+    pub meta_states: Vec<f32>,
     pub last_latent_y: Vec<f32>,
     pub position: usize,
     pub director: KraitDirector,
@@ -53,10 +57,22 @@ impl GraceInferenceEngine {
         let ps_len = (checkpoint.num_layers as usize)
             * (checkpoint.num_portolan_slots as usize)
             * (checkpoint.slot_dim as usize);
+        let conv_len = if checkpoint.conv_w.is_empty() {
+            0
+        } else {
+            (checkpoint.num_layers as usize) * d * 4
+        };
+        let meta_len = if checkpoint.meta_ssm_a.is_empty() {
+            0
+        } else {
+            (checkpoint.num_layers as usize) * (checkpoint.slot_dim as usize)
+        };
         Ok(Self {
             checkpoint,
             ssm_state: vec![0.0_f32; d],
             portolan_states: vec![0.0_f32; ps_len],
+            conv_buf: vec![0.0_f32; conv_len],
+            meta_states: vec![0.0_f32; meta_len],
             last_latent_y: vec![0.0_f32; d],
             position: 0,
             director: KraitDirector::default(),
@@ -69,6 +85,8 @@ impl GraceInferenceEngine {
     pub fn reset_state(&mut self) {
         self.ssm_state.fill(0.0);
         self.portolan_states.fill(0.0);
+        self.conv_buf.fill(0.0);
+        self.meta_states.fill(0.0);
         self.last_latent_y.fill(0.0);
         self.position = 0;
         self.nodens.reset();
@@ -125,8 +143,21 @@ impl GraceInferenceEngine {
                 }
                 let inv_rms = 1.0 / (ms / (d as f32) + 1e-6).sqrt();
                 bank = CliffordBankSoA::new(c);
+                let use_conv = !self.checkpoint.conv_w.is_empty();
+                let cb_base = layer * d * 4;
                 for i in 0..d {
-                    let xn = x_resid[i] * inv_rms * self.checkpoint.ln_gamma[layer * d + i];
+                    let mut xn = x_resid[i] * inv_rms * self.checkpoint.ln_gamma[layer * d + i];
+                    if use_conv {
+                        let off = cb_base + i * 4;
+                        self.conv_buf[off] = self.conv_buf[off + 1];
+                        self.conv_buf[off + 1] = self.conv_buf[off + 2];
+                        self.conv_buf[off + 2] = self.conv_buf[off + 3];
+                        self.conv_buf[off + 3] = xn;
+                        xn = self.checkpoint.conv_w[off] * self.conv_buf[off]
+                            + self.checkpoint.conv_w[off + 1] * self.conv_buf[off + 1]
+                            + self.checkpoint.conv_w[off + 2] * self.conv_buf[off + 2]
+                            + self.checkpoint.conv_w[off + 3] * self.conv_buf[off + 3];
+                    }
                     bank.lanes[i % 16][(i / 16) % c] += xn;
                 }
             }
@@ -198,6 +229,69 @@ impl GraceInferenceEngine {
                             a_eff * self.portolan_states[p_off + j] + ap * u_t[j];
                     }
                 }
+                // Optional V5: 16x16 Meta-Attention between the Portolan SSMs + Global Meta-SSM coordinator
+                let inv_sqrt_sd = 1.0 / (slot_dim as f32).sqrt();
+                let use_meta = !self.checkpoint.meta_proj_w.is_empty() && !self.checkpoint.meta_ssm_a.is_empty();
+                let mut h_meta = vec![0.0_f32; p_slots * slot_dim];
+                if use_meta {
+                    let mp_base = layer * slot_dim * slot_dim;
+                    let mut m_proj = vec![0.0_f32; p_slots * slot_dim];
+                    for p in 0..p_slots {
+                        let p_off = st_base + p * slot_dim;
+                        for j in 0..slot_dim {
+                            let row = &self.checkpoint.meta_proj_w[mp_base + j * slot_dim..mp_base + (j + 1) * slot_dim];
+                            let mut dot = 0.0_f32;
+                            for k in 0..slot_dim {
+                                dot += row[k] * self.portolan_states[p_off + k];
+                            }
+                            m_proj[p * slot_dim + j] = dot;
+                        }
+                    }
+                    for p in 0..p_slots {
+                        let mut scores = vec![0.0_f32; p_slots];
+                        let mut max_ms = f32::NEG_INFINITY;
+                        for q_idx in 0..p_slots {
+                            let q_off = st_base + q_idx * slot_dim;
+                            let mut s = 0.0_f32;
+                            for j in 0..slot_dim {
+                                s += m_proj[p * slot_dim + j] * self.portolan_states[q_off + j];
+                            }
+                            s *= inv_sqrt_sd;
+                            scores[q_idx] = s;
+                            if s > max_ms {
+                                max_ms = s;
+                            }
+                        }
+                        let mut sum_ms = 0.0_f32;
+                        for s in &mut scores {
+                            *s = (*s - max_ms).exp();
+                            sum_ms += *s;
+                        }
+                        let p_off = st_base + p * slot_dim;
+                        for j in 0..slot_dim {
+                            let mut agg = 0.0_f32;
+                            for q_idx in 0..p_slots {
+                                agg += (scores[q_idx] / sum_ms.max(1e-8))
+                                    * self.portolan_states[st_base + q_idx * slot_dim + j];
+                            }
+                            h_meta[p * slot_dim + j] = self.portolan_states[p_off + j] + 0.25 * agg;
+                        }
+                    }
+                    // Global Meta-SSM coordinator
+                    let g_off = layer * slot_dim;
+                    for j in 0..slot_dim {
+                        let mut mean_h = 0.0_f32;
+                        for p in 0..p_slots {
+                            mean_h += h_meta[p * slot_dim + j];
+                        }
+                        mean_h /= p_slots as f32;
+                        let ag = 1.0 / (1.0 + (-self.checkpoint.meta_ssm_a[g_off + j]).exp());
+                        self.meta_states[g_off + j] = ag * self.meta_states[g_off + j] + (1.0 - ag) * mean_h;
+                    }
+                } else {
+                    h_meta.copy_from_slice(&self.portolan_states[st_base..st_base + p_slots * slot_dim]);
+                }
+
                 // Cross-Portolan Attention O(P)
                 let qp_base = layer * slot_dim * d;
                 let mut q = vec![0.0_f32; slot_dim];
@@ -209,14 +303,12 @@ impl GraceInferenceEngine {
                     }
                     q[j] = dot;
                 }
-                let inv_sqrt_sd = 1.0 / (slot_dim as f32).sqrt();
                 let mut attn = vec![0.0_f32; p_slots];
                 let mut max_s = f32::NEG_INFINITY;
                 for p in 0..p_slots {
-                    let p_off = st_base + p * slot_dim;
                     let mut s = 0.0_f32;
                     for j in 0..slot_dim {
-                        s += q[j] * self.portolan_states[p_off + j];
+                        s += q[j] * h_meta[p * slot_dim + j];
                     }
                     s *= inv_sqrt_sd;
                     attn[p] = s;
@@ -234,10 +326,15 @@ impl GraceInferenceEngine {
                 }
                 let mut ctx = vec![0.0_f32; slot_dim];
                 for p in 0..p_slots {
-                    let p_off = st_base + p * slot_dim;
                     let wp = attn[p];
                     for j in 0..slot_dim {
-                        ctx[j] += wp * self.portolan_states[p_off + j];
+                        ctx[j] += wp * h_meta[p * slot_dim + j];
+                    }
+                }
+                if use_meta {
+                    let g_off = layer * slot_dim;
+                    for j in 0..slot_dim {
+                        ctx[j] += 0.25 * self.meta_states[g_off + j];
                     }
                 }
                 let op_base = layer * d * slot_dim;
@@ -364,15 +461,52 @@ impl GraceInferenceEngine {
         self.last_latent_y.copy_from_slice(&y_t);
 
         // 7. Dimension-matched DUCHESS un-embedding (lm_head: [V, d_ssm])
+        //    Parallelized across CPU cores via zero-dep `std::thread::scope` with 4-way unrolled dot product.
         let mut logits = vec![0.0_f32; v];
         let damp = 1.0 / (1.0 + void_penalty.max(0.0));
-        for tok in 0..v {
-            let row = &self.checkpoint.lm_head[tok * d..(tok + 1) * d];
-            let mut dot = 0.0_f32;
-            for i in 0..d {
-                dot += y_t[i] * row[i];
+        let lm_head = &self.checkpoint.lm_head;
+        let dot_row = |row: &[f32], y: &[f32]| -> f32 {
+            let mut s0 = 0.0_f32;
+            let mut s1 = 0.0_f32;
+            let mut s2 = 0.0_f32;
+            let mut s3 = 0.0_f32;
+            let chunks = d / 4;
+            for c in 0..chunks {
+                let b = c * 4;
+                s0 += y[b] * row[b];
+                s1 += y[b + 1] * row[b + 1];
+                s2 += y[b + 2] * row[b + 2];
+                s3 += y[b + 3] * row[b + 3];
             }
-            logits[tok] = dot * damp;
+            let mut acc = (s0 + s1) + (s2 + s3);
+            for i in (chunks * 4)..d {
+                acc += y[i] * row[i];
+            }
+            acc * damp
+        };
+        if v >= 2048 {
+            let n_threads = std::thread::available_parallelism()
+                .map(|n| n.get().min(8))
+                .unwrap_or(4);
+            let chunk_size = (v + n_threads - 1) / n_threads;
+            std::thread::scope(|s| {
+                for (t_idx, out_chunk) in logits.chunks_mut(chunk_size).enumerate() {
+                    let row_start = t_idx * chunk_size;
+                    let y_ref = &y_t;
+                    s.spawn(move || {
+                        for (local_i, slot) in out_chunk.iter_mut().enumerate() {
+                            let tok = row_start + local_i;
+                            let row = &lm_head[tok * d..(tok + 1) * d];
+                            *slot = dot_row(row, y_ref);
+                        }
+                    });
+                }
+            });
+        } else {
+            for (tok, slot) in logits.iter_mut().enumerate() {
+                let row = &lm_head[tok * d..(tok + 1) * d];
+                *slot = dot_row(row, &y_t);
+            }
         }
 
         // 8. Fail-closed Nodens standing-wave check
