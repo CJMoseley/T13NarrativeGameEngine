@@ -1325,7 +1325,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
             assert rtl not in seen_char_threads, f"Duplicate Proficiency across Annexes: {rt}"
             seen_char_threads[rtl] = ax["name"]
             if rtl in prof_by_lower:
-                prof_by_lower[rtl]["slotted_in"] = ax["name"]
+                prof_by_lower[rtl]["slot_location"] = f"Annex Slot ({ax['name']})"
             else:
                 tf_lbl = next((x for x in ax.get("threads", []) if x.lower().startswith(rtl + " ")), "")
                 m_f = re.search(r"\(([^)]+)\)", tf_lbl)
@@ -1334,13 +1334,13 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
                     "facet": m_f.group(1) if m_f else ax["tangle"],
                     "confidence": 0.75,
                     "atomicity": 1.0,
-                    "slotted_in": ax["name"],
+                    "slot_location": f"Annex Slot ({ax['name']})",
                 }
                 profs.append(new_p)
                 prof_by_lower[rtl] = new_p
     for p in profs:
-        p.setdefault("slotted_in", None)
-    unslotted_proficiencies = [p for p in profs if p.get("slotted_in") is None]
+        p.setdefault("slot_location", "Personality Proficiency Slot")
+    personality_proficiency_slots = [p for p in profs if p.get("slot_location") == "Personality Proficiency Slot"]
 
     # Build structured Descendants with Antagonist Quarantine Filter
     antag_lowers = [a.lower() for a in antagonists]
@@ -1529,7 +1529,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
             "changing_lines": changing_lines,
         },
         "proficiencies": profs,
-        "unslotted_proficiencies": unslotted_proficiencies,
+        "personality_proficiency_slots": personality_proficiency_slots,
         "detailed_alternates": detailed_alternates,
         "descendants": descendants,
         "hitches": hitches,
