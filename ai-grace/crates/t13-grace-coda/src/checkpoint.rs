@@ -1,0 +1,521 @@
+//! Binary checkpoint formats for `T13-Grace` with IEEE 802.3 CRC-32 verification
+//! and native GitHub-safe paging (`T13GRACE_PAGED_V1`, default <= 24 MiB pages):
+//!
+//! - **`T13GRACE_CKPT_V1` (`magic = b"T13GCKP1"`, `version = 1`)**: Exact little-endian FP32 weights.
+//! - **`T13GRACE_CKPT_V2` (`magic = b"T13GCKP2"`, `version = 2`)**: Canonical 2-bit packed ternary
+//!   (`00=0, 01=+1, 10=-1`) + per-row `f32` AbsMean scales for `embed_proj` and `lm_head` (~15× smaller!),
+//!   while keeping compact control tensors (`grade_biases`, `layer_bivectors`, `ssm_a/b/c/d`) exact FP32.
+//! - Both formats match `ai-grace/training/train_grace_cuda.py` byte-for-byte.
+
+use std::fs;
+use std::path::Path;
+
+use t13_grace_algebra::{quantize_absmean_ternary, unpack_ternary_4};
+use t13_grace_store::{
+    crc32_ieee, read_paged_artifact, write_paged_artifact, PagedArtifactManifest,
+};
+
+pub const CKPT_MAGIC: [u8; 8] = *b"T13GCKP1";
+pub const CKPT_VERSION: u32 = 1;
+pub const CKPT_V2_MAGIC: [u8; 8] = *b"T13GCKP2";
+pub const CKPT_V2_VERSION: u32 = 2;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GraceCheckpoint {
+    pub vocab_size: u32,
+    pub num_channels: u32,
+    pub d_ssm: u32,
+    pub num_layers: u32,
+    pub grade_biases: [f32; 5],
+    /// Flattened `[num_layers * num_channels]` bivectors (`[e12, e13, e14, e23, e24, e34]`).
+    pub layer_bivectors: Vec<[f32; 6]>,
+    pub ssm_a: Vec<f32>,
+    pub ssm_b: Vec<f32>,
+    pub ssm_c: Vec<f32>,
+    pub ssm_d: Vec<f32>,
+    /// Row-major `[vocab_size, d_ssm]` token embedding table.
+    pub embed_proj: Vec<f32>,
+    /// Row-major `[vocab_size, d_ssm]` un-embedding projection (dimension-matched to `d_ssm`).
+    pub lm_head: Vec<f32>,
+}
+
+fn pack_matrix_ternary_v2(mat: &[f32], rows: usize, cols: usize, out: &mut Vec<u8>) {
+    let packed_row_bytes = (cols + 3) / 4;
+    let mut scales = Vec::with_capacity(rows);
+    let mut packed_all = Vec::with_capacity(rows * packed_row_bytes);
+    for r in 0..rows {
+        let row = &mat[r * cols..(r + 1) * cols];
+        let (packed, gamma) = quantize_absmean_ternary(row);
+        scales.push(gamma);
+        packed_all.extend_from_slice(&packed);
+    }
+    for s in scales {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out.extend_from_slice(&packed_all);
+}
+
+fn unpack_matrix_ternary_v2(
+    bytes: &[u8],
+    cur: &mut usize,
+    rows: usize,
+    cols: usize,
+) -> Result<Vec<f32>, String> {
+    let packed_row_bytes = (cols + 3) / 4;
+    let scales_bytes = rows * 4;
+    let packed_bytes = rows * packed_row_bytes;
+    if *cur + scales_bytes + packed_bytes > bytes.len() {
+        return Err("Truncated ternary V2 matrix section".into());
+    }
+    let mut scales = Vec::with_capacity(rows);
+    for _ in 0..rows {
+        let s = f32::from_le_bytes([
+            bytes[*cur],
+            bytes[*cur + 1],
+            bytes[*cur + 2],
+            bytes[*cur + 3],
+        ]);
+        *cur += 4;
+        scales.push(s);
+    }
+    let mut mat = vec![0.0_f32; rows * cols];
+    for r in 0..rows {
+        let gamma = scales[r];
+        let row_packed = &bytes[*cur..*cur + packed_row_bytes];
+        *cur += packed_row_bytes;
+        for (bi, &byte) in row_packed.iter().enumerate() {
+            let trits = unpack_ternary_4(byte);
+            let base = bi * 4;
+            for lane in 0..4 {
+                let c = base + lane;
+                if c >= cols {
+                    break;
+                }
+                mat[r * cols + c] = (trits[lane] as f32) * gamma;
+            }
+        }
+    }
+    Ok(mat)
+}
+
+impl GraceCheckpoint {
+    /// Creates a deterministic, finite default checkpoint for testing or cold start.
+    pub fn deterministic_init(
+        vocab_size: u32,
+        num_channels: u32,
+        d_ssm: u32,
+        num_layers: u32,
+        seed: u64,
+    ) -> Self {
+        let mut s = seed ^ 0xA5A5_5A5A_1313_7777;
+        let mut next_f32 = || -> f32 {
+            s ^= s >> 12;
+            s ^= s << 25;
+            s ^= s >> 27;
+            let u = s.wrapping_mul(0x2545_F491_4F6C_DD1D);
+            (((u >> 40) as f32) / ((1u32 << 24) as f32) * 2.0 - 1.0) * 0.15
+        };
+
+        let n_biv = (num_layers as usize) * (num_channels as usize);
+        let mut layer_bivectors = Vec::with_capacity(n_biv);
+        for _ in 0..n_biv {
+            layer_bivectors.push([
+                next_f32(),
+                next_f32(),
+                next_f32(),
+                next_f32(),
+                next_f32(),
+                next_f32(),
+            ]);
+        }
+
+        let d = d_ssm as usize;
+        let v = vocab_size as usize;
+        Self {
+            vocab_size,
+            num_channels,
+            d_ssm,
+            num_layers,
+            grade_biases: [0.0, 0.1, 0.0, -0.05, 0.0],
+            layer_bivectors,
+            ssm_a: (0..d).map(|_| 0.85).collect(),
+            ssm_b: (0..d).map(|_| 0.35 + next_f32()).collect(),
+            ssm_c: (0..d).map(|_| 0.50 + next_f32()).collect(),
+            ssm_d: (0..d).map(|_| 0.15).collect(),
+            embed_proj: (0..v * d).map(|_| next_f32()).collect(),
+            lm_head: (0..v * d).map(|_| next_f32()).collect(),
+        }
+    }
+
+    /// Validates dimensions and ensures every single weight is finite (no NaN/Inf).
+    pub fn validate(&self) -> Result<(), String> {
+        if self.vocab_size == 0
+            || self.num_channels == 0
+            || self.d_ssm == 0
+            || self.num_layers == 0
+        {
+            return Err("Checkpoint dimensions must all be non-zero".into());
+        }
+        let v = self.vocab_size as usize;
+        let c = self.num_channels as usize;
+        let d = self.d_ssm as usize;
+        let l = self.num_layers as usize;
+
+        if self.layer_bivectors.len() != l * c {
+            return Err(format!(
+                "layer_bivectors len {} != num_layers*num_channels ({})",
+                self.layer_bivectors.len(),
+                l * c
+            ));
+        }
+        if self.ssm_a.len() != d
+            || self.ssm_b.len() != d
+            || self.ssm_c.len() != d
+            || self.ssm_d.len() != d
+        {
+            return Err("SSM diagonal vector length mismatch against d_ssm".into());
+        }
+        if self.embed_proj.len() != v * d || self.lm_head.len() != v * d {
+            return Err("embed_proj or lm_head length mismatch against vocab_size * d_ssm".into());
+        }
+
+        let check_slice = |name: &str, xs: &[f32]| -> Result<(), String> {
+            if xs.iter().any(|x| !x.is_finite()) {
+                return Err(format!("Non-finite float detected in {name}"));
+            }
+            Ok(())
+        };
+        check_slice("grade_biases", &self.grade_biases)?;
+        for (idx, biv) in self.layer_bivectors.iter().enumerate() {
+            if biv.iter().any(|x| !x.is_finite()) {
+                return Err(format!("Non-finite float in layer_bivectors[{idx}]"));
+            }
+        }
+        check_slice("ssm_a", &self.ssm_a)?;
+        check_slice("ssm_b", &self.ssm_b)?;
+        check_slice("ssm_c", &self.ssm_c)?;
+        check_slice("ssm_d", &self.ssm_d)?;
+        check_slice("embed_proj", &self.embed_proj)?;
+        check_slice("lm_head", &self.lm_head)?;
+        Ok(())
+    }
+
+    fn write_control_header(&self, magic: &[u8; 8], version: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(magic);
+        out.extend_from_slice(&version.to_le_bytes());
+        out.extend_from_slice(&self.vocab_size.to_le_bytes());
+        out.extend_from_slice(&self.num_channels.to_le_bytes());
+        out.extend_from_slice(&self.d_ssm.to_le_bytes());
+        out.extend_from_slice(&self.num_layers.to_le_bytes());
+
+        for &g in &self.grade_biases {
+            out.extend_from_slice(&g.to_le_bytes());
+        }
+        for biv in &self.layer_bivectors {
+            for &v in biv {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        for slice in [&self.ssm_a, &self.ssm_b, &self.ssm_c, &self.ssm_d] {
+            for &v in slice {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+
+    /// Serializes exact FP32 `T13GRACE_CKPT_V1` (`T13GCKP1`).
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let mut out = Vec::new();
+        self.write_control_header(&CKPT_MAGIC, CKPT_VERSION, &mut out);
+        for slice in [&self.embed_proj, &self.lm_head] {
+            for &v in slice {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let crc = crc32_ieee(&out);
+        out.extend_from_slice(&crc.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Serializes canonical 2-bit packed ternary `T13GRACE_CKPT_V2` (`T13GCKP2`, ~15× smaller).
+    pub fn to_ternary_bytes(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let mut out = Vec::new();
+        self.write_control_header(&CKPT_V2_MAGIC, CKPT_V2_VERSION, &mut out);
+        let v = self.vocab_size as usize;
+        let d = self.d_ssm as usize;
+        pack_matrix_ternary_v2(&self.embed_proj, v, d, &mut out);
+        pack_matrix_ternary_v2(&self.lm_head, v, d, &mut out);
+        let crc = crc32_ieee(&out);
+        out.extend_from_slice(&crc.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Transparently decodes both `T13GCKP1` (FP32) and `T13GCKP2` (canonical 2-bit ternary).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() < 32 {
+            return Err("Checkpoint buffer too small for T13GRACE header".into());
+        }
+        let is_v1 = bytes[0..8] == CKPT_MAGIC;
+        let is_v2 = bytes[0..8] == CKPT_V2_MAGIC;
+        if !is_v1 && !is_v2 {
+            return Err("Invalid checkpoint magic (expected T13GCKP1 or T13GCKP2)".into());
+        }
+        let stored_crc = u32::from_le_bytes(
+            bytes[bytes.len() - 4..]
+                .try_into()
+                .map_err(|_| "CRC slice error")?,
+        );
+        let computed_crc = crc32_ieee(&bytes[..bytes.len() - 4]);
+        if stored_crc != computed_crc {
+            return Err(format!(
+                "Checkpoint CRC-32 mismatch: stored=0x{stored_crc:08x}, computed=0x{computed_crc:08x}"
+            ));
+        }
+
+        let read_u32 = |off: usize| -> u32 {
+            u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+        };
+        let version = read_u32(8);
+        if (is_v1 && version != CKPT_VERSION) || (is_v2 && version != CKPT_V2_VERSION) {
+            return Err(format!("Unsupported checkpoint version {version}"));
+        }
+        let vocab_size = read_u32(12);
+        let num_channels = read_u32(16);
+        let d_ssm = read_u32(20);
+        let num_layers = read_u32(24);
+        if vocab_size == 0 || num_channels == 0 || d_ssm == 0 || num_layers == 0 {
+            return Err("Checkpoint header contains zero dimension".into());
+        }
+
+        let v = vocab_size as usize;
+        let c = num_channels as usize;
+        let d = d_ssm as usize;
+        let l = num_layers as usize;
+
+        let n_biv_floats = l
+            .checked_mul(c)
+            .and_then(|x| x.checked_mul(6))
+            .ok_or("Dimension overflow in layer_bivectors")?;
+        let n_ssm_floats = d.checked_mul(4).ok_or("Dimension overflow in SSM vectors")?;
+        let control_bytes = 28usize
+            .checked_add(
+                5usize
+                    .checked_add(n_biv_floats)
+                    .and_then(|x| x.checked_add(n_ssm_floats))
+                    .and_then(|x| x.checked_mul(4))
+                    .ok_or("Control section overflow")?,
+            )
+            .ok_or("Header overflow")?;
+
+        let mat_section_bytes = if is_v1 {
+            v.checked_mul(d)
+                .and_then(|x| x.checked_mul(2))
+                .and_then(|x| x.checked_mul(4))
+                .ok_or("V1 matrix size overflow")?
+        } else {
+            let packed_row = (d + 3) / 4;
+            let per_mat = v
+                .checked_mul(4 + packed_row)
+                .ok_or("V2 ternary matrix size overflow")?;
+            per_mat.checked_mul(2).ok_or("V2 total matrix overflow")?
+        };
+        let expected_bytes = control_bytes
+            .checked_add(mat_section_bytes)
+            .and_then(|x| x.checked_add(4))
+            .ok_or("Total byte size overflow")?;
+
+        if bytes.len() != expected_bytes {
+            return Err(format!(
+                "Checkpoint size mismatch: got {} bytes, expected {} bytes",
+                bytes.len(),
+                expected_bytes
+            ));
+        }
+
+        let mut cur = 28usize;
+        let read_f32 = |pos: &mut usize| -> f32 {
+            let val = f32::from_le_bytes([
+                bytes[*pos],
+                bytes[*pos + 1],
+                bytes[*pos + 2],
+                bytes[*pos + 3],
+            ]);
+            *pos += 4;
+            val
+        };
+
+        let mut grade_biases = [0.0_f32; 5];
+        for g in &mut grade_biases {
+            *g = read_f32(&mut cur);
+        }
+        let mut layer_bivectors = Vec::with_capacity(l * c);
+        for _ in 0..(l * c) {
+            layer_bivectors.push([
+                read_f32(&mut cur),
+                read_f32(&mut cur),
+                read_f32(&mut cur),
+                read_f32(&mut cur),
+                read_f32(&mut cur),
+                read_f32(&mut cur),
+            ]);
+        }
+        let read_vec = |pos: &mut usize, len: usize| -> Vec<f32> {
+            let mut out = Vec::with_capacity(len);
+            for _ in 0..len {
+                out.push(read_f32(pos));
+            }
+            out
+        };
+
+        let ssm_a = read_vec(&mut cur, d);
+        let ssm_b = read_vec(&mut cur, d);
+        let ssm_c = read_vec(&mut cur, d);
+        let ssm_d = read_vec(&mut cur, d);
+
+        let (embed_proj, lm_head) = if is_v1 {
+            let e = read_vec(&mut cur, v * d);
+            let h = read_vec(&mut cur, v * d);
+            (e, h)
+        } else {
+            let payload_slice = &bytes[..bytes.len() - 4];
+            let e = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
+            let h = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
+            (e, h)
+        };
+
+        let ckpt = Self {
+            vocab_size,
+            num_channels,
+            d_ssm,
+            num_layers,
+            grade_biases,
+            layer_bivectors,
+            ssm_a,
+            ssm_b,
+            ssm_c,
+            ssm_d,
+            embed_proj,
+            lm_head,
+        };
+        ckpt.validate()?;
+        Ok(ckpt)
+    }
+
+    /// Atomically persists single-file FP32 checkpoint (temp file -> rename).
+    pub fn save_to_file(&self, path: &Path) -> Result<(), String> {
+        let bytes = self.to_bytes()?;
+        write_atomic_file(path, &bytes)
+    }
+
+    pub fn load_from_file(path: &Path) -> Result<Self, String> {
+        let bytes = fs::read(path)
+            .map_err(|e| format!("Failed reading checkpoint {:?}: {e}", path))?;
+        Self::from_bytes(&bytes)
+    }
+
+    /// Saves this checkpoint as a GitHub-safe paged directory (`manifest.t13ckpt.json` + `pages/`).
+    /// When `use_ternary_v2 == true`, uses canonical 2-bit packed ternary `T13GCKP2` (~15× smaller).
+    pub fn save_paged_dir(
+        &self,
+        dir: &Path,
+        page_size_bytes: usize,
+        use_ternary_v2: bool,
+    ) -> Result<PagedArtifactManifest, String> {
+        let (fmt, bytes) = if use_ternary_v2 {
+            ("T13GCKP2", self.to_ternary_bytes()?)
+        } else {
+            ("T13GCKP1", self.to_bytes()?)
+        };
+        write_paged_artifact(
+            dir,
+            "manifest.t13ckpt.json",
+            "checkpoint",
+            fmt,
+            &bytes,
+            page_size_bytes,
+        )
+    }
+
+    /// Loads a checkpoint from a paged directory or directly from its `manifest.t13ckpt.json`.
+    pub fn load_paged_dir(dir_or_manifest: &Path) -> Result<Self, String> {
+        let manifest_path = if dir_or_manifest.is_dir() {
+            dir_or_manifest.join("manifest.t13ckpt.json")
+        } else {
+            dir_or_manifest.to_path_buf()
+        };
+        let (_, bytes) = read_paged_artifact(&manifest_path)?;
+        Self::from_bytes(&bytes)
+    }
+
+    /// Unified loader accepting a paged directory, a `manifest.t13ckpt.json`, or a `.t13bin` file.
+    pub fn load_any(path: &Path) -> Result<Self, String> {
+        if path.is_dir()
+            || path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| s.ends_with(".json"))
+                .unwrap_or(false)
+        {
+            Self::load_paged_dir(path)
+        } else {
+            Self::load_from_file(path)
+        }
+    }
+}
+
+fn write_atomic_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    let tmp = path.with_extension("t13tmp");
+    fs::write(&tmp, bytes).map_err(|e| format!("Failed writing temp checkpoint: {e}"))?;
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&tmp, path).map_err(|e| format!("Failed finalizing checkpoint rename: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn checkpoint_v1_v2_ternary_and_paged_roundtrip_with_tamper_rejection() {
+        let ckpt = GraceCheckpoint::deterministic_init(64, 4, 64, 2, 1337);
+        let mut v1_bytes = ckpt.to_bytes().unwrap();
+        let decoded_v1 = GraceCheckpoint::from_bytes(&v1_bytes).unwrap();
+        assert_eq!(ckpt, decoded_v1);
+
+        // V2 canonical 2-bit ternary must be dramatically smaller than V1 FP32
+        let v2_bytes = ckpt.to_ternary_bytes().unwrap();
+        assert!(
+            v2_bytes.len() * 4 < v1_bytes.len(),
+            "expected >4x compression: v1={} v2={}",
+            v1_bytes.len(),
+            v2_bytes.len()
+        );
+        let decoded_v2 = GraceCheckpoint::from_bytes(&v2_bytes).unwrap();
+        assert_eq!(decoded_v2.vocab_size, ckpt.vocab_size);
+        assert_eq!(decoded_v2.layer_bivectors, ckpt.layer_bivectors);
+
+        // Flip 1 byte in V1 weights -> CRC-32 must reject
+        v1_bytes[40] ^= 0xFF;
+        let err = GraceCheckpoint::from_bytes(&v1_bytes).unwrap_err();
+        assert!(err.contains("CRC-32 mismatch"));
+
+        // Paged multi-page directory round-trip (force multiple 2048-byte pages)
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("t13_paged_ckpt_{nonce}"));
+        let manifest = ckpt.save_paged_dir(&dir, 2048, true).unwrap();
+        assert!(manifest.page_count >= 2);
+        let from_paged = GraceCheckpoint::load_any(&dir).unwrap();
+        assert_eq!(from_paged, decoded_v2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

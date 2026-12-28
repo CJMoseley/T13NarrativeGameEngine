@@ -7,6 +7,18 @@ name = "t13-grace-algebra"
 version = "0.1.0"
 
 [[package]]
+name = "t13-grace-coda"
+version = "0.1.0"
+dependencies = [
+ "t13-grace-algebra",
+ "t13-grace-core",
+ "t13-grace-kernels",
+ "t13-grace-memory",
+ "t13-grace-shadow",
+ "t13-grace-store",
+]
+
+[[package]]
 name = "t13-grace-core"
 version = "0.1.0"
 dependencies = [
@@ -18,9 +30,21 @@ name = "t13-grace-distill"
 version = "0.1.0"
 dependencies = [
  "t13-grace-algebra",
+ "t13-grace-coda",
  "t13-grace-core",
+ "t13-grace-kernels",
  "t13-grace-memory",
  "t13-grace-shadow",
+ "t13-grace-store",
+]
+
+[[package]]
+name = "t13-grace-kernels"
+version = "0.1.0"
+dependencies = [
+ "t13-grace-algebra",
+ "t13-grace-core",
+ "t13-grace-memory",
 ]
 
 [[package]]
@@ -29,6 +53,7 @@ version = "0.1.0"
 dependencies = [
  "t13-grace-algebra",
  "t13-grace-core",
+ "t13-grace-store",
 ]
 
 [[package]]
@@ -38,4 +63,12 @@ dependencies = [
  "t13-grace-algebra",
  "t13-grace-core",
  "t13-grace-memory",
+]
+
+[[package]]
+name = "t13-grace-store"
+version = "0.1.0"
+dependencies = [
+ "t13-grace-algebra",
+ "t13-grace-core",
 ]

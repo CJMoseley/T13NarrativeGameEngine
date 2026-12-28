@@ -7,7 +7,7 @@ pub mod fibre;
 pub mod scopes;
 pub mod utid;
 
-pub use dnge::{ExecutionMode, HomeostaticGovernor, PrecisionTier};
+pub use dnge::{stdp_delta, ExecutionMode, HomeostaticGovernor, PrecisionTier, SliceCrossoverMeta};
 pub use fibre::{
     FibreExecutionLifecycle, FibrePage, FibreStateMachine, GelePacket, ModalState,
     PCodeAttractionResolver, PCodeHeader, TileBlock, LOCAL_CTX_SLOTS, PAGE_SIZE_BYTES,

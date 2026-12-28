@@ -1,10 +1,12 @@
 //! `t13-grace-distill`: Offline-only bounded-memory streaming GGUF/Safetensors
-//! reader, native Ollama store resolver, T13 curriculum builder, Stage 1
-//! warm-start, and progressive Gemma 4 -> `T13-Grace` KL distillation harness.
+//! reader, native Ollama store resolver, local `llama.cpp` server teacher cache,
+//! T13 curriculum builder, Stage 1 warm-start, progressive Gemma 4 -> `T13-Grace`
+//! KL distillation harness, and `T13GRACE_CKPT_V1` verifier.
 
 pub mod curriculum;
 pub mod distill;
 pub mod gguf;
+pub mod llamacpp_teacher;
 pub mod ollama_store;
 pub mod ollama_teacher;
 pub mod safetensors;
@@ -16,6 +18,10 @@ pub use distill::{
     SsmDistillStudent, TeacherLogitProvider,
 };
 pub use gguf::{dequantize_panel_sample, ggml_type_name, GgufHeader, GgufTensorInfo};
+pub use llamacpp_teacher::{
+    parse_completion_top_logprobs, parse_embedding_response, parse_tokenize_response,
+    run_llamacpp_teacher_cache, LlamaCppDistillReport, LlamaCppHttpClient,
+};
 pub use ollama_store::{discover_ollama_models, resolve_gemma4_model, OllamaModelEntry, VramTier};
 pub use ollama_teacher::{run_stage2a_pipeline, OllamaHttpClient, Stage2aRunReport};
 pub use safetensors::{SafetensorsHeader, SafetensorsTensorInfo};

@@ -2,20 +2,30 @@ use std::env;
 use std::path::Path;
 
 use t13_grace_algebra::{Bivector4D, Multivector4D};
+use t13_grace_coda::{GraceCheckpoint, GraceInferenceEngine};
 use t13_grace_core::{GelePacket, ScopeLevel};
 use t13_grace_distill::{
-    build_t13_curriculum, discover_ollama_models, resolve_gemma4_model, run_stage1_warmstart,
-    run_stage2a_pipeline, GgufHeader, MockGemmaTeacher, SafetensorsHeader, SsmDistillStudent,
+    build_t13_curriculum, discover_ollama_models, resolve_gemma4_model, run_llamacpp_teacher_cache,
+    run_stage1_warmstart, run_stage2a_pipeline, GgufHeader, MockGemmaTeacher, SafetensorsHeader,
+    SsmDistillStudent,
 };
-use t13_grace_memory::LocalTieredStore;
+use t13_grace_memory::{
+    CascadingReferentPyramid, LocalTieredStore, PortolanChainAddress, PortolanFrameNode,
+    PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+};
 use t13_grace_shadow::{
     AnchorTestCase, AnchorValidationFirewall, FirewallVerdict, ShadowBrain,
     ShadowOptimizationEngine,
 };
+use t13_grace_store::{
+    audit_github_directory, export_paged_manifold_bundle, import_paged_manifold_bundle,
+    BundlePortolanRecord, BundleSplatRecord, BundleSplatType, ManifoldBundle,
+    DEFAULT_PAGE_SIZE_BYTES, MAX_SAFE_PAGE_SIZE_BYTES,
+};
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
     );
     std::process::exit(1);
 }
@@ -103,10 +113,12 @@ fn main() {
             match build_t13_curriculum(Path::new(repo_root), Path::new(out)) {
                 Ok(s) => {
                     println!(
-                        "Curriculum built | files={} | chunks={} | authoritative_095={} | referee_3ref={} | quarantined_hp_xp={} | out={:?}",
+                        "Curriculum built | files={} | chunks={} | rules_095={} | arch_085={} | code_080={} | referee_3ref={} | quarantined_hp_xp={} | out={:?}",
                         s.files_scanned,
                         s.total_chunks,
                         s.rule_chunks_authoritative,
+                        s.arch_chunks,
+                        s.code_chunks,
                         s.referee_scoped_chunks,
                         s.quarantined_terminology_chunks,
                         s.curriculum_path
@@ -166,6 +178,336 @@ fn main() {
                 }
                 Err(err) => {
                     eprintln!("Stage 2a error: {err}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "--distill-llamacpp" => {
+            let (Some(out), Some(tag)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut server_url = "127.0.0.1:8080".to_string();
+            let mut max_prompts = 16usize;
+            let mut n_predict = 16u32;
+            let mut n_probs = 64u32;
+            let mut dry_run = false;
+
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--server-url" if i + 1 < args.len() => {
+                        server_url = args[i + 1].clone();
+                        i += 2;
+                    }
+                    "--max-prompts" if i + 1 < args.len() => {
+                        max_prompts = args[i + 1].parse().unwrap_or(16);
+                        i += 2;
+                    }
+                    "--n-predict" if i + 1 < args.len() => {
+                        n_predict = args[i + 1].parse().unwrap_or(16);
+                        i += 2;
+                    }
+                    "--n-probs" if i + 1 < args.len() => {
+                        n_probs = args[i + 1].parse().unwrap_or(64);
+                        i += 2;
+                    }
+                    "--dry-run" => {
+                        dry_run = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+
+            match run_llamacpp_teacher_cache(
+                Path::new(out),
+                tag,
+                &server_url,
+                max_prompts,
+                n_predict,
+                n_probs,
+                dry_run,
+            ) {
+                Ok(r) => {
+                    println!(
+                        "llama.cpp teacher cache | tag={} | dry_run={} | newly_cached={} | total_cached={} | cache={:?}",
+                        r.model_tag,
+                        r.dry_run,
+                        r.prompts_processed,
+                        r.total_cached_records,
+                        r.cache_path
+                    );
+                }
+                Err(err) => {
+                    eprintln!("llama.cpp teacher error: {err}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "--verify-checkpoint" => {
+            let Some(path) = args.get(2) else { usage() };
+            let ckpt = match GraceCheckpoint::load_any(Path::new(path)) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Checkpoint verification FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let v = ckpt.vocab_size;
+            let c = ckpt.num_channels;
+            let d = ckpt.d_ssm;
+            let l = ckpt.num_layers;
+            let mut engine = match GraceInferenceEngine::new(ckpt, 1337) {
+                Ok(e) => e,
+                Err(e) => {
+                    eprintln!("Inference engine init FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let step = engine.step_token(1 % v, None, [0.0; 4], ScopeLevel::Player, 0.0);
+            let mut ranked: Vec<(usize, f32)> = step
+                .logits
+                .iter()
+                .copied()
+                .enumerate()
+                .collect();
+            ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let top3: Vec<(usize, f32)> = ranked.into_iter().take(3).collect();
+            let gen = engine.generate(&[1 % v, 2 % v, 3 % v], 4, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
+            println!(
+                "Checkpoint VERIFIED (CRC-32 OK, finite weights OK) | path={} | vocab={} | channels={} | d_ssm={} | layers={} | top3_logits={:?} | greedy_gen={:?}",
+                path, v, c, d, l, top3, gen.tokens
+            );
+        }
+        "--package-paged" => {
+            let (Some(in_path), Some(out_dir)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut page_size_bytes = DEFAULT_PAGE_SIZE_BYTES;
+            let mut ternary_v2 = false;
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--page-size-mib" if i + 1 < args.len() => {
+                        let mib: usize = args[i + 1].parse().unwrap_or(24);
+                        page_size_bytes = mib.saturating_mul(1024 * 1024).min(MAX_SAFE_PAGE_SIZE_BYTES);
+                        i += 2;
+                    }
+                    "--ternary-v2" => {
+                        ternary_v2 = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let ckpt = match GraceCheckpoint::load_any(Path::new(in_path)) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Load error: {e}");
+                    std::process::exit(2);
+                }
+            };
+            match ckpt.save_paged_dir(Path::new(out_dir), page_size_bytes, ternary_v2) {
+                Ok(m) => {
+                    println!(
+                        "Paged checkpoint written | format={} | pages={} | total_bytes={} | page_cap={} | crc32=0x{:08x} | out={}",
+                        m.payload_format, m.page_count, m.total_bytes, m.page_size_bytes, m.payload_crc32, out_dir
+                    );
+                }
+                Err(e) => {
+                    eprintln!("Package error: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "--export-canonical-atlas" => {
+            let Some(out_dir) = args.get(2) else { usage() };
+            let mut page_size_bytes = DEFAULT_PAGE_SIZE_BYTES;
+            let mut i = 3;
+            while i < args.len() {
+                if args[i] == "--page-size-mib" && i + 1 < args.len() {
+                    let mib: usize = args[i + 1].parse().unwrap_or(24);
+                    page_size_bytes = mib.saturating_mul(1024 * 1024).min(MAX_SAFE_PAGE_SIZE_BYTES);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+
+            // Build canonical T13 seed Portolan Atlas (4 stacked 4D Portolans + verified Anchor/PureMetric/Void splats)
+            let mut atlas = PortolanSplatAtlas::new();
+            let frames = [
+                (1u64, [0.0, 0.0, 0.0, 0.0], 3u8, 0u32, vec![1, 2, 3, 4]),
+                (2u64, [1.0, 0.0, 0.0, 1.0], 3u8, 0u32, vec![2, 1, 3, 4]),
+                (3u64, [0.0, 1.0, 0.0, 2.0], 3u8, 0u32, vec![3, 2, 1, 4]),
+                (4u64, [0.0, 0.0, 1.0, 3.0], 3u8, 0u32, vec![4, 3, 2, 1]),
+            ];
+            let mut bundle_portolans = Vec::new();
+            for (pid, coords, axis, shared_dim, refs) in frames {
+                atlas
+                    .insert_portolan(
+                        PortolanFrameNode {
+                            portolan_id: pid,
+                            shard_id: 0,
+                            coords,
+                            stacking_axis: axis,
+                            shared_dim_id: shared_dim,
+                            chain_addr: PortolanChainAddress::default(),
+                            neighbor_rings: refs.clone(),
+                            pheromone_density: 1.0,
+                            standing_wave_energy: 1.0,
+                        },
+                        None,
+                    )
+                    .unwrap();
+                bundle_portolans.push(BundlePortolanRecord {
+                    shard_id: 0,
+                    portolan_id: pid,
+                    coords,
+                    stacking_axis: axis,
+                    shared_dim_id: shared_dim,
+                    referenced_portolans: refs,
+                });
+            }
+
+            let pyr = CascadingReferentPyramid::encode_from_distances(&[1.0; 63], 15.0);
+            let mut mv = Multivector4D::ZERO;
+            mv.blades[5] = 0.25; // canonical T13 harmonic e12 curvature
+            mv.blades[10] = 0.15; // e34 harmonic balance
+            atlas
+                .promote_canonical_splat(
+                    StructuralSplat {
+                        splat_id: 101,
+                        shard_id: 0,
+                        owner_portolan_id: 1,
+                        kind: StructuralSplatKind::PureMetric {
+                            multivector: mv,
+                            curvature_constant: 1.0,
+                            influence_radius: 2.5,
+                            coords: [0.0; 4],
+                            pyramid: pyr,
+                        },
+                        provenance: SplatProvenance {
+                            creator: "t13-grace-canonical".into(),
+                            policy_version: 2,
+                            revision_id: 1,
+                            parent_revision_id: 0,
+                            evidence_summary: "T13 Scale & musical Mode harmonic metric".into(),
+                            verified_independently: true,
+                            scope: ScopeLevel::Public,
+                        },
+                    },
+                    None,
+                )
+                .unwrap();
+
+            let mut mv_bytes = Vec::with_capacity(64);
+            for b in mv.blades {
+                mv_bytes.extend_from_slice(&b.to_le_bytes());
+            }
+            let bundle = ManifoldBundle {
+                format_version: 2,
+                portolans: bundle_portolans,
+                splats: vec![
+                    BundleSplatRecord {
+                        splat_id: 101,
+                        owner_portolan_id: 1,
+                        splat_type: BundleSplatType::PureMetric,
+                        revision_id: 1,
+                        parent_revision_id: 0,
+                        scope: ScopeLevel::Public as u8,
+                        creator: "t13-grace-canonical".into(),
+                        cascading_rings: pyr.to_raw_rings(),
+                        payload: mv_bytes,
+                    },
+                    BundleSplatRecord {
+                        splat_id: 102,
+                        owner_portolan_id: 2,
+                        splat_type: BundleSplatType::Void,
+                        revision_id: 1,
+                        parent_revision_id: 0,
+                        scope: ScopeLevel::Public as u8,
+                        creator: "t13-firewall".into(),
+                        cascading_rings: pyr.to_raw_rings(),
+                        payload: b"FORBIDDEN_HP_XP_ZONE".to_vec(),
+                    },
+                    BundleSplatRecord {
+                        splat_id: 103,
+                        owner_portolan_id: 3,
+                        splat_type: BundleSplatType::Anchor,
+                        revision_id: 1,
+                        parent_revision_id: 0,
+                        scope: ScopeLevel::Referee as u8,
+                        creator: "t13-referee-guard".into(),
+                        cascading_rings: pyr.to_raw_rings(),
+                        payload: b"SCOPE_3_REF_BOUNDARY".to_vec(),
+                    },
+                ],
+            };
+            match export_paged_manifold_bundle(Path::new(out_dir), &bundle, page_size_bytes) {
+                Ok(m) => {
+                    let _ = import_paged_manifold_bundle(Path::new(out_dir)).unwrap_or_else(|e| {
+                        eprintln!("Round-trip bundle verification failed: {e}");
+                        std::process::exit(2);
+                    });
+                    println!(
+                        "Canonical Portolan Atlas paged bundle exported & verified | portolans={} | splats={} | pages={} | total_bytes={} | crc32=0x{:08x} | out={}",
+                        bundle.portolans.len(),
+                        bundle.splats.len(),
+                        m.page_count,
+                        m.total_bytes,
+                        m.payload_crc32,
+                        out_dir
+                    );
+                }
+                Err(e) => {
+                    eprintln!("Export canonical atlas failed: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "--audit-github" => {
+            let Some(root) = args.get(2) else { usage() };
+            let mut max_file_mib: u64 = 32;
+            let mut max_total_mib: u64 = 800;
+            let mut i = 3;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--max-file-mib" if i + 1 < args.len() => {
+                        max_file_mib = args[i + 1].parse().unwrap_or(32);
+                        i += 2;
+                    }
+                    "--max-total-mib" if i + 1 < args.len() => {
+                        max_total_mib = args[i + 1].parse().unwrap_or(800);
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let max_file_bytes = max_file_mib.saturating_mul(1024 * 1024);
+            let max_total_bytes = max_total_mib.saturating_mul(1024 * 1024);
+            match audit_github_directory(Path::new(root), max_file_bytes, max_total_bytes) {
+                Ok(rep) => {
+                    println!(
+                        "GitHub Preflight Audit | passed={} | files={} | total_mib={:.2}/{:.0} | largest_mib={:.2}/{:.0} ({:?}) | paged_manifests_verified={}",
+                        rep.passed(),
+                        rep.files_scanned,
+                        (rep.total_bytes as f64) / (1024.0 * 1024.0),
+                        max_total_mib as f64,
+                        (rep.largest_file_bytes as f64) / (1024.0 * 1024.0),
+                        max_file_mib as f64,
+                        rep.largest_file_path,
+                        rep.paged_manifests_verified
+                    );
+                    if !rep.passed() {
+                        for v in &rep.violations {
+                            eprintln!("  VIOLATION: {v}");
+                        }
+                        std::process::exit(3);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("GitHub audit error: {e}");
                     std::process::exit(2);
                 }
             }

@@ -1,7 +1,8 @@
-# T13-Grace Offline Gemma 4 Distillation Configuration
+# T13-Grace Offline Gemma 4 Distillation & GitHub-Safe Paging Configuration
 [paths]
 ollama_models_dir = 'D:\comfy\ComfyUI_windows_portable\ComfyUI\models\ollamas'
 output_dir = "distill_out"
+tracked_models_dir = "models"
 
 [hardware]
 gpu_name = "NVIDIA GeForce RTX 4060"
@@ -14,9 +15,21 @@ overnight = "gemma4:26b"   # 16.75 GB (CPU/GPU split overnight)
 max_quality = "gemma4:31b" # 18.50 GB (CPU/GPU split overnight)
 
 [distill]
+teacher_backend = "llamacpp"
+llamacpp_url = "127.0.0.1:18080"
 ollama_url = "127.0.0.1:11434"
 stage1_max_panel_bytes = 65536
 stage2a_target_kl = 0.01
-stage2a_default_steps = 200
-stage2a_max_prompts = 16
+stage2a_default_steps = 120
+stage2a_max_prompts = 48
+n_predict = 12
+n_probs = 64
 slerp_gamma = 0.01
+
+[github_paging]
+# Plain-Git GitHub safety limits (zero Git LFS, zero HuggingFace)
+# GitHub warns at 50 MiB and hard-blocks at 100 MiB per file.
+default_page_size_mib = 24
+max_safe_file_mib = 32
+max_repo_total_mib = 800
+pack_ternary_v2 = true

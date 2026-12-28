@@ -2,10 +2,13 @@
 name = "t13-grace-distill"
 version = "0.1.0"
 edition = "2021"
-description = "Offline-only Gemma 4 streaming GGUF/Safetensors parser and progressive KL distillation harness for T13-Grace"
+description = "Offline-only Gemma 4 streaming GGUF/Safetensors parser, llama.cpp/Ollama teacher cache, and progressive KL distillation & checkpoint verification harness for T13-Grace"
 
 [dependencies]
 t13-grace-algebra = { path = "../t13-grace-algebra" }
 t13-grace-core = { path = "../t13-grace-core" }
+t13-grace-store = { path = "../t13-grace-store" }
 t13-grace-memory = { path = "../t13-grace-memory" }
 t13-grace-shadow = { path = "../t13-grace-shadow" }
+t13-grace-kernels = { path = "../t13-grace-kernels" }
+t13-grace-coda = { path = "../t13-grace-coda" }

@@ -1,33 +1,39 @@
-# `T13-Grace` Companion Workspace (`ai-grace/`)
+# `ai-grace/` — T13-GRACE (*Geometric Relational Algebraic Cognitive Engine*) Workspace
 
-This workspace lives on the isolated git branch **`feat/t13-grace-ai`** (worktree: `T13NarrativeGameEngine.worktrees/t13-grace-ai`) so `T13-Grace` development and offline Gemma 4 distillation can proceed independently without disturbing `feat/rust-wasm-hybrid` or the 14 zero-dependency `crates/t13-*-wasm` engine modules.
+Pure-Rust, zero-external-dependency companion workspace for **`T13-Grace`** (kept isolated from `crates/t13-*-wasm`).  
+See [docs/guides/GraceAIGuide.md](../docs/guides/GraceAIGuide.md) and [docs/architecture/LOCAL_AI_COGNITIVE_SPECIFICATION.md](../docs/architecture/LOCAL_AI_COGNITIVE_SPECIFICATION.md).
 
-## Branch Isolation Policy
-- **Training/AI branch:** `feat/t13-grace-ai` (`ai-grace/`).
-- **Main engine branch:** `feat/rust-wasm-hybrid` (remains untouched until `T13-Grace` passes §8 verification gates in `docs/architecture/LOCAL_AI_COGNITIVE_SPECIFICATION.md`).
-- **Zero external dependencies:** All crates in `ai-grace/` compile offline using only `std` / `core`.
-
-## Crate Layout
-| Crate | Responsibility |
+## Crates (8)
+| Crate | Purpose |
 |---|---|
-| `t13-grace-algebra` | `Cl(4,0)` 4D Clifford multivectors, rotors, exact Lie `exp`/`log`/`slerp`, and Portolan Odometer v4 SWAR packing/tryte execution |
-| `t13-grace-core` | 64 KiB zero-alloc `FibrePage`, `GelePacket`, `PCodeHeader`, DNGE Dual-Mode governor, `UTID` Universal Tokenizer, T13 `scopes.json` redaction & terminology gate |
-| `t13-grace-memory` | `OmniVector256` bitwise XOR+popcount sweep, durable 4-CF tiered persistence, `Krait` Familiarizer (0.95 rulebook confidence), `Phasm` Ghost Splats & Verisimilitude |
-| `t13-grace-shadow` | Blue-Green Shadow Brain, **Anchor Validation Firewall**, SLERP soft-merge (`gamma = 0.01`), swappable `BivectorDeltaPack`, deterministic Sleep Dreaming |
-| `t13-grace-distill` | Offline Gemma 4 streaming GGUF/Safetensors parser, Stage 2a SSM Unwinder KL distillation loop & CLI |
+| `t13-grace-algebra` | `Cl(4,0)` simple & double 4D rotors, Portolan Odometer v4 SWAR, canonical 2-bit ternary packing (`00=0, 01=+1, 10=-1`) |
+| `t13-grace-core` | 64 KiB `FibrePage`, `GelePacket`, `UTID`, DNGE Dual-Mode, bounded sigmoid tax, fixed STDP, `SliceCrossoverMeta`, `scopes.json` |
+| `t13-grace-store` | 7-CF pure-Rust LSM (`WAL+CRC32+Bloom+SSTable`), NTFS-safe keys, `.awb` `ColdVault`, `T13BNDL1` bundles, `T13GRACE_PAGED_V1` paging & GitHub preflight audit |
+| `t13-grace-memory` | Stacked 4D Portolan Atlas, 48-byte 6-ring `CascadingReferentPyramid`, polymorphic `StructuralSplat`s, `FamiliarizerIndex`, `VerisimilitudeMatrix` |
+| `t13-grace-shadow` | Blue-Green CPU `ShadowBrain`, `AnchorValidationFirewall`, SLERP (`γ=0.01`), `BivectorDeltaPack`, `Xoshiro256**` Sleep Dreaming |
+| `t13-grace-kernels` | `CliffordBankSoA` `[16][C]`, Clifford RoPE, reversible rotors, grade-norm SiLU, KAN B-splines, `NACTE`, `KraitDirector`, fail-closed `Nodens`, `UVT`, `CanonicalPortolanProjector` |
+| `t13-grace-coda` | `T13GCKP1`/`T13GCKP2` checkpoint loader (single-file or paged), Portolan Metric/Void conditioning, Stage 2a $O(1)$ SSM Unwinder, `CliffordJepaPredictor` |
+| `t13-grace-distill` | Offline streaming GGUF/Safetensors reader, 3-domain T13 curriculum builder, Ollama & `llama.cpp` teacher caches, `--verify-checkpoint`, `--package-paged`, `--export-canonical-atlas`, `--audit-github` |
 
-## Quick Start & Turnkey Gemma 4 Distillation
+## Directory Layout
+- `crates/` — 8 pure-Rust crates (zero external crates.io deps by default).
+- `training/train_grace_cuda.py` — Offline RTX 4060 PyTorch CUDA trainer (multi-teacher KL + JEPA + VICReg + Shared-Portolan relational + Grassmann simplicity + paged `T13GCKP2` export).
+- `scripts/run_gemma4_distill.ps1` — PowerShell orchestrator (`-Mode discover|update|prepare|distill|full`, `-AllModels`, `-UpdateModels`, `-TrainCuda`, `-PackTernary`).
+- `config/distill.toml` — Local Ollama directory, hardware VRAM budget, and GitHub paging ceilings.
+- `models/` — **Git-tracked**, GitHub-safe paged artifacts (`<= 24 MiB/page`, zero Git LFS, zero HuggingFace).
+- `distill_out/` & `target/` — **Gitignored** local caches and build artifacts.
+
+## Common Commands
 ```powershell
-cd ai-grace
-cargo test --workspace
+# Test all 8 Rust crates
+cargo test --manifest-path ai-grace/Cargo.toml --workspace
 
-# 1. Discover local Gemma 4 models in your Ollama store
-.\scripts\run_gemma4_distill.ps1 -Mode discover
+# Update all unique local Gemma 4 models, cache top-64 logprobs, train on CUDA & export paged T13GCKP2
+pwsh -NoProfile -ExecutionPolicy Bypass -File ai-grace/scripts/run_gemma4_distill.ps1 `
+  -Mode full -AllModels -UpdateModels -Teacher llamacpp -TrainCuda -TernarySte -PackTernary
 
-# 2. Prepare Stage 1 warm-start (bounded-memory UTID + Cl(4,0) block seeds) & T13 curriculum
-.\scripts\run_gemma4_distill.ps1 -Mode prepare -Model e2b
-
-# 3. Run Stage 2a distillation (dry-run offline, or omit -DryRun to query local Gemma 4 via Ollama)
-.\scripts\run_gemma4_distill.ps1 -Mode distill -Model e2b -DryRun
-.\scripts\run_gemma4_distill.ps1 -Mode full -Model e4b -MaxPrompts 32 -Steps 300
+# Verify paged checkpoint & run GitHub preflight audit (<= 32 MiB/file, <= 800 MiB total)
+ai-grace/target/release/t13-grace-distill.exe --verify-checkpoint ai-grace/models/t13-grace-gemma4-all-stage2a
+ai-grace/target/release/t13-grace-distill.exe --export-canonical-atlas ai-grace/models/t13-canonical-atlas --page-size-mib 24
+ai-grace/target/release/t13-grace-distill.exe --audit-github ai-grace --max-file-mib 32 --max-total-mib 800
 ```

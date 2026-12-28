@@ -1,0 +1,13 @@
+[package]
+name = "t13-grace-coda"
+version = "0.1.0"
+edition = "2021"
+description = "Progressive inference runtime for T13-Grace: T13GRACE_CKPT_V1 binary checkpoint loader, Portolan Metric/Void conditioning, and Stage 2a O(1) SSM Unwinder"
+
+[dependencies]
+t13-grace-algebra = { path = "../t13-grace-algebra" }
+t13-grace-core = { path = "../t13-grace-core" }
+t13-grace-store = { path = "../t13-grace-store" }
+t13-grace-memory = { path = "../t13-grace-memory" }
+t13-grace-shadow = { path = "../t13-grace-shadow" }
+t13-grace-kernels = { path = "../t13-grace-kernels" }

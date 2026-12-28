@@ -1,0 +1,10 @@
+[package]
+name = "t13-grace-kernels"
+version = "0.1.0"
+edition = "2021"
+description = "Vector Duality compute kernels: SoA [16, C] Cl(4,0) banks, Clifford RoPE, reversible rotors, grade-norm SiLU, KAN B-splines, NACTE/Krait Director, Nodens detector, and SPEC_16 UVT"
+
+[dependencies]
+t13-grace-algebra = { path = "../t13-grace-algebra" }
+t13-grace-core = { path = "../t13-grace-core" }
+t13-grace-memory = { path = "../t13-grace-memory" }

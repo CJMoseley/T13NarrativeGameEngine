@@ -1,0 +1,14 @@
+[package]
+name = "t13-grace-store"
+version = "0.1.0"
+edition = "2021"
+description = "7-Column-Family RocksDB-class LSM storage engine, content-addressed .awb cold vault, and atomic reference-closure bundles for T13-Grace"
+
+[features]
+default = []
+# Optional seam for linking native RocksDB with Ribbon Filters & LZ4/Zstd per CF.
+rocksdb-native = []
+
+[dependencies]
+t13-grace-algebra = { path = "../t13-grace-algebra" }
+t13-grace-core = { path = "../t13-grace-core" }
