@@ -72,6 +72,24 @@ SCOPE_RULER = {
     21: "World", 22: "History", 23: "System", 24: "All",
 }
 
+
+def scope_label(base: int) -> str:
+    if base <= 6:
+        return "Minimal"
+    if base == 7:
+        return "Severely Weak"
+    if base == 8:
+        return "Markedly Weak"
+    if base == 9:
+        return "Deficient"
+    if base == 10:
+        return "Poor"
+    if base == 11:
+        return "Weak"
+    if base == 12:
+        return "Below Avg"
+    return SCOPE_RULER.get(base, "Omniversal")
+
 FACET_NAMES = [
     "Awe", "Burden", "Craft", "Dominion", "Enigma", "Fury",
     "Gossamer", "Heresy", "Inertia", "Jeer", "Key", "Liberty",
@@ -144,6 +162,9 @@ ROSTER = [
         "aliases": ["Joseph Cavor", "Selwyn Cavor", "Cavor", "Mr. Cavor", "Professor Cavor"],
         "pov_exclude": "Bedford (narrator/businessman/colonizer)",
         "pronouns": "he/him",
+        "origin_keywords": ["cavorite", "metal", "helium", "gravitation", "physics", "furnace", "laboratory", "sphere", "experiment", "scientific"],
+        "max_mortal_scale": 1,
+        "canonical_note": "Victorian experimental physicist, chemist, and metallurgist who invents Cavorite and constructs the lunar sphere (both Descendants, not innate superpowers). Extract his real scientific disciplines (Chemistry, Metallurgy, Physics, Gravity, Engineering, Astronomy, Writing) and concrete Skills/Talents. Do NOT confuse him with narrator Bedford's greed or imperial boasting.",
     },
     {
         "name": "Desi",
@@ -152,8 +173,11 @@ ROSTER = [
         "search": ["Desi"],
         "aliases": ["Desi", "Desi Clary", "Des"],
         "pronouns": "she/her",
+        "primary_doc_index": 0,
+        "first_person_pov": True,
+        "alt_keywords": ["Royal Engineer", "tank", "Yuàn Wàng", "other Desi", "another Desi", "local Desi", "Grey", "all the Desis", "every Desi"],
         "canonical_structure": "Full_Gestalt",
-        "canonical_note": "Prime Anomaly of the Sway table; Full Character / Gestalt with Alternates — separate Core Desi from Alternate-specific skills.",
+        "canonical_note": "Full Character (Gestalt) and Prime Anomaly of the Sway table. Core Desi Clary (Book 1 An0ma1y, 1995 Liverpool) is a young-adult microbiologist & tabletop RPG gamer with an overactive mind whose dormant Femites awaken and who has the signature Proficiency 'Toons' (which handles her holographic projections and most war tech she develops). Keep Alternate-specific skills (Royal Engineer Corporal, Tank Driver, Yuàn Wàng power-grid siphoning, Grey-working roboticist) STRICTLY inside detailed_alternates and OUT of Core Desi's Proficiencies, Skills, Talents, and Powers.",
     },
     {
         "name": "Teucoi",
@@ -343,7 +367,7 @@ def extract_literary_facts(
     pov_exclude: str | None = None,
     canonical_note: str | None = None,
 ) -> dict:
-    """Offline Stage-1 factual extraction via local gemma4:e2b (zero T13 terminology)."""
+    """Offline Stage-1 factual extraction via local gemma4:e2b/e4b (zero T13 terminology, Core ONLY)."""
     digest = "\n---\n".join(p[:320] for p in passages[:18])
     extra_notes = []
     if pov_exclude:
@@ -358,8 +382,18 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
   "experience_tier": "Fresh" | "Experienced" | "Veteran" | "Maxed",
   "character_structure": "Detailed" | "Full_Gestalt",
   "is_innately_supernatural_or_cosmic": boolean,
-  "capabilities_and_domains": ["8 to 12 single-word broad atomic nouns/verbs with NO spaces or underscores (e.g. Physics, Gravity, Alchemy, Invention, Bow, Arrows, Sword, Robbery, Forests, Woodcraft, Disguise, Stealth, Diplomacy) — NO proper place names, NO filler words"],
-  "alternates": [{{"name": "optional alternate persona/identity if Gestalt", "skills": ["1 to 3 single-word skills belonging only to that alternate"]}}],
+  "persona_motivation_and_avoidance": "2 to 3 plain-English sentences describing what motivates the character emotionally (curiosity, puzzle-solving, discovery, solitude, crafting, rebellion, etc.), what they avoid, and their shadow flaw. Do NOT frame scientists or anomalies as leaders seeking command/followers.",
+  "core_identity_and_knack": "2 to 3 plain-English sentences describing who the character really is at their core, the environment/domain they naturally master (e.g. laboratory/research, crafting, extra-sensory awareness, multi-identity shifts, travel), and their innate knack.",
+  "capabilities_and_domains": ["8 to 12 REAL single English words or canonical in-world nouns (e.g. Chemistry, Metallurgy, Physics, Gravity, Engineering, Astronomy, Toons, Femites, Microbiology, Research, Gaming). NEVER smash two words together (NO Dataanalysis, NO Weapondesign, NO Holographprojection). NO vague virtues (NO Patience, NO Vision)."],
+  "named_skills": [
+    {{"name": "concrete 2-word skill title", "threads": ["SingleWord1", "SingleWord2"], "description": "one concise sentence"}}
+  ],
+  "named_talents": [
+    {{"name": "concrete talent title", "threads": ["SingleWord1", "SingleWord2", "SingleWord3"], "description": "one concise sentence"}}
+  ],
+  "named_powers": [
+    {{"name": "power title (empty list [] for mortal civilian scientists)", "threads": ["W1", "W2", "W3", "W4", "W5"], "description": "one concise sentence"}}
+  ],
   "location_and_lore_descendants": ["2 to 4 named places, items, inventions, or groups from the book"],
   "defining_actions_and_traits": ["8 to 10 concise modern-English sentences describing what the character actually does, excels at, and how they behave"],
   "weaknesses_and_blindspots": ["4 to 6 concise modern-English sentences describing what the character is BAD at, physically fragile in, socially blind to, or lacks"],
@@ -370,14 +404,16 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
 }}
 
 Notes:
+- Provide 4 to 6 concrete "named_skills" (each with 2 single-word threads) and 1 to 2 "named_talents" (each with 3 single-word threads).
+- Every thread word in named_skills, named_talents, and named_powers MUST be chosen verbatim from capabilities_and_domains (e.g. Chemistry, Metallurgy, Physics, Gravity, Engineering for a scientist; Toons, Femites, Microbiology for Desi).
+- Leave "named_powers" as [] unless the character is "Full_Gestalt" or "is_innately_supernatural_or_cosmic" is true.
 - Set "is_innately_supernatural_or_cosmic" to true ONLY if the character themselves is innately magical/cosmic/supernatural (NOT merely using an invention, vehicle, or gadget like a sphere or ship).
 - Use "Full_Gestalt" only for composite/Gestalt characters with multiple alternates; otherwise "Detailed".
-- Use "Veteran" for seasoned characters with past wars, crusades, or many adventures; "Experienced" for mid-career characters; "Fresh" only for novices or youths just starting out.
 
 Excerpts:
 {digest}"""
 
-    for model in (FACT_MODEL, "gemma4:e2b"):
+    for model in (FACT_MODEL, "gemma4:e4b"):
         try:
             payload = json.dumps({
                 "model": model,
@@ -385,6 +421,7 @@ Excerpts:
                 "format": "json",
                 "stream": False,
                 "think": False,
+                "options": {"num_ctx": 8192, "num_predict": 4096},
             }).encode("utf-8")
             req = urllib.request.Request(
                 OLLAMA_CHAT_URL,
@@ -398,17 +435,111 @@ Excerpts:
             return json.loads(content)
         except Exception as e:
             print(f"  [warn] fact extractor {model} failed: {e}")
-    raise RuntimeError("Both gemma4:e4b and gemma4:e2b failed to return valid JSON facts.")
+    raise RuntimeError("Both gemma4:e2b and gemma4:e4b failed to return valid JSON facts.")
 
 
-def extract_passages(book_text: str, terms: list[str], max_passages: int = 36) -> list[str]:
+def extract_alternates_facts(
+    name: str,
+    book: str,
+    alt_passages: list[str],
+    canonical_note: str | None = None,
+) -> list[dict]:
+    """Dedicated Stage-1 extraction for Gestalt Alternate identities (strictly isolated from Core)."""
+    digest = "\n---\n".join(p[:300] for p in alt_passages[:12])
+    note = f"\nNote: {canonical_note}\n" if canonical_note else ""
+    prompt = f"""List 3 to 5 distinct alternate identities/versions of "{name}" actually mentioned in these excerpts from "{book}".{note}
+Respond ONLY with a valid JSON object matching this exact schema (plain modern English, no markdown):
+{{
+  "detailed_alternates": [
+    {{
+      "name": "short alternate identity name (e.g. Royal Engineer Corporal Desi, Tank-Driver Desi, Yuàn Wàng, Grey-Working Roboticist Desi)",
+      "alt_type": "Quantum Alternate",
+      "similarity": "Similar" | "Related",
+      "integration": "Integrated" | "Coalesced",
+      "summary": "one concise sentence describing this alternate",
+      "proficiencies": ["2 to 4 single real English words"],
+      "signature_skill": {{"name": "2-word skill title", "threads": ["Word1", "Word2"]}}
+    }}
+  ]
+}}
+
+Excerpts:
+{digest}"""
+    for model in (FACT_MODEL, "gemma4:e4b"):
+        try:
+            payload = json.dumps({
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "format": "json",
+                "stream": False,
+                "think": False,
+                "options": {"num_ctx": 8192, "num_predict": 2048},
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                OLLAMA_CHAT_URL,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            content = data.get("message", {}).get("content", "").strip()
+            parsed = json.loads(content)
+            return parsed.get("detailed_alternates", []) if isinstance(parsed, dict) else []
+        except Exception as e:
+            print(f"  [warn] alternates extractor {model} failed: {e}")
+    return []
+
+
+def extract_passages(
+    book_text: str,
+    terms: list[str],
+    max_passages: int = 36,
+    origin_keywords: list[str] | None = None,
+) -> list[str]:
     paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", book_text)]
     pat = re.compile("|".join(re.escape(t) for t in terms), re.I)
     hits = [p for p in paras if 80 <= len(p) <= 650 and pat.search(p)]
+    if origin_keywords:
+        o_pat = re.compile("|".join(re.escape(k) for k in origin_keywords), re.I)
+        early_cutoff = int(len(book_text) * 0.35)
+        early_paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", book_text[:early_cutoff])]
+        origin_hits = [p for p in early_paras if 80 <= len(p) <= 650 and o_pat.search(p)]
+        o_target = int(max_passages * 0.45)
+        if len(origin_hits) > o_target:
+            step = len(origin_hits) / o_target
+            origin_hits = [origin_hits[int(i * step)] for i in range(o_target)]
+        rest_target = max(1, max_passages - len(origin_hits))
+        rest_hits = [p for p in hits if p not in origin_hits]
+        if len(rest_hits) > rest_target:
+            step = len(rest_hits) / rest_target
+            rest_hits = [rest_hits[int(i * step)] for i in range(rest_target)]
+        return origin_hits + rest_hits
     if len(hits) <= max_passages:
         return hits
     step = len(hits) / max_passages
     return [hits[int(i * step)] for i in range(max_passages)]
+
+
+BANNED_GLUED_WORDS = {
+    "holographprojection", "weapondesign", "dataanalysis", "anomalydetection",
+    "mentalprocess", "multi-threadoperation", "multithreadoperation",
+    "sensoryoverload", "intensifiedexposure",
+}
+
+
+def is_valid_atomic_word(word: str, corpus_text_lower: str, lexicon_vocab: set[str]) -> bool:
+    w = word.strip()
+    if not w or " " in w or "-" in w or "_" in w:
+        return False
+    wl = w.lower()
+    if wl in BANNED_GLUED_WORDS:
+        return False
+    if len(wl) > 12:
+        if wl in lexicon_vocab or wl in corpus_text_lower:
+            return True
+        return False
+    return True
 
 
 def boon_adjective(facet_entry: dict, boon: int) -> str:
@@ -447,26 +578,58 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     resolved_edges = parse_resolved_hitch_edges()
 
     candidates = []
+    stage1_docs = stage1_txt.split("<|endoftext|>") if stage1_txt else []
     for entry in ROSTER:
         if character and entry["name"].lower() != character.lower():
             continue
+        alt_passages: list[str] = []
         if entry.get("source") == "stage1":
-            book_txt = stage1_txt if stage1_txt else None
+            if entry.get("first_person_pov") and entry.get("primary_doc_index") is not None and entry["primary_doc_index"] < len(stage1_docs):
+                p_doc = stage1_docs[entry["primary_doc_index"]]
+                p_paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", p_doc)]
+                opening = [p for p in p_paras[:80] if 80 <= len(p) <= 650][:8]
+                core_pat = re.compile(r"\b(Desi|Femite|Femites|Toon|Toons|microbiolog|Liverpool|Dungeons)\b", re.I)
+                mid_hits = [p for p in p_paras[80:] if 80 <= len(p) <= 650 and core_pat.search(p)]
+                if len(mid_hits) > 10:
+                    step = len(mid_hits) / 10
+                    mid_hits = [mid_hits[int(i * step)] for i in range(10)]
+                passages = opening + mid_hits
+                if entry.get("alt_keywords"):
+                    alt_pat = re.compile("|".join(re.escape(k) for k in entry["alt_keywords"]), re.I)
+                    all_alt = []
+                    for d_idx in (0, 38, 40):
+                        if d_idx < len(stage1_docs):
+                            dp = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", stage1_docs[d_idx])]
+                            all_alt.extend([p for p in dp if 80 <= len(p) <= 650 and alt_pat.search(p)])
+                    if len(all_alt) > 12:
+                        step = len(all_alt) / 12
+                        alt_passages = [all_alt[int(i * step)] for i in range(12)]
+                    else:
+                        alt_passages = all_alt
+                book_txt = p_doc
+            else:
+                book_txt = stage1_txt if stage1_txt else None
+                passages = extract_passages(book_txt, entry["search"], max_passages=36) if book_txt else []
         else:
             book_txt = next((b for b in books if entry["book_marker"].lower() in b[:2000].lower()), None)
+            passages = extract_passages(
+                book_txt,
+                entry["search"],
+                max_passages=36,
+                origin_keywords=entry.get("origin_keywords"),
+            ) if book_txt else []
         if not book_txt:
             continue
-        passages = extract_passages(book_txt, entry["search"], max_passages=36)
-        if len(passages) >= 15:
-            candidates.append((entry, passages))
+        if len(passages) >= 12:
+            candidates.append((entry, passages, alt_passages, book_txt))
     if not candidates:
         raise RuntimeError(f"No eligible public-domain character found for filter={character!r}")
 
-    chosen, passages = rng.choice(candidates)
+    chosen, passages, alt_passages, book_txt = rng.choice(candidates)
     name = chosen["name"]
-    print(f"[Exam V3] Selected: {name} (from {chosen['book_marker']}, {len(passages)} passages)")
+    print(f"[Exam V4] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(alt_passages)} alt passages)")
 
-    # Stage 1: Offline plain-English literary facts
+    # Stage 1: Offline plain-English literary facts (Core ONLY)
     facts = extract_literary_facts(
         name,
         chosen["book_marker"],
@@ -478,7 +641,11 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     descendants = [str(d).strip() for d in facts.get("location_and_lore_descendants", []) if str(d).strip()]
     traits = [str(t).strip() for t in facts.get("defining_actions_and_traits", []) if str(t).strip()]
     weaknesses = [str(w).strip() for w in facts.get("weaknesses_and_blindspots", []) if str(w).strip()]
-    alternates = facts.get("alternates", []) if isinstance(facts.get("alternates"), list) else []
+    persona_mot_text = str(facts.get("persona_motivation_and_avoidance", "")).strip() or " ".join(traits[:4])
+    core_id_text = str(facts.get("core_identity_and_knack", "")).strip() or " ".join(traits[:4])
+    raw_named_skills = facts.get("named_skills", []) if isinstance(facts.get("named_skills"), list) else []
+    raw_named_talents = facts.get("named_talents", []) if isinstance(facts.get("named_talents"), list) else []
+    raw_named_powers = facts.get("named_powers", []) if isinstance(facts.get("named_powers"), list) else []
     raw_hitches = facts.get("flaws_duties_and_hazards", [])[:4]
     raw_resolved = facts.get("resolved_past_struggles", [])[:3]
     age_category = facts.get("age_category", "Adult")
@@ -488,7 +655,21 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     char_structure = chosen.get("canonical_structure") or str(facts.get("character_structure", "Detailed"))
     if char_structure not in ("Detailed", "Full_Gestalt"):
         char_structure = "Detailed"
+    raw_detailed_alts = (
+        extract_alternates_facts(name, chosen["book_marker"], alt_passages, chosen.get("canonical_note"))
+        if (char_structure == "Full_Gestalt" and alt_passages)
+        else []
+    )
     is_supernatural = bool(facts.get("is_innately_supernatural_or_cosmic", False))
+
+    # Build lexicon vocabulary for glued-word filtering
+    lexicon_vocab: set[str] = set()
+    for f in facets:
+        for t in f.get("root_terms", []) + f.get("channel_terms", []):
+            lexicon_vocab.add(t.lower())
+        for adj in f.get("facet_adjectives", []):
+            lexicon_vocab.add(adj.get("adjective", "").lower())
+    corpus_text_lower = book_txt.lower()
 
     # Stage 2: Load Grace's FacetJepaTeacher
     ckpt = torch.load(TEACHER_PT, map_location="cpu", weights_only=False)
@@ -504,7 +685,17 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     hitch_texts = [f"{f.get('hitch', '')}: {f.get('hitch_text', '')}" for f in facets]
     hit_summaries = [f"{h.get('summary', '')} (trigger: {h.get('trigger', '')})" for h in raw_hitches]
 
-    all_txt = traits + weaknesses + cap_words + passages[:12] + persona_texts + core_texts + hitch_texts + hit_summaries
+    all_txt = (
+        traits
+        + weaknesses
+        + cap_words
+        + passages[:12]
+        + [persona_mot_text, core_id_text]
+        + persona_texts
+        + core_texts
+        + hitch_texts
+        + hit_summaries
+    )
     embs = ollama_embed(all_txt, batch_size=32)
 
     o = 0
@@ -512,6 +703,8 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     wk_embs = embs[o : o + len(weaknesses)]; o += len(weaknesses)
     cp_embs = embs[o : o + len(cap_words)]; o += len(cap_words)
     ps_embs = embs[o : o + min(12, len(passages))]; o += min(12, len(passages))
+    per_query = embs[o]; o += 1
+    cor_query = embs[o]; o += 1
     per_embs = embs[o : o + 24]; o += 24
     cor_embs = embs[o : o + 24]; o += 24
     hit_proto_embs = embs[o : o + 24]; o += 24
@@ -544,13 +737,15 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     neg_f = wk_f.mean(axis=0) if len(wk_f) else np.zeros(24, dtype=np.float32)
     net_f = pos_f - 0.65 * neg_f
 
-    # Scale FIRST from Age + Experience Tier + Innately Supernatural/Cosmic
+    # Scale FIRST from Age + Experience Tier + Innately Supernatural/Cosmic (clamp mortal civilian scientists)
     age_scale = {"New-born": -4, "Infant": -3, "Kid": -2, "Young-Adult": -1, "Adult": 0, "Aged": 0}.get(age_category, 0)
     exp_scale = {"Fresh": 0, "Experienced": 1, "Veteran": 2, "Maxed": 3}.get(exp_tier, 1)
     scale = age_scale + exp_scale + (1 if is_supernatural else 0)
+    if chosen.get("max_mortal_scale") is not None and not is_supernatural:
+        scale = min(scale, int(chosen["max_mortal_scale"]))
     center = 13 + scale
 
-    # Evidence-gated 13 + Scale 12-pair Stat Block with canonical Boon Adjectives
+    # Evidence-gated 13 + Scale 12-pair Stat Block with canonical Boon Adjectives & below-13 scope labels
     tau = 0.16
     max_dev = 6
     stat_block = []
@@ -572,13 +767,13 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             "yang_scale": scale,
             "yang_boon": y_boon,
             "yang_adjective": boon_adjective(facets[ya], y_boon),
-            "yang_scope": SCOPE_RULER.get(y_base, "Extreme"),
+            "yang_scope": scope_label(y_base),
             "yin_facet": FACET_NAMES[yi],
             "yin_base": n_base,
             "yin_scale": scale,
             "yin_boon": n_boon,
             "yin_adjective": boon_adjective(facets[yi], n_boon),
-            "yin_scope": SCOPE_RULER.get(n_base, "Extreme"),
+            "yin_scope": scope_label(n_base),
             "raw_delta": round(delta_raw, 4),
             "conf_gate": round(conf_gate, 3),
         })
@@ -656,84 +851,160 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     else:
         char_type = "Grunt"
 
-    # Strict single-word atomic Proficiencies (Grade-1 filter: len == 1 word, atomicity >= 0.60)
+    # Alternate-leak guard: collect Alternate-only words for Full_Gestalt
+    core_protected = {"toons", "toon", "femites", "femite", "microbiology", "gaming"}
+    alt_only_words: set[str] = set()
+    if char_structure == "Full_Gestalt":
+        for alt in raw_detailed_alts:
+            if isinstance(alt, dict):
+                for aw in alt.get("proficiencies", []):
+                    awl = str(aw).strip().lower()
+                    if awl and awl not in core_protected:
+                        alt_only_words.add(awl)
+
+    # Strict single-word atomic Proficiencies with Glued-Word Rejector & Alternate-Leak Guard
     profs = []
+    prof_by_lower: dict[str, dict] = {}
     for i, w in enumerate(cap_words):
-        n_w = len(w.split())
-        if n_w == 1 and cp_a[i] >= 0.60:
+        if is_valid_atomic_word(w, corpus_text_lower, lexicon_vocab) and cp_a[i] >= 0.55:
+            if w.lower() in alt_only_words:
+                continue
             fi = int(np.argmax(cp_f[i]))
-            profs.append({
+            entry_p = {
                 "name": w,
                 "facet": FACET_NAMES[fi],
                 "confidence": round(float(cp_f[i, fi]), 3),
                 "atomicity": round(float(cp_a[i]), 3),
+            }
+            profs.append(entry_p)
+            prof_by_lower[w.lower()] = entry_p
+
+    # Helper to resolve any word to its Facet via Grace's Teacher (cached)
+    def resolve_word_facet(word: str) -> str:
+        wl = word.strip().lower()
+        if wl in prof_by_lower:
+            return prof_by_lower[wl]["facet"]
+        w_emb = ollama_embed([word], batch_size=1)
+        wf, _ = score_embs(w_emb)
+        fi = int(np.argmax(wf[0]))
+        return FACET_NAMES[fi]
+
+    # Build Detailed Alternates with JEPA Facets (separate from Core Desi)
+    detailed_alternates = []
+    if char_structure == "Full_Gestalt":
+        for alt in raw_detailed_alts:
+            if not isinstance(alt, dict) or not alt.get("name"):
+                continue
+            alt_profs = []
+            for aw in alt.get("proficiencies", []):
+                aws = str(aw).strip()
+                if is_valid_atomic_word(aws, corpus_text_lower, lexicon_vocab):
+                    alt_profs.append({"name": aws, "facet": resolve_word_facet(aws)})
+            sig = alt.get("signature_skill", {})
+            sig_obj = None
+            if isinstance(sig, dict) and sig.get("name"):
+                st = [str(t).strip() for t in sig.get("threads", []) if str(t).strip()][:2]
+                if len(st) == 2:
+                    st_f = [(t, resolve_word_facet(t)) for t in st]
+                    val = sum(BOON_TABLE[min(40, boon_by_facet.get(f, center))][2] for _, f in st_f)
+                    sb = value_to_boon(val)
+                    sig_obj = {
+                        "name": str(sig["name"]).strip(),
+                        "threads": [f"{t} ({f})" for t, f in st_f],
+                        "boon": sb,
+                        "dice": BOON_TABLE[sb][3],
+                    }
+            detailed_alternates.append({
+                "name": str(alt["name"]).strip(),
+                "alt_type": str(alt.get("alt_type", "Quantum Alternate")),
+                "similarity": str(alt.get("similarity", "Similar")),
+                "integration": str(alt.get("integration", "Integrated")),
+                "summary": str(alt.get("summary", "")).strip(),
+                "proficiencies": alt_profs,
+                "signature_skill": sig_obj,
             })
 
-    # Persona & Core matched with mean-centered cosine similarity + net Facet prior
+    # Persona & Core scored PURELY from behavioral/identity text — ZERO Facet Boon maximization (NO f_prior!)
     p_mean = tr_embs.mean(axis=0) if len(tr_embs) else ps_embs.mean(axis=0)
     p_mean /= max(np.linalg.norm(p_mean), 1e-6)
-    f_prior = (net_f - net_f.mean()) / max(float(net_f.std()), 1e-6)
-    per_scores = centered_sim(per_embs, p_mean) + 0.35 * f_prior
-    cor_scores = centered_sim(cor_embs, p_mean) + 0.35 * f_prior
-    best_per = int(np.argmax(per_scores))
-    best_cor = int(np.argmax(cor_scores))
+    per_scores = centered_sim(per_embs, per_query)
+    cor_scores = centered_sim(cor_embs, cor_query)
+    per_order = np.argsort(-per_scores)
+    cor_order = np.argsort(-cor_scores)
+    best_per = int(per_order[0])
+    best_cor = int(cor_order[0])
+    persona_top3 = [
+        {"name": f"{facets[int(i)]['persona'].get('Name', '')} ({facets[int(i)]['name']})", "score": round(float(per_scores[int(i)]), 3)}
+        for i in per_order[:3]
+    ]
+    core_top3 = [
+        {"name": f"{facets[int(i)].get('core', '')} ({facets[int(i)]['name']})", "score": round(float(cor_scores[int(i)]), 3)}
+        for i in cor_order[:3]
+    ]
 
-    # Build Annexes: Power (5 Threads for Veteran/Maxed/Full_Gestalt) + Talent (3 Threads) + Skill (2 Threads)
+    # Build Named Annexes: Powers (Full_Gestalt/supernatural ONLY), Talents (3 Threads), Skills (2 Threads)
     annexes = []
-    if len(profs) >= 5 and (exp_tier in ("Veteran", "Maxed") or char_structure == "Full_Gestalt"):
-        ps5 = profs[:5]
-        val5 = sum(BOON_TABLE[min(40, boon_by_facet.get(p["facet"], center))][2] for p in ps5)
-        pb = value_to_boon(val5)
-        p_info_b = BOON_TABLE[pb]
-        annexes.append({
-            "type": "Power",
-            "name": " / ".join(p["name"] for p in ps5[:3]) + f" (+{len(ps5) - 3})",
-            "threads": [f"{p['name']} ({p['facet']})" for p in ps5],
-            "tangle": ps5[0]["facet"],
-            "value": val5,
-            "boon": pb,
-            "dice": p_info_b[3],
-            "draw_play": f"{p_info_b[0]}/3",
-            "grt": 2,
-        })
-    if len(profs) >= 3 and exp_tier in ("Experienced", "Veteran", "Maxed"):
-        rp, cp, up = profs[0], profs[1], profs[2]
-        rv = BOON_TABLE[min(40, boon_by_facet.get(rp["facet"], center))][2]
-        cv = BOON_TABLE[min(40, boon_by_facet.get(cp["facet"], center))][2]
-        uv = BOON_TABLE[min(40, boon_by_facet.get(up["facet"], center))][2]
-        tb = value_to_boon(rv + cv + uv)
-        t_info = BOON_TABLE[tb]
-        annexes.append({
-            "type": "Talent",
-            "name": f"{rp['name']} / {cp['name']} ({up['name']})",
-            "root": f"{rp['name']} ({rp['facet']})",
-            "channel": f"{cp['name']} ({cp['facet']})",
-            "umbral": f"{up['name']} ({up['facet']})",
-            "tangle": rp["facet"],
-            "value": rv + cv + uv,
-            "boon": tb,
-            "dice": t_info[3],
-            "draw_play": f"{t_info[0]}/2",
-            "grt": 1,
-        })
-    if len(profs) >= 4:
-        for r_i, c_i in ((0, 1), (2, 3)):
-            rp, cp = profs[r_i], profs[c_i]
-            rv = BOON_TABLE[min(40, boon_by_facet.get(rp["facet"], center))][2]
-            cv = BOON_TABLE[min(40, boon_by_facet.get(cp["facet"], center))][2]
-            sb = value_to_boon(rv + cv)
-            s_info = BOON_TABLE[sb]
-            annexes.append({
-                "type": "Skill",
-                "name": f"{rp['name']} / {cp['name']}",
-                "root": f"{rp['name']} ({rp['facet']})",
-                "channel": f"{cp['name']} ({cp['facet']})",
-                "tangle": rp["facet"],
-                "value": rv + cv,
-                "boon": sb,
-                "dice": s_info[3],
-                "draw_play": f"{s_info[0]}/1",
-            })
+
+    def _build_annex(atype: str, aname: str, threads: list[str], desc: str = "") -> dict | None:
+        clean_t = [t.strip() for t in threads if t.strip() and is_valid_atomic_word(t.strip(), corpus_text_lower, lexicon_vocab)]
+        if not clean_t:
+            return None
+        tf = [(t, resolve_word_facet(t)) for t in clean_t]
+        val = sum(BOON_TABLE[min(40, boon_by_facet.get(f, center))][2] for _, f in tf)
+        ab = value_to_boon(val)
+        bi = BOON_TABLE[ab]
+        dp = f"{bi[0]}/3" if atype == "Power" else (f"{bi[0]}/2" if atype == "Talent" else f"{bi[0]}/1")
+        grt = 2 if atype == "Power" else (1 if atype == "Talent" else 0)
+        return {
+            "type": atype,
+            "name": aname,
+            "threads": [f"{t} ({f})" for t, f in tf],
+            "tangle": tf[0][1],
+            "value": val,
+            "boon": ab,
+            "dice": bi[3],
+            "draw_play": dp,
+            "grt": grt,
+            "description": desc,
+        }
+
+    # 1. Powers (only for Full_Gestalt or innately supernatural/cosmic)
+    if char_structure == "Full_Gestalt" or is_supernatural:
+        for npw in raw_named_powers[:1]:
+            if isinstance(npw, dict) and npw.get("name") and len(npw.get("threads", [])) >= 4:
+                ax = _build_annex("Power", str(npw["name"]), list(npw["threads"])[:5], str(npw.get("description", "")))
+                if ax:
+                    annexes.append(ax)
+
+    # 2. Talents (3 Threads)
+    for ntl in raw_named_talents[:2]:
+        if isinstance(ntl, dict) and ntl.get("name") and len(ntl.get("threads", [])) >= 3:
+            ax = _build_annex("Talent", str(ntl["name"]), list(ntl["threads"])[:3], str(ntl.get("description", "")))
+            if ax:
+                annexes.append(ax)
+
+    # 3. Skills (2 Threads)
+    for nsk in raw_named_skills[:6]:
+        if isinstance(nsk, dict) and nsk.get("name") and len(nsk.get("threads", [])) >= 2:
+            ax = _build_annex("Skill", str(nsk["name"]), list(nsk["threads"])[:2], str(nsk.get("description", "")))
+            if ax:
+                annexes.append(ax)
+
+    # Fallback: ensure at least 1 Talent and 4 Skills using cohesive non-overlapping prof pairs
+    n_talents = sum(1 for a in annexes if a["type"] == "Talent")
+    if n_talents < 1 and len(profs) >= 3:
+        ax = _build_annex("Talent", f"{profs[0]['name']} / {profs[1]['name']} ({profs[2]['name']})", [profs[0]["name"], profs[1]["name"], profs[2]["name"]])
+        if ax:
+            annexes.append(ax)
+    n_skills = sum(1 for a in annexes if a["type"] == "Skill")
+    if n_skills < 4 and len(profs) >= 2:
+        for i in range(0, min(len(profs) - 1, 8), 2):
+            if n_skills >= 4:
+                break
+            ax = _build_annex("Skill", f"{profs[i]['name']} / {profs[i + 1]['name']}", [profs[i]["name"], profs[i + 1]["name"]])
+            if ax:
+                annexes.append(ax)
+                n_skills += 1
 
     # Holistic Character Vector: 65% Story Traits + 20% Persona/Core + 15% Present/Future I-Ching
     p_info = iching_names.get(hex1_bits, (f"Hex#{hex1_bits}", ""))
@@ -788,11 +1059,12 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     nominative_alternates.sort(key=lambda x: -x["holistic_fit"])
 
     exam = {
-        "exam_version": "v3",
+        "exam_version": "v4",
         "character": name,
         "pronouns": chosen.get("pronouns", "they/them"),
         "source_book": chosen["book_marker"],
         "passages_analyzed": len(passages),
+        "alt_passages_analyzed": len(alt_passages),
         "age_category": age_category,
         "experience_tier": exp_tier,
         "character_structure": char_structure,
@@ -807,7 +1079,9 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         "calculated_best_fit_geometries": calculated_best_fit_geometries,
         "nominative_alternates": nominative_alternates,
         "persona": f"{facets[best_per]['persona'].get('Name', '')} ({facets[best_per]['name']})",
+        "persona_top3": persona_top3,
         "core": f"{facets[best_cor].get('core', '')} ({facets[best_cor]['name']})",
+        "core_top3": core_top3,
         "stat_block": stat_block,
         "weaknesses_and_blindspots": weaknesses,
         "iching": {
@@ -818,7 +1092,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             "changing_lines": changing_lines,
         },
         "proficiencies": profs,
-        "alternates": alternates,
+        "detailed_alternates": detailed_alternates,
         "location_and_lore_descendants": descendants,
         "hitches": hitches,
         "resolved_hitches": resolved_hitches,
@@ -826,7 +1100,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     }
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    out_path = EXAMS_DIR / f"exam_v3_{slug}.json"
+    out_path = EXAMS_DIR / f"exam_v4_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
     print(json.dumps(exam, indent=2))
     print(f"\n[Saved] {out_path}")
