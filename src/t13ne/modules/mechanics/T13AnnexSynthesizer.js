@@ -72,6 +72,39 @@ function parseSynthesizerJson(rawText) {
 }
 
 /**
+ * Assess a candidate Proficiency word using Grace's sovereign 24-Facet JEPA (`T13FJEP1`).
+ * Returns a clean offline fallback if the Grace native runtime is not running.
+ */
+export async function assessProficiencyWithGrace(word, { aiService = AIService, timeout = 3000 } = {}) {
+    const clean = String(word || '').trim();
+    if (!clean) {
+        return { word: '', topFacets: [], atomicProb: 0, isCompound: false, warning: null, source: 'empty' };
+    }
+    if (aiService && typeof aiService.assessProficiencyWord === 'function') {
+        try {
+            const res = await aiService.assessProficiencyWord(clean, { timeout });
+            if (res && res.ok) {
+                const isCompound = Boolean(res.isCompound);
+                return {
+                    word: clean,
+                    topFacets: Array.isArray(res.topFacets) ? res.topFacets : [],
+                    atomicProb: Number(res.atomicProb ?? 0),
+                    isCompound,
+                    suggestedRole: res.suggestedRole || null,
+                    warning: isCompound
+                        ? `"${clean}" appears to be a compound concept rather than an atomic T13 Proficiency. Consider splitting it into two separate Proficiencies that form a Skill Annex.`
+                        : null,
+                    source: 'grace_facet_jepa'
+                };
+            }
+        } catch {
+            // Fall through to offline response
+        }
+    }
+    return { word: clean, topFacets: [], atomicProb: null, isCompound: false, warning: null, source: 'offline' };
+}
+
+/**
  * Synthesize a Skill Annex name and definition using AI (with deterministic fallback).
  */
 export async function synthesizeSkillAnnex({
@@ -81,7 +114,8 @@ export async function synthesizeSkillAnnex({
     era = 'Contemporary',
     world = '',
     aiService = AIService,
-    timeout = 30000
+    timeout = 30000,
+    useGraceFacetJepa = false
 } = {}) {
     const rootName = typeof rootProf === 'string' ? rootProf : (rootProf?.name || 'Root');
     const channelName = typeof channelProf === 'string' ? channelProf : (channelProf?.name || 'Channel');
@@ -120,7 +154,16 @@ export async function synthesizeSkillAnnex({
         parsed?.description ||
         `Combines ${rootName} (${rootFacet?.FacetName || 'Root'}) with ${channelName} (${channelFacet?.FacetName || 'Channel'}) for ${genre} (${era}) play.`
     ).trim();
-    const exampleUse = String(parsed?.exampleUse || '').trim();
+    let exampleUse = String(parsed?.exampleUse || '').trim();
+
+    let graceAssessment = null;
+    if ((useGraceFacetJepa || aiService?.config?.provider === 'grace') && aiService && typeof aiService.assessAnnexKnot === 'function') {
+        try {
+            graceAssessment = await aiService.assessAnnexKnot(rootName, channelName, { timeout: 2500 });
+        } catch {
+            graceAssessment = null;
+        }
+    }
 
     return {
         name,
@@ -144,6 +187,7 @@ export async function synthesizeSkillAnnex({
         genre,
         era,
         source: parsed ? 'ai' : 'fallback',
+        graceAssessment,
         prompt
     };
 }
@@ -151,5 +195,6 @@ export async function synthesizeSkillAnnex({
 export default {
     resolveFacetForSynthesizer,
     buildSkillSynthesisPrompt,
+    assessProficiencyWithGrace,
     synthesizeSkillAnnex
 };

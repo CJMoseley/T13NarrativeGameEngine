@@ -9,3 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 t13-abi = { path = "../t13-abi" }
+t13-grace-coda = { path = "../../ai-grace/crates/t13-grace-coda" }
+t13-grace-core = { path = "../../ai-grace/crates/t13-grace-core" }
+t13-grace-memory = { path = "../../ai-grace/crates/t13-grace-memory" }
+t13-grace-store = { path = "../../ai-grace/crates/t13-grace-store" }

@@ -7,13 +7,20 @@
 //! provides `CliffordJepaPredictor` for embodied NPC/option/card-play ranking, and
 //! enforces zero-trust verifiable networked AI offloading (`offload`).
 
+pub mod atlas_loader;
+pub mod bpe;
 pub mod checkpoint;
 pub mod engram_cache;
 pub mod facet_jepa;
 pub mod jepa;
+pub mod mini_json;
 pub mod offload;
 pub mod unwinder;
 
+pub use atlas_loader::{
+    estimate_query_pos_from_tokens, load_portolan_atlas_from_bundle_dir, retrieve_top_anchors,
+};
+pub use bpe::GraceBpeTokenizer;
 pub use engram_cache::{CachedSsmState, EngramCacheKey, SsmEngramCache};
 pub use facet_jepa::{
     encode_hashed_text, AnnexKnotAssessment, FacetAssessment, FacetJepaAssessor,

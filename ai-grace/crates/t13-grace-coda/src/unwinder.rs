@@ -137,6 +137,10 @@ impl GraceInferenceEngine {
         })
     }
 
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Xoshiro256StarStar::seed(seed);
+    }
+
     pub fn reset_state(&mut self) {
         self.ssm_state.fill(0.0);
         self.portolan_states.fill(0.0);
@@ -750,6 +754,37 @@ impl GraceInferenceEngine {
             halted_by_nodens: halted,
             max_void_penalty: max_void,
         }
+    }
+
+    /// Convenience end-to-end pure-Rust text generation: encodes `prompt` with
+    /// `GraceBpeTokenizer`, projects prompt tokens onto `atlas` (if supplied),
+    /// runs autoregressive decoding, and decodes the generated tokens.
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_text(
+        &mut self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        prompt: &str,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+    ) -> (String, GenerationResult, [f64; 4]) {
+        let prompt_tokens = tokenizer.encode(prompt);
+        let query_pos = atlas
+            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .unwrap_or([0.0; 4]);
+        let res = self.generate(
+            &prompt_tokens,
+            max_new_tokens,
+            temperature,
+            top_k,
+            atlas,
+            query_pos,
+            viewer_scope,
+        );
+        let text = tokenizer.decode(&res.tokens);
+        (text, res, query_pos)
     }
 }
 

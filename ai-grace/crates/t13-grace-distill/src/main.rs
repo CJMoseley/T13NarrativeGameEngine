@@ -778,6 +778,122 @@ fn main() {
                 }
             }
         }
+        "--generate-text" => {
+            let (Some(ckpt_dir), Some(prompt)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut max_new_tokens: usize = 32;
+            let mut temperature: f32 = 0.5;
+            let mut top_k: usize = 40;
+            let mut seed: u64 = 1337;
+            let mut atlas_dir: Option<String> = None;
+            let mut viewer_scope = ScopeLevel::Player;
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--tokens" if i + 1 < args.len() => {
+                        max_new_tokens = args[i + 1].parse().unwrap_or(32).max(1);
+                        i += 2;
+                    }
+                    "--temp" if i + 1 < args.len() => {
+                        temperature = args[i + 1].parse().unwrap_or(0.5);
+                        i += 2;
+                    }
+                    "--top-k" if i + 1 < args.len() => {
+                        top_k = args[i + 1].parse().unwrap_or(40).max(1);
+                        i += 2;
+                    }
+                    "--seed" if i + 1 < args.len() => {
+                        seed = args[i + 1].parse().unwrap_or(1337);
+                        i += 2;
+                    }
+                    "--atlas" if i + 1 < args.len() => {
+                        atlas_dir = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    "--scope" if i + 1 < args.len() => {
+                        viewer_scope = match args[i + 1].to_ascii_lowercase().as_str() {
+                            "referee" | "ref" | "3" => ScopeLevel::Referee,
+                            "public" | "1" => ScopeLevel::Public,
+                            _ => ScopeLevel::Player,
+                        };
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let dir = Path::new(ckpt_dir);
+            let tok_path = dir.join("bpe_tokenizer.json");
+            let tok = match t13_grace_coda::GraceBpeTokenizer::from_file(&tok_path) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("Tokenizer load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let atlas = atlas_dir.as_ref().and_then(|ad| {
+                match t13_grace_coda::load_portolan_atlas_from_bundle_dir(Path::new(ad)) {
+                    Ok(a) => Some(a),
+                    Err(e) => {
+                        eprintln!("Atlas load warning ({ad}): {e}");
+                        None
+                    }
+                }
+            });
+            let ckpt = match GraceCheckpoint::load_any(dir) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Checkpoint load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let mut engine = match GraceInferenceEngine::new(ckpt, seed) {
+                Ok(e) => e,
+                Err(e) => {
+                    eprintln!("Engine init FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let t0 = std::time::Instant::now();
+            let (text, res, qpos) = engine.generate_text(
+                &tok,
+                prompt,
+                max_new_tokens,
+                temperature,
+                top_k,
+                atlas.as_ref(),
+                viewer_scope,
+            );
+            let dt_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let anchors = atlas
+                .as_ref()
+                .map(|a| t13_grace_coda::retrieve_top_anchors(a, qpos, viewer_scope, 3))
+                .unwrap_or_default();
+            let anchor_names: Vec<String> = anchors.into_iter().map(|(_, n, _)| n).collect();
+            println!(
+                "TEXT={:?}\nVOID_PENALTY={:.4} | HALTED={} | ANCHORS={:?} | ELAPSED_MS={:.2}",
+                text, res.max_void_penalty, res.halted_by_nodens, anchor_names, dt_ms
+            );
+        }
+        "--tokenize" => {
+            let (Some(tok_path), Some(text)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let tok = match t13_grace_coda::GraceBpeTokenizer::from_file(Path::new(tok_path)) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("Tokenizer load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let ids = tok.encode(text);
+            let csv = ids
+                .iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            println!("IDS={csv}");
+        }
         "--eval-jepa" => {
             let Some(ckpt_path) = args.get(2) else { usage() };
             let p = Path::new(ckpt_path);

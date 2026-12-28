@@ -679,6 +679,47 @@ wss.on('connection', (ws) => {
       } else if (msg.type === 'taskResult') {
         Logger.info(`Task result from ${clientId || 'unknown'}: taskId=${msg.taskId}, size=${msg.size || 'n/a'}`);
         ws.send(JSON.stringify({ type: 'taskAccepted', taskId: msg.taskId }));
+      } else if (msg.type === 'GRACE_OFFLOAD_JOB') {
+        const envelope = msg.envelope || {};
+        const jobScope = Number(envelope.jobScope ?? 2);
+        const candidates = [];
+        for (const [otherId, other] of clients.entries()) {
+          if (otherId === clientId || other.ws.readyState !== WebSocket.OPEN) continue;
+          if (jobScope >= 3) {
+            if (other.info && other.info.computeRole === 'DedicatedNonPlayerNode') {
+              candidates.push(otherId);
+            }
+          } else if (other.info && other.info.benchmark && other.info.benchmark.computeCapable) {
+            candidates.push(otherId);
+          }
+        }
+        if (candidates.length === 0) {
+          ws.send(JSON.stringify({
+            type: 'GRACE_OFFLOAD_REJECTED',
+            jobId: envelope.jobId,
+            reason: jobScope >= 3
+              ? 'No dedicated non-player node available for Referee-scope job'
+              : 'No eligible compute worker connected'
+          }));
+        } else {
+          const target = clients.get(candidates[0]);
+          if (target) {
+            target.ws.send(JSON.stringify({
+              type: 'GRACE_OFFLOAD_JOB',
+              fromClientId: clientId,
+              envelope
+            }));
+          }
+        }
+      } else if (msg.type === 'GRACE_OFFLOAD_RECEIPT') {
+        const requester = msg.toClientId ? clients.get(msg.toClientId) : null;
+        if (requester && requester.ws.readyState === WebSocket.OPEN) {
+          requester.ws.send(JSON.stringify({
+            type: 'GRACE_OFFLOAD_RECEIPT',
+            fromClientId: clientId,
+            receipt: msg.receipt
+          }));
+        }
       }
     } catch (err) {
       Logger.warn('Invalid WS message received.');
@@ -740,6 +781,67 @@ app.get('/api/v1/sessions', (req, res) => {
     });
   }
   res.json({ ok: true, sessions: list });
+});
+
+// ==========================================
+// Grace Sovereign Native AI Proxy Endpoints
+// ==========================================
+
+const GRACE_NATIVE_URL = (process.env.GRACE_NATIVE_URL || 'http://127.0.0.1:13130').replace(/\/+$/, '');
+
+async function forwardToGrace(endpoint, method = 'GET', payload = null, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const opts = {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal
+    };
+    if (payload !== null && method !== 'GET') {
+      opts.body = JSON.stringify(payload);
+    }
+    const resp = await fetch(`${GRACE_NATIVE_URL}${endpoint}`, opts);
+    const data = await resp.json().catch(() => ({ ok: false, error: 'Invalid JSON from Grace runtime' }));
+    return { status: resp.status, data };
+  } catch (err) {
+    return {
+      status: 503,
+      data: { ok: false, offline: true, error: `Grace native runtime offline: ${err.message}` }
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.get('/api/grace/status', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/status', 'GET', null, 5000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/generate', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/generate', 'POST', req.body || {}, 30000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/jepa/rank', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/jepa/rank', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/facet/assess', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/facet/assess', 'POST', req.body || {}, 10000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/offload/execute', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/offload/execute', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/offload/verify', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/offload/verify', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
 });
 
 app.get('/health', (req, res) => res.json({ ok: true, clients: clients.size, sessions: sessions.size }));

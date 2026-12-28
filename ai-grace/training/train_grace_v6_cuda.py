@@ -347,7 +347,11 @@ def main() -> None:
         type=str,
         default=r"D:\GIthubreps\t13nge\T13NarrativeGameEngine.worktrees\t13-grace-ai\ai-grace\models\t13-grace-gemma4-all-stage6",
     )
-    parser.add_argument("--resume-from", type=str, default=None, help="Optional .pt checkpoint for Pass-2 continual learning")
+    parser.add_argument("--resume-from", type=str, default=None, help="Optional .pt checkpoint for Pass-2/3 continual learning")
+    parser.add_argument("--promote-to", type=str, default=None, help="Optional directory to promote best checkpoint into if val_ce improves")
+    parser.add_argument("--val-fraction", type=float, default=0.02, help="Held-out fraction at tail of each corpus split")
+    parser.add_argument("--eval-every", type=int, default=400, help="Validation evaluation cadence in optimizer steps")
+    parser.add_argument("--grad-accum", type=int, default=1, help="Gradient accumulation micro-batches per optimizer step")
     parser.add_argument("--jepa-weight", type=float, default=0.15)
     parser.add_argument("--jepa-pred-weight", type=float, default=0.10)
     parser.add_argument("--steps", type=int, default=2400)
@@ -361,10 +365,44 @@ def main() -> None:
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cdir = Path(args.corpus_dir)
 
-    s0 = np.fromfile(cdir / "stage0.bin", dtype=np.uint16)
-    s1 = np.fromfile(cdir / "stage1.bin", dtype=np.uint16)
-    s2 = np.fromfile(cdir / "stage2.bin", dtype=np.uint16)
-    print(f"[data] Loaded tokens: stage0={len(s0):,} | stage1={len(s1):,} | stage2={len(s2):,}", flush=True)
+    s0_all = np.fromfile(cdir / "stage0.bin", dtype=np.uint16)
+    s1_all = np.fromfile(cdir / "stage1.bin", dtype=np.uint16)
+    s2_all = np.fromfile(cdir / "stage2.bin", dtype=np.uint16)
+
+    def split_train_val(arr: np.ndarray, val_frac: float, min_val: int) -> tuple[np.ndarray, np.ndarray]:
+        if val_frac <= 0.0:
+            return arr, arr[:min(len(arr), min_val)]
+        cut = max(args.seq_len + 2, int(len(arr) * (1.0 - val_frac)))
+        if len(arr) - cut < min_val:
+            cut = max(args.seq_len + 2, len(arr) - min_val)
+        return arr[:cut], arr[cut:]
+
+    min_val_toks = args.batch_size * args.seq_len * 2
+    s0, s0_val = split_train_val(s0_all, args.val_fraction, min_val_toks)
+    s1, s1_val = split_train_val(s1_all, args.val_fraction, min_val_toks)
+    s2, s2_val = split_train_val(s2_all, args.val_fraction, min_val_toks)
+    print(
+        f"[data] Train tokens: stage0={len(s0):,} stage1={len(s1):,} stage2={len(s2):,} | "
+        f"Val tokens: stage0={len(s0_val):,} stage1={len(s1_val):,} stage2={len(s2_val):,}",
+        flush=True,
+    )
+
+    def build_fixed_val_batches() -> list[tuple[torch.Tensor, torch.Tensor]]:
+        rng_state = np.random.get_state()
+        np.random.seed(9001)
+        batches: list[tuple[torch.Tensor, torch.Tensor]] = []
+        b2 = max(1, int(args.batch_size * 0.45))
+        b1 = max(1, int(args.batch_size * 0.20))
+        b0 = max(1, args.batch_size - b2 - b1)
+        for _ in range(16):
+            x2, y2 = sample_batch(s2_val, b2, args.seq_len, dev)
+            x1, y1 = sample_batch(s1_val, b1, args.seq_len, dev)
+            x0, y0 = sample_batch(s0_val, b0, args.seq_len, dev)
+            batches.append((torch.cat([x2, x1, x0], dim=0), torch.cat([y2, y1, y0], dim=0)))
+        np.random.set_state(rng_state)
+        return batches
+
+    fixed_val_batches = build_fixed_val_batches()
 
     jepa_x, jepa_y = build_jepa_domain_dataset(cdir / "bpe_tokenizer.json", max_len=64)
     jepa_x, jepa_y = jepa_x.to(dev), jepa_y.to(dev)
@@ -377,76 +415,121 @@ def main() -> None:
         sd = torch.load(args.resume_from, map_location=dev, weights_only=False)
         model.load_state_dict(sd, strict=True)
         rep_path = Path(args.paged_out) / "training_report.json"
+        if not rep_path.exists() and args.promote_to:
+            rep_path = Path(args.promote_to) / "training_report.json"
         if rep_path.exists():
             old_rep = json.loads(rep_path.read_text(encoding="utf-8"))
             prev_steps = int(old_rep.get("steps", 0))
             prev_tokens = int(old_rep.get("tokens_seen", 0))
         print(f"[resume] Loaded {args.resume_from} (prev_steps={prev_steps}, prev_tokens={prev_tokens:,})", flush=True)
 
+    @torch.no_grad()
+    def eval_validation() -> tuple[float, float, float]:
+        model.eval()
+        tot_loss = 0.0
+        tot_acc = 0.0
+        for vx, vy in fixed_val_batches:
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+                vlogits, _ = model(vx, return_hidden=True)
+                vce = F.cross_entropy(vlogits.reshape(-1, model.vocab_size), vy.reshape(-1))
+            tot_loss += float(vce.item())
+            tot_acc += float((vlogits.argmax(dim=-1) == vy).float().mean().item())
+        val_ce = tot_loss / len(fixed_val_batches)
+        val_top1 = tot_acc / len(fixed_val_batches)
+        _, h_je = model(jepa_x, return_hidden=True)
+        mj = (jepa_x != 0).unsqueeze(-1).float()
+        hp = (h_je.float() * mj).sum(dim=1) / mj.sum(dim=1).clamp_min(1.0)
+        jl = F.linear(hp, model.jepa_action_head.float())
+        j_acc = float((jl.argmax(dim=-1) == jepa_y).float().mean().item())
+        model.train()
+        return val_ce, val_top1, j_acc
+
+    init_val_ce, init_val_top1, init_jepa_acc = eval_validation()
+    best_val_ce = init_val_ce
+    best_val_top1 = init_val_top1
+    best_jepa_acc = init_jepa_acc
+    best_state_dict = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    print(
+        f"[val-init] val_ce={init_val_ce:.4f} | val_ppl={math.exp(min(init_val_ce, 20)):.2f} | "
+        f"val_top1={init_val_top1:.4f} | jepa_acc={init_jepa_acc:.3f}",
+        flush=True,
+    )
+
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01, fused=(dev.type == "cuda"))
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps, eta_min=args.lr * 0.125)
 
     is_pass2 = bool(args.resume_from)
+    grad_accum = max(1, int(args.grad_accum))
     s0_end = int(args.steps * 0.40)
     s1_end = int(args.steps * 0.70)
     initial_loss = None
     final_loss = None
     final_top1 = 0.0
-    final_jepa_acc = 0.0
+    final_jepa_acc = init_jepa_acc
     final_pred_cos = 0.0
 
     for step in range(1, args.steps + 1):
-        if is_pass2:
-            # Continual Sleep/Dream Replay Curriculum: zero catastrophic forgetting
-            stage = "P2-SleepDream+JEPA"
-            b2 = int(args.batch_size * 0.45)
-            b1 = int(args.batch_size * 0.20)
-            b0 = args.batch_size - b2 - b1
-            x2, y2 = sample_batch(s2, b2, args.seq_len, dev)
-            x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
-            x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
-            x, y = torch.cat([x2, x1, x0], dim=0), torch.cat([y2, y1, y0], dim=0)
-        elif step <= s0_end:
-            stage = "S0-Gutenberg-BF16"
-            x, y = sample_batch(s0, args.batch_size, args.seq_len, dev)
-        elif step <= s1_end:
-            stage = "S1-Novels+Replay-BF16"
-            b1 = int(args.batch_size * 0.70)
-            b0 = args.batch_size - b1
-            x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
-            x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
-            x, y = torch.cat([x1, x0], dim=0), torch.cat([y1, y0], dim=0)
-        else:
-            stage = "S2-T13Code+Replay-BF16"
-            b2 = int(args.batch_size * 0.50)
-            b1 = int(args.batch_size * 0.30)
-            b0 = args.batch_size - b2 - b1
-            x2, y2 = sample_batch(s2, b2, args.seq_len, dev)
-            x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
-            x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
-            x, y = torch.cat([x2, x1, x0], dim=0), torch.cat([y2, y1, y0], dim=0)
-
         opt.zero_grad(set_to_none=True)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-            logits, h_norm = model(x, return_hidden=True)
-            ce = F.cross_entropy(logits.reshape(-1, model.vocab_size), y.reshape(-1))
-            # Predictive multi-step JEPA latent consistency: h_t -> sg(h_{t+4})
-            h_src = F.normalize(h_norm[:, :-4, :].float(), dim=-1)
-            h_tgt = F.normalize(h_norm[:, 4:, :].detach().float(), dim=-1)
-            pred_cos = (h_src * h_tgt).sum(dim=-1).mean()
-            pred_loss = 1.0 - pred_cos
+        lv = 0.0
+        step_pred_cos = 0.0
+        last_logits = None
+        last_y = None
+        stage = "P2-SleepDream+JEPA"
 
-            # Joint 6-Domain Embodied NPC JEPA classification head
-            idx_j = torch.randint(0, len(jepa_y), (16,), device=dev)
-            _, h_j = model(jepa_x[idx_j], return_hidden=True)
-            mask_j = (jepa_x[idx_j] != 0).unsqueeze(-1).float()
-            h_pool = (h_j.float() * mask_j).sum(dim=1) / mask_j.sum(dim=1).clamp_min(1.0)
-            jepa_logits = F.linear(h_pool, model.jepa_action_head.float())
-            jepa_ce = F.cross_entropy(jepa_logits, jepa_y[idx_j])
+        for micro in range(grad_accum):
+            if is_pass2:
+                stage = "P3-SleepDream+JEPA"
+                b2 = int(args.batch_size * 0.45)
+                b1 = int(args.batch_size * 0.20)
+                b0 = args.batch_size - b2 - b1
+                x2, y2 = sample_batch(s2, b2, args.seq_len, dev)
+                x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
+                x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
+                x, y = torch.cat([x2, x1, x0], dim=0), torch.cat([y2, y1, y0], dim=0)
+            elif step <= s0_end:
+                stage = "S0-Gutenberg-BF16"
+                x, y = sample_batch(s0, args.batch_size, args.seq_len, dev)
+            elif step <= s1_end:
+                stage = "S1-Novels+Replay-BF16"
+                b1 = int(args.batch_size * 0.70)
+                b0 = args.batch_size - b1
+                x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
+                x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
+                x, y = torch.cat([x1, x0], dim=0), torch.cat([y1, y0], dim=0)
+            else:
+                stage = "S2-T13Code+Replay-BF16"
+                b2 = int(args.batch_size * 0.50)
+                b1 = int(args.batch_size * 0.30)
+                b0 = args.batch_size - b2 - b1
+                x2, y2 = sample_batch(s2, b2, args.seq_len, dev)
+                x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
+                x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
+                x, y = torch.cat([x2, x1, x0], dim=0), torch.cat([y2, y1, y0], dim=0)
 
-            total_loss = ce + args.jepa_weight * jepa_ce + args.jepa_pred_weight * pred_loss
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+                logits, h_norm = model(x, return_hidden=True)
+                ce = F.cross_entropy(logits.reshape(-1, model.vocab_size), y.reshape(-1))
+                h_src = F.normalize(h_norm[:, :-4, :].float(), dim=-1)
+                h_tgt = F.normalize(h_norm[:, 4:, :].detach().float(), dim=-1)
+                pred_cos = (h_src * h_tgt).sum(dim=-1).mean()
+                pred_loss = 1.0 - pred_cos
 
-        total_loss.backward()
+                total_loss = (ce + args.jepa_pred_weight * pred_loss) / grad_accum
+                if micro == grad_accum - 1:
+                    idx_j = torch.randint(0, len(jepa_y), (16,), device=dev)
+                    _, h_j = model(jepa_x[idx_j], return_hidden=True)
+                    mask_j = (jepa_x[idx_j] != 0).unsqueeze(-1).float()
+                    h_pool = (h_j.float() * mask_j).sum(dim=1) / mask_j.sum(dim=1).clamp_min(1.0)
+                    jepa_logits = F.linear(h_pool, model.jepa_action_head.float())
+                    jepa_ce = F.cross_entropy(jepa_logits, jepa_y[idx_j])
+                    total_loss = total_loss + args.jepa_weight * jepa_ce
+
+            total_loss.backward()
+            lv += float(ce.item()) / grad_accum
+            step_pred_cos += float(pred_cos.item()) / grad_accum
+            last_logits = logits
+            last_y = y
+
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         if step <= 40:
@@ -455,47 +538,62 @@ def main() -> None:
         else:
             sched.step()
 
-        lv = float(ce.item())
         if initial_loss is None:
             initial_loss = lv
         final_loss = lv
-        final_pred_cos = float(pred_cos.item())
+        final_pred_cos = step_pred_cos
         if step == 1 or step % 200 == 0 or step == args.steps:
             with torch.no_grad():
-                final_top1 = float((logits.argmax(dim=-1) == y).float().mean().item())
-                _, h_je = model(jepa_x, return_hidden=True)
-                mj = (jepa_x != 0).unsqueeze(-1).float()
-                hp = (h_je.float() * mj).sum(dim=1) / mj.sum(dim=1).clamp_min(1.0)
-                jl = F.linear(hp, model.jepa_action_head.float())
-                final_jepa_acc = float((jl.argmax(dim=-1) == jepa_y).float().mean().item())
+                final_top1 = float((last_logits.argmax(dim=-1) == last_y).float().mean().item())
             print(
-                f"  step {step:4d}/{args.steps} | {stage:<22} | ce={lv:.4f} | ppl={math.exp(min(lv, 20)):.2f} | top1={final_top1:.4f} | jepa_acc={final_jepa_acc:.3f} | pred_cos={final_pred_cos:.3f}",
+                f"  step {step:4d}/{args.steps} | {stage:<22} | ce={lv:.4f} | ppl={math.exp(min(lv, 20)):.2f} | top1={final_top1:.4f} | pred_cos={final_pred_cos:.3f}",
+                flush=True,
+            )
+        if step % max(1, args.eval_every) == 0 or step == args.steps:
+            val_ce, val_top1, j_acc = eval_validation()
+            final_jepa_acc = j_acc
+            marker = ""
+            if val_ce < best_val_ce and j_acc >= 0.90:
+                best_val_ce = val_ce
+                best_val_top1 = val_top1
+                best_jepa_acc = j_acc
+                best_state_dict = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                marker = " *BEST*"
+            print(
+                f"  [val] step {step:4d}/{args.steps} | val_ce={val_ce:.4f} | val_ppl={math.exp(min(val_ce, 20)):.2f} | val_top1={val_top1:.4f} | jepa_acc={j_acc:.3f}{marker}",
                 flush=True,
             )
 
+    # Always restore best held-out validation weights before exporting
+    model.load_state_dict(best_state_dict, strict=True)
     pdir = Path(args.paged_out)
     pdir.mkdir(parents=True, exist_ok=True)
-    safety_pt = Path(args.corpus_dir).parent / "stage6_safety.pt"
-    torch.save(model.state_dict(), safety_pt)
+    best_pt = Path(args.corpus_dir).parent / "stage6_pass3_best.pt"
+    torch.save(best_state_dict, best_pt)
     payload = model.serialize_v6_bytes()
     manifest = write_paged_checkpoint_dir(pdir, payload, "T13GCKP6", min(int(24 * 1024 * 1024), MAX_SAFE_PAGE_BYTES))
     shutil.copy2(cdir / "bpe_tokenizer.json", pdir / "bpe_tokenizer.json")
-    new_tokens = args.steps * args.batch_size * args.seq_len
+    new_tokens = args.steps * args.batch_size * grad_accum * args.seq_len
+    promoted = bool(args.promote_to and best_val_ce < init_val_ce and best_jepa_acc >= 0.95)
     report = {
-        "model_name": pdir.name,
+        "model_name": Path(args.promote_to).name if promoted else pdir.name,
         "format": "T13GCKP6",
         "precision": "Blended FP32 (geometry/control) + BF16 (routers/attn/FFN) + Per-Row INT8 (tied vocab)",
         "architecture": "3-Axis Unbounded Hierarchical Portolan Meta-Attention SSM (H: CoordKey+TreeBias, T: Fast+Med, V: 6x6) + Joint 6-Domain JEPA Head",
         "tokens_seen": prev_tokens + new_tokens,
-        "pass2_tokens_seen": new_tokens if is_pass2 else 0,
-        "corpus_tokens": {"stage0": int(len(s0)), "stage1": int(len(s1)), "stage2": int(len(s2))},
+        "pass_tokens_seen": new_tokens,
+        "corpus_tokens": {"stage0": int(len(s0_all)), "stage1": int(len(s1_all)), "stage2": int(len(s2_all))},
         "steps": prev_steps + args.steps,
         "initial_ce": round(initial_loss or 0.0, 4),
         "final_ce": round(final_loss or 0.0, 4),
-        "final_ppl": round(math.exp(min(final_loss or 0.0, 20.0)), 2),
-        "final_top1": round(final_top1, 4),
-        "jepa_domain_acc": round(final_jepa_acc, 4),
+        "final_ppl": round(math.exp(min(best_val_ce, 20.0)), 2),
+        "final_top1": round(best_val_top1, 4),
+        "val_ce_init": round(init_val_ce, 4),
+        "val_ce_best": round(best_val_ce, 4),
+        "val_ppl_best": round(math.exp(min(best_val_ce, 20.0)), 2),
+        "jepa_domain_acc": round(best_jepa_acc, 4),
         "jepa_pred_cos": round(final_pred_cos, 4),
+        "promoted": promoted,
         "checkpoint": {
             "total_bytes": len(payload),
             "page_count": manifest["page_count"],
@@ -503,7 +601,19 @@ def main() -> None:
         },
     }
     (pdir / "training_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"T13-Grace V6 COMPLETE | bytes={len(payload):,} | ce={initial_loss:.4f}->{final_loss:.4f} | ppl={report['final_ppl']} | top1={final_top1:.4f} | jepa_acc={final_jepa_acc:.3f}", flush=True)
+    if promoted and args.promote_to:
+        prom_dir = Path(args.promote_to)
+        prom_dir.mkdir(parents=True, exist_ok=True)
+        write_paged_checkpoint_dir(prom_dir, payload, "T13GCKP6", min(int(24 * 1024 * 1024), MAX_SAFE_PAGE_BYTES))
+        shutil.copy2(cdir / "bpe_tokenizer.json", prom_dir / "bpe_tokenizer.json")
+        (prom_dir / "training_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        safety_pt = Path(args.corpus_dir).parent / "stage6_safety.pt"
+        torch.save(best_state_dict, safety_pt)
+    print(
+        f"T13-Grace V6 COMPLETE | bytes={len(payload):,} | val_ce={init_val_ce:.4f}->{best_val_ce:.4f} | "
+        f"val_ppl={report['val_ppl_best']} | val_top1={best_val_top1:.4f} | jepa_acc={best_jepa_acc:.3f} | PROMOTED={str(promoted).lower()}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

@@ -22,9 +22,11 @@ class AIService {
     constructor() {
         this.openai = null;
         this.config = {
-            provider: 'mock', // 'openai', 'gemini', 'ollama', 'mock'
+            provider: 'mock', // 'grace', 'openai', 'gemini', 'ollama', 'mock'
             apiKey: '',
             baseUrl: 'http://localhost:11434', // Default for Ollama
+            graceBaseUrl: 'http://127.0.0.1:13130', // Default for native t13-client-native Grace bridge
+            graceServerFallbackUrl: 'http://localhost:5713', // Optional server/index.js proxy fallback
             model: '', // Default model
             temperature: 0.7,
             systemPrompt: 'You are a helpful AI assistant for a TTRPG system.',
@@ -75,6 +77,8 @@ class AIService {
         while (attempt <= retries) {
             try {
                 switch (this.config.provider) {
+                    case 'grace':
+                        return await this._generateGrace(prompt, options);
                     case 'openai':
                         return await this._generateOpenAI(prompt, options);
                     case 'gemini':
@@ -102,8 +106,15 @@ class AIService {
      * @returns {Promise<string[]>} A list of model names.
      */
     async getAvailableModels() {
+        if (this.config.provider === 'grace') {
+            const status = await this.getGraceStatus();
+            if (status && status.ok) {
+                return [{ name: status.modelName || 't13-grace-gemma4-all-stage6', format: status.format || 'T13GCKP6' }];
+            }
+            return [];
+        }
         if (this.config.provider !== 'ollama') {
-            Logger.warn("AIService: getAvailableModels is only supported for 'ollama' provider.");
+            Logger.warn("AIService: getAvailableModels is only supported for 'ollama' and 'grace' providers.");
             return [];
         }
 
@@ -185,6 +196,111 @@ class AIService {
 
         const data = await response.json();
         return data.response || "";
+    }
+
+    async _callGraceEndpoint(endpoint, method = 'GET', payload = null, timeoutMs = 15000) {
+        const primary = (this.config.graceBaseUrl || 'http://127.0.0.1:13130').replace(/\/+$/, '');
+        const fallback = this.config.graceServerFallbackUrl
+            ? String(this.config.graceServerFallbackUrl).replace(/\/+$/, '')
+            : null;
+        const urls = [`${primary}${endpoint}`];
+        if (fallback && fallback !== primary) urls.push(`${fallback}${endpoint}`);
+
+        let lastErr = null;
+        for (const url of urls) {
+            try {
+                const opts = {
+                    method,
+                    headers: { 'Content-Type': 'application/json' }
+                };
+                if (payload !== null && method !== 'GET') {
+                    opts.body = JSON.stringify(payload);
+                }
+                const resp = await this._fetchWithTimeout(url, opts, timeoutMs);
+                const data = await resp.json().catch(() => ({ ok: false, error: resp.statusText }));
+                if (!resp.ok && data && data.offline) {
+                    lastErr = new Error(data.error || 'Grace offline');
+                    continue;
+                }
+                if (!resp.ok) {
+                    throw new Error(data.error || `Grace HTTP ${resp.status}`);
+                }
+                return data;
+            } catch (err) {
+                lastErr = err;
+            }
+        }
+        throw lastErr || new Error('Grace native runtime unreachable');
+    }
+
+    async _generateGrace(prompt, options = {}) {
+        const data = await this._callGraceEndpoint(
+            '/api/grace/generate',
+            'POST',
+            {
+                prompt,
+                maxTokens: options.maxTokens ?? 48,
+                temperature: options.temperature ?? this.config.temperature ?? 0.5,
+                topK: options.topK ?? 40,
+                scope: options.scope ?? 'player',
+                seed: options.seed
+            },
+            options.timeout ?? 30000
+        );
+        return data.text || "";
+    }
+
+    async getGraceStatus(options = {}) {
+        try {
+            return await this._callGraceEndpoint('/api/grace/status', 'GET', null, options.timeout ?? 3000);
+        } catch (err) {
+            return { ok: false, offline: true, error: err.message };
+        }
+    }
+
+    async rankNpcActions(request = {}, options = {}) {
+        try {
+            return await this._callGraceEndpoint('/api/grace/jepa/rank', 'POST', request, options.timeout ?? 10000);
+        } catch {
+            const cands = Array.isArray(request.candidates) ? request.candidates : [];
+            const ranked = [...cands]
+                .map((c) => ({
+                    optionId: c.id || c.optionId || 'opt',
+                    totalEnergy: -(Number(c.gematriaScore || 0) * 0.5),
+                    latentL2Sq: 0,
+                    minkowskiDistSq: 0,
+                    voidPenalty: 0,
+                    harmonicBonus: Number(c.gematriaScore || 0) * 0.5
+                }))
+                .sort((a, b) => a.totalEnergy - b.totalEnergy);
+            return { ok: true, source: 'offline_fallback', ranked, domainProbs: null };
+        }
+    }
+
+    async assessProficiencyWord(word, options = {}) {
+        if (!word) return null;
+        try {
+            return await this._callGraceEndpoint('/api/grace/facet/assess', 'POST', { word }, options.timeout ?? 4000);
+        } catch {
+            return null;
+        }
+    }
+
+    async assessAnnexKnot(root, channel, options = {}) {
+        if (!root || !channel) return null;
+        try {
+            return await this._callGraceEndpoint('/api/grace/facet/assess', 'POST', { root, channel }, options.timeout ?? 4000);
+        } catch {
+            return null;
+        }
+    }
+
+    async executeOffloadJob(envelope, options = {}) {
+        return await this._callGraceEndpoint('/api/grace/offload/execute', 'POST', envelope, options.timeout ?? 15000);
+    }
+
+    async verifyOffloadReceipt(payload, options = {}) {
+        return await this._callGraceEndpoint('/api/grace/offload/verify', 'POST', payload, options.timeout ?? 15000);
     }
 
     async _generateMock(prompt, options = {}) {

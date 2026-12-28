@@ -8,6 +8,9 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 
+mod grace_runtime;
+
+use grace_runtime::GraceRuntime;
 use t13_abi::{fnv1a64, EntityPoseHeader, MaterialUniformStruct, SplatAttributeStruct, TransformMatrix, Xoshiro256ss};
 
 const CLIENT_VERSION: &str = "0.1.0-preview";
@@ -33,7 +36,7 @@ fn recommended_gpu_backend() -> &'static str {
 
 fn info_json() -> String {
     format!(
-        "{{\"name\":\"t13-client-native\",\"version\":\"{}\",\"os\":\"{}\",\"arch\":\"{}\",\"gpuBackend\":\"{}\",\"abiSizes\":{{\"TransformMatrix\":{},\"EntityPoseHeader\":{},\"SplatAttributeStruct\":{},\"MaterialUniformStruct\":{}}},\"wasmModulesExpected\":{}}}",
+        "{{\"name\":\"t13-client-native\",\"version\":\"{}\",\"os\":\"{}\",\"arch\":\"{}\",\"gpuBackend\":\"{}\",\"graceCapable\":true,\"abiSizes\":{{\"TransformMatrix\":{},\"EntityPoseHeader\":{},\"SplatAttributeStruct\":{},\"MaterialUniformStruct\":{}}},\"wasmModulesExpected\":{}}}",
         CLIENT_VERSION,
         env::consts::OS,
         env::consts::ARCH,
@@ -109,7 +112,7 @@ fn run_self_test() -> (bool, String) {
 
 fn write_http_json(mut stream: TcpStream, status: &str, body: &str) {
     let resp = format!(
-        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         status,
         body.len(),
         body
@@ -118,19 +121,68 @@ fn write_http_json(mut stream: TcpStream, status: &str, body: &str) {
     let _ = stream.flush();
 }
 
-fn handle_client(mut stream: TcpStream, root: &Path) {
-    let mut buf = [0u8; 2048];
-    let n = match stream.read(&mut buf) {
-        Ok(n) if n > 0 => n,
-        _ => return,
+fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
+    let header_end = loop {
+        let n = stream.read(&mut tmp).ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        if buf.len() > 32 * 1024 {
+            return None;
+        }
     };
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let first_line = req.lines().next().unwrap_or("");
+    let head_str = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let mut lines = head_str.lines();
+    let first_line = lines.next().unwrap_or("");
     let mut parts = first_line.split_whitespace();
-    let method = parts.next().unwrap_or("GET");
-    let path = parts.next().unwrap_or("/");
+    let method = parts.next().unwrap_or("GET").to_string();
+    let path = parts.next().unwrap_or("/").split('?').next().unwrap_or("/").to_string();
 
-    match (method, path) {
+    let mut content_length: usize = 0;
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                content_length = v.trim().parse::<usize>().unwrap_or(0).min(256 * 1024);
+            }
+        }
+    }
+    while buf.len() < header_end + content_length {
+        let n = stream.read(&mut tmp).ok()?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    }
+    let body_end = (header_end + content_length).min(buf.len());
+    let body = String::from_utf8_lossy(&buf[header_end..body_end]).into_owned();
+    Some((method, path, body))
+}
+
+fn ensure_grace<'a>(slot: &'a mut Option<GraceRuntime>, root: &Path) -> Result<&'a mut GraceRuntime, String> {
+    if slot.is_none() {
+        let rt = GraceRuntime::discover_and_load(root)?;
+        *slot = Some(rt);
+    }
+    Ok(slot.as_mut().unwrap())
+}
+
+fn handle_client(mut stream: TcpStream, root: &Path, grace: &mut Option<GraceRuntime>) {
+    let Some((method, path, body)) = read_http_request(&mut stream) else {
+        return;
+    };
+
+    if method == "OPTIONS" {
+        write_http_json(stream, "204 No Content", "");
+        return;
+    }
+
+    match (method.as_str(), path.as_str()) {
         ("GET", "/health") => write_http_json(stream, "200 OK", "{\"status\":\"ok\"}"),
         ("GET", "/api/info") => write_http_json(stream, "200 OK", &info_json()),
         ("GET", "/api/shaders") => {
@@ -139,6 +191,54 @@ fn handle_client(mut stream: TcpStream, root: &Path) {
             write_http_json(stream, "200 OK", &body);
         }
         ("POST", "/api/ping") => write_http_json(stream, "200 OK", "{\"pong\":true}"),
+        ("GET", "/api/grace/status") => match ensure_grace(grace, root) {
+            Ok(rt) => write_http_json(stream, "200 OK", &rt.status_json()),
+            Err(e) => write_http_json(
+                stream,
+                "503 Service Unavailable",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/generate") => match ensure_grace(grace, root).and_then(|rt| rt.handle_generate_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/jepa/rank") => match ensure_grace(grace, root).and_then(|rt| rt.handle_jepa_rank_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/facet/assess") => match ensure_grace(grace, root).and_then(|rt| rt.handle_facet_assess_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/offload/execute") => match ensure_grace(grace, root).and_then(|rt| rt.handle_offload_execute_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/offload/verify") => match ensure_grace(grace, root).and_then(|rt| rt.handle_offload_verify_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
         _ => write_http_json(stream, "404 Not Found", "{\"error\":\"not_found\"}"),
     }
 }
@@ -163,14 +263,80 @@ fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
 
+    if let Some(pos) = args.iter().position(|a| a == "--grace-self-test") {
+        let root = args.get(pos + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let (ok, report) = GraceRuntime::run_grace_self_test(&root);
+        println!("{}", report);
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--grace-status") {
+        let root = args.get(pos + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        match GraceRuntime::discover_and_load(&root) {
+            Ok(rt) => {
+                println!("{}", rt.status_json());
+                return;
+            }
+            Err(e) => {
+                eprintln!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e));
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--grace-assess-word") {
+        let word = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
+        let root = args.get(pos + 2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        match GraceRuntime::discover_and_load(&root).and_then(|rt| {
+            rt.handle_facet_assess_json(&format!(
+                "{{\"word\":\"{}\"}}",
+                t13_grace_coda::mini_json::json_escape(word)
+            ))
+        }) {
+            Ok(json) => {
+                println!("{}", json);
+                return;
+            }
+            Err(e) => {
+                eprintln!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e));
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--grace-generate") {
+        let prompt = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
+        let root = args.get(pos + 2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        match GraceRuntime::discover_and_load(&root).and_then(|mut rt| {
+            rt.handle_generate_json(&format!(
+                "{{\"prompt\":\"{}\",\"maxTokens\":32,\"temperature\":0.5}}",
+                t13_grace_coda::mini_json::json_escape(prompt)
+            ))
+        }) {
+            Ok(json) => {
+                println!("{}", json);
+                return;
+            }
+            Err(e) => {
+                eprintln!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e));
+                std::process::exit(1);
+            }
+        }
+    }
+
     if let Some(pos) = args.iter().position(|a| a == "--serve-bridge") {
         let port: u16 = args.get(pos + 1).and_then(|s| s.parse().ok()).unwrap_or(13130);
-        let root = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let root = if let Some(rp) = args.iter().position(|a| a == "--root") {
+            args.get(rp + 1).map(PathBuf::from).unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+        } else {
+            env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+        };
         let addr = format!("127.0.0.1:{}", port);
         let listener = TcpListener::bind(&addr).expect("failed to bind loopback bridge port");
+        let mut grace: Option<GraceRuntime> = None;
         println!("{{\"listening\":\"http://{}\"}}", addr);
         for incoming in listener.incoming().flatten() {
-            handle_client(incoming, &root);
+            handle_client(incoming, &root, &mut grace);
         }
         return;
     }
