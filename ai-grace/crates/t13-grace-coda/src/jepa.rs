@@ -21,6 +21,41 @@ pub enum NpcActionDomain {
     EnvironmentSolve,
 }
 
+impl NpcActionDomain {
+    pub const ALL: [Self; 6] = [
+        Self::Navigation,
+        Self::CombatAttack,
+        Self::SpeechChoice,
+        Self::EmotionalShift,
+        Self::CardPlay,
+        Self::EnvironmentSolve,
+    ];
+
+    #[inline]
+    pub const fn as_index(self) -> usize {
+        match self {
+            Self::Navigation => 0,
+            Self::CombatAttack => 1,
+            Self::SpeechChoice => 2,
+            Self::EmotionalShift => 3,
+            Self::CardPlay => 4,
+            Self::EnvironmentSolve => 5,
+        }
+    }
+
+    #[inline]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Navigation => "Navigation",
+            Self::CombatAttack => "CombatAttack",
+            Self::SpeechChoice => "SpeechChoice",
+            Self::EmotionalShift => "EmotionalShift",
+            Self::CardPlay => "CardPlay",
+            Self::EnvironmentSolve => "EnvironmentSolve",
+        }
+    }
+}
+
 /// Hardware-scaled perception tiers feeding the **same** `Cl(4,0)` + Portolan JEPA frame.
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -203,6 +238,66 @@ pub struct JepaScoredOption {
 pub struct CliffordJepaPredictor;
 
 impl CliffordJepaPredictor {
+    /// Computes the softmax distribution over the 6 embodied NPC action domains using
+    /// the checkpoint's trained `jepa_action_head` (`[6 * d_ssm]`) against `engine.last_latent_y`.
+    /// Returns `None` if the checkpoint has no trained `jepa_action_head`.
+    pub fn predict_domain_distribution(engine: &GraceInferenceEngine) -> Option<[f32; 6]> {
+        let d = engine.checkpoint.d_ssm as usize;
+        let head = &engine.checkpoint.jepa_action_head;
+        if d == 0 || head.len() != 6 * d || engine.last_latent_y.len() < d {
+            return None;
+        }
+        let z = &engine.last_latent_y[..d];
+        let mut logits = [0.0_f32; 6];
+        let mut max_l = f32::NEG_INFINITY;
+        for (idx, slot) in logits.iter_mut().enumerate() {
+            let row = &head[idx * d..(idx + 1) * d];
+            let dot: f32 = row.iter().zip(z.iter()).map(|(&a, &b)| a * b).sum();
+            *slot = dot;
+            if dot > max_l {
+                max_l = dot;
+            }
+        }
+        let mut probs = [0.0_f32; 6];
+        let mut sum = 0.0_f32;
+        for i in 0..6 {
+            let e = (logits[i] - max_l).exp();
+            probs[i] = e;
+            sum += e;
+        }
+        let inv = if sum > 1e-12 { 1.0 / sum } else { 1.0 / 6.0 };
+        for p in &mut probs {
+            *p *= inv;
+        }
+        Some(probs)
+    }
+
+    /// Cosine alignment between `jepa_action_head[domain]` and latent vector `z`.
+    #[inline]
+    pub fn domain_cosine_alignment(
+        engine: &GraceInferenceEngine,
+        domain: NpcActionDomain,
+        z: &[f32],
+    ) -> f32 {
+        let d = engine.checkpoint.d_ssm as usize;
+        let head = &engine.checkpoint.jepa_action_head;
+        if d == 0 || head.len() != 6 * d || z.len() < d {
+            return 0.0;
+        }
+        let idx = domain.as_index();
+        let row = &head[idx * d..(idx + 1) * d];
+        let mut dot = 0.0_f32;
+        let mut rn = 0.0_f32;
+        let mut zn = 0.0_f32;
+        for i in 0..d {
+            dot += row[i] * z[i];
+            rn += row[i] * row[i];
+            zn += z[i] * z[i];
+        }
+        let denom = (rn.sqrt() * zn.sqrt()).max(1e-6);
+        (dot / denom).clamp(-1.0, 1.0)
+    }
+
     /// Ranks legal T13 candidate options using shared context prefill + zero-generation
     /// latent Clifford/SSM transitions + Portolan Minkowski/Void/Gematria energy scoring.
     pub fn rank_options(
@@ -298,7 +393,7 @@ impl CliffordJepaPredictor {
                 ]),
                 _ => 0.0,
             };
-            let s = Self::score_single_from_snapshot(
+            let mut s = Self::score_single_from_snapshot(
                 engine,
                 &snap_ssm,
                 &snap_latent,
@@ -312,6 +407,8 @@ impl CliffordJepaPredictor {
                 base_pos,
                 viewer_scope,
             );
+            let domain_cos = Self::domain_cosine_alignment(engine, cand.domain, &engine.last_latent_y);
+            s.total_energy -= 0.35 * domain_cos;
             scored.push(s);
         }
 
@@ -601,5 +698,28 @@ mod tests {
         );
         assert_eq!(ranked[0].option_id, "flank_clear_plus_y_then_switch");
         assert!(ranked[1].void_penalty > 5.0);
+    }
+
+    #[test]
+    fn trained_jepa_action_head_predicts_domain_distribution() {
+        let mut ckpt = GraceCheckpoint::deterministic_init(64, 4, 32, 2, 77);
+        let d = ckpt.d_ssm as usize;
+        ckpt.jepa_action_head = vec![0.0_f32; 6 * d];
+        let mut engine = GraceInferenceEngine::new(ckpt, 7).unwrap();
+        engine.last_latent_y = vec![0.0_f32; d];
+        engine.last_latent_y[0] = 1.0;
+        // Strongly align domain 4 (CardPlay) with e_0
+        engine.checkpoint.jepa_action_head[4 * d] = 6.0;
+        let probs = CliffordJepaPredictor::predict_domain_distribution(&engine).unwrap();
+        let sum: f32 = probs.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-4);
+        assert!(probs[NpcActionDomain::CardPlay.as_index()] > 0.9);
+        assert!(
+            CliffordJepaPredictor::domain_cosine_alignment(
+                &engine,
+                NpcActionDomain::CardPlay,
+                &engine.last_latent_y
+            ) > 0.99
+        );
     }
 }

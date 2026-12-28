@@ -2,7 +2,10 @@ use std::env;
 use std::path::Path;
 
 use t13_grace_algebra::{Bivector4D, Multivector4D};
-use t13_grace_coda::{FacetJepaAssessor, GraceCheckpoint, GraceInferenceEngine};
+use t13_grace_coda::{
+    CliffordJepaPredictor, FacetJepaAssessor, GraceCheckpoint, GraceInferenceEngine,
+    NpcActionDomain,
+};
 use t13_grace_core::{GelePacket, ScopeLevel};
 use t13_grace_distill::{
     build_full_portolan_atlas, build_t13_curriculum, discover_ollama_models,
@@ -25,7 +28,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
     );
     std::process::exit(1);
 }
@@ -774,6 +777,60 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+        }
+        "--eval-jepa" => {
+            let Some(ckpt_path) = args.get(2) else { usage() };
+            let p = Path::new(ckpt_path);
+            let ckpt = if p.is_dir() {
+                GraceCheckpoint::load_paged_dir(p)
+            } else {
+                GraceCheckpoint::load_from_file(p)
+            }
+            .unwrap_or_else(|e| {
+                eprintln!("Checkpoint load error: {e}");
+                std::process::exit(2);
+            });
+            let d = ckpt.d_ssm as usize;
+            let has_head = ckpt.jepa_action_head.len() == 6 * d;
+            println!(
+                "JEPA_EVAL | d_ssm={} | jepa_action_head_len={} | trained_head={}",
+                d,
+                ckpt.jepa_action_head.len(),
+                has_head
+            );
+            if !has_head {
+                eprintln!("Checkpoint has no 6x{d} jepa_action_head");
+                std::process::exit(3);
+            }
+            let mut engine = GraceInferenceEngine::new(ckpt, 7).unwrap_or_else(|e| {
+                eprintln!("Engine init error: {e}");
+                std::process::exit(2);
+            });
+            let t0 = std::time::Instant::now();
+            let mut ok = 0usize;
+            for dom in NpcActionDomain::ALL {
+                let idx = dom.as_index();
+                engine.last_latent_y = engine.checkpoint.jepa_action_head[idx * d..(idx + 1) * d].to_vec();
+                let probs = CliffordJepaPredictor::predict_domain_distribution(&engine).unwrap();
+                let (top_i, top_p) = probs
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.total_cmp(b.1))
+                    .unwrap();
+                let hit = top_i == idx;
+                if hit {
+                    ok += 1;
+                }
+                println!(
+                    "  domain={:<16} | pred={:<16} (p={:.3}) | {}",
+                    dom.label(),
+                    NpcActionDomain::ALL[top_i].label(),
+                    top_p,
+                    if hit { "OK" } else { "MISS" }
+                );
+            }
+            let dt_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            println!("JEPA_HEAD_CHECK | separable={ok}/6 | elapsed_ms={dt_ms:.3}");
         }
         "--inspect-gguf" => {
             let Some(path) = args.get(2) else { usage() };

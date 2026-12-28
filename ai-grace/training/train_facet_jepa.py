@@ -313,9 +313,54 @@ def build_training_examples(facets: list[dict], wc_items: list[tuple[str, list[i
         ("Courage", "bravery awe trial", [0, 19], 0),
         ("Merrie", "gallant bold spirited liberty zeal", [23, 11], 0),
     ]
+    # Author-verified Facet / Proficiency / Hitch corrections (3x coverage for clean student distillation)
+    author_anchors = [
+        ("Control", "command authority govern dominion", [3], 1),
+        ("Contest", "combat duel challenge trial", [19], 1),
+        ("Physics", "science mechanics laws orthodox key", [14, 10], 0),
+        ("Mathematics", "numbers logic calculation orthodox key", [14, 10], 0),
+        ("Mechanics", "engineering machines craft orthodox", [2, 14], 0),
+        ("Chemistry", "substances reactions miasma craft", [12, 2], 0),
+        ("Metallurgy", "smelting metals smithing craft burden", [2, 1], 0),
+        ("Smithing", "forging metalworking craft", [2], 1),
+        ("Engineering", "building designing machines craft", [2], 0),
+        ("Technology", "devices gadgets machines craft", [2], 0),
+        ("Astronomy", "stars space celestial yonder key", [22, 10], 0),
+        ("Astrophysics", "stars physics space yonder orthodox", [22, 14], 0),
+        ("Astrogation", "space navigation stars yonder key", [22, 10], 0),
+        ("Microbiology", "cells microbes biology nature key", [13, 10], 0),
+        ("Biology", "life organisms nature", [13], 0),
+        ("Scent", "smell olfactory track key nature", [10, 13], 0),
+        ("Smell", "scent odor sense key nature", [10, 13], 0),
+        ("Smells", "scents odors sense key nature", [10, 13], 0),
+        ("Pheromones", "chemical scent biological nature key", [13, 10], 0),
+        ("Forensics", "clues investigation evidence key orthodox", [10, 14], 0),
+        ("Evidence", "clues proof forensics key orthodox", [10, 14], 0),
+        ("Interrogation", "questioning authority pressure dominion key", [3, 10], 1),
+        ("Arrest", "detain law enforcement dominion wyrd", [3, 21], 1),
+        ("Apprehension", "capture arrest law dominion trial", [3, 19], 1),
+        ("Procedure", "protocol rules law orthodox wyrd", [14, 21], 0),
+        ("Protocol", "rules procedure orthodox wyrd", [14, 21], 0),
+        ("Studying", "learning academic study orthodox quiet", [14, 16], 1),
+        ("Reading", "books study literacy orthodox quiet", [14, 16], 1),
+        ("Science", "research discovery key orthodox", [10, 14], 0),
+        ("Toon", "cartoon projection absurd jeer heresy", [9, 7], 0),
+        ("Toons", "cartoon holographic constructs jeer heresy", [9, 7], 0),
+        ("Poke", "prod press button mischief liberty jeer", [11, 9], 1),
+        ("Technogremlin", "break disrupt technology fury heresy", [5, 7], 0),
+        ("Malfunction", "break disrupt failure fury miasma", [5, 12], 3),
+        ("Fiction", "stories scifi imagination heresy awe", [7, 0], 0),
+        ("Gaming", "games play competition trial jeer", [19, 9], 0),
+        ("Persecuted", "social prejudice minority stigma dominion jeer", [3, 9], 3),
+        ("Prejudice", "social discrimination dominion orthodox", [3, 14], 3),
+    ]
     for w, c, idxs, role in canonical_anchors:
         add(w, c, idxs, role, 1.0)
         add(w, "", idxs, role, 1.0)
+    for _ in range(3):
+        for w, c, idxs, role in author_anchors:
+            add(w, c, idxs, role, 1.0)
+            add(w, "", idxs, role, 1.0)
 
     # Explicit compound / over-specialized / location negatives (Grade-2+ Knots, is_atomic = 0.0)
     explicit_compounds = [
@@ -333,6 +378,16 @@ def build_training_examples(facets: list[dict], wc_items: list[tuple[str, list[i
         ("Sarcastic Political Debate", "compound skill", [3, 9]),
         ("Sherwood Forest", "location descendant", [13, 22]),
         ("Nottingham Town", "location descendant", [3, 22]),
+        ("OlfactoryMemory", "camelcase compound", [10, 13]),
+        ("ArrestTechniques", "camelcase compound", [3, 21]),
+        ("EvidenceCollection", "camelcase compound", [10, 14]),
+        ("SituationalAwareness", "camelcase compound", [10, 22]),
+        ("StressResilience", "camelcase compound", [17, 16]),
+        ("SensoryAdaptation", "camelcase compound", [10, 13]),
+        ("Holographprojection", "glued compound", [9, 7]),
+        ("Weapondesign", "glued compound", [2, 19]),
+        ("Dataanalysis", "glued compound", [10, 14]),
+        ("Anomalydetection", "glued compound", [4, 10]),
     ]
     for txt, ctx, idxs in explicit_compounds:
         add(txt, ctx, idxs, 0, 0.0)
@@ -423,6 +478,10 @@ def encode_hashed_text(text: str, dim: int = HASH_DIM) -> np.ndarray:
         add_tag(b"struct:compound_len", 2.0)
         if any(t.endswith("ing") for t in toks):
             add_tag(b"struct:gerund_compound", 2.5)
+    raw = text.strip()
+    if any(raw[i].islower() and raw[i + 1].isupper() and raw[i].isascii() and raw[i + 1].isascii() for i in range(len(raw) - 1)):
+        add_tag(b"struct:camelcase", 4.0)
+        add_tag(b"struct:compound_len", 2.5)
     norm = float(np.linalg.norm(vec))
     if norm > 1e-6:
         vec /= norm

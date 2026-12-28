@@ -23,6 +23,11 @@ import shutil
 import struct
 import zlib
 from pathlib import Path
+import sys
+
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 import numpy as np
 import torch
@@ -125,7 +130,7 @@ class ThreeAxisPortolanGraceV6(nn.Module):
             torch.tensor([1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1], dtype=torch.float32),
         )
 
-    def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
+    def forward(self, token_ids: torch.Tensor, return_hidden: bool = False):
         bsz, seq_len = token_ids.shape
         dev = token_ids.device
         cayley = self.cayley.to(dev)
@@ -198,7 +203,11 @@ class ThreeAxisPortolanGraceV6(nn.Module):
         g_vert = (v_attn * g_stack).sum(dim=2)                            # [B, T, sd]
         x = x + F.linear(g_vert, self.vert_o_proj)
 
-        return F.linear(self.final_norm(x), self.embed_proj)
+        h_norm = self.final_norm(x)
+        logits = F.linear(h_norm, self.embed_proj)
+        if return_hidden:
+            return logits, h_norm
+        return logits
 
     def serialize_v6_bytes(self) -> bytes:
         with torch.no_grad():
@@ -254,6 +263,78 @@ class ThreeAxisPortolanGraceV6(nn.Module):
             return bytes(buf)
 
 
+def build_jepa_domain_dataset(tok_path: Path, max_len: int = 64) -> tuple[torch.Tensor, torch.Tensor]:
+    """Canonical 6-Domain T13 Embodied NPC & Gameplay JEPA dataset (Navigation, CombatAttack, SpeechChoice, EmotionalShift, CardPlay, EnvironmentSolve)."""
+    from tokenizers import Tokenizer
+
+    tok = Tokenizer.from_file(str(tok_path))
+    domain_prompts: list[tuple[int, str]] = [
+        # 0: Navigation
+        (0, "NPC checks 8 radial distance probes and flanks left around the blocked wall toward the clear corridor"),
+        (0, "Move quietly down the northern passage avoiding low-clearance obstacles and hazard zones"),
+        (0, "Navigate the alley toward the objective coordinates while maintaining safe obstacle clearance"),
+        (0, "Reposition behind the archway to gain a clear route to the exit before the Ordeal round ends"),
+        (0, "Follow the scent trail across the courtyard keeping distance from the blocked doorway"),
+        (0, "Sprint across the open bridge to reach the far tower before the guard turns"),
+        (0, "Retreat two sectors along the clear vector when forward distance probes read blocked"),
+        (0, "Circle the perimeter wall clockwise looking for an unguarded gate or staircase"),
+        # 1: CombatAttack
+        (1, "Strike with Trial melee Annex committing a Spades card to inflict a Wound before the opponent reacts"),
+        (1, "Fire a ranged arrow attack across the hall targeting the exposed flank of the enemy construct"),
+        (1, "Execute a defensive Rook parry spending Chi to block an incoming fierce blow"),
+        (1, "Launch an aggressive Fury surge during the Ordeal clash to break the defender's guard"),
+        (1, "Coordinate an ambush strike from cover using a hidden Dagger and Surprise modifier"),
+        (1, "Press the offensive with a Club Ordeal card when the opponent's Rook defense is weakened"),
+        (1, "Counterattack immediately after evading the hostile machine's lunge"),
+        (1, "Disarm the bandit using a close-quarters Trial contest to end the skirmish quickly"),
+        # 2: SpeechChoice
+        (2, "Interrogate the suspect calmly using evidence and Key insight to uncover the truth"),
+        (2, "Negotiate a truce with the council offering legal concessions in exchange for safe passage"),
+        (2, "Persuade the reluctant witness to testify by appealing to their Virtue and duty"),
+        (2, "Bluff past the sentry with dry Jeer wit and authoritative Dominion bearing"),
+        (2, "Deliver a clear warning to the faction envoy outlining the consequences of breaking the pact"),
+        (2, "Ask a targeted follow-up question to expose contradictions in the testimony"),
+        (2, "Reassure the frightened informant in a calm voice so they reveal where the ledger is hidden"),
+        (2, "Demand compliance citing official Detective Sergeant jurisdiction and law"),
+        # 3: EmotionalShift
+        (3, "Shift emotional state toward calm composure and trust after resolving the misunderstanding"),
+        (3, "Heighten arousal and wariness when sensing imminent danger and betrayal"),
+        (3, "Suppress rising anger and keep a steady, measured demeanor during tense questioning"),
+        (3, "Feel cautious empathy for the persecuted minority facing unfair prejudice"),
+        (3, "Experience a drop in valence and trust after discovering a forged clue"),
+        (3, "Recover confidence and resolve upon receiving support from a loyal ally"),
+        (3, "Become overwhelmed by sudden loud noises and intense sensory overload"),
+        (3, "Soften defensive skepticism into guarded respect after honest cooperation"),
+        # 4: CardPlay
+        (4, "Play a high Spades card from hand matching the Trump Facet for a plus five Score bonus"),
+        (4, "Save the Significator Wyrd Tarot card in hand until the decisive Ordeal stage"),
+        (4, "Spend Chi to boost a borderline Card Play and avoid a Misfit Failure Level"),
+        (4, "Lead with a Diamonds Craft card to advance the technical repair Ordeal smoothly"),
+        (4, "Play a Hearts card aligned with Virtue and empathy to sway the social conflict"),
+        (4, "Discard a weak off-suit card while reserving two strong Clubs for the final round"),
+        (4, "Trigger a Boon draw bonus from the Talent Annex to refresh the Ordeal hand"),
+        (4, "Match the active I-Ching Hexagram line by committing a balanced Yang card from hand"),
+        # 5: EnvironmentSolve
+        (5, "Inspect the locked iron door and use the Key Annex to disable the trap mechanism"),
+        (5, "Analyze the chemical residue in the furnace to identify the missing alloy ingredient"),
+        (5, "Flip the lever on the far wall to reroute power and open the sealed bulkhead"),
+        (5, "Combine two clues from the crime scene to deduce the intruder's hidden escape route"),
+        (5, "Brace the collapsing beam with a crowbar before crossing into the flooded basement"),
+        (5, "Tamper with the control panel carefully to shut down the malfunctioning alarm"),
+        (5, "Read the ledger notes and cross-reference dates against the station timetable"),
+        (5, "Use binoculars and acute scent tracking to locate the concealed rooftop hatch"),
+    ]
+    seqs = []
+    labels = []
+    for dom, text in domain_prompts:
+        ids = tok.encode(text).ids[:max_len]
+        if len(ids) < max_len:
+            ids = ids + [0] * (max_len - len(ids))
+        seqs.append(ids)
+        labels.append(dom)
+    return torch.tensor(seqs, dtype=torch.long), torch.tensor(labels, dtype=torch.long)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train T13-Grace V6 Blended-Precision 3-Axis Portolan SSM")
     parser.add_argument(
@@ -266,6 +347,9 @@ def main() -> None:
         type=str,
         default=r"D:\GIthubreps\t13nge\T13NarrativeGameEngine.worktrees\t13-grace-ai\ai-grace\models\t13-grace-gemma4-all-stage6",
     )
+    parser.add_argument("--resume-from", type=str, default=None, help="Optional .pt checkpoint for Pass-2 continual learning")
+    parser.add_argument("--jepa-weight", type=float, default=0.15)
+    parser.add_argument("--jepa-pred-weight", type=float, default=0.10)
     parser.add_argument("--steps", type=int, default=2400)
     parser.add_argument("--batch-size", type=int, default=48)
     parser.add_argument("--seq-len", type=int, default=128)
@@ -282,18 +366,47 @@ def main() -> None:
     s2 = np.fromfile(cdir / "stage2.bin", dtype=np.uint16)
     print(f"[data] Loaded tokens: stage0={len(s0):,} | stage1={len(s1):,} | stage2={len(s2):,}", flush=True)
 
-    model = ThreeAxisPortolanGraceV6().to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01, fused=(dev.type == "cuda"))
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps, eta_min=args.lr * 0.1)
+    jepa_x, jepa_y = build_jepa_domain_dataset(cdir / "bpe_tokenizer.json", max_len=64)
+    jepa_x, jepa_y = jepa_x.to(dev), jepa_y.to(dev)
+    print(f"[jepa] Loaded {len(jepa_y)} canonical 6-domain embodied NPC JEPA prompts", flush=True)
 
+    model = ThreeAxisPortolanGraceV6().to(dev)
+    prev_steps = 0
+    prev_tokens = 0
+    if args.resume_from and Path(args.resume_from).exists():
+        sd = torch.load(args.resume_from, map_location=dev, weights_only=False)
+        model.load_state_dict(sd, strict=True)
+        rep_path = Path(args.paged_out) / "training_report.json"
+        if rep_path.exists():
+            old_rep = json.loads(rep_path.read_text(encoding="utf-8"))
+            prev_steps = int(old_rep.get("steps", 0))
+            prev_tokens = int(old_rep.get("tokens_seen", 0))
+        print(f"[resume] Loaded {args.resume_from} (prev_steps={prev_steps}, prev_tokens={prev_tokens:,})", flush=True)
+
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01, fused=(dev.type == "cuda"))
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps, eta_min=args.lr * 0.125)
+
+    is_pass2 = bool(args.resume_from)
     s0_end = int(args.steps * 0.40)
     s1_end = int(args.steps * 0.70)
     initial_loss = None
     final_loss = None
     final_top1 = 0.0
+    final_jepa_acc = 0.0
+    final_pred_cos = 0.0
 
     for step in range(1, args.steps + 1):
-        if step <= s0_end:
+        if is_pass2:
+            # Continual Sleep/Dream Replay Curriculum: zero catastrophic forgetting
+            stage = "P2-SleepDream+JEPA"
+            b2 = int(args.batch_size * 0.45)
+            b1 = int(args.batch_size * 0.20)
+            b0 = args.batch_size - b2 - b1
+            x2, y2 = sample_batch(s2, b2, args.seq_len, dev)
+            x1, y1 = sample_batch(s1, b1, args.seq_len, dev)
+            x0, y0 = sample_batch(s0, b0, args.seq_len, dev)
+            x, y = torch.cat([x2, x1, x0], dim=0), torch.cat([y2, y1, y0], dim=0)
+        elif step <= s0_end:
             stage = "S0-Gutenberg-BF16"
             x, y = sample_batch(s0, args.batch_size, args.seq_len, dev)
         elif step <= s1_end:
@@ -315,9 +428,25 @@ def main() -> None:
 
         opt.zero_grad(set_to_none=True)
         with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-            logits = model(x)
+            logits, h_norm = model(x, return_hidden=True)
             ce = F.cross_entropy(logits.reshape(-1, model.vocab_size), y.reshape(-1))
-        ce.backward()
+            # Predictive multi-step JEPA latent consistency: h_t -> sg(h_{t+4})
+            h_src = F.normalize(h_norm[:, :-4, :].float(), dim=-1)
+            h_tgt = F.normalize(h_norm[:, 4:, :].detach().float(), dim=-1)
+            pred_cos = (h_src * h_tgt).sum(dim=-1).mean()
+            pred_loss = 1.0 - pred_cos
+
+            # Joint 6-Domain Embodied NPC JEPA classification head
+            idx_j = torch.randint(0, len(jepa_y), (16,), device=dev)
+            _, h_j = model(jepa_x[idx_j], return_hidden=True)
+            mask_j = (jepa_x[idx_j] != 0).unsqueeze(-1).float()
+            h_pool = (h_j.float() * mask_j).sum(dim=1) / mask_j.sum(dim=1).clamp_min(1.0)
+            jepa_logits = F.linear(h_pool, model.jepa_action_head.float())
+            jepa_ce = F.cross_entropy(jepa_logits, jepa_y[idx_j])
+
+            total_loss = ce + args.jepa_weight * jepa_ce + args.jepa_pred_weight * pred_loss
+
+        total_loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         if step <= 40:
@@ -330,11 +459,17 @@ def main() -> None:
         if initial_loss is None:
             initial_loss = lv
         final_loss = lv
+        final_pred_cos = float(pred_cos.item())
         if step == 1 or step % 200 == 0 or step == args.steps:
             with torch.no_grad():
                 final_top1 = float((logits.argmax(dim=-1) == y).float().mean().item())
+                _, h_je = model(jepa_x, return_hidden=True)
+                mj = (jepa_x != 0).unsqueeze(-1).float()
+                hp = (h_je.float() * mj).sum(dim=1) / mj.sum(dim=1).clamp_min(1.0)
+                jl = F.linear(hp, model.jepa_action_head.float())
+                final_jepa_acc = float((jl.argmax(dim=-1) == jepa_y).float().mean().item())
             print(
-                f"  step {step:4d}/{args.steps} | {stage:<22} | ce={lv:.4f} | ppl={math.exp(min(lv, 20)):.2f} | top1={final_top1:.4f}",
+                f"  step {step:4d}/{args.steps} | {stage:<22} | ce={lv:.4f} | ppl={math.exp(min(lv, 20)):.2f} | top1={final_top1:.4f} | jepa_acc={final_jepa_acc:.3f} | pred_cos={final_pred_cos:.3f}",
                 flush=True,
             )
 
@@ -345,18 +480,22 @@ def main() -> None:
     payload = model.serialize_v6_bytes()
     manifest = write_paged_checkpoint_dir(pdir, payload, "T13GCKP6", min(int(24 * 1024 * 1024), MAX_SAFE_PAGE_BYTES))
     shutil.copy2(cdir / "bpe_tokenizer.json", pdir / "bpe_tokenizer.json")
+    new_tokens = args.steps * args.batch_size * args.seq_len
     report = {
         "model_name": pdir.name,
         "format": "T13GCKP6",
         "precision": "Blended FP32 (geometry/control) + BF16 (routers/attn/FFN) + Per-Row INT8 (tied vocab)",
-        "architecture": "3-Axis Unbounded Hierarchical Portolan Meta-Attention SSM (H: CoordKey+TreeBias, T: Fast+Med, V: 6x6)",
-        "tokens_seen": args.steps * args.batch_size * args.seq_len,
+        "architecture": "3-Axis Unbounded Hierarchical Portolan Meta-Attention SSM (H: CoordKey+TreeBias, T: Fast+Med, V: 6x6) + Joint 6-Domain JEPA Head",
+        "tokens_seen": prev_tokens + new_tokens,
+        "pass2_tokens_seen": new_tokens if is_pass2 else 0,
         "corpus_tokens": {"stage0": int(len(s0)), "stage1": int(len(s1)), "stage2": int(len(s2))},
-        "steps": args.steps,
+        "steps": prev_steps + args.steps,
         "initial_ce": round(initial_loss or 0.0, 4),
         "final_ce": round(final_loss or 0.0, 4),
         "final_ppl": round(math.exp(min(final_loss or 0.0, 20.0)), 2),
         "final_top1": round(final_top1, 4),
+        "jepa_domain_acc": round(final_jepa_acc, 4),
+        "jepa_pred_cos": round(final_pred_cos, 4),
         "checkpoint": {
             "total_bytes": len(payload),
             "page_count": manifest["page_count"],
@@ -364,7 +503,7 @@ def main() -> None:
         },
     }
     (pdir / "training_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"T13-Grace V6 COMPLETE | bytes={len(payload):,} | ce={initial_loss:.4f}->{final_loss:.4f} | ppl={report['final_ppl']} | top1={final_top1:.4f}", flush=True)
+    print(f"T13-Grace V6 COMPLETE | bytes={len(payload):,} | ce={initial_loss:.4f}->{final_loss:.4f} | ppl={report['final_ppl']} | top1={final_top1:.4f} | jepa_acc={final_jepa_acc:.3f}", flush=True)
 
 
 if __name__ == "__main__":

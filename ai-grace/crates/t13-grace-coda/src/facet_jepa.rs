@@ -162,6 +162,15 @@ pub fn encode_hashed_text(text: &str, dim: usize) -> Vec<f32> {
             add_tag(b"struct:gerund_compound", 2.5);
         }
     }
+    let raw = text.trim();
+    if raw
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
+    {
+        add_tag(b"struct:camelcase", 4.0);
+        add_tag(b"struct:compound_len", 2.5);
+    }
     let norm = vec.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 1e-6 {
         let inv = 1.0 / norm;
