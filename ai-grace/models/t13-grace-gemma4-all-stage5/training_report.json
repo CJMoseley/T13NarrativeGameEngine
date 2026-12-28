@@ -1,0 +1,29 @@
+{
+  "model_name": "t13-grace-gemma4-all-stage5",
+  "format": "T13GCKP5",
+  "architecture": "Causal Conv1D(k=4) + Meta-Attention Portolan SSM (P=16, sd=128, L=6, tied LittleBit-2)",
+  "tokens_seen": 18432000,
+  "corpus_tokens": {
+    "stage0": 17120893,
+    "stage1": 807795,
+    "stage2": 5332910
+  },
+  "steps": 3000,
+  "initial_ce": 9.7745,
+  "final_ce": 3.5701,
+  "final_ppl": 35.52,
+  "final_top1": 0.3734,
+  "checkpoint": {
+    "total_bytes": 3013064,
+    "page_count": 1,
+    "payload_crc32": "0x2144df1c",
+    "littlebit2": {
+      "embed_proj_tied": {
+        "rank": 32,
+        "mse_v2": 0.00272628,
+        "mse_v3": 0.00225422,
+        "mse_ratio": 0.8268
+      }
+    }
+  }
+}
