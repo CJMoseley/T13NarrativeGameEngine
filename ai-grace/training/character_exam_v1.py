@@ -162,9 +162,28 @@ ROSTER = [
         "aliases": ["Joseph Cavor", "Selwyn Cavor", "Cavor", "Mr. Cavor", "Professor Cavor"],
         "pov_exclude": "Bedford (narrator/businessman/colonizer)",
         "pronouns": "he/him",
+        "canonical_structure": "Detailed",
         "origin_keywords": ["cavorite", "metal", "helium", "gravitation", "physics", "furnace", "laboratory", "sphere", "experiment", "scientific"],
         "max_mortal_scale": 1,
-        "canonical_note": "Victorian experimental physicist, chemist, and metallurgist who invents Cavorite and constructs the lunar sphere (both Descendants, not innate superpowers). Extract his real scientific disciplines (Chemistry, Metallurgy, Physics, Gravity, Engineering, Astronomy, Writing) and concrete Skills/Talents. Do NOT confuse him with narrator Bedford's greed or imperial boasting.",
+        "canonical_note": "Victorian experimental scientist. Cavorite and the Lunar Sphere are Descendants owning Gravity Shielding / Lunar Transit Annexes (NOT Cavor's personal skills).",
+    },
+    {
+        "name": "Fiona Talbot",
+        "source": "stage1",
+        "primary_doc_index": 42,
+        "first_person_pov": False,
+        "book_marker": "Ironmaster (Local Novel)",
+        "search": ["Fiona"],
+        "pov_exclude": "Admiral Talbot (a separate male mercenary commander — do NOT mix Admiral Talbot into Fiona Talbot)",
+        "pronouns": "she/her",
+        "canonical_structure": "Detailed",
+        "aliases": [
+            "Fiona Talbot",
+            "Fiona",
+            "Fi",
+            "Detective Sergeant Fiona Talbot",
+            "Fiona Henry-Canute-Victoria-Henry Gordon-Setter Talbot",
+        ],
     },
     {
         "name": "Desi",
@@ -177,7 +196,7 @@ ROSTER = [
         "first_person_pov": True,
         "alt_keywords": ["Royal Engineer", "tank", "Yuàn Wàng", "other Desi", "another Desi", "local Desi", "Grey", "all the Desis", "every Desi"],
         "canonical_structure": "Full_Gestalt",
-        "canonical_note": "Full Character (Gestalt) and Prime Anomaly of the Sway table. Core Desi Clary (Book 1 An0ma1y, 1995 Liverpool) is a young-adult microbiologist & tabletop RPG gamer with an overactive mind whose dormant Femites awaken and who has the signature Proficiency 'Toons' (which handles her holographic projections and most war tech she develops). Keep Alternate-specific skills (Royal Engineer Corporal, Tank Driver, Yuàn Wàng power-grid siphoning, Grey-working roboticist) STRICTLY inside detailed_alternates and OUT of Core Desi's Proficiencies, Skills, Talents, and Powers.",
+        "canonical_note": "Full Character (Gestalt) and Prime Anomaly of the Sway table. Core Desi Clary (1995 Liverpool) is a student microbiologist and sci-fi/RPG nerd. Femites are a Symbiotic Descendant owning comms/sensing/hacking Annexes (NOT Desi's personal skills).",
     },
     {
         "name": "Teucoi",
@@ -360,12 +379,39 @@ def ollama_embed(texts: list[str], batch_size: int = 32) -> np.ndarray:
     return np.array(out, dtype=np.float32)
 
 
+def load_character_feedback(name: str) -> str:
+    """Load prior author corrections from canonical_char_feedback.jsonl for active learning."""
+    if not FEEDBACK_JSONL.exists():
+        return ""
+    notes: list[str] = []
+    for line in FEEDBACK_JSONL.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        corr = rec.get("corrections", {})
+        if not isinstance(corr, dict):
+            continue
+        if rec.get("exam_file") == "global_rule":
+            for v in corr.values():
+                notes.append(f"GLOBAL RULE: {v}")
+        elif str(corr.get("character", "")).lower() == name.lower():
+            summary_parts = [f"{k}={v}" for k, v in corr.items() if k not in ("character", "pronouns")]
+            if summary_parts:
+                notes.append(f"PRIOR AUTHOR FEEDBACK ({name}): " + "; ".join(summary_parts[:5]))
+    return "\n".join(notes[-6:])
+
+
 def extract_literary_facts(
     name: str,
     book: str,
     passages: list[str],
     pov_exclude: str | None = None,
     canonical_note: str | None = None,
+    author_feedback: str = "",
 ) -> dict:
     """Offline Stage-1 factual extraction via local gemma4:e2b/e4b (zero T13 terminology, Core ONLY)."""
     digest = "\n---\n".join(p[:320] for p in passages[:18])
@@ -374,8 +420,11 @@ def extract_literary_facts(
         extra_notes.append(f"IMPORTANT: Exclude traits, greed, and actions belonging to {pov_exclude}; extract ONLY {name}'s own qualities.")
     if canonical_note:
         extra_notes.append(f"IMPORTANT: {canonical_note}")
+    if author_feedback:
+        extra_notes.append("AUTHOR CORRECTIONS (follow strictly):\n" + author_feedback)
     notes_block = ("\n" + "\n".join(extra_notes) + "\n") if extra_notes else ""
     prompt = f"""Analyze the literary character "{name}" from "{book}" based on these excerpts.{notes_block}
+Infer real human competencies, hobbies, disciplines, quirks/curses, and Descendant equipment from BEHAVIOR, EVENTS, and OUTCOMES (do NOT expect literal skill names in the prose; do NOT lift incidental prose verbs like "races" from "my mind races").
 Respond ONLY with a valid JSON object matching this exact schema (plain modern English, no markdown, no RPG jargon):
 {{
   "age_category": "Kid" | "Young-Adult" | "Adult" | "Aged",
@@ -383,18 +432,26 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
   "character_structure": "Detailed" | "Full_Gestalt",
   "is_innately_supernatural_or_cosmic": boolean,
   "persona_motivation_and_avoidance": "2 to 3 plain-English sentences describing what motivates the character emotionally (curiosity, puzzle-solving, discovery, solitude, crafting, rebellion, etc.), what they avoid, and their shadow flaw. Do NOT frame scientists or anomalies as leaders seeking command/followers.",
-  "core_identity_and_knack": "2 to 3 plain-English sentences describing who the character really is at their core, the environment/domain they naturally master (e.g. laboratory/research, crafting, extra-sensory awareness, multi-identity shifts, travel), and their innate knack.",
-  "capabilities_and_domains": ["8 to 12 REAL single English words or canonical in-world nouns (e.g. Chemistry, Metallurgy, Physics, Gravity, Engineering, Astronomy, Toons, Femites, Microbiology, Research, Gaming). NEVER smash two words together (NO Dataanalysis, NO Weapondesign, NO Holographprojection). NO vague virtues (NO Patience, NO Vision)."],
+  "core_identity_and_knack": "2 to 3 plain-English sentences describing who the character really is at their core, the environment/domain they naturally master, and their innate knack.",
+  "capabilities_and_domains": ["12 to 16 DISTINCT real single English words or canonical in-world nouns (e.g. Chemistry, Metallurgy, Physics, Engineering, Astronomy, Optics, Mathematics, Writing, Studying, Reading, Microbiology, Science, Fiction, Toon, Poke, Technogremlin). NEVER smash two unrelated words together. NO Descendant-only abilities."],
   "named_skills": [
-    {{"name": "concrete 2-word skill title", "threads": ["SingleWord1", "SingleWord2"], "description": "one concise sentence"}}
+    {{"name": "idiomatic English/T13 skill name (e.g. Physical Chemistry, Smithing, Astronautical Engineering, Astrophysics, Theoretical Physics)", "threads": ["SingleWord1", "SingleWord2"], "description": "one concise sentence"}}
   ],
   "named_talents": [
-    {{"name": "concrete talent title", "threads": ["SingleWord1", "SingleWord2", "SingleWord3"], "description": "one concise sentence"}}
+    {{"name": "idiomatic talent name", "threads": ["SingleWord1", "SingleWord2", "SingleWord3"], "description": "one concise sentence"}}
   ],
   "named_powers": [
-    {{"name": "power title (empty list [] for mortal civilian scientists)", "threads": ["W1", "W2", "W3", "W4", "W5"], "description": "one concise sentence"}}
+    {{"name": "idiomatic power name (empty list [] for mortal civilian scientists)", "threads": ["W1", "W2", "W3", "W4", "W5"], "description": "one concise sentence"}}
   ],
-  "location_and_lore_descendants": ["2 to 4 named places, items, inventions, or groups from the book"],
+  "descendants": [
+    {{
+      "name": "e.g. Cavorite / Lunar Sphere or Femites",
+      "descendant_type": "Item" | "Vehicle" | "Symbiote" | "Location" | "Group",
+      "summary": "one concise sentence",
+      "annexes": [{{"name": "idiomatic Descendant Annex name", "type": "Skill" | "Talent" | "Power", "threads": ["Word1", "Word2"]}}],
+      "hitches": ["optional Descendant hitch/upkeep"]
+    }}
+  ],
   "defining_actions_and_traits": ["8 to 10 concise modern-English sentences describing what the character actually does, excels at, and how they behave"],
   "weaknesses_and_blindspots": ["4 to 6 concise modern-English sentences describing what the character is BAD at, physically fragile in, socially blind to, or lacks"],
   "resolved_past_struggles": ["1 to 3 past hardships, wars, crusades, or early flaws the character already survived or overcame"],
@@ -404,11 +461,12 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
 }}
 
 Notes:
-- Provide 4 to 6 concrete "named_skills" (each with 2 single-word threads) and 1 to 2 "named_talents" (each with 3 single-word threads).
-- Every thread word in named_skills, named_talents, and named_powers MUST be chosen verbatim from capabilities_and_domains (e.g. Chemistry, Metallurgy, Physics, Gravity, Engineering for a scientist; Toons, Femites, Microbiology for Desi).
+- EVERY Proficiency word may be used in AT MOST ONE Character Annex (named_powers / named_talents / named_skills) — ZERO reuse across Annexes! Upgrade a Skill into a Talent/Power if a core discipline spans multiple roles.
+- Every thread word in named_skills, named_talents, and named_powers MUST be drawn from capabilities_and_domains so the character's Proficiencies actually live inside their Annexes (zero orphan Proficiencies, zero reuse across Annexes).
+- Keep equipment, inventions, vehicles, and symbiotic upgrades (Cavorite, Lunar Sphere, Femites) in "descendants" with their OWN Descendant Annexes & Hitches — NEVER list them as the Character's personal Skills.
+- Use normal, idiomatic English/T13 names — NEVER clunky AI phrases like "Conceptualizing phenomena", "Substance invention", "Device construction", "Celestial observation", or "Theoretical writing".
+- Provide 3 to 5 disjoint "named_skills" (2 unique words each) and 1 "named_talent" (3 unique words).
 - Leave "named_powers" as [] unless the character is "Full_Gestalt" or "is_innately_supernatural_or_cosmic" is true.
-- Set "is_innately_supernatural_or_cosmic" to true ONLY if the character themselves is innately magical/cosmic/supernatural (NOT merely using an invention, vehicle, or gadget like a sphere or ship).
-- Use "Full_Gestalt" only for composite/Gestalt characters with multiple alternates; otherwise "Detailed".
 
 Excerpts:
 {digest}"""
@@ -524,20 +582,61 @@ def extract_passages(
 BANNED_GLUED_WORDS = {
     "holographprojection", "weapondesign", "dataanalysis", "anomalydetection",
     "mentalprocess", "multi-threadoperation", "multithreadoperation",
-    "sensoryoverload", "intensifiedexposure",
+    "sensoryoverload", "intensifiedexposure", "races",
 }
 
+CANONICAL_ANCHOR_FACETS: dict[str, list[int]] = {
+    "control": [3],         # Dominion
+    "science": [10],        # Key
+    "toon": [9, 7],         # Jeer, Heresy
+    "toons": [9, 7],        # Jeer, Heresy
+    "physics": [14, 10],    # Orthodox, Key
+    "chemistry": [12, 2],   # Miasma, Craft
+    "metallurgy": [2, 1],   # Craft, Burden
+    "smithing": [2, 1],     # Craft, Burden
+    "engineering": [2],     # Craft
+    "technology": [2],      # Craft
+    "tech": [2],            # Craft
+    "microbiology": [13, 10], # Nature, Key
+    "biology": [13, 10],    # Nature, Key
+    "astronomy": [22, 10],  # Yonder, Key
+    "astrophysics": [22, 10], # Yonder, Key
+    "astrogation": [22, 10],  # Yonder, Key
+    "studying": [14, 16],   # Orthodox, Quiet
+    "study": [14, 16],      # Orthodox, Quiet
+    "reading": [14, 16],    # Orthodox, Quiet
+    "books": [14, 16],      # Orthodox, Quiet
+    "research": [14, 10],   # Orthodox, Key
+    "fiction": [7, 0],      # Heresy, Awe
+    "scifi": [7, 0],        # Heresy, Awe
+    "media": [7, 0],        # Heresy, Awe
+    "trivia": [7, 14],      # Heresy, Orthodox
+    "break": [5, 7],        # Fury, Heresy
+    "malfunction": [5, 7],  # Fury, Heresy
+    "technogremlin": [5, 7], # Fury, Heresy
+    "gremlin": [5, 7],      # Fury, Heresy
+    "poke": [11, 9],        # Liberty, Jeer
+    "buttons": [11, 9],     # Liberty, Jeer
+    "mathematics": [14, 10], # Orthodox, Key
+    "mechanics": [2, 14],    # Craft, Orthodox
+    "relativity": [14, 10],  # Orthodox, Key
+    "calculation": [14, 10], # Orthodox, Key
+}
 
-def is_valid_atomic_word(word: str, corpus_text_lower: str, lexicon_vocab: set[str]) -> bool:
+GLUED_SUFFIX_RE = re.compile(
+    r"^[a-z]{4,}(projection|design|analysis|detection|operation|process|overload|exposure)$"
+)
+
+
+def is_valid_atomic_word(word: str) -> bool:
+    """Structural guard: rejects glued AI compounds WITHOUT requiring verbatim prose matches."""
     w = word.strip()
-    if not w or " " in w or "-" in w or "_" in w:
+    if not w or " " in w or "_" in w or "-" in w:
         return False
     wl = w.lower()
     if wl in BANNED_GLUED_WORDS:
         return False
-    if len(wl) > 12:
-        if wl in lexicon_vocab or wl in corpus_text_lower:
-            return True
+    if GLUED_SUFFIX_RE.match(wl):
         return False
     return True
 
@@ -607,6 +706,18 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                     else:
                         alt_passages = all_alt
                 book_txt = p_doc
+            elif entry.get("primary_doc_index") is not None and entry["primary_doc_index"] < len(stage1_docs):
+                p_doc = stage1_docs[entry["primary_doc_index"]]
+                p_paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", p_doc)]
+                pat_s = re.compile("|".join(re.escape(t) for t in entry["search"]), re.I)
+                all_hits = [p for p in p_paras if 80 <= len(p) <= 650 and pat_s.search(p)]
+                intro = all_hits[:6]
+                rest = all_hits[6:]
+                if len(rest) > 30:
+                    step = len(rest) / 30
+                    rest = [rest[int(i * step)] for i in range(30)]
+                passages = intro + rest
+                book_txt = p_doc
             else:
                 book_txt = stage1_txt if stage1_txt else None
                 passages = extract_passages(book_txt, entry["search"], max_passages=36) if book_txt else []
@@ -627,18 +738,20 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
 
     chosen, passages, alt_passages, book_txt = rng.choice(candidates)
     name = chosen["name"]
-    print(f"[Exam V4] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(alt_passages)} alt passages)")
+    print(f"[Exam V5] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(alt_passages)} alt passages)")
 
-    # Stage 1: Offline plain-English literary facts (Core ONLY)
+    # Stage 1: Offline plain-English literary facts (Core ONLY + active-learning feedback)
+    author_feedback = load_character_feedback(name)
     facts = extract_literary_facts(
         name,
         chosen["book_marker"],
         passages,
         pov_exclude=chosen.get("pov_exclude"),
         canonical_note=chosen.get("canonical_note"),
+        author_feedback=author_feedback,
     )
     cap_words = [str(w).replace("_", " ").strip() for w in facts.get("capabilities_and_domains", []) if str(w).strip()]
-    descendants = [str(d).strip() for d in facts.get("location_and_lore_descendants", []) if str(d).strip()]
+    raw_descendants = facts.get("descendants", []) if isinstance(facts.get("descendants"), list) else []
     traits = [str(t).strip() for t in facts.get("defining_actions_and_traits", []) if str(t).strip()]
     weaknesses = [str(w).strip() for w in facts.get("weaknesses_and_blindspots", []) if str(w).strip()]
     persona_mot_text = str(facts.get("persona_motivation_and_avoidance", "")).strip() or " ".join(traits[:4])
@@ -652,8 +765,9 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     exp_tier = str(facts.get("experience_tier", "Experienced"))
     if exp_tier not in ("Fresh", "Experienced", "Veteran", "Maxed"):
         exp_tier = "Experienced"
-    char_structure = chosen.get("canonical_structure") or str(facts.get("character_structure", "Detailed"))
-    if char_structure not in ("Detailed", "Full_Gestalt"):
+    if chosen.get("canonical_structure") == "Full_Gestalt" or alt_passages:
+        char_structure = "Full_Gestalt"
+    else:
         char_structure = "Detailed"
     raw_detailed_alts = (
         extract_alternates_facts(name, chosen["book_marker"], alt_passages, chosen.get("canonical_note"))
@@ -662,14 +776,14 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     )
     is_supernatural = bool(facts.get("is_innately_supernatural_or_cosmic", False))
 
-    # Build lexicon vocabulary for glued-word filtering
-    lexicon_vocab: set[str] = set()
+    # Build canonical term -> Facet index map (lexicon roots/channels + explicit canonical rules)
+    canon_term_facets: dict[str, list[int]] = {k: list(v) for k, v in CANONICAL_ANCHOR_FACETS.items()}
     for f in facets:
-        for t in f.get("root_terms", []) + f.get("channel_terms", []):
-            lexicon_vocab.add(t.lower())
-        for adj in f.get("facet_adjectives", []):
-            lexicon_vocab.add(adj.get("adjective", "").lower())
-    corpus_text_lower = book_txt.lower()
+        fi_c = int(f["index"])
+        for t in f.get("root_terms", []) + f.get("channel_terms", []) + [f.get("name", "")]:
+            tl = t.strip().lower()
+            if tl and tl not in canon_term_facets:
+                canon_term_facets[tl] = [fi_c]
 
     # Stage 2: Load Grace's FacetJepaTeacher
     ckpt = torch.load(TEACHER_PT, map_location="cpu", weights_only=False)
@@ -677,10 +791,9 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     teacher.load_state_dict(ckpt["state_dict"])
     teacher.eval()
 
-    persona_texts = [
-        f"{f['persona'].get('Name', '')}: {f['persona'].get('Motivation', '')} {f['persona'].get('Avoid', '')} {f['persona'].get('Shadow', '')}"
-        for f in facets
-    ]
+    # Split Persona Motivation vs Avoid (REMOVE huge Shadow texts that polluted Fiend/Familiar)
+    persona_mot_texts = [f"{f['persona'].get('Name', '')}: {f['persona'].get('Motivation', '')}" for f in facets]
+    persona_avd_texts = [f"{f['persona'].get('Name', '')}: Avoids {f['persona'].get('Avoid', '')}" for f in facets]
     core_texts = [f"{f.get('core', '')}: {f.get('core_text', '')}" for f in facets]
     hitch_texts = [f"{f.get('hitch', '')}: {f.get('hitch_text', '')}" for f in facets]
     hit_summaries = [f"{h.get('summary', '')} (trigger: {h.get('trigger', '')})" for h in raw_hitches]
@@ -691,7 +804,8 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         + cap_words
         + passages[:12]
         + [persona_mot_text, core_id_text]
-        + persona_texts
+        + persona_mot_texts
+        + persona_avd_texts
         + core_texts
         + hitch_texts
         + hit_summaries
@@ -705,7 +819,8 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     ps_embs = embs[o : o + min(12, len(passages))]; o += min(12, len(passages))
     per_query = embs[o]; o += 1
     cor_query = embs[o]; o += 1
-    per_embs = embs[o : o + 24]; o += 24
+    per_mot_embs = embs[o : o + 24]; o += 24
+    per_avd_embs = embs[o : o + 24]; o += 24
     cor_embs = embs[o : o + 24]; o += 24
     hit_proto_embs = embs[o : o + 24]; o += 24
     hit_sum_embs = embs[o : o + len(hit_summaries)]
@@ -852,7 +967,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         char_type = "Grunt"
 
     # Alternate-leak guard: collect Alternate-only words for Full_Gestalt
-    core_protected = {"toons", "toon", "femites", "femite", "microbiology", "gaming"}
+    core_protected = {"toons", "toon", "poke", "technogremlin", "microbiology", "studying", "reading", "science"}
     alt_only_words: set[str] = set()
     if char_structure == "Full_Gestalt":
         for alt in raw_detailed_alts:
@@ -862,32 +977,50 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                     if awl and awl not in core_protected:
                         alt_only_words.add(awl)
 
-    # Strict single-word atomic Proficiencies with Glued-Word Rejector & Alternate-Leak Guard
+    def _anchored_probs(raw_probs: np.ndarray, word: str) -> np.ndarray:
+        p = raw_probs.copy()
+        wl = word.strip().lower()
+        if wl in canon_term_facets:
+            for rank_idx, fi_a in enumerate(canon_term_facets[wl]):
+                p[fi_a] += 0.65 - (0.08 * rank_idx)
+        return p
+
+    # Strict single-word atomic Proficiencies with structural glued-compound guard & canonical anchors
     profs = []
     prof_by_lower: dict[str, dict] = {}
     for i, w in enumerate(cap_words):
-        if is_valid_atomic_word(w, corpus_text_lower, lexicon_vocab) and cp_a[i] >= 0.55:
-            if w.lower() in alt_only_words:
+        if is_valid_atomic_word(w) and cp_a[i] >= 0.50:
+            if w.lower() in alt_only_words or w.lower() in prof_by_lower:
                 continue
-            fi = int(np.argmax(cp_f[i]))
+            anchored = _anchored_probs(cp_f[i], w)
+            fi = int(np.argmax(anchored))
             entry_p = {
                 "name": w,
                 "facet": FACET_NAMES[fi],
-                "confidence": round(float(cp_f[i, fi]), 3),
+                "confidence": round(float(min(1.0, anchored[fi])), 3),
                 "atomicity": round(float(cp_a[i]), 3),
             }
             profs.append(entry_p)
             prof_by_lower[w.lower()] = entry_p
 
-    # Helper to resolve any word to its Facet via Grace's Teacher (cached)
-    def resolve_word_facet(word: str) -> str:
+    # Context-conditioned JEPA Facet resolver with canonical lexicon anchors
+    def resolve_word_facet(word: str, context_text: str = "") -> str:
         wl = word.strip().lower()
-        if wl in prof_by_lower:
+        if not context_text and wl in prof_by_lower:
             return prof_by_lower[wl]["facet"]
-        w_emb = ollama_embed([word], batch_size=1)
-        wf, _ = score_embs(w_emb)
-        fi = int(np.argmax(wf[0]))
-        return FACET_NAMES[fi]
+        if context_text:
+            batch = ollama_embed([word, context_text], batch_size=2)
+            with torch.no_grad():
+                wt = torch.tensor(batch[0:1], dtype=torch.float32)
+                ct = torch.tensor(batch[1:2], dtype=torch.float32)
+                fl, _, _, _ = teacher(wt, ct)
+                raw_p = torch.sigmoid(fl).numpy()[0]
+        else:
+            w_emb = ollama_embed([word], batch_size=1)
+            wf, _ = score_embs(w_emb)
+            raw_p = wf[0]
+        anchored = _anchored_probs(raw_p, word)
+        return FACET_NAMES[int(np.argmax(anchored))]
 
     # Build Detailed Alternates with JEPA Facets (separate from Core Desi)
     detailed_alternates = []
@@ -895,17 +1028,18 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         for alt in raw_detailed_alts:
             if not isinstance(alt, dict) or not alt.get("name"):
                 continue
+            alt_ctx = f"{alt.get('name', '')}: {alt.get('summary', '')}"
             alt_profs = []
             for aw in alt.get("proficiencies", []):
                 aws = str(aw).strip()
-                if is_valid_atomic_word(aws, corpus_text_lower, lexicon_vocab):
-                    alt_profs.append({"name": aws, "facet": resolve_word_facet(aws)})
+                if is_valid_atomic_word(aws):
+                    alt_profs.append({"name": aws, "facet": resolve_word_facet(aws, alt_ctx)})
             sig = alt.get("signature_skill", {})
             sig_obj = None
             if isinstance(sig, dict) and sig.get("name"):
                 st = [str(t).strip() for t in sig.get("threads", []) if str(t).strip()][:2]
                 if len(st) == 2:
-                    st_f = [(t, resolve_word_facet(t)) for t in st]
+                    st_f = [(t, resolve_word_facet(t, f"{sig['name']} ({alt_ctx})")) for t in st]
                     val = sum(BOON_TABLE[min(40, boon_by_facet.get(f, center))][2] for _, f in st_f)
                     sb = value_to_boon(val)
                     sig_obj = {
@@ -924,10 +1058,10 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                 "signature_skill": sig_obj,
             })
 
-    # Persona & Core scored PURELY from behavioral/identity text — ZERO Facet Boon maximization (NO f_prior!)
+    # Persona scored via 0.70 Motivation + 0.30 Avoid (NO Shadow pollution, NO f_prior)
     p_mean = tr_embs.mean(axis=0) if len(tr_embs) else ps_embs.mean(axis=0)
     p_mean /= max(np.linalg.norm(p_mean), 1e-6)
-    per_scores = centered_sim(per_embs, per_query)
+    per_scores = 0.70 * centered_sim(per_mot_embs, per_query) + 0.30 * centered_sim(per_avd_embs, per_query)
     cor_scores = centered_sim(cor_embs, cor_query)
     per_order = np.argsort(-per_scores)
     cor_order = np.argsort(-cor_scores)
@@ -942,23 +1076,40 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         for i in cor_order[:3]
     ]
 
-    # Build Named Annexes: Powers (Full_Gestalt/supernatural ONLY), Talents (3 Threads), Skills (2 Threads)
+    # Build Named Character Annexes with STRICT T13 Proficiency Exclusivity (ZERO reuse across Annexes!)
     annexes = []
+    used_profs: set[str] = set()
 
-    def _build_annex(atype: str, aname: str, threads: list[str], desc: str = "") -> dict | None:
-        clean_t = [t.strip() for t in threads if t.strip() and is_valid_atomic_word(t.strip(), corpus_text_lower, lexicon_vocab)]
-        if not clean_t:
+    def _build_annex(atype: str, aname: str, threads: list[str], desc: str = "", enforce_unique: bool = True) -> dict | None:
+        clean_t: list[str] = []
+        seen_local: set[str] = set()
+        for t in threads:
+            ts = t.strip()
+            tl = ts.lower()
+            if not ts or not is_valid_atomic_word(ts) or tl in seen_local:
+                continue
+            if enforce_unique and tl in used_profs:
+                continue
+            seen_local.add(tl)
+            clean_t.append(ts)
+        min_req = 4 if atype == "Power" else (3 if atype == "Talent" else 2)
+        if len(clean_t) < min_req:
             return None
-        tf = [(t, resolve_word_facet(t)) for t in clean_t]
+        ctx_str = f"{aname}: {desc}" if desc else aname
+        tf = [(t, resolve_word_facet(t, ctx_str)) for t in clean_t]
         val = sum(BOON_TABLE[min(40, boon_by_facet.get(f, center))][2] for _, f in tf)
         ab = value_to_boon(val)
         bi = BOON_TABLE[ab]
         dp = f"{bi[0]}/3" if atype == "Power" else (f"{bi[0]}/2" if atype == "Talent" else f"{bi[0]}/1")
         grt = 2 if atype == "Power" else (1 if atype == "Talent" else 0)
+        if enforce_unique:
+            for t, _ in tf:
+                used_profs.add(t.lower())
         return {
             "type": atype,
             "name": aname,
             "threads": [f"{t} ({f})" for t, f in tf],
+            "raw_threads": [t for t, _ in tf],
             "tangle": tf[0][1],
             "value": val,
             "boon": ab,
@@ -976,35 +1127,74 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                 if ax:
                     annexes.append(ax)
 
-    # 2. Talents (3 Threads)
+    # 2. Talents (3 unique Threads)
     for ntl in raw_named_talents[:2]:
         if isinstance(ntl, dict) and ntl.get("name") and len(ntl.get("threads", [])) >= 3:
             ax = _build_annex("Talent", str(ntl["name"]), list(ntl["threads"])[:3], str(ntl.get("description", "")))
             if ax:
                 annexes.append(ax)
 
-    # 3. Skills (2 Threads)
+    # 3. Skills (2 unique Threads)
     for nsk in raw_named_skills[:6]:
         if isinstance(nsk, dict) and nsk.get("name") and len(nsk.get("threads", [])) >= 2:
             ax = _build_annex("Skill", str(nsk["name"]), list(nsk["threads"])[:2], str(nsk.get("description", "")))
             if ax:
                 annexes.append(ax)
 
-    # Fallback: ensure at least 1 Talent and 4 Skills using cohesive non-overlapping prof pairs
-    n_talents = sum(1 for a in annexes if a["type"] == "Talent")
-    if n_talents < 1 and len(profs) >= 3:
-        ax = _build_annex("Talent", f"{profs[0]['name']} / {profs[1]['name']} ({profs[2]['name']})", [profs[0]["name"], profs[1]["name"], profs[2]["name"]])
+    # Fallback using ONLY unused atomic Proficiencies
+    avail = [p for p in profs if p["name"].lower() not in used_profs]
+    if sum(1 for a in annexes if a["type"] == "Talent") < 1 and len(avail) >= 3:
+        t3 = [avail[0]["name"], avail[1]["name"], avail[2]["name"]]
+        ax = _build_annex("Talent", f"{t3[0]} / {t3[1]} ({t3[2]})", t3)
         if ax:
             annexes.append(ax)
+            avail = [p for p in profs if p["name"].lower() not in used_profs]
     n_skills = sum(1 for a in annexes if a["type"] == "Skill")
-    if n_skills < 4 and len(profs) >= 2:
-        for i in range(0, min(len(profs) - 1, 8), 2):
-            if n_skills >= 4:
-                break
-            ax = _build_annex("Skill", f"{profs[i]['name']} / {profs[i + 1]['name']}", [profs[i]["name"], profs[i + 1]["name"]])
-            if ax:
-                annexes.append(ax)
-                n_skills += 1
+    while n_skills < 3 and len(avail) >= 2:
+        t2 = [avail[0]["name"], avail[1]["name"]]
+        ax = _build_annex("Skill", f"{t2[0]} / {t2[1]}", t2)
+        if ax:
+            annexes.append(ax)
+            n_skills += 1
+        avail = [p for p in profs if p["name"].lower() not in used_profs]
+
+    # Assert T13 Proficiency Exclusivity Law across all Character Annexes
+    seen_char_threads: set[str] = set()
+    for ax in annexes:
+        for rt in ax.get("raw_threads", []):
+            assert rt.lower() not in seen_char_threads, f"Duplicate Proficiency across Annexes: {rt}"
+            seen_char_threads.add(rt.lower())
+    unslotted_proficiencies = [p for p in profs if p["name"].lower() not in seen_char_threads]
+
+    # Build structured Descendants with their OWN Descendant Annexes & Hitches
+    descendants = []
+    for d in raw_descendants:
+        if not isinstance(d, dict) or not d.get("name"):
+            continue
+        d_annexes = []
+        for da in d.get("annexes", []):
+            if not isinstance(da, dict) or not da.get("name"):
+                continue
+            d_type = str(da.get("type", "Skill"))
+            if d_type not in ("Skill", "Talent", "Power"):
+                d_type = "Skill"
+            d_ax = _build_annex(
+                d_type,
+                str(da["name"]),
+                list(da.get("threads", []))[:5],
+                str(d.get("summary", "")),
+                enforce_unique=False,
+            )
+            if d_ax:
+                d_ax.pop("raw_threads", None)
+                d_annexes.append(d_ax)
+        descendants.append({
+            "name": str(d["name"]).strip(),
+            "descendant_type": str(d.get("descendant_type", "Item")),
+            "summary": str(d.get("summary", "")).strip(),
+            "annexes": d_annexes,
+            "hitches": [str(h).strip() for h in d.get("hitches", []) if str(h).strip()],
+        })
 
     # Holistic Character Vector: 65% Story Traits + 20% Persona/Core + 15% Present/Future I-Ching
     p_info = iching_names.get(hex1_bits, (f"Hex#{hex1_bits}", ""))
@@ -1017,7 +1207,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     iching_emb = iching_emb / max(float(np.linalg.norm(iching_emb)), 1e-6)
     all13_embs = batch_extra[1:]
 
-    pc_vec = per_embs[best_per] + cor_embs[best_cor]
+    pc_vec = per_mot_embs[best_per] + cor_embs[best_cor]
     pc_vec = pc_vec / max(float(np.linalg.norm(pc_vec)), 1e-6)
     holistic_vec = 0.65 * p_mean + 0.20 * pc_vec + 0.15 * iching_emb
     holistic_vec = holistic_vec / max(float(np.linalg.norm(holistic_vec)), 1e-6)
@@ -1058,8 +1248,10 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         })
     nominative_alternates.sort(key=lambda x: -x["holistic_fit"])
 
+    for ax in annexes:
+        ax.pop("raw_threads", None)
     exam = {
-        "exam_version": "v4",
+        "exam_version": "v5",
         "character": name,
         "pronouns": chosen.get("pronouns", "they/them"),
         "source_book": chosen["book_marker"],
@@ -1092,15 +1284,16 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             "changing_lines": changing_lines,
         },
         "proficiencies": profs,
+        "unslotted_proficiencies": unslotted_proficiencies,
         "detailed_alternates": detailed_alternates,
-        "location_and_lore_descendants": descendants,
+        "descendants": descendants,
         "hitches": hitches,
         "resolved_hitches": resolved_hitches,
         "annexes": annexes,
     }
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    out_path = EXAMS_DIR / f"exam_v4_{slug}.json"
+    out_path = EXAMS_DIR / f"exam_v5_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
     print(json.dumps(exam, indent=2))
     print(f"\n[Saved] {out_path}")
