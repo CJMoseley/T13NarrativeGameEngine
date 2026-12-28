@@ -446,21 +446,82 @@ pub fn run_llamacpp_teacher_cache(
             newly_added += 1;
         }
     } else {
-        let client = LlamaCppHttpClient::new(server_host_port);
-        let _ = client.check_health()?;
-        for prompt in &prompts {
-            let hash = format!("{:016x}", fnv1a(&format!("llamacpp:{safe_tag}:{prompt}")));
-            if seen.contains(&hash) {
-                continue;
+        let pending: Vec<(String, String)> = prompts
+            .iter()
+            .filter_map(|prompt| {
+                let hash = format!("{:016x}", fnv1a(&format!("llamacpp:{safe_tag}:{prompt}")));
+                if seen.contains(&hash) {
+                    None
+                } else {
+                    Some((hash, prompt.clone()))
+                }
+            })
+            .collect();
+
+        if !pending.is_empty() {
+            let client = LlamaCppHttpClient::new(server_host_port);
+            let _ = client.check_health()?;
+            let workers = 4usize.min(pending.len());
+            if workers <= 1 {
+                for (hash, prompt) in pending {
+                    let tokens = client.tokenize(&prompt)?;
+                    let top_lp = client.completion_top_logprobs(&prompt, n_predict, n_probs)?;
+                    let line = format_cache_line(&hash, &safe_tag, &tokens, &[], &top_lp);
+                    cache_f.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+                    seen.insert(hash);
+                    newly_added += 1;
+                }
+            } else {
+                let next_idx = std::sync::atomic::AtomicUsize::new(0);
+                let out_mutex = std::sync::Mutex::new((&mut cache_f, &mut seen, 0usize));
+                let err_mutex: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+                std::thread::scope(|scope| {
+                    for _ in 0..workers {
+                        scope.spawn(|| {
+                            let c = LlamaCppHttpClient::new(server_host_port);
+                            loop {
+                                let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                if i >= pending.len() {
+                                    break;
+                                }
+                                let (ref hash, ref prompt) = pending[i];
+                                let res = (|| -> Result<String, String> {
+                                    let tokens = c.tokenize(prompt)?;
+                                    let top_lp = c.completion_top_logprobs(prompt, n_predict, n_probs)?;
+                                    Ok(format_cache_line(hash, &safe_tag, &tokens, &[], &top_lp))
+                                })();
+                                match res {
+                                    Ok(line) => {
+                                        if let Ok(mut guard) = out_mutex.lock() {
+                                            if guard.0.write_all(line.as_bytes()).is_ok() {
+                                                guard.1.insert(hash.clone());
+                                                guard.2 += 1;
+                                            }
+                                        }
+                                    }
+                                    Err(e) => {
+                                        if let Ok(mut eg) = err_mutex.lock() {
+                                            if eg.is_none() {
+                                                *eg = Some(e);
+                                            }
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+
+                let added_now = out_mutex.into_inner().map(|g| g.2).unwrap_or(0);
+                newly_added += added_now;
+                if let Ok(Some(err)) = err_mutex.into_inner() {
+                    if added_now == 0 {
+                        return Err(err);
+                    }
+                }
             }
-            let tokens = client.tokenize(prompt)?;
-            let emb = client.embedding(prompt).unwrap_or_default();
-            let top_lp = client.completion_top_logprobs(prompt, n_predict, n_probs)?;
-            let emb_cap = emb.len().min(64);
-            let line = format_cache_line(&hash, &safe_tag, &tokens, &emb[..emb_cap], &top_lp);
-            cache_f.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-            seen.insert(hash);
-            newly_added += 1;
         }
     }
 

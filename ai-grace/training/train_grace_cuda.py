@@ -597,12 +597,38 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
     top1_acc = 0.0
     for step_num in range(args.steps):
         opt.zero_grad()
-        logits_all, latents_y, emb_seq = model.forward_sequence_with_latents(batch_inp)
-        sel_logits = logits_all[tgt_seq_idx, tgt_pos_idx]  # [M, V]
+        if n_seqs > args.batch_size:
+            batch_ids = torch.randperm(n_seqs, device=device)[: args.batch_size]
+            mask = torch.isin(tgt_seq_idx, batch_ids)
+            b_inp = batch_inp[batch_ids]
+            # Remap global seq indices in `mask` -> local indices 0..batch_size
+            remap = torch.full((n_seqs,), -1, dtype=torch.long, device=device)
+            remap[batch_ids] = torch.arange(batch_ids.numel(), device=device)
+            b_seq_idx = remap[tgt_seq_idx[mask]]
+            b_pos_idx = tgt_pos_idx[mask]
+            b_t_ids = tgt_ids[mask]
+            b_t_probs = tgt_probs[mask]
+            b_weights = tgt_weights[mask]
+            b_ent = tgt_entropy_term[mask]
+            b_top1 = tgt_top1_ids[mask]
+            b_total_w = float(b_weights.sum().item())
+        else:
+            b_inp = batch_inp
+            b_seq_idx = tgt_seq_idx
+            b_pos_idx = tgt_pos_idx
+            b_t_ids = tgt_ids
+            b_t_probs = tgt_probs
+            b_weights = tgt_weights
+            b_ent = tgt_entropy_term
+            b_top1 = tgt_top1_ids
+            b_total_w = total_w
+
+        logits_all, latents_y, emb_seq = model.forward_sequence_with_latents(b_inp)
+        sel_logits = logits_all[b_seq_idx, b_pos_idx]
         sel_log_probs = F.log_softmax(sel_logits, dim=-1)
-        gathered_lp = sel_log_probs.gather(1, tgt_ids)  # [M, K_max]
-        kl_per_term = tgt_entropy_term - (tgt_probs * gathered_lp).sum(dim=-1)
-        mean_kl = (kl_per_term * tgt_weights).sum() / max(total_w, 1e-6)
+        gathered_lp = sel_log_probs.gather(1, b_t_ids)
+        kl_per_term = b_ent - (b_t_probs * gathered_lp).sum(dim=-1)
+        mean_kl = (kl_per_term * b_weights).sum() / max(b_total_w, 1e-6)
 
         # JEPA next-state latent predictive loss + VICReg variance anti-collapse hinge
         if latents_y.shape[1] >= 2:
@@ -616,7 +642,6 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
         z_final = latents_y[:, -1, :]
         if z_final.shape[0] >= 2:
             var_hinge = F.relu(1.0 - z_final.std(dim=0, unbiased=False)).mean()
-            # Scale-normalized Shared-Portolan relational distance variance regularizer
             d_mat = torch.cdist(z_final, z_final, p=2.0)
             rms_d = torch.sqrt((d_mat * d_mat).mean() + 1e-8)
             d_norm = d_mat / rms_d
@@ -646,7 +671,7 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
         final_rel_loss = float(rel_loss.item())
         if step_num == args.steps - 1:
             preds = torch.argmax(sel_logits, dim=-1)
-            top1_acc = float((preds == tgt_top1_ids).float().mean().item())
+            top1_acc = float((preds == b_top1).float().mean().item())
 
     out_info = model.save_outputs(args)
 
@@ -670,6 +695,7 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
             json.dump(
                 {
                     "model_name": pdir.name,
+                    "pass_id": args.pass_id,
                     "teacher": args.teacher_name,
                     "teacher_breakdown": teacher_counts,
                     "device": str(device),
@@ -722,6 +748,8 @@ def main() -> None:
     parser.add_argument("--num-layers", type=int, default=2)
     parser.add_argument("--max-ctx", type=int, default=24, help="Prompt context tokens per sequence")
     parser.add_argument("--steps", type=int, default=80)
+    parser.add_argument("--batch-size", type=int, default=64, help="Mini-batch sequences per CUDA step")
+    parser.add_argument("--pass-id", type=int, default=2, help="Distillation pass identifier")
     parser.add_argument("--lr", type=float, default=3e-2)
     parser.add_argument("--ternary-ste", action="store_true", help="Enable 1.58-bit AbsMean STE")
     parser.add_argument("--pack-ternary", action="store_true", help="Export canonical 2-bit T13GCKP2 (~15x smaller)")

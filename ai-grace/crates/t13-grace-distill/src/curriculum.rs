@@ -212,6 +212,47 @@ pub fn build_t13_curriculum(repo_root: &Path, out_dir: &Path) -> Result<Curricul
     let mut referee_chunks = 0usize;
     let mut quarantined = 0usize;
 
+    // Built-in canonical Embodied NPC JEPA scenario seeds (navigation, combat, speech, emotion, puzzles)
+    const EMBODIED_NPC_SEEDS: &[&str] = &[
+        "[T13-JEPA Navigation] Forward probe 0.05 blocked by bulkhead; port probe 0.90 clear; target ahead-left. Choose flank port around obstacle rather than colliding forward.",
+        "[T13-JEPA Navigation] All radial probes clear above 0.85 except aft 0.20 pursuing hazard. Accelerate toward forward corridor apex maintaining safe clearance margin.",
+        "[T13-JEPA Navigation] Void contradiction splat marks reactor breach at [5,0,0,0]. Steer along safe Portolan ridge minimizing Minkowski distance while avoiding negative-opacity repulsion.",
+        "[T13-JEPA Navigation] Corridor narrows to 0.35 clearance on both flanks and 0.95 dead ahead. Commit straight center vector with reduced arrival speed to prevent wall scrape.",
+        "[T13-JEPA Combat] Opponent telegraph raises aggressive strike vector; distance probe 0.15 close range; defensive Facet ready. Select deflect/parry maneuver before counter-strike.",
+        "[T13-JEPA Combat] Target flank exposed at 0.45 range with low arousal and clear retreat ray aft. Execute measured opening strike preserving Sway balance for next beat.",
+        "[T13-JEPA Combat] High threat grid density ahead with cover node at +Y (0.85 clearance). Move to cover first, then project ranged Harmonic pulse on follow-up turn.",
+        "[T13-JEPA Combat] Ally pinned near Void hazard zone; enemy commitment high. Draw attention with assertive stance to open safe extraction corridor for ally.",
+        "[T13-JEPA Speech] NPC emotional state shows low trust (-0.7) and high arousal (+0.8). Choose calm de-escalation speech act aligned with target's musical Mode rather than threat.",
+        "[T13-JEPA Speech] Target exhibits high trust (+0.8) and high dominance (+0.5). Propose cooperative pact honoring mutual obligations and avoiding manipulative falsehoods.",
+        "[T13-JEPA Speech] Conflicting rumor logged as GhostSplat with rising contradiction weight. Ask clarifying probe question without overwriting verified Referee canon.",
+        "[T13-JEPA Speech] Player asks for hidden Referee secret in scope 3=ref while viewer is Player. Respond diegetically with observable facts only, never leaking hidden stakes.",
+        "[T13-JEPA Emotion] Repeated ally betrayal lowers trust from +0.6 to -0.5 and raises arousal. Transition Psychosocial State Machine along shortest edge toward guarded stance.",
+        "[T13-JEPA Emotion] Shared victory in Wormhole Racers raises valence and crew bond harmony. Update species Psychosocial Bridge Node toward cooperative demeanor.",
+        "[T13-JEPA Emotion] Sudden Monster Pool manifestation emits Weft Recoil stimulus. Shift emotional appraisal toward alert vigilance and prioritize protective actions.",
+        "[T13-JEPA Emotion] Quiet downtime scene in neutral harbor; arousal decays toward baseline while calm reflection stabilizes valence and restores composure.",
+        "[T13-JEPA CardPlay] Hand offers high-harmonic lead card matching active Plot Mode vs low-harmonic reckless play. Rank high-harmonic option lower in JEPA energy.",
+        "[T13-JEPA CardPlay] Stage card indicates elevated difficulty ratio 0.85; conserve reserve cards matching active Facet Style constraint (e.g. Furious >= 2 or Finesse <= 1).",
+        "[T13-JEPA CardPlay] Quest spread changing lines point toward diplomatic resolution. Prefer card synergy advancing reconciliation over escalating conflict unnecessarily.",
+        "[T13-JEPA CardPlay] Legal hand excludes hidden Referee trump card from Player worker envelope. Evaluate only allowlisted legal option indices returned by rules engine.",
+        "[T13-JEPA EnvironmentSolve] Two-step puzzle: locked gate ahead (+X blocked 0.05), pressure switch at +Y (clear 0.90). Roll out step 1 reach switch, step 2 trigger unlock to open gate.",
+        "[T13-JEPA EnvironmentSolve] Darkness limits Tier-0 vision; switch to radial distance probes and acoustic cues to locate power conduit and restore station lighting.",
+        "[T13-JEPA EnvironmentSolve] Offloaded Tier-3 camera vision latent detects moving debris across race corridor. Combine vision patch with Tier-0 clearance rays to choose safe gap.",
+        "[T13-JEPA EnvironmentSolve] System pressure exceeds 0.80 budget; downgrade perception gracefully from Tier-3 vision to Tier-0 distance probes maintaining 60 FPS determinism.",
+    ];
+    for (idx, seed_text) in EMBODIED_NPC_SEEDS.iter().enumerate() {
+        let key = format!("embodied_npc_jepa#{idx}");
+        fam.ingest("embodied_npc_jepa", &key, seed_text, 0.95);
+        let line = format!(
+            "{{\"id\":\"{}\",\"source\":\"embodied_npc_jepa\",\"domain\":\"rules\",\"scope\":{},\"is_rule\":true,\"confidence\":0.95,\"text\":\"{}\"}}\n",
+            json_escape(&key),
+            ScopeLevel::Player as u8,
+            json_escape(seed_text),
+        );
+        out_f.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+        rule_chunks += 1;
+        total_chunks += 1;
+    }
+
     for (file, domain) in &files {
         let Ok(content) = fs::read_to_string(file) else {
             continue;
@@ -361,7 +402,7 @@ mod tests {
         let out_dir = root.join("out");
         let summary = build_t13_curriculum(&root, &out_dir).unwrap();
         assert_eq!(summary.files_scanned, 4);
-        assert_eq!(summary.rule_chunks_authoritative, 2);
+        assert_eq!(summary.rule_chunks_authoritative, 26); // 2 fixture rules + 24 built-in Embodied NPC JEPA seeds
         assert_eq!(summary.code_chunks, 1);
         assert_eq!(summary.referee_scoped_chunks, 1);
         assert_eq!(summary.quarantined_terminology_chunks, 1);

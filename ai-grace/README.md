@@ -12,7 +12,7 @@ See [docs/guides/GraceAIGuide.md](../docs/guides/GraceAIGuide.md) and [docs/arch
 | `t13-grace-memory` | Stacked 4D Portolan Atlas, 48-byte 6-ring `CascadingReferentPyramid`, polymorphic `StructuralSplat`s, `FamiliarizerIndex`, `VerisimilitudeMatrix` |
 | `t13-grace-shadow` | Blue-Green CPU `ShadowBrain`, `AnchorValidationFirewall`, SLERP (`γ=0.01`), `BivectorDeltaPack`, `Xoshiro256**` Sleep Dreaming |
 | `t13-grace-kernels` | `CliffordBankSoA` `[16][C]`, Clifford RoPE, reversible rotors, grade-norm SiLU, KAN B-splines, `NACTE`, `KraitDirector`, fail-closed `Nodens`, `UVT`, `CanonicalPortolanProjector` |
-| `t13-grace-coda` | `T13GCKP1`/`T13GCKP2` checkpoint loader (single-file or paged), Portolan Metric/Void conditioning, Stage 2a $O(1)$ SSM Unwinder, `CliffordJepaPredictor` |
+| `t13-grace-coda` | `T13GCKP1`/`T13GCKP2` checkpoint loader (single-file or paged), Portolan Metric/Void conditioning, Stage 2a $O(1)$ SSM Unwinder, embodied `CliffordJepaPredictor` (`SensorComputeTier` 0..3), and zero-trust verifiable `offload` anti-cheat |
 | `t13-grace-distill` | Offline streaming GGUF/Safetensors reader, 3-domain T13 curriculum builder, Ollama & `llama.cpp` teacher caches, `--verify-checkpoint`, `--package-paged`, `--export-canonical-atlas`, `--audit-github` |
 
 ## Directory Layout

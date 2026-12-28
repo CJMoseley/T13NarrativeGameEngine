@@ -1,17 +1,25 @@
-//! `t13-grace-coda`: Sovereign pure-Rust inference runtime for `T13-Grace`.
+//! `t13-grace-coda`: Sovereign pure-Rust inference runtime for `T13-GRACE`.
 //!
 //! Loads CRC-32 verified `T13GRACE_CKPT_V1`/`V2` checkpoints trained offline via CUDA/PyTorch,
 //! conditions forward steps on `PortolanSplatAtlas` Metric/Void splats with `scopes.json`
 //! enforcement, executes reversible `Cl(4,0)` SoA layers, unwinds logits via an
 //! $O(1)$-state Stage 2a SSM Unwinder with fail-closed `Nodens` loop detection,
-//! and provides `CliffordJepaPredictor` for zero-generation option/card-play ranking.
+//! provides `CliffordJepaPredictor` for embodied NPC/option/card-play ranking, and
+//! enforces zero-trust verifiable networked AI offloading (`offload`).
 
 pub mod checkpoint;
 pub mod jepa;
+pub mod offload;
 pub mod unwinder;
 
 pub use checkpoint::{GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_VERSION};
 pub use jepa::{
-    CliffordJepaPredictor, JepaCandidateOption, JepaDecisionGoal, JepaScoredOption,
+    CliffordJepaPredictor, EmbodiedActionCandidate, EmbodiedSensorFrame, JepaCandidateOption,
+    JepaDecisionGoal, JepaScoredOption, NpcActionDomain, SensorComputeTier,
+};
+pub use offload::{
+    execute_offload_job_on_worker, hash_ssm_state, verify_offload_receipt_with_spotcheck,
+    ComputeNodeRole, OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor,
+    PeerTrustLedger, PeerTrustRecord, VerificationVerdict,
 };
 pub use unwinder::{GenerationResult, GraceInferenceEngine, StepOutput};

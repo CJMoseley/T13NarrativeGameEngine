@@ -199,15 +199,16 @@ if ($Mode -in @("distill", "full")) {
             throw "llama-server.exe not found at $LlamaServerExe"
           }
           $nglArg = if ($m.IsLarge) { "10" } else { "99" }
-          $ctxArg = if ($m.IsLarge) { "1024" } else { "2048" }
+          $ctxArg = if ($m.IsLarge) { "1024" } else { "4096" }
+          $npArg = if ($m.IsLarge) { "1" } else { "4" }
           $prevPath = $env:PATH
           $ollamaCudaDir = Join-Path $env:LOCALAPPDATA "Programs\Ollama\lib\ollama\cuda_v13"
           if (Test-Path $ollamaCudaDir) {
             $env:PATH = "$ollamaCudaDir;$env:PATH"
           }
-          Write-Host "Starting CUDA llama-server.exe for gemma4:$($m.Tag) (ngl=$nglArg, c=$ctxArg, port 18080)..." -ForegroundColor Yellow
+          Write-Host "Starting CUDA llama-server.exe for gemma4:$($m.Tag) (ngl=$nglArg, c=$ctxArg, np=$npArg, port 18080)..." -ForegroundColor Yellow
           $spawnedLlama = Start-Process -FilePath $LlamaServerExe `
-            -ArgumentList @("-m", $m.BlobPath, "--host", "127.0.0.1", "--port", "18080", "--no-webui", "--offline", "-c", $ctxArg, "--load-mode", "none", "--flash-attn", "auto", "-ngl", $nglArg) `
+            -ArgumentList @("-m", $m.BlobPath, "--host", "127.0.0.1", "--port", "18080", "--no-webui", "--offline", "-c", $ctxArg, "-np", $npArg, "--load-mode", "none", "--flash-attn", "auto", "-ngl", $nglArg) `
             -PassThru -WindowStyle Hidden
           $env:PATH = $prevPath
           $ready = $false
