@@ -12,7 +12,10 @@ pub mod jepa;
 pub mod offload;
 pub mod unwinder;
 
-pub use checkpoint::{GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_VERSION};
+pub use checkpoint::{
+    GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_V3_MAGIC, CKPT_V3_VERSION,
+    CKPT_VERSION,
+};
 pub use jepa::{
     CliffordJepaPredictor, EmbodiedActionCandidate, EmbodiedSensorFrame, JepaCandidateOption,
     JepaDecisionGoal, JepaScoredOption, NpcActionDomain, SensorComputeTier,

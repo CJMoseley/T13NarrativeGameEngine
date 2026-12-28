@@ -29,6 +29,8 @@ CKPT_V1_MAGIC = b"T13GCKP1"
 CKPT_V1_VERSION = 1
 CKPT_V2_MAGIC = b"T13GCKP2"
 CKPT_V2_VERSION = 2
+CKPT_V3_MAGIC = b"T13GCKP3"
+CKPT_V3_VERSION = 3
 PAGED_FORMAT_ID = "T13GRACE_PAGED_V1"
 MAX_SAFE_PAGE_BYTES = 32 * 1024 * 1024  # 32 MiB ceiling (< GitHub 50 MiB warn / 100 MiB block)
 
@@ -94,6 +96,63 @@ def pack_matrix_ternary_v2(mat: torch.Tensor) -> bytes:
                 byte |= code << (lane * 2)
             out.append(byte)
     return bytes(out)
+
+
+def dequantize_ternary_per_row(mat: torch.Tensor) -> torch.Tensor:
+    scales = mat.abs().mean(dim=-1, keepdim=True).clamp(min=1e-6)
+    trits = torch.clamp(torch.round(mat / scales), -1.0, 1.0)
+    return trits * scales
+
+
+def pack_matrix_littlebit2_v3(mat: torch.Tensor, rank: int, itq_iters: int = 10) -> tuple[bytes, dict]:
+    """LittleBit-2 dual-branch packing: primary ternary W0 + Joint-ITQ low-rank residual U_q @ V_q^T.
+
+    Matches `t13-grace-coda::unpack_matrix_littlebit2_v3` byte-for-byte.
+    """
+    mat_cpu = mat.detach().cpu().to(torch.float32).contiguous()
+    rows, cols = mat_cpu.shape
+    w0_bytes = pack_matrix_ternary_v2(mat_cpu)
+    w0_deq = dequantize_ternary_per_row(mat_cpu)
+    mse_v2 = float(((mat_cpu - w0_deq) ** 2).mean().item())
+
+    if rank <= 0:
+        return w0_bytes, {"rank": 0, "mse_v2": mse_v2, "mse_v3": mse_v2, "mse_ratio": 1.0}
+
+    r = min(rank, rows, cols)
+    residual = mat_cpu - w0_deq
+    # Move residual to GPU if available for fast SVD
+    svd_dev = mat.device if mat.is_cuda else torch.device("cpu")
+    res_d = residual.to(svd_dev)
+    u, s, vh = torch.linalg.svd(res_d, full_matrices=False)
+    sqrt_s = torch.sqrt(s[:r].clamp(min=1e-12))
+    a = u[:, :r] * sqrt_s.unsqueeze(0)        # [rows, r]
+    b = vh[:r, :].T * sqrt_s.unsqueeze(0)     # [cols, r]
+
+    # Joint-ITQ alternating orthogonal Procrustes rotation Q in O(r)
+    q = torch.eye(r, dtype=torch.float32, device=svd_dev)
+    for _ in range(itq_iters):
+        aq = dequantize_ternary_per_row(a @ q)
+        bq = dequantize_ternary_per_row(b @ q)
+        m_mat = a.T @ aq + b.T @ bq
+        uq, _, vhq = torch.linalg.svd(m_mat, full_matrices=False)
+        q = uq @ vhq
+
+    a_rot = (a @ q).cpu()
+    b_rot = (b @ q).cpu()
+    u_bytes = pack_matrix_ternary_v2(a_rot)
+    v_bytes = pack_matrix_ternary_v2(b_rot)
+
+    a_deq = dequantize_ternary_per_row(a_rot)
+    b_deq = dequantize_ternary_per_row(b_rot)
+    recon = w0_deq + a_deq @ b_deq.T
+    mse_v3 = float(((mat_cpu - recon) ** 2).mean().item())
+    ratio = mse_v3 / max(mse_v2, 1e-12)
+    return w0_bytes + u_bytes + v_bytes, {
+        "rank": r,
+        "mse_v2": round(mse_v2, 8),
+        "mse_v3": round(mse_v3, 8),
+        "mse_ratio": round(ratio, 4),
+    }
 
 
 def write_paged_checkpoint_dir(
@@ -214,6 +273,8 @@ class T13GraceStudent(nn.Module):
         d_ssm: int,
         num_layers: int,
         ternary_ste: bool = False,
+        mix_rank: int = 0,
+        use_selective_ssm: bool = False,
     ) -> None:
         super().__init__()
         self.vocab_size = vocab_size
@@ -221,6 +282,8 @@ class T13GraceStudent(nn.Module):
         self.d_ssm = d_ssm
         self.num_layers = num_layers
         self.ternary_ste = ternary_ste
+        self.mix_rank = mix_rank
+        self.use_selective_ssm = use_selective_ssm
 
         self.grade_biases = nn.Parameter(torch.tensor([0.0, 0.1, 0.0, -0.05, 0.0]))
         self.layer_bivectors = nn.Parameter(torch.randn(num_layers, num_channels, 6) * 0.08)
@@ -228,6 +291,14 @@ class T13GraceStudent(nn.Module):
         self.ssm_b = nn.Parameter(torch.full((d_ssm,), 0.35))
         self.ssm_c = nn.Parameter(torch.full((d_ssm,), 0.50))
         self.ssm_d = nn.Parameter(torch.full((d_ssm,), 0.15))
+        self.ssm_delta_w = nn.Parameter(torch.zeros(d_ssm))
+        self.jepa_action_head = nn.Parameter(torch.randn(6, d_ssm) * 0.05)
+        if mix_rank > 0:
+            self.layer_mix_u = nn.Parameter(torch.randn(num_layers, d_ssm, mix_rank) * 0.01)
+            self.layer_mix_v = nn.Parameter(torch.randn(num_layers, mix_rank, d_ssm) * 0.06)
+        else:
+            self.register_parameter("layer_mix_u", None)
+            self.register_parameter("layer_mix_v", None)
         self.embed_proj = nn.Parameter(torch.randn(vocab_size, d_ssm) * 0.15)
         self.lm_head = nn.Parameter(torch.randn(vocab_size, d_ssm) * 0.15)
         self.register_buffer("cayley", build_cl40_cayley_table(torch.device("cpu")))
@@ -298,6 +369,25 @@ class T13GraceStudent(nn.Module):
                     gated_parts.append(sl * gate)
                 bank = torch.cat(gated_parts, dim=-1)
 
+                # Optional V3 residual cross-channel Clifford mixing matching unwinder.rs
+                if self.mix_rank > 0 and self.layer_mix_u is not None and self.layer_mix_v is not None:
+                    tmp = bank.reshape(bsz, self.num_channels * 16)
+                    if self.num_channels * 16 != self.d_ssm:
+                        t2 = torch.zeros((bsz, self.d_ssm), dtype=torch.float32, device=device)
+                        idx_m = torch.arange(self.num_channels * 16, device=device) % self.d_ssm
+                        tmp = t2.index_add(1, idx_m, tmp)
+                    u_m = absmean_ternary_ste_per_row(self.layer_mix_u[layer]) if self.ternary_ste else self.layer_mix_u[layer]
+                    v_m = absmean_ternary_ste_per_row(self.layer_mix_v[layer]) if self.ternary_ste else self.layer_mix_v[layer]
+                    hid = F.silu(F.linear(tmp, v_m))
+                    delta = F.linear(hid, u_m) / (self.mix_rank ** 0.5)
+                    if self.d_ssm == self.num_channels * 16:
+                        bank = bank + delta.reshape(bsz, self.num_channels, 16)
+                    else:
+                        fb = torch.zeros((bsz, self.num_channels * 16), dtype=torch.float32, device=device)
+                        idx_d = torch.arange(self.d_ssm, device=device) % (self.num_channels * 16)
+                        fb = fb.index_add(1, idx_d, delta)
+                        bank = bank + fb.reshape(bsz, self.num_channels, 16)
+
             flat = bank.reshape(bsz, self.num_channels * 16)
             if self.num_channels * 16 == self.d_ssm:
                 x_t = flat
@@ -306,7 +396,13 @@ class T13GraceStudent(nn.Module):
                 idx_out = torch.arange(self.num_channels * 16, device=device) % self.d_ssm
                 x_t = x_t.index_add(1, idx_out, flat)
 
-            h = a_clamped * h + self.ssm_b * x_t
+            if self.use_selective_ssm:
+                a_base = torch.clamp(self.ssm_a, 0.01, 0.99)
+                logit_a = torch.log(a_base / (1.0 - a_base))
+                a_eff = torch.sigmoid(logit_a.unsqueeze(0) + self.ssm_delta_w.unsqueeze(0) * x_t)
+                h = a_eff * h + self.ssm_b * x_t
+            else:
+                h = a_clamped * h + self.ssm_b * x_t
             y_t = self.ssm_c * h + self.ssm_d * x_t
             latent_steps.append(y_t)
 
@@ -328,9 +424,54 @@ class T13GraceStudent(nn.Module):
         wedge = 2.0 * (b[..., 0] * b[..., 5] - b[..., 1] * b[..., 4] + b[..., 2] * b[..., 3])
         return (wedge * wedge).mean()
 
-    def serialize_checkpoint_bytes(self, pack_ternary: bool = False) -> tuple[str, bytes]:
+    def serialize_checkpoint_bytes(
+        self, pack_ternary: bool = False, pack_v3: bool = False, littlebit2_rank: int = 0
+    ) -> tuple[str, bytes, dict]:
         with torch.no_grad():
             buf = bytearray()
+            lb_stats: dict = {}
+            if pack_v3:
+                magic = CKPT_V3_MAGIC
+                version = CKPT_V3_VERSION
+                fmt_label = "T13GCKP3"
+                buf.extend(magic)
+                buf.extend(
+                    struct.pack(
+                        "<7I",
+                        version,
+                        self.vocab_size,
+                        self.num_channels,
+                        self.d_ssm,
+                        self.num_layers,
+                        self.mix_rank,
+                        littlebit2_rank,
+                    )
+                )
+                for tensor in [
+                    self.grade_biases,
+                    self.layer_bivectors.reshape(-1),
+                    self.ssm_a,
+                    self.ssm_b,
+                    self.ssm_c,
+                    self.ssm_d,
+                    self.ssm_delta_w if self.use_selective_ssm else torch.zeros_like(self.ssm_delta_w),
+                    self.jepa_action_head.reshape(-1),
+                ]:
+                    vals = tensor.detach().cpu().to(torch.float32).contiguous().tolist()
+                    buf.extend(struct.pack(f"<{len(vals)}f", *vals))
+                if self.mix_rank > 0 and self.layer_mix_u is not None and self.layer_mix_v is not None:
+                    for layer in range(self.num_layers):
+                        buf.extend(pack_matrix_ternary_v2(self.layer_mix_u[layer]))
+                        buf.extend(pack_matrix_ternary_v2(self.layer_mix_v[layer]))
+                emb_bytes, emb_stats = pack_matrix_littlebit2_v3(self.embed_proj, littlebit2_rank)
+                head_bytes, head_stats = pack_matrix_littlebit2_v3(self.lm_head, littlebit2_rank)
+                buf.extend(emb_bytes)
+                buf.extend(head_bytes)
+                lb_stats = {"embed_proj": emb_stats, "lm_head": head_stats}
+                crc = zlib.crc32(buf) & 0xFFFFFFFF
+                buf.extend(struct.pack("<I", crc))
+                return fmt_label, bytes(buf), lb_stats
+
             magic = CKPT_V2_MAGIC if pack_ternary else CKPT_V1_MAGIC
             version = CKPT_V2_VERSION if pack_ternary else CKPT_V1_VERSION
             fmt_label = "T13GCKP2" if pack_ternary else "T13GCKP1"
@@ -377,11 +518,17 @@ class T13GraceStudent(nn.Module):
 
             crc = zlib.crc32(buf) & 0xFFFFFFFF
             buf.extend(struct.pack("<I", crc))
-            return fmt_label, bytes(buf)
+            return fmt_label, bytes(buf), lb_stats
 
     def save_outputs(self, args: argparse.Namespace) -> dict:
-        fmt_label, payload = self.serialize_checkpoint_bytes(pack_ternary=args.pack_ternary)
+        fmt_label, payload, lb_stats = self.serialize_checkpoint_bytes(
+            pack_ternary=args.pack_ternary,
+            pack_v3=args.pack_v3,
+            littlebit2_rank=args.littlebit2_rank,
+        )
         info = {"payload_format": fmt_label, "total_bytes": len(payload)}
+        if lb_stats:
+            info["littlebit2"] = lb_stats
         if args.out:
             out_path = Path(args.out)
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -427,6 +574,8 @@ def run_smoke_test(args: argparse.Namespace, device: torch.device) -> None:
         d_ssm=args.d_ssm,
         num_layers=args.num_layers,
         ternary_ste=args.ternary_ste,
+        mix_rank=args.mix_rank,
+        use_selective_ssm=args.use_selective_ssm,
     ).to(device)
 
     batch_tokens = (
@@ -511,7 +660,7 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
     total_supervised_steps = 0
 
     for rec in records:
-        prompt_toks = [gemma_to_utid.get(int(t), 0) for t in rec["tokens"][-args.max_ctx :]]
+        prompt_toks = [gemma_to_utid[int(t)] for t in rec["tokens"][-args.max_ctx :] if int(t) in gemma_to_utid]
         steps_lp = rec["top_logprobs"]
         if not prompt_toks or not steps_lp:
             continue
@@ -522,9 +671,17 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
         for step_idx, step_pairs in enumerate(steps_lp):
             if not step_pairs:
                 continue
+            # OOV <pad> leak fix: never fold OOV Gemma tokens into UTID 0 (<pad>).
+            # Skip any supervised step whose top-1 teacher token is outside the UTID map.
+            best_raw = int(step_pairs[0][0])
+            if best_raw not in gemma_to_utid:
+                break
             merged: dict[int, float] = {}
             for raw_tid, lp in step_pairs:
-                utid = gemma_to_utid.get(int(raw_tid), 0)
+                rt = int(raw_tid)
+                if rt not in gemma_to_utid:
+                    continue
+                utid = gemma_to_utid[rt]
                 if utid in merged:
                     a, b = merged[utid], float(lp)
                     m = max(a, b)
@@ -535,13 +692,14 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
                     )
                 else:
                     merged[utid] = float(lp)
+            if not merged:
+                break
             t_ids = torch.tensor(list(merged.keys()), dtype=torch.long, device=device)
             t_lps = torch.tensor(list(merged.values()), dtype=torch.float32, device=device)
             t_probs = F.softmax(t_lps, dim=-1)
             pos_index = len(prompt_toks) - 1 + step_idx
             flat_targets.append((seq_idx, pos_index, t_ids, t_probs, rec_weight))
-            best_raw = int(step_pairs[0][0])
-            seq.append(gemma_to_utid.get(best_raw, 0))
+            seq.append(gemma_to_utid[best_raw])
             total_supervised_steps += 1
             added_any = True
 
@@ -578,6 +736,8 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
         d_ssm=args.d_ssm,
         num_layers=args.num_layers,
         ternary_ste=args.ternary_ste,
+        mix_rank=args.mix_rank,
+        use_selective_ssm=args.use_selective_ssm,
     ).to(device)
     # Training-only JEPA transition predictor (does not alter serialized T13GCKP1/2 format)
     jepa_predictor = nn.Linear(args.d_ssm * 2, args.d_ssm).to(device)
@@ -651,9 +811,21 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
             rel_loss = torch.tensor(0.0, device=device)
 
         jepa_total = jepa_pred_loss + 0.1 * var_hinge
+        jepa_margin_loss = torch.tensor(0.0, device=device)
+        if args.pass3_jepa and z_final.shape[0] >= 2:
+            # Pass 3 Contrastive Embodied NPC JEPA across the 6 action domains:
+            # Positive = matching latent state, Negative = Void/wall/illegal negated-shifted state
+            domain_idx = torch.arange(z_final.shape[0], device=device) % 6
+            h_norm = F.normalize(model.jepa_action_head, dim=-1)
+            z_norm = F.normalize(z_final, dim=-1)
+            pos_score = (z_norm * h_norm[domain_idx]).sum(dim=-1)
+            neg_state = F.normalize(-z_final.roll(shifts=1, dims=0), dim=-1)
+            neg_score = (neg_state * h_norm[domain_idx]).sum(dim=-1)
+            jepa_margin_loss = F.relu(0.5 - (pos_score - neg_score)).mean()
         loss = (
             mean_kl
             + 0.05 * jepa_total
+            + 0.05 * jepa_margin_loss
             + 0.02 * rel_loss
             + 0.01 * model.grassmann_simplicity_loss()
         )
@@ -662,16 +834,25 @@ def run_cache_distill(args: argparse.Namespace, device: torch.device) -> None:
             list(model.parameters()) + list(jepa_predictor.parameters()), 1.0
         )
         opt.step()
-        sched.step()
+        if step_num < 25:
+            warmup_scale = float(step_num + 1) / 25.0
+            for pg in opt.param_groups:
+                pg["lr"] = args.lr * warmup_scale
+        else:
+            sched.step()
         val = float(mean_kl.item())
         if initial_kl is None:
             initial_kl = val
         final_kl = val
         final_jepa_loss = float(jepa_total.item())
         final_rel_loss = float(rel_loss.item())
-        if step_num == args.steps - 1:
+        if (step_num + 1) % 70 == 0 or step_num == 0 or step_num == args.steps - 1:
             preds = torch.argmax(sel_logits, dim=-1)
             top1_acc = float((preds == b_top1).float().mean().item())
+            print(
+                f"  step {step_num + 1}/{args.steps} | kl={val:.4f} | jepa={final_jepa_loss:.4f} | top1={top1_acc:.4f}",
+                flush=True,
+            )
 
     out_info = model.save_outputs(args)
 
@@ -753,6 +934,11 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=3e-2)
     parser.add_argument("--ternary-ste", action="store_true", help="Enable 1.58-bit AbsMean STE")
     parser.add_argument("--pack-ternary", action="store_true", help="Export canonical 2-bit T13GCKP2 (~15x smaller)")
+    parser.add_argument("--mix-rank", type=int, default=0, help="V3 cross-channel Clifford mixing rank (0=disabled)")
+    parser.add_argument("--littlebit2-rank", type=int, default=0, help="V3 LittleBit-2 Joint-ITQ residual rank (0=disabled)")
+    parser.add_argument("--use-selective-ssm", action="store_true", help="V3 input-selective SSM decay modulation")
+    parser.add_argument("--pass3-jepa", action="store_true", help="Enable Pass 3 contrastive embodied NPC JEPA margin loss")
+    parser.add_argument("--pack-v3", action="store_true", help="Export LittleBit-2 T13GCKP3 checkpoint")
     parser.add_argument("--cpu", action="store_true", help="Force CPU execution")
     args = parser.parse_args()
 

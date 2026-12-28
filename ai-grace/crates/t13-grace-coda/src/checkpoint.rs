@@ -5,7 +5,11 @@
 //! - **`T13GRACE_CKPT_V2` (`magic = b"T13GCKP2"`, `version = 2`)**: Canonical 2-bit packed ternary
 //!   (`00=0, 01=+1, 10=-1`) + per-row `f32` AbsMean scales for `embed_proj` and `lm_head` (~15× smaller!),
 //!   while keeping compact control tensors (`grade_biases`, `layer_bivectors`, `ssm_a/b/c/d`) exact FP32.
-//! - Both formats match `ai-grace/training/train_grace_cuda.py` byte-for-byte.
+//! - **`T13GRACE_CKPT_V3` (`magic = b"T13GCKP3"`, `version = 3`)**: Adds LittleBit-2 dual-branch
+//!   low-rank ternary residual factorization (`W = W0 + U_q * V_q^T`) on `embed_proj` and `lm_head`,
+//!   per-layer low-rank cross-channel Clifford mixing (`layer_mix_u`, `layer_mix_v`), input-selective
+//!   SSM decay modulation (`ssm_delta_w`), and 6-domain embodied NPC JEPA head (`jepa_action_head`).
+//! - All formats match `ai-grace/training/train_grace_cuda.py` byte-for-byte.
 
 use std::fs;
 use std::path::Path;
@@ -19,6 +23,8 @@ pub const CKPT_MAGIC: [u8; 8] = *b"T13GCKP1";
 pub const CKPT_VERSION: u32 = 1;
 pub const CKPT_V2_MAGIC: [u8; 8] = *b"T13GCKP2";
 pub const CKPT_V2_VERSION: u32 = 2;
+pub const CKPT_V3_MAGIC: [u8; 8] = *b"T13GCKP3";
+pub const CKPT_V3_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraceCheckpoint {
@@ -26,6 +32,8 @@ pub struct GraceCheckpoint {
     pub num_channels: u32,
     pub d_ssm: u32,
     pub num_layers: u32,
+    pub mix_rank: u32,
+    pub littlebit2_rank: u32,
     pub grade_biases: [f32; 5],
     /// Flattened `[num_layers * num_channels]` bivectors (`[e12, e13, e14, e23, e24, e34]`).
     pub layer_bivectors: Vec<[f32; 6]>,
@@ -33,6 +41,14 @@ pub struct GraceCheckpoint {
     pub ssm_b: Vec<f32>,
     pub ssm_c: Vec<f32>,
     pub ssm_d: Vec<f32>,
+    /// Optional V3 input-selective SSM decay modulation (`[d_ssm]`). Empty for V1/V2.
+    pub ssm_delta_w: Vec<f32>,
+    /// Optional V3 6-domain embodied NPC JEPA action head (`[6 * d_ssm]`). Empty for V1/V2.
+    pub jepa_action_head: Vec<f32>,
+    /// Optional V3 cross-channel Clifford mixing U (`[num_layers * d_ssm * mix_rank]`). Empty for V1/V2.
+    pub layer_mix_u: Vec<f32>,
+    /// Optional V3 cross-channel Clifford mixing V (`[num_layers * mix_rank * d_ssm]`). Empty for V1/V2.
+    pub layer_mix_v: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` token embedding table.
     pub embed_proj: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` un-embedding projection (dimension-matched to `d_ssm`).
@@ -98,6 +114,32 @@ fn unpack_matrix_ternary_v2(
     Ok(mat)
 }
 
+fn unpack_matrix_littlebit2_v3(
+    bytes: &[u8],
+    cur: &mut usize,
+    rows: usize,
+    cols: usize,
+    rank: usize,
+) -> Result<Vec<f32>, String> {
+    let mut w = unpack_matrix_ternary_v2(bytes, cur, rows, cols)?;
+    if rank > 0 {
+        let u_q = unpack_matrix_ternary_v2(bytes, cur, rows, rank)?;
+        let v_q = unpack_matrix_ternary_v2(bytes, cur, cols, rank)?;
+        for r in 0..rows {
+            let u_row = &u_q[r * rank..(r + 1) * rank];
+            for c in 0..cols {
+                let v_row = &v_q[c * rank..(c + 1) * rank];
+                let mut acc = 0.0_f32;
+                for k in 0..rank {
+                    acc += u_row[k] * v_row[k];
+                }
+                w[r * cols + c] += acc;
+            }
+        }
+    }
+    Ok(w)
+}
+
 impl GraceCheckpoint {
     /// Creates a deterministic, finite default checkpoint for testing or cold start.
     pub fn deterministic_init(
@@ -136,12 +178,18 @@ impl GraceCheckpoint {
             num_channels,
             d_ssm,
             num_layers,
+            mix_rank: 0,
+            littlebit2_rank: 0,
             grade_biases: [0.0, 0.1, 0.0, -0.05, 0.0],
             layer_bivectors,
             ssm_a: (0..d).map(|_| 0.85).collect(),
             ssm_b: (0..d).map(|_| 0.35 + next_f32()).collect(),
             ssm_c: (0..d).map(|_| 0.50 + next_f32()).collect(),
             ssm_d: (0..d).map(|_| 0.15).collect(),
+            ssm_delta_w: Vec::new(),
+            jepa_action_head: Vec::new(),
+            layer_mix_u: Vec::new(),
+            layer_mix_v: Vec::new(),
             embed_proj: (0..v * d).map(|_| next_f32()).collect(),
             lm_head: (0..v * d).map(|_| next_f32()).collect(),
         }
@@ -195,6 +243,26 @@ impl GraceCheckpoint {
         check_slice("ssm_b", &self.ssm_b)?;
         check_slice("ssm_c", &self.ssm_c)?;
         check_slice("ssm_d", &self.ssm_d)?;
+        if !self.ssm_delta_w.is_empty() {
+            if self.ssm_delta_w.len() != d {
+                return Err("ssm_delta_w length mismatch against d_ssm".into());
+            }
+            check_slice("ssm_delta_w", &self.ssm_delta_w)?;
+        }
+        if !self.jepa_action_head.is_empty() {
+            if self.jepa_action_head.len() != 6 * d {
+                return Err("jepa_action_head length mismatch against 6 * d_ssm".into());
+            }
+            check_slice("jepa_action_head", &self.jepa_action_head)?;
+        }
+        if self.mix_rank > 0 {
+            let mr = self.mix_rank as usize;
+            if self.layer_mix_u.len() != l * d * mr || self.layer_mix_v.len() != l * mr * d {
+                return Err("layer_mix_u/v length mismatch against num_layers * d_ssm * mix_rank".into());
+            }
+            check_slice("layer_mix_u", &self.layer_mix_u)?;
+            check_slice("layer_mix_v", &self.layer_mix_v)?;
+        }
         check_slice("embed_proj", &self.embed_proj)?;
         check_slice("lm_head", &self.lm_head)?;
         Ok(())
@@ -252,15 +320,82 @@ impl GraceCheckpoint {
         Ok(out)
     }
 
-    /// Transparently decodes both `T13GCKP1` (FP32) and `T13GCKP2` (canonical 2-bit ternary).
+    /// Serializes `T13GRACE_CKPT_V3` (`T13GCKP3`) with LittleBit-2 vocab factorization (rank=0 uses
+    /// primary ternary only in this pure-Rust helper; CUDA trainer exports full SVD+Joint-ITQ factors),
+    /// cross-channel Clifford mixing, input-selective SSM decay, and 6-domain JEPA action head.
+    pub fn to_v3_bytes(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let mut out = Vec::new();
+        out.extend_from_slice(&CKPT_V3_MAGIC);
+        out.extend_from_slice(&CKPT_V3_VERSION.to_le_bytes());
+        out.extend_from_slice(&self.vocab_size.to_le_bytes());
+        out.extend_from_slice(&self.num_channels.to_le_bytes());
+        out.extend_from_slice(&self.d_ssm.to_le_bytes());
+        out.extend_from_slice(&self.num_layers.to_le_bytes());
+        out.extend_from_slice(&self.mix_rank.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes()); // littlebit2_rank = 0 for Rust-side fallback
+
+        for &g in &self.grade_biases {
+            out.extend_from_slice(&g.to_le_bytes());
+        }
+        for biv in &self.layer_bivectors {
+            for &v in biv {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let d = self.d_ssm as usize;
+        let v = self.vocab_size as usize;
+        let l = self.num_layers as usize;
+        let mr = self.mix_rank as usize;
+        for slice in [&self.ssm_a, &self.ssm_b, &self.ssm_c, &self.ssm_d] {
+            for &x in slice {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        if self.ssm_delta_w.is_empty() {
+            for _ in 0..d {
+                out.extend_from_slice(&0.0_f32.to_le_bytes());
+            }
+        } else {
+            for &x in &self.ssm_delta_w {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        if self.jepa_action_head.is_empty() {
+            for _ in 0..(6 * d) {
+                out.extend_from_slice(&0.0_f32.to_le_bytes());
+            }
+        } else {
+            for &x in &self.jepa_action_head {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        if mr > 0 {
+            for layer in 0..l {
+                let u_off = layer * d * mr;
+                let v_off = layer * mr * d;
+                pack_matrix_ternary_v2(&self.layer_mix_u[u_off..u_off + d * mr], d, mr, &mut out);
+                pack_matrix_ternary_v2(&self.layer_mix_v[v_off..v_off + mr * d], mr, d, &mut out);
+            }
+        }
+        pack_matrix_ternary_v2(&self.embed_proj, v, d, &mut out);
+        pack_matrix_ternary_v2(&self.lm_head, v, d, &mut out);
+        let crc = crc32_ieee(&out);
+        out.extend_from_slice(&crc.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Transparently decodes `T13GCKP1` (FP32), `T13GCKP2` (canonical 2-bit ternary),
+    /// and `T13GCKP3` (LittleBit-2 + cross-channel Clifford mixing + selective SSM + JEPA head).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() < 32 {
             return Err("Checkpoint buffer too small for T13GRACE header".into());
         }
         let is_v1 = bytes[0..8] == CKPT_MAGIC;
         let is_v2 = bytes[0..8] == CKPT_V2_MAGIC;
-        if !is_v1 && !is_v2 {
-            return Err("Invalid checkpoint magic (expected T13GCKP1 or T13GCKP2)".into());
+        let is_v3 = bytes[0..8] == CKPT_V3_MAGIC;
+        if !is_v1 && !is_v2 && !is_v3 {
+            return Err("Invalid checkpoint magic (expected T13GCKP1, T13GCKP2, or T13GCKP3)".into());
         }
         let stored_crc = u32::from_le_bytes(
             bytes[bytes.len() - 4..]
@@ -278,13 +413,24 @@ impl GraceCheckpoint {
             u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
         };
         let version = read_u32(8);
-        if (is_v1 && version != CKPT_VERSION) || (is_v2 && version != CKPT_V2_VERSION) {
+        if (is_v1 && version != CKPT_VERSION)
+            || (is_v2 && version != CKPT_V2_VERSION)
+            || (is_v3 && version != CKPT_V3_VERSION)
+        {
             return Err(format!("Unsupported checkpoint version {version}"));
         }
         let vocab_size = read_u32(12);
         let num_channels = read_u32(16);
         let d_ssm = read_u32(20);
         let num_layers = read_u32(24);
+        let (mix_rank, littlebit2_rank, mut cur) = if is_v3 {
+            if bytes.len() < 40 {
+                return Err("Checkpoint buffer too small for T13GCKP3 header".into());
+            }
+            (read_u32(28), read_u32(32), 36usize)
+        } else {
+            (0u32, 0u32, 28usize)
+        };
         if vocab_size == 0 || num_channels == 0 || d_ssm == 0 || num_layers == 0 {
             return Err("Checkpoint header contains zero dimension".into());
         }
@@ -293,48 +439,9 @@ impl GraceCheckpoint {
         let c = num_channels as usize;
         let d = d_ssm as usize;
         let l = num_layers as usize;
+        let mr = mix_rank as usize;
+        let lb_rank = littlebit2_rank as usize;
 
-        let n_biv_floats = l
-            .checked_mul(c)
-            .and_then(|x| x.checked_mul(6))
-            .ok_or("Dimension overflow in layer_bivectors")?;
-        let n_ssm_floats = d.checked_mul(4).ok_or("Dimension overflow in SSM vectors")?;
-        let control_bytes = 28usize
-            .checked_add(
-                5usize
-                    .checked_add(n_biv_floats)
-                    .and_then(|x| x.checked_add(n_ssm_floats))
-                    .and_then(|x| x.checked_mul(4))
-                    .ok_or("Control section overflow")?,
-            )
-            .ok_or("Header overflow")?;
-
-        let mat_section_bytes = if is_v1 {
-            v.checked_mul(d)
-                .and_then(|x| x.checked_mul(2))
-                .and_then(|x| x.checked_mul(4))
-                .ok_or("V1 matrix size overflow")?
-        } else {
-            let packed_row = (d + 3) / 4;
-            let per_mat = v
-                .checked_mul(4 + packed_row)
-                .ok_or("V2 ternary matrix size overflow")?;
-            per_mat.checked_mul(2).ok_or("V2 total matrix overflow")?
-        };
-        let expected_bytes = control_bytes
-            .checked_add(mat_section_bytes)
-            .and_then(|x| x.checked_add(4))
-            .ok_or("Total byte size overflow")?;
-
-        if bytes.len() != expected_bytes {
-            return Err(format!(
-                "Checkpoint size mismatch: got {} bytes, expected {} bytes",
-                bytes.len(),
-                expected_bytes
-            ));
-        }
-
-        let mut cur = 28usize;
         let read_f32 = |pos: &mut usize| -> f32 {
             let val = f32::from_le_bytes([
                 bytes[*pos],
@@ -345,7 +452,15 @@ impl GraceCheckpoint {
             *pos += 4;
             val
         };
+        let read_vec = |pos: &mut usize, len: usize| -> Vec<f32> {
+            let mut out = Vec::with_capacity(len);
+            for _ in 0..len {
+                out.push(read_f32(pos));
+            }
+            out
+        };
 
+        let payload_slice = &bytes[..bytes.len() - 4];
         let mut grade_biases = [0.0_f32; 5];
         for g in &mut grade_biases {
             *g = read_f32(&mut cur);
@@ -361,41 +476,69 @@ impl GraceCheckpoint {
                 read_f32(&mut cur),
             ]);
         }
-        let read_vec = |pos: &mut usize, len: usize| -> Vec<f32> {
-            let mut out = Vec::with_capacity(len);
-            for _ in 0..len {
-                out.push(read_f32(pos));
-            }
-            out
-        };
 
         let ssm_a = read_vec(&mut cur, d);
         let ssm_b = read_vec(&mut cur, d);
         let ssm_c = read_vec(&mut cur, d);
         let ssm_d = read_vec(&mut cur, d);
 
+        let (ssm_delta_w, jepa_action_head, layer_mix_u, layer_mix_v) = if is_v3 {
+            let dw = read_vec(&mut cur, d);
+            let jh = read_vec(&mut cur, 6 * d);
+            let mut mu = Vec::new();
+            let mut mv = Vec::new();
+            if mr > 0 {
+                mu.reserve(l * d * mr);
+                mv.reserve(l * mr * d);
+                for _ in 0..l {
+                    mu.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, d, mr)?);
+                    mv.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, mr, d)?);
+                }
+            }
+            (dw, jh, mu, mv)
+        } else {
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        };
+
         let (embed_proj, lm_head) = if is_v1 {
             let e = read_vec(&mut cur, v * d);
             let h = read_vec(&mut cur, v * d);
             (e, h)
-        } else {
-            let payload_slice = &bytes[..bytes.len() - 4];
+        } else if is_v2 {
             let e = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
             let h = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
             (e, h)
+        } else {
+            let e = unpack_matrix_littlebit2_v3(payload_slice, &mut cur, v, d, lb_rank)?;
+            let h = unpack_matrix_littlebit2_v3(payload_slice, &mut cur, v, d, lb_rank)?;
+            (e, h)
         };
+
+        if cur != payload_slice.len() {
+            return Err(format!(
+                "Checkpoint size mismatch: parsed {} bytes, expected {} bytes",
+                cur,
+                payload_slice.len()
+            ));
+        }
 
         let ckpt = Self {
             vocab_size,
             num_channels,
             d_ssm,
             num_layers,
+            mix_rank,
+            littlebit2_rank,
             grade_biases,
             layer_bivectors,
             ssm_a,
             ssm_b,
             ssm_c,
             ssm_d,
+            ssm_delta_w,
+            jepa_action_head,
+            layer_mix_u,
+            layer_mix_v,
             embed_proj,
             lm_head,
         };
@@ -517,5 +660,27 @@ mod tests {
         assert_eq!(from_paged, decoded_v2);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn checkpoint_v3_roundtrip_and_selective_ssm_mix() {
+        let mut ckpt = GraceCheckpoint::deterministic_init(64, 4, 64, 2, 4242);
+        ckpt.mix_rank = 8;
+        let d = ckpt.d_ssm as usize;
+        let l = ckpt.num_layers as usize;
+        let mr = ckpt.mix_rank as usize;
+        ckpt.ssm_delta_w = vec![0.05_f32; d];
+        ckpt.jepa_action_head = vec![0.1_f32; 6 * d];
+        ckpt.layer_mix_u = vec![0.08_f32; l * d * mr];
+        ckpt.layer_mix_v = vec![-0.08_f32; l * mr * d];
+
+        let v3_bytes = ckpt.to_v3_bytes().unwrap();
+        let decoded = GraceCheckpoint::from_bytes(&v3_bytes).unwrap();
+        assert_eq!(decoded.mix_rank, 8);
+        assert_eq!(decoded.ssm_delta_w.len(), d);
+        assert_eq!(decoded.jepa_action_head.len(), 6 * d);
+        assert_eq!(decoded.layer_mix_u.len(), l * d * mr);
+        assert_eq!(decoded.layer_mix_v.len(), l * mr * d);
+        assert!(decoded.validate().is_ok());
     }
 }

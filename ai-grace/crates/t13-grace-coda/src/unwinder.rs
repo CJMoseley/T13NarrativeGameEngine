@@ -117,6 +117,43 @@ impl GraceInferenceEngine {
             }
             bank.apply_rotors_reversible(&layer_rotors);
             bank.apply_grade_norm_silu_gate(&self.checkpoint.grade_biases);
+
+            // Optional V3 residual cross-channel Clifford mixing:
+            // delta = U * silu(V * flat) / sqrt(mix_rank)
+            let mr = self.checkpoint.mix_rank as usize;
+            if mr > 0 && !self.checkpoint.layer_mix_u.is_empty() && !self.checkpoint.layer_mix_v.is_empty() {
+                let mut tmp = vec![0.0_f32; d];
+                for ch in 0..c {
+                    let mv: Multivector4D = bank.get_mv(ch);
+                    for blade in 0..16 {
+                        let idx = (ch * 16 + blade) % d;
+                        tmp[idx] += mv.blades[blade];
+                    }
+                }
+                let v_base = layer * mr * d;
+                let u_base = layer * d * mr;
+                let mut hidden = vec![0.0_f32; mr];
+                for k in 0..mr {
+                    let v_row = &self.checkpoint.layer_mix_v[v_base + k * d..v_base + (k + 1) * d];
+                    let mut dot = 0.0_f32;
+                    for i in 0..d {
+                        dot += v_row[i] * tmp[i];
+                    }
+                    let sig = 1.0 / (1.0 + (-dot).exp());
+                    hidden[k] = dot * sig;
+                }
+                let inv_sqrt_r = 1.0 / (mr as f32).sqrt();
+                for i in 0..d {
+                    let u_row = &self.checkpoint.layer_mix_u[u_base + i * mr..u_base + (i + 1) * mr];
+                    let mut delta = 0.0_f32;
+                    for k in 0..mr {
+                        delta += u_row[k] * hidden[k];
+                    }
+                    let ch = (i / 16) % c;
+                    let blade = i % 16;
+                    bank.lanes[blade][ch] += delta * inv_sqrt_r;
+                }
+            }
         }
 
         // 5. Collapse [16][C] SoA bank -> d_ssm vector `x_t`
@@ -141,9 +178,18 @@ impl GraceInferenceEngine {
         let director_decision = self.director.select_mode(entropy_proxy, system_pressure);
 
         // 6. Stage 2a O(1) SSM Unwinder recurrence: h_t = A * h_{t-1} + B * x_t; y_t = C * h_t + D * x_t
+        //    (with optional V3 input-selective decay modulation `ssm_delta_w`)
         let mut y_t = vec![0.0_f32; d];
+        let use_selective = !self.checkpoint.ssm_delta_w.is_empty();
         for i in 0..d {
-            let a = self.checkpoint.ssm_a[i].clamp(-0.999, 0.999);
+            let a = if use_selective {
+                let a_base = self.checkpoint.ssm_a[i].clamp(0.01, 0.99);
+                let logit_a = (a_base / (1.0 - a_base)).ln();
+                let z = logit_a + self.checkpoint.ssm_delta_w[i] * x_t[i];
+                1.0 / (1.0 + (-z).exp())
+            } else {
+                self.checkpoint.ssm_a[i].clamp(-0.999, 0.999)
+            };
             let h_new = a * self.ssm_state[i] + self.checkpoint.ssm_b[i] * x_t[i];
             self.ssm_state[i] = h_new;
             y_t[i] = self.checkpoint.ssm_c[i] * h_new + self.checkpoint.ssm_d[i] * x_t[i];

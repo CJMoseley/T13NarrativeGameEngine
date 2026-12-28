@@ -1,0 +1,47 @@
+{
+  "model_name": "t13-grace-gemma4-all-stage3",
+  "pass_id": 3,
+  "teacher": "gemma4:e2b+e4b+26b+31b",
+  "teacher_breakdown": {
+    "e2b": 497,
+    "e4b": 497,
+    "26b": 27,
+    "31b": 27
+  },
+  "device": "cuda",
+  "vocab_size": 16384,
+  "num_channels": 32,
+  "d_ssm": 512,
+  "num_layers": 6,
+  "ternary_ste": true,
+  "pack_ternary": false,
+  "records": 1003,
+  "supervised_steps": 10703,
+  "train_steps": 420,
+  "initial_kl": 8.704662,
+  "final_kl": 0.972873,
+  "final_jepa_loss": 0.193741,
+  "final_rel_loss": 0.087191,
+  "teacher_top1_agreement": 0.7616,
+  "checkpoint": {
+    "payload_format": "T13GCKP3",
+    "total_bytes": 4870204,
+    "littlebit2": {
+      "embed_proj": {
+        "rank": 32,
+        "mse_v2": 0.01388588,
+        "mse_v3": 0.01137331,
+        "mse_ratio": 0.8191
+      },
+      "lm_head": {
+        "rank": 32,
+        "mse_v2": 0.04658064,
+        "mse_v3": 0.02908623,
+        "mse_ratio": 0.6244
+      }
+    },
+    "paged_dir": "D:\\GIthubreps\\t13nge\\T13NarrativeGameEngine.worktrees\\t13-grace-ai\\ai-grace\\models\\t13-grace-gemma4-all-stage3",
+    "page_count": 1,
+    "payload_crc32": "0x2144df1c"
+  }
+}
