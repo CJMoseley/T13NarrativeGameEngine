@@ -276,8 +276,9 @@ Parallelized `lm_head` projection via `std::thread::scope` with 4-way unrolled d
 | `stage2a` | `T13GCKP2` (`V=12288, P=0`) | `3.11 MiB` | `83.7 ms` | `48.01 MiB` | `4.0 KiB` | `140.85 tok/s` | **`771.84 tok/s`** | **`1.30 ms`** |
 | `stage3` | `T13GCKP3` (`V=16384, P=0`) | `4.64 MiB` | `400.6 ms` | `65.53 MiB` | `4.0 KiB` | `101.65 tok/s` | **`538.56 tok/s`** | **`1.86 ms`** |
 | `stage4` | `T13GCKP4` (`V=16384, P=16`) | `2.80 MiB` | `227.0 ms` | `38.32 MiB` | `52.0 KiB` | `85.57 tok/s` | **`277.47 tok/s`** | **`3.60 ms`** |
+| `stage6` | `T13GCKP6` (`V=16384, P=16`, Blended BF16+INT8) | `11.74 MiB` | `243.4 ms` | `39.19 MiB` | `106.0 KiB` | — | **`177.84 tok/s`** | **`5.62 ms`** |
 
-*Note: `T13GCKP5` (`Causal Conv1D(k=4)` + `16×16` Meta-Attention + Global Meta-SSM coordinator, currently training with `log2(T)` Kogge-Stone parallel prefix scan at 97% RTX 4060 utilization) directly warm-starts `T13GCKP6`.*
+*Note: `T13GCKP6` (`models/t13-grace-gemma4-all-stage6`) is the active checkpoint with zero export shock. Superseded `stage2a`–`stage5` checkpoints have been pruned.*
 
 
 ---
@@ -322,3 +323,17 @@ Because a single GitHub-safe page holds `24 MiB` (ceiling `32 MiB`), aggressive 
 6. **GELE Sharding, Dimensional Bloom & 8D Spinor Evolution (`V2_SPEC_06`, `GELE_Spec`):** Shards deadlocked `GelePacket`s into temporary arena-reclaimed 4D pockets during Upthinking, with a clean evolution path to **8D Biquaternion Spinors** encoding primary attention and meta-modulation together.
 7. **Vector Duality & Shadow Vector Splats (`SPEC_15 §1–3`):** Enforces strict separation between permanent **Manifold Vectors** and ephemeral **HIVE State Vectors**, adding transient **Shadow Splats** so Grace can evaluate resonance of a coined term/fact *before* lithifying it into the Atlas.
 8. **4D PCode Pheromone Control Directives (`SPEC_15 §4–5`):** Compact 4D internal intent signals directly driving runtime control (`PCODE_FAST_PROCESS` → Downthink, `PCODE_SURPRISED` → Surprise Keyframe + hydration stall, `PCODE_WEAVE_GELE` → crystallize, `PCODE_IGNORE_GELE` → prune, `PCODE_HIBERNATE`/`WAKE` → idle NPC sleep).
+
+---
+
+## T13 24-Facet JEPA, Clifford Thread/Knot Grade Mapping & Reverse-Engineered Character/Plot Active Learning
+
+1. **24 Stratum-0 `PureMetric (0x91)` Facet Portolan Anchors:** Seeded directly from `wordpress_legacy/includes/class-t13-ne-facets.php` (`Annex_Root_Text`, `Annex_Channel_Text`, `FacetAdjectives` Boon `0→37`, `Tangle`, `Umbral`, `Nimbed`, `Hitch`, `Gnarl`, `Emotion_Positive/Negative`) and `class-t13-ne-wordchains.php`. Stores **24 individual Facet centroids** and dynamically derives the **12 bipolar Yang ↔ Yin axes** from the active setting's pairing table so custom Anti-Facet swaps re-orient conflict geometry with zero retraining.
+2. **Context-Conditioned Word-to-Proficiency Facet JEPA:** Distilled offline from local `bge-m3` onto Grace's 16k BPE + Portolan latent space (`< 500 KiB` BF16, `< 0.1 ms` offline Rust/WASM). Predicts `(e_word, e_context) -> R^24` so any atomic word shifts cleanly with scene context (e.g., `"Webs"` alone vs. control/trap context).
+3. **Clifford `Cl(4,0)` Grade Mapping & Atomicity Audit:**
+   - **Grade 1 (Vectors `u`):** Broad, atomic **Proficiency Threads** (`"Repair"`, `"Swords"`, `"Locks"`, `"Tools"`, `"Silent"`).
+   - **Grade 2 (Bivectors `u ∧ v`):** **2-Thread Skills** (antisymmetry naturally distinguishes **Root → Channel** ordering, e.g., `Lock-picking (C–K)` vs. `Locksmithing (K–C)`).
+   - **Grade 3+ (Multivectors):** **Talents, Powers, Hitches**, and recursive Knots. Flags over-specific phrases (e.g., `"Repairing Swords"`) or Skill-of-Skills compounds (e.g., `"Clockwork Locksmithing"`) as advisory suggestions.
+4. **Two-Level Public-Domain Active-Learning Exam:**
+   - **Level 1 — Single Character Reverse-Engineering:** Infer `Age` + `Hitches` (`Quirk`/`Flaw`/`Woe`) → derive **`Scale`** → anchor baseline at **`13 + Scale`** (`Facet + AntiFacet = 26 + 2·Scale`), shrinking deviations with the canonical `Hamlet (14) → World (21)` Boon ruler, computing exact **Name Geometry** (Gematria/Nascent/Facade/Soul) cross-checks, **I-Ching Hexagrams**, and Rival/Plot/Card-Archetype shortcuts.
+   - **Level 2 — Story Plot & Conflict Reconstruction:** Infer **Plot Rank** (`Story`/`Arc`/`Volume`), **4+ Facet Central Conflict** (`Dominant >= Pressed+1`, `Pressed`, `Above >= Pressed+2`, `Below <= Pressed-1`, `Internal`, `Shadows`), Hooked Character Boons, and **21 Embodiment types** across characters, Locations, and Descendants. Author corrections save as high-weight calibration records fed into Sleep/Dream consolidation.
