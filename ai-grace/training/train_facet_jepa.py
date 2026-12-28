@@ -241,20 +241,62 @@ def build_training_examples(facets: list[dict], wc_items: list[tuple[str, list[i
     for head, idxs in wc_items:
         add(head, "role: atomic proficiency", idxs, 0, 1.0)
 
-    # Canonical explicit disambiguation anchors
-    add("Webs", "spider silk gossamer thread", [6, 13], 0, 1.0)
-    add("Webs", "trapping and control dominion", [3, 6], 2, 1.0)
-    add("Fire", "forge smithing craft anvil", [15, 2], 1, 1.0)
-    add("Fire", "wildfire rage fury destruction", [15, 5], 1, 1.0)
-    add("Locks", "key security puzzle", [10], 0, 1.0)
-    add("Tools", "craft repair build", [2], 0, 1.0)
-    add("Repair", "mend fix tools craft", [2], 1, 1.0)
-    add("Swords", "blade combat trial weapon", [19], 0, 1.0)
-    add("Silence", "quiet hush calm", [16], 0, 1.0)
-    add("Spiders", "fear phobia arachnid", [0, 13], 3, 1.0)
-    add("Silk", "gossamer thread binding", [6], 0, 1.0)
+    # Canonical explicit disambiguation anchors + core RPG atomic Proficiencies
+    canonical_anchors = [
+        ("Webs", "spider silk gossamer thread", [6, 13], 0),
+        ("Webs", "trapping and control dominion", [3, 6], 2),
+        ("Fire", "forge smithing craft anvil", [15, 2], 1),
+        ("Fire", "wildfire rage fury destruction", [15, 5], 1),
+        ("Fire", "flame heat phoenix", [15], 0),
+        ("Locks", "key security puzzle", [10], 0),
+        ("Tools", "craft repair build", [2], 0),
+        ("Repair", "mend fix tools craft", [2], 1),
+        ("Swords", "blade combat trial weapon", [19], 0),
+        ("Sword", "blade combat trial weapon", [19], 0),
+        ("Bow", "archery ranged arrow combat", [19, 22], 0),
+        ("Arrows", "archery ranged bow distance", [22, 19], 0),
+        ("Archery", "bow arrow ranged trial distance", [19, 22], 0),
+        ("Quarterstaff", "melee staff combat", [19, 13], 0),
+        ("Robbery", "steal loot wealth outlaw", [18, 1], 1),
+        ("Theft", "steal crime wealth", [18, 1], 1),
+        ("Forests", "woods nature wilderness distance", [13, 22], 0),
+        ("Woodcraft", "forest survival craft nature", [13, 2], 0),
+        ("Hunting", "track prey forest nature combat", [13, 19], 1),
+        ("Disguise", "mask deception false identity", [7, 4], 0),
+        ("Stealth", "secret quiet hide ambush", [4, 16], 0),
+        ("Outlaw", "freedom exile crime liberty", [11, 18], 0),
+        ("Duty", "obligation honour virtue", [20], 0),
+        ("Shield", "defense armor guard rook", [17], 0),
+        ("Armor", "defense protection rook", [17], 0),
+        ("Leadership", "command govern dominion", [3], 0),
+        ("Iron", "metal earth material burden", [1], 0),
+        ("Gold", "virtue wealth metal precious", [20, 1], 0),
+        ("Water", "liquid river fury", [5], 0),
+        ("Silk", "gossamer thread binding", [6], 0),
+        ("Spiders", "arachnid nature fear", [13, 0], 3),
+        ("Silence", "quiet hush calm", [16], 0),
+        ("Fear", "emotion awe dread phobia", [0], 3),
+        ("Alchemy", "potions chemistry craft miasma", [2, 12], 0),
+        ("Medicine", "heal cure phoenix miasma", [15, 12], 0),
+        ("Navigation", "distance route compass yonder key", [22, 10], 0),
+        ("Travel", "journey road distance motion", [22, 23], 1),
+        ("Roads", "highway distance path yonder", [22], 0),
+        ("Truth", "fact orthodox law", [14], 0),
+        ("Lies", "deceit heresy fiction", [7], 0),
+        ("Fate", "destiny doom wyrd", [21], 0),
+        ("Freedom", "liberty escape dream", [11], 0),
+        ("Time", "clock history inertia", [8], 0),
+        ("Storm", "thunder tempest fury", [5], 0),
+        ("Wealth", "money treasure burden", [1], 0),
+        ("Secrets", "mystery hidden enigma", [4], 0),
+        ("Courage", "bravery awe trial", [0, 19], 0),
+        ("Merrie", "gallant bold spirited liberty zeal", [23, 11], 0),
+    ]
+    for w, c, idxs, role in canonical_anchors:
+        add(w, c, idxs, role, 1.0)
+        add(w, "", idxs, role, 1.0)
 
-    # Explicit compound / over-specialized negatives (Grade-2+ Knots, is_atomic = 0.0)
+    # Explicit compound / over-specialized / location negatives (Grade-2+ Knots, is_atomic = 0.0)
     explicit_compounds = [
         ("Repairing Swords", "compound skill", [2, 19]),
         ("Clockwork Locksmithing", "annex of annexes", [2, 10]),
@@ -268,9 +310,12 @@ def build_training_examples(facets: list[dict], wc_items: list[tuple[str, list[i
         ("Ancient Clockwork Automata", "compound descendant", [2, 8]),
         ("Bloody Ritual Necromancy", "compound power", [0, 12, 13]),
         ("Sarcastic Political Debate", "compound skill", [3, 9]),
+        ("Sherwood Forest", "location descendant", [13, 22]),
+        ("Nottingham Town", "location descendant", [3, 22]),
     ]
     for txt, ctx, idxs in explicit_compounds:
         add(txt, ctx, idxs, 0, 0.0)
+        add(txt, "", idxs, 0, 0.0)
 
     # Generate ~400 synthetic multi-word compounds (Grade-2+ Knots, atomic = 0.0)
     rng = random.Random(1337)
@@ -342,6 +387,21 @@ def encode_hashed_text(text: str, dim: int = HASH_DIM) -> np.ndarray:
             idx = h % dim
             sign = 1.0 if ((h >> 31) & 1) == 0 else -1.0
             vec[idx] += sign
+    # Structural atomicity hash tags (matches Rust exactly)
+    toks = s.split()
+    n_words = len(toks)
+    def add_tag(tag: bytes, weight: float) -> None:
+        h = fnv1a_32(tag)
+        idx = h % dim
+        sign = 1.0 if ((h >> 31) & 1) == 0 else -1.0
+        vec[idx] += weight * sign
+    if n_words == 1:
+        add_tag(b"struct:single_word", 2.5)
+    elif n_words >= 2:
+        add_tag(b"struct:multi_word", 3.0)
+        add_tag(b"struct:compound_len", 2.0)
+        if any(t.endswith("ing") for t in toks):
+            add_tag(b"struct:gerund_compound", 2.5)
     norm = float(np.linalg.norm(vec))
     if norm > 1e-6:
         vec /= norm
@@ -555,7 +615,7 @@ def main() -> None:
     student = FacetJepaStudent(HASH_DIM, HIDDEN_DIM, OUT_DIM).to(device)
     s_opt = torch.optim.AdamW(student.parameters(), lr=3e-3, weight_decay=1e-3)
 
-    for epoch in range(1, 61):
+    for epoch in range(1, 81):
         student.train()
         p = torch.randperm(len(stu_texts), device=device)
         tot = 0.0
@@ -563,7 +623,7 @@ def main() -> None:
             bi = p[b : b + 256]
             pred = student(wh_all[bi], ch_all[bi])
             loss = F.mse_loss(pred[:, :29], t_target[bi, :29]) + 0.5 * F.mse_loss(pred[:, 30:], t_target[bi, 30:])
-            # Stronger weight on canonical ground truth
+            # Stronger weight on canonical ground truth (and balanced atomicity ONLY on examples!)
             can_mask = bi < n_can
             if can_mask.any():
                 ci = bi[can_mask]
@@ -571,14 +631,14 @@ def main() -> None:
                 loss_gt = (
                     F.binary_cross_entropy_with_logits(pr_c[:, :24], y_facet[ci], pos_weight=torch.full((24,), 6.0, device=device))
                     + 0.35 * F.cross_entropy(pr_c[:, 24:29], y_role[ci])
-                    + 2.0 * F.binary_cross_entropy_with_logits(pr_c[:, 29], y_atomic[ci], pos_weight=torch.tensor(0.35, device=device))
+                    + 3.0 * F.binary_cross_entropy_with_logits(pr_c[:, 29], y_atomic[ci], pos_weight=torch.tensor(0.30, device=device))
                 )
-                loss = loss + 0.8 * loss_gt
+                loss = loss + 1.0 * loss_gt
             s_opt.zero_grad()
             loss.backward()
             s_opt.step()
             tot += float(loss.item())
-        if epoch in (1, 20, 40, 60):
+        if epoch in (1, 20, 40, 60, 80):
             student.eval()
             with torch.no_grad():
                 pr_v = student(wh_all[va_idx], torch.zeros_like(ch_all[va_idx]))
@@ -605,9 +665,10 @@ def main() -> None:
     checks = [
         ("Iron", ""), ("Gold", ""), ("Water", ""), ("Spiders", ""), ("Silk", ""),
         ("Locks", ""), ("Tools", ""), ("Swords", ""), ("Repair", ""), ("Silence", ""),
+        ("Bow", ""), ("Arrows", ""), ("Archery", ""), ("Forests", ""), ("Woodcraft", ""), ("Robbery", ""),
         ("Webs", ""), ("Webs", "trapping and control dominion"),
         ("Fire", ""), ("Fire", "forge smithing craft anvil"), ("Fire", "wildfire rage fury destruction"),
-        ("Repairing Swords", ""), ("Clockwork Locksmithing", ""),
+        ("Repairing Swords", ""), ("Clockwork Locksmithing", ""), ("Sherwood Forest", ""),
     ]
     print("\n=== Student T13FJEP1 Live Smoke Checks ===")
     with torch.no_grad():

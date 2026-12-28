@@ -144,6 +144,24 @@ pub fn encode_hashed_text(text: &str, dim: usize) -> Vec<f32> {
             vec[idx] += sign;
         }
     }
+    // Structural atomicity hash tags (matches Python exactly)
+    let toks: Vec<&str> = s.split_whitespace().collect();
+    let n_words = toks.len();
+    let mut add_tag = |tag: &[u8], weight: f32| {
+        let h = fnv1a_32(tag);
+        let idx = (h as usize) % dim;
+        let sign = if (h >> 31) & 1 == 0 { 1.0 } else { -1.0 };
+        vec[idx] += weight * sign;
+    };
+    if n_words == 1 {
+        add_tag(b"struct:single_word", 2.5);
+    } else if n_words >= 2 {
+        add_tag(b"struct:multi_word", 3.0);
+        add_tag(b"struct:compound_len", 2.0);
+        if toks.iter().any(|t| t.ends_with("ing")) {
+            add_tag(b"struct:gerund_compound", 2.5);
+        }
+    }
     let norm = vec.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 1e-6 {
         let inv = 1.0 / norm;
