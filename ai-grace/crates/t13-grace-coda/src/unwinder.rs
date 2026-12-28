@@ -36,6 +36,8 @@ pub struct GenerationResult {
 pub struct GraceInferenceEngine {
     pub checkpoint: GraceCheckpoint,
     pub ssm_state: Vec<f32>,
+    /// V4 per-layer Cross-Portolan Attention SSM state bank (`[L * P * slot_dim]`).
+    pub portolan_states: Vec<f32>,
     pub last_latent_y: Vec<f32>,
     pub position: usize,
     pub director: KraitDirector,
@@ -48,9 +50,13 @@ impl GraceInferenceEngine {
     pub fn new(checkpoint: GraceCheckpoint, seed: u64) -> Result<Self, String> {
         checkpoint.validate()?;
         let d = checkpoint.d_ssm as usize;
+        let ps_len = (checkpoint.num_layers as usize)
+            * (checkpoint.num_portolan_slots as usize)
+            * (checkpoint.slot_dim as usize);
         Ok(Self {
             checkpoint,
             ssm_state: vec![0.0_f32; d],
+            portolan_states: vec![0.0_f32; ps_len],
             last_latent_y: vec![0.0_f32; d],
             position: 0,
             director: KraitDirector::default(),
@@ -62,6 +68,7 @@ impl GraceInferenceEngine {
 
     pub fn reset_state(&mut self) {
         self.ssm_state.fill(0.0);
+        self.portolan_states.fill(0.0);
         self.last_latent_y.fill(0.0);
         self.position = 0;
         self.nodens.reset();
@@ -104,8 +111,25 @@ impl GraceInferenceEngine {
         }
 
         // 4. Stacked reversible Cl(4,0) rotor layers + equivariant Grade-Norm SiLU gate
+        //    (V4 runs Per-Layer Cross-Portolan Attention SSM when `num_portolan_slots > 0`)
+        let p_slots = self.checkpoint.num_portolan_slots as usize;
+        let slot_dim = self.checkpoint.slot_dim as usize;
+        let use_cp = p_slots > 0 && slot_dim > 0 && !self.checkpoint.cp_route_w.is_empty();
+        let mut x_resid = emb_row.to_vec();
         let mut layer_rotors = Vec::with_capacity(c);
         for layer in 0..l {
+            if use_cp {
+                let mut ms = 0.0_f32;
+                for &v in &x_resid {
+                    ms += v * v;
+                }
+                let inv_rms = 1.0 / (ms / (d as f32) + 1e-6).sqrt();
+                bank = CliffordBankSoA::new(c);
+                for i in 0..d {
+                    let xn = x_resid[i] * inv_rms * self.checkpoint.ln_gamma[layer * d + i];
+                    bank.lanes[i % 16][(i / 16) % c] += xn;
+                }
+            }
             layer_rotors.clear();
             for ch in 0..c {
                 let comps = self.checkpoint.layer_bivectors[layer * c + ch];
@@ -117,6 +141,139 @@ impl GraceInferenceEngine {
             }
             bank.apply_rotors_reversible(&layer_rotors);
             bank.apply_grade_norm_silu_gate(&self.checkpoint.grade_biases);
+
+            if use_cp {
+                let mut x_cl = vec![0.0_f32; d];
+                for ch in 0..c {
+                    let mv: Multivector4D = bank.get_mv(ch);
+                    for blade in 0..16 {
+                        x_cl[(ch * 16 + blade) % d] += mv.blades[blade];
+                    }
+                }
+                // Portolan Router: alpha = softmax(cp_route_w @ x_cl)
+                let rw_base = layer * p_slots * d;
+                let mut alpha = vec![0.0_f32; p_slots];
+                let mut max_a = f32::NEG_INFINITY;
+                for p in 0..p_slots {
+                    let row = &self.checkpoint.cp_route_w[rw_base + p * d..rw_base + (p + 1) * d];
+                    let mut dot = 0.0_f32;
+                    for i in 0..d {
+                        dot += row[i] * x_cl[i];
+                    }
+                    alpha[p] = dot;
+                    if dot > max_a {
+                        max_a = dot;
+                    }
+                }
+                let mut sum_a = 0.0_f32;
+                for a in &mut alpha {
+                    *a = (*a - max_a).exp();
+                    sum_a += *a;
+                }
+                for a in &mut alpha {
+                    *a /= sum_a.max(1e-8);
+                }
+                // Input projection u_t = cp_in_proj @ x_cl
+                let ip_base = layer * slot_dim * d;
+                let mut u_t = vec![0.0_f32; slot_dim];
+                for j in 0..slot_dim {
+                    let row = &self.checkpoint.cp_in_proj[ip_base + j * d..ip_base + (j + 1) * d];
+                    let mut dot = 0.0_f32;
+                    for i in 0..d {
+                        dot += row[i] * x_cl[i];
+                    }
+                    u_t[j] = dot;
+                }
+                // Per-Portolan selective SSM state update
+                let st_base = layer * p_slots * slot_dim;
+                for p in 0..p_slots {
+                    let p_off = st_base + p * slot_dim;
+                    let ap = alpha[p];
+                    for j in 0..slot_dim {
+                        let a_base = self.checkpoint.cp_ssm_a[p_off + j].clamp(0.01, 0.99);
+                        let logit_a = (a_base / (1.0 - a_base)).ln();
+                        let z = logit_a + self.checkpoint.cp_ssm_delta_w[p_off + j] * u_t[j];
+                        let a_eff = 1.0 / (1.0 + (-z).exp());
+                        self.portolan_states[p_off + j] =
+                            a_eff * self.portolan_states[p_off + j] + ap * u_t[j];
+                    }
+                }
+                // Cross-Portolan Attention O(P)
+                let qp_base = layer * slot_dim * d;
+                let mut q = vec![0.0_f32; slot_dim];
+                for j in 0..slot_dim {
+                    let row = &self.checkpoint.cp_q_proj[qp_base + j * d..qp_base + (j + 1) * d];
+                    let mut dot = 0.0_f32;
+                    for i in 0..d {
+                        dot += row[i] * x_cl[i];
+                    }
+                    q[j] = dot;
+                }
+                let inv_sqrt_sd = 1.0 / (slot_dim as f32).sqrt();
+                let mut attn = vec![0.0_f32; p_slots];
+                let mut max_s = f32::NEG_INFINITY;
+                for p in 0..p_slots {
+                    let p_off = st_base + p * slot_dim;
+                    let mut s = 0.0_f32;
+                    for j in 0..slot_dim {
+                        s += q[j] * self.portolan_states[p_off + j];
+                    }
+                    s *= inv_sqrt_sd;
+                    attn[p] = s;
+                    if s > max_s {
+                        max_s = s;
+                    }
+                }
+                let mut sum_s = 0.0_f32;
+                for s in &mut attn {
+                    *s = (*s - max_s).exp();
+                    sum_s += *s;
+                }
+                for s in &mut attn {
+                    *s /= sum_s.max(1e-8);
+                }
+                let mut ctx = vec![0.0_f32; slot_dim];
+                for p in 0..p_slots {
+                    let p_off = st_base + p * slot_dim;
+                    let wp = attn[p];
+                    for j in 0..slot_dim {
+                        ctx[j] += wp * self.portolan_states[p_off + j];
+                    }
+                }
+                let op_base = layer * d * slot_dim;
+                for i in 0..d {
+                    let row = &self.checkpoint.cp_o_proj[op_base + i * slot_dim..op_base + (i + 1) * slot_dim];
+                    let mut y_cp = 0.0_f32;
+                    for j in 0..slot_dim {
+                        y_cp += row[j] * ctx[j];
+                    }
+                    x_resid[i] += y_cp;
+                }
+                let mr = self.checkpoint.mix_rank as usize;
+                if mr > 0 && !self.checkpoint.layer_mix_u.is_empty() && !self.checkpoint.layer_mix_v.is_empty() {
+                    let v_base = layer * mr * d;
+                    let u_base = layer * d * mr;
+                    let mut hidden = vec![0.0_f32; mr];
+                    for k in 0..mr {
+                        let v_row = &self.checkpoint.layer_mix_v[v_base + k * d..v_base + (k + 1) * d];
+                        let mut dot = 0.0_f32;
+                        for i in 0..d {
+                            dot += v_row[i] * x_cl[i];
+                        }
+                        hidden[k] = dot / (1.0 + (-dot).exp());
+                    }
+                    let inv_sqrt_r = 1.0 / (mr as f32).sqrt();
+                    for i in 0..d {
+                        let u_row = &self.checkpoint.layer_mix_u[u_base + i * mr..u_base + (i + 1) * mr];
+                        let mut delta = 0.0_f32;
+                        for k in 0..mr {
+                            delta += u_row[k] * hidden[k];
+                        }
+                        x_resid[i] += delta * inv_sqrt_r;
+                    }
+                }
+                continue;
+            }
 
             // Optional V3 residual cross-channel Clifford mixing:
             // delta = U * silu(V * flat) / sqrt(mix_rank)
@@ -177,22 +334,32 @@ impl GraceInferenceEngine {
         let entropy_proxy = (x_norm / (d as f32).sqrt()).clamp(0.0, 1.0);
         let director_decision = self.director.select_mode(entropy_proxy, system_pressure);
 
-        // 6. Stage 2a O(1) SSM Unwinder recurrence: h_t = A * h_{t-1} + B * x_t; y_t = C * h_t + D * x_t
-        //    (with optional V3 input-selective decay modulation `ssm_delta_w`)
+        // 6. Stage 2a O(1) SSM Unwinder recurrence (V1-V3) OR V4 final RMSNorm output
         let mut y_t = vec![0.0_f32; d];
-        let use_selective = !self.checkpoint.ssm_delta_w.is_empty();
-        for i in 0..d {
-            let a = if use_selective {
-                let a_base = self.checkpoint.ssm_a[i].clamp(0.01, 0.99);
-                let logit_a = (a_base / (1.0 - a_base)).ln();
-                let z = logit_a + self.checkpoint.ssm_delta_w[i] * x_t[i];
-                1.0 / (1.0 + (-z).exp())
-            } else {
-                self.checkpoint.ssm_a[i].clamp(-0.999, 0.999)
-            };
-            let h_new = a * self.ssm_state[i] + self.checkpoint.ssm_b[i] * x_t[i];
-            self.ssm_state[i] = h_new;
-            y_t[i] = self.checkpoint.ssm_c[i] * h_new + self.checkpoint.ssm_d[i] * x_t[i];
+        if use_cp {
+            let mut ms = 0.0_f32;
+            for &v in &x_resid {
+                ms += v * v;
+            }
+            let inv_rms = 1.0 / (ms / (d as f32) + 1e-6).sqrt();
+            for i in 0..d {
+                y_t[i] = x_resid[i] * inv_rms * self.checkpoint.final_ln_gamma[i];
+            }
+        } else {
+            let use_selective = !self.checkpoint.ssm_delta_w.is_empty();
+            for i in 0..d {
+                let a = if use_selective {
+                    let a_base = self.checkpoint.ssm_a[i].clamp(0.01, 0.99);
+                    let logit_a = (a_base / (1.0 - a_base)).ln();
+                    let z = logit_a + self.checkpoint.ssm_delta_w[i] * x_t[i];
+                    1.0 / (1.0 + (-z).exp())
+                } else {
+                    self.checkpoint.ssm_a[i].clamp(-0.999, 0.999)
+                };
+                let h_new = a * self.ssm_state[i] + self.checkpoint.ssm_b[i] * x_t[i];
+                self.ssm_state[i] = h_new;
+                y_t[i] = self.checkpoint.ssm_c[i] * h_new + self.checkpoint.ssm_d[i] * x_t[i];
+            }
         }
         self.last_latent_y.copy_from_slice(&y_t);
 

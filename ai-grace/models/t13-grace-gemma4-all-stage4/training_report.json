@@ -1,0 +1,29 @@
+{
+  "model_name": "t13-grace-gemma4-all-stage4",
+  "format": "T13GCKP4",
+  "architecture": "Cross-Portolan Attention SSM (P=16, sd=128, L=6, tied LittleBit-2)",
+  "tokens_seen": 4915200,
+  "corpus_tokens": {
+    "stage0": 5806512,
+    "stage1": 797038,
+    "stage2": 3966059
+  },
+  "steps": 1200,
+  "initial_ce": 9.7279,
+  "final_ce": 4.761,
+  "final_ppl": 116.87,
+  "final_top1": 0.2532,
+  "checkpoint": {
+    "total_bytes": 2933192,
+    "page_count": 1,
+    "payload_crc32": "0x2144df1c",
+    "littlebit2": {
+      "embed_proj_tied": {
+        "rank": 32,
+        "mse_v2": 0.00116733,
+        "mse_v3": 0.00088426,
+        "mse_ratio": 0.7575
+      }
+    }
+  }
+}
