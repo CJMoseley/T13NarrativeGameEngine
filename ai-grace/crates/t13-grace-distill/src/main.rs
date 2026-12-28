@@ -5,9 +5,9 @@ use t13_grace_algebra::{Bivector4D, Multivector4D};
 use t13_grace_coda::{GraceCheckpoint, GraceInferenceEngine};
 use t13_grace_core::{GelePacket, ScopeLevel};
 use t13_grace_distill::{
-    build_t13_curriculum, discover_ollama_models, resolve_gemma4_model, run_llamacpp_teacher_cache,
-    run_stage1_warmstart, run_stage2a_pipeline, GgufHeader, MockGemmaTeacher, SafetensorsHeader,
-    SsmDistillStudent,
+    build_full_portolan_atlas, build_t13_curriculum, discover_ollama_models,
+    resolve_gemma4_model, run_llamacpp_teacher_cache, run_stage1_warmstart, run_stage2a_pipeline,
+    GgufHeader, MockGemmaTeacher, SafetensorsHeader, SsmDistillStudent,
 };
 use t13_grace_memory::{
     CascadingReferentPyramid, LocalTieredStore, PortolanChainAddress, PortolanFrameNode,
@@ -25,7 +25,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
     );
     std::process::exit(1);
 }
@@ -126,6 +126,61 @@ fn main() {
                 }
                 Err(err) => {
                     eprintln!("Curriculum error: {err}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "--build-portolan-atlas" => {
+            let (Some(curr), Some(ckpt_dir), Some(lsm_dir), Some(paged_dir)) =
+                (args.get(2), args.get(3), args.get(4), args.get(5))
+            else {
+                usage()
+            };
+            let mut page_size_bytes = DEFAULT_PAGE_SIZE_BYTES;
+            let mut max_code_splats = 2500usize;
+            let mut i = 6;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--page-size-mib" if i + 1 < args.len() => {
+                        let mib: usize = args[i + 1].parse().unwrap_or(24);
+                        page_size_bytes = mib
+                            .saturating_mul(1024 * 1024)
+                            .min(MAX_SAFE_PAGE_SIZE_BYTES);
+                        i += 2;
+                    }
+                    "--max-code-splats" if i + 1 < args.len() => {
+                        max_code_splats = args[i + 1].parse().unwrap_or(2500);
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            match build_full_portolan_atlas(
+                Path::new(curr),
+                Path::new(ckpt_dir),
+                Path::new(lsm_dir),
+                Path::new(paged_dir),
+                page_size_bytes,
+                max_code_splats,
+            ) {
+                Ok(s) => {
+                    println!(
+                        "Full Portolan Atlas built & verified | portolans={} | anchors={} | metrics={} | voids={} | semantics={} | total_splats={} | pages={} | total_bytes={} | crc32=0x{:08x} | lsm={:?} | paged={:?}",
+                        s.portolans,
+                        s.anchor_splats,
+                        s.metric_splats,
+                        s.void_splats,
+                        s.semantic_splats,
+                        s.total_splats,
+                        s.bundle_pages,
+                        s.bundle_total_bytes,
+                        s.bundle_crc32,
+                        s.lsm_dir,
+                        s.paged_atlas_dir
+                    );
+                }
+                Err(e) => {
+                    eprintln!("Portolan Atlas build error: {e}");
                     std::process::exit(2);
                 }
             }

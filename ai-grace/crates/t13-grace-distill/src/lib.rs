@@ -3,6 +3,7 @@
 //! T13 curriculum builder, Stage 1 warm-start, progressive Gemma 4 -> `T13-Grace`
 //! KL distillation harness, and `T13GRACE_CKPT_V1` verifier.
 
+pub mod atlas_builder;
 pub mod curriculum;
 pub mod distill;
 pub mod gguf;
@@ -12,6 +13,7 @@ pub mod ollama_teacher;
 pub mod safetensors;
 pub mod stage1_warmstart;
 
+pub use atlas_builder::{build_full_portolan_atlas, AtlasBuildSummary};
 pub use curriculum::{build_t13_curriculum, CurriculumSummary};
 pub use distill::{
     kl_divergence, softmax, DistillationReport, DistillationStage, MockGemmaTeacher,

@@ -34,6 +34,6 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File ai-grace/scripts/run_gemma4_distil
 
 # Verify paged checkpoint & run GitHub preflight audit (<= 32 MiB/file, <= 800 MiB total)
 ai-grace/target/release/t13-grace-distill.exe --verify-checkpoint ai-grace/models/t13-grace-gemma4-all-stage2a
-ai-grace/target/release/t13-grace-distill.exe --export-canonical-atlas ai-grace/models/t13-canonical-atlas --page-size-mib 24
+ai-grace/target/release/t13-grace-distill.exe --build-portolan-atlas ai-grace/distill_out/t13_curriculum.jsonl ai-grace/models/t13-grace-gemma4-all-stage2a ai-grace/distill_out/portolan_lsm ai-grace/models/t13-canonical-atlas --page-size-mib 24 --max-code-splats 2500
 ai-grace/target/release/t13-grace-distill.exe --audit-github ai-grace --max-file-mib 32 --max-total-mib 800
 ```
