@@ -278,3 +278,36 @@ Parallelized `lm_head` projection via `std::thread::scope` with 4-way unrolled d
 | `stage4` | `T13GCKP4` (`V=16384, P=16`) | `2.80 MiB` | `227.0 ms` | `38.32 MiB` | `52.0 KiB` | `85.57 tok/s` | **`277.47 tok/s`** | **`3.60 ms`** |
 
 *Note: `T13GCKP5` (`Causal Conv1D(k=4)` + `16×16` Meta-Attention + Global Meta-SSM coordinator, currently training with `log2(T)` Kogge-Stone parallel prefix scan at 97% RTX 4060 utilization) directly warm-starts `T13GCKP6`.*
+
+
+---
+
+## `T13GCKP6` Blended Precision, Multi-Scale Splat Attention, Recovered PHASM Dynamics & Pareto Optimizations
+
+### 1. Blended Precision Profile (`FP32 + BF16 + Per-Row INT8` ≈ `11.8 MiB`, 1 GitHub Page)
+Because a single GitHub-safe page holds `24 MiB` (ceiling `32 MiB`), aggressive ternary packing on sensitive attention/router matrices is unnecessary during base training and caused export-time quantization shock on `T13GCKP5`. **`T13GCKP6`** aligns storage precision to sensitivity:
+
+| Weight Group | Params | Precision | Size | Rationale |
+| :--- | :---: | :---: | :---: | :--- |
+| Clifford rotors, `Conv1D(k=4)`, RMSNorm, SSM `a/Δ`, Vertical query, Portolan keys, tree bias, JEPA head | `0.11 M` | **FP32** | `~0.45 MiB` | Extreme geometric/dynamical sensitivity |
+| Coordinate-keyed router queries, `cp_in/q/o`, `meta_proj`, `layer_mix_u/v`, `vert_o` | `1.77 M` | **BF16** | `~3.4 MiB` | Exact bit-for-bit match to RTX 4060 `torch.bfloat16` training; preserves FP32 exponent range (`±3.4e38`) and unpacks via single shift `f32::from_bits((u16 as u32) << 16)` |
+| Weight-tied vocab (`embed_proj` = `lm_head`) | `8.39 M` | **Per-Row INT8** | `~8.0 MiB` | `< 0.05%` perplexity delta vs. FP32; no STE required |
+
+*Note:* Aggressive ternary / LittleBit-2 / INT4 / FP8 remain optional post-training export profiles (`--mobile-pack`) for ultra-constrained WASM/mobile targets.
+
+### 2. Coarse-to-Fine Splat-Specific Attention & Multi-Scale Decomposition
+- **Coarse-to-Fine Resonance Attention ($O(1)$):** Active Portolans (coarse Coordinate-Keyed Routing) surface only their **top $k = 8$ highest-resonance `0xA1` Semantic Splats** via 48-byte `CascadingReferentPyramid` distances for cross-attention inside Layers 4–5 — letting Grace read lore facts, rules, and code signatures live without memorizing everything in weights.
+- **Multi-Scale Splat Hierarchy:** Uses the 7-level `PortolanChainAddress` (`Stratum.Doc.Para.Sentence.Phrase.Word`) to decompose text hierarchically inside `LsmStore`: Upthink zoom-in walks down from Paragraph splats to Sentence/Phrase/Word child splats for internal re-examination and recombinatory composition.
+
+### 3. Recovered Original `Project-Phasm` Splat Mechanics (`t13-grace-memory` Roadmap)
+1. **Anisotropic `HyperSplat` Variance + Split/Merge + Relational Streaks:** Per-axis variance $\sigma$ crushes along axes where independent sources agree and stretches where they conflict; overlapping reliable splats **merge**, while reliable outliers (`> 4σ, R > 0.8`) **bifurcate** into nuance variants linked by a Relational Streak.
+2. **View-Dependent Dichroic / Spherical-Harmonic Encoding:** Same concept reads *sharp/literal* from a Formal/Rules angle and *fuzzy/metaphorical* from a Narrative/Allegorical angle.
+3. **Emergent `GhostSplat` Triangulation & Lexical Crystallization (Safe Neologisms):** When thought rays intersect an empty manifold gap, a transient Ghost Splat spawns (`lexicon_ptr = 0`, `UnverifiedHypothesis`) — unvisited ghosts **evaporate**, while reinforced/named neologisms stay session-scoped and **crystallize** into canonical splats only after independent verification (`SPEC_06 §1.2`, preventing model collapse).
+4. **WLM `OmniVector256` + `XOR + Popcount` Routing:** 32-byte SIMD-aligned vectors with 2-bit Word-Length Marker headers enabling 3-instruction integer Hamming distances (`popcount((S ^ V) & Mask_b)`) for coarse routing.
+5. **Live `Velocity` & `Boundary` Splat Execution:** `Velocity` applies Gaussian-falloff momentum with exponential decay; `Boundary` applies 4×4 `translation_matrix` projection across incompatible domains (*Tabletop Rules* ↔ *Wormhole Racers* ↔ *Alchemy Lore*).
+6. **Authority Atlas, `FirstOccurrenceLedger` & Recursive Source Self-Vetting:** Tracks exact first-occurrence citations (`file:line` / `doc:chunk` / `session:turn`) and recursively updates each source's authority offset from where its claims land in the manifold.
+
+### 4. Zero-Tradeoff Pareto Optimization Roadmap
+- **Runtime (Applied in `unwinder.rs`):** Precomputed static `Cl(4,0)` `Rotor4D::exp_map` cache, precomputed `logit(cp_ssm_a)` / `sigmoid(meta_ssm_a)`, and zero-shift `conv_buf` ring cursor (`59/59` tests passing).
+- **Runtime (Next):** Reusable zero-alloc `WorkspaceScratch` buffer (eliminates ~90 `vec![]` allocs/token), persistent worker pool (replaces per-token OS thread spawn/join), direct BF16/INT8 matmuls (2–4× less RAM & bandwidth), and shared-prefix batched JEPA.
+- **Training (Next):** `<|endoftext|>` SSM state boundary resets, `AdamW(fused=True)`, surprise-weighted loss, Multi-Token Prediction (MTP, 2–3× speculative self-drafting), and `bge-m3` Portolan Atlas embedding seeding.
