@@ -14,7 +14,8 @@ pub mod unwinder;
 
 pub use checkpoint::{
     GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_V3_MAGIC, CKPT_V3_VERSION,
-    CKPT_V4_MAGIC, CKPT_V4_VERSION, CKPT_V5_MAGIC, CKPT_V5_VERSION, CKPT_VERSION,
+    CKPT_V4_MAGIC, CKPT_V4_VERSION, CKPT_V5_MAGIC, CKPT_V5_VERSION, CKPT_V6_MAGIC, CKPT_V6_VERSION,
+    CKPT_VERSION,
 };
 pub use jepa::{
     CliffordJepaPredictor, EmbodiedActionCandidate, EmbodiedSensorFrame, JepaCandidateOption,

@@ -12,7 +12,7 @@ See [docs/guides/GraceAIGuide.md](../docs/guides/GraceAIGuide.md) and [docs/arch
 | `t13-grace-memory` | Stacked 4D Portolan Atlas, 48-byte 6-ring `CascadingReferentPyramid`, polymorphic `StructuralSplat`s, `FamiliarizerIndex`, `VerisimilitudeMatrix` |
 | `t13-grace-shadow` | Blue-Green CPU `ShadowBrain`, `AnchorValidationFirewall`, SLERP (`γ=0.01`), `BivectorDeltaPack`, `Xoshiro256**` Sleep Dreaming |
 | `t13-grace-kernels` | `CliffordBankSoA` `[16][C]`, Clifford RoPE, reversible rotors, grade-norm SiLU, KAN B-splines, `NACTE`, `KraitDirector`, fail-closed `Nodens`, `UVT`, `CanonicalPortolanProjector` |
-| `t13-grace-coda` | `T13GCKP1`–`T13GCKP5` checkpoint loader (single-file or paged: V4/V5 **Cross-Portolan Attention SSM** + `Causal Conv1D(k=4)` + `16×16` Meta-Attention + Global Meta-SSM coordinator + multi-threaded `std::thread::scope` CPU decode up to **`771.84 tok/s`**, `0%` GPU), Portolan Metric/Void conditioning, embodied `CliffordJepaPredictor` (`SensorComputeTier` 0..3), and zero-trust verifiable `offload` anti-cheat |
+| `t13-grace-coda` | `T13GCKP1`–`T13GCKP6` checkpoint loader (single-file or paged: V6 **Blended Precision `FP32+BF16+INT8`** 3-Axis Unbounded Hierarchical Portolan Meta-Attention SSM + precomputed static rotors & ring-buffer `conv_buf` + multi-threaded CPU decode up to **`771.84 tok/s`**, `0%` GPU), Portolan Metric/Void conditioning, embodied `CliffordJepaPredictor` (`SensorComputeTier` 0..3), and zero-trust verifiable `offload` anti-cheat |
 | `t13-grace-distill` | Offline streaming GGUF/Safetensors reader, 3-domain T13 curriculum builder, Ollama & `llama.cpp` teacher caches, `--verify-checkpoint`, `--package-paged`, `--export-canonical-atlas`, `--audit-github` |
 
 ## Directory Layout

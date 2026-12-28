@@ -40,8 +40,19 @@ pub struct GraceInferenceEngine {
     pub portolan_states: Vec<f32>,
     /// V5 causal depthwise Conv1D(k=4) ring buffer (`[L * d_ssm * 4]`).
     pub conv_buf: Vec<f32>,
+    /// V5 per-layer ring cursor in `0..4` (avoids shifting `d_ssm * 4` floats every token).
+    pub conv_pos: Vec<usize>,
     /// V5 Global Meta-SSM coordinator state per layer (`[L * slot_dim]`).
     pub meta_states: Vec<f32>,
+    /// V6 medium-episodic temporal coordinator state per layer (`[L * slot_dim]`).
+    pub meta_states_med: Vec<f32>,
+    /// Precomputed static `Cl(4,0)` layer rotors (`[L * C]`) — eliminates `L * C` `exp_map` calls/tok.
+    cached_layer_rotors: Vec<Rotor4D>,
+    /// Precomputed `logit(clamp(cp_ssm_a, 0.01, 0.99))` — eliminates `L * P * sd` `ln()` calls/tok.
+    cached_cp_ssm_logit_a: Vec<f32>,
+    /// Precomputed `sigmoid(meta_ssm_a)` and `sigmoid(meta_ssm_a_med)`.
+    cached_meta_ag: Vec<f32>,
+    cached_meta_ag_med: Vec<f32>,
     pub last_latent_y: Vec<f32>,
     pub position: usize,
     pub director: KraitDirector,
@@ -67,12 +78,56 @@ impl GraceInferenceEngine {
         } else {
             (checkpoint.num_layers as usize) * (checkpoint.slot_dim as usize)
         };
+        let meta_med_len = if checkpoint.meta_ssm_a_med.is_empty() {
+            0
+        } else {
+            (checkpoint.num_layers as usize) * (checkpoint.slot_dim as usize)
+        };
+        let cached_layer_rotors: Vec<Rotor4D> = checkpoint
+            .layer_bivectors
+            .iter()
+            .map(|&comps| {
+                Rotor4D::exp_map(&Bivector4D {
+                    components: comps,
+                    _pad: [0.0; 2],
+                })
+            })
+            .collect();
+        let cached_cp_ssm_logit_a: Vec<f32> = checkpoint
+            .cp_ssm_a
+            .iter()
+            .map(|&a| {
+                let ab = a.clamp(0.01, 0.99);
+                (ab / (1.0 - ab)).ln()
+            })
+            .collect();
+        let cached_meta_ag: Vec<f32> = checkpoint
+            .meta_ssm_a
+            .iter()
+            .map(|&a| 1.0 / (1.0 + (-a).exp()))
+            .collect();
+        let cached_meta_ag_med: Vec<f32> = checkpoint
+            .meta_ssm_a_med
+            .iter()
+            .map(|&a| 1.0 / (1.0 + (-a).exp()))
+            .collect();
+        let conv_pos_len = if checkpoint.conv_w.is_empty() {
+            0
+        } else {
+            checkpoint.num_layers as usize
+        };
         Ok(Self {
             checkpoint,
             ssm_state: vec![0.0_f32; d],
             portolan_states: vec![0.0_f32; ps_len],
             conv_buf: vec![0.0_f32; conv_len],
+            conv_pos: vec![0usize; conv_pos_len],
             meta_states: vec![0.0_f32; meta_len],
+            meta_states_med: vec![0.0_f32; meta_med_len],
+            cached_layer_rotors,
+            cached_cp_ssm_logit_a,
+            cached_meta_ag,
+            cached_meta_ag_med,
             last_latent_y: vec![0.0_f32; d],
             position: 0,
             director: KraitDirector::default(),
@@ -86,7 +141,9 @@ impl GraceInferenceEngine {
         self.ssm_state.fill(0.0);
         self.portolan_states.fill(0.0);
         self.conv_buf.fill(0.0);
+        self.conv_pos.fill(0);
         self.meta_states.fill(0.0);
+        self.meta_states_med.fill(0.0);
         self.last_latent_y.fill(0.0);
         self.position = 0;
         self.nodens.reset();
@@ -132,9 +189,11 @@ impl GraceInferenceEngine {
         //    (V4 runs Per-Layer Cross-Portolan Attention SSM when `num_portolan_slots > 0`)
         let p_slots = self.checkpoint.num_portolan_slots as usize;
         let slot_dim = self.checkpoint.slot_dim as usize;
-        let use_cp = p_slots > 0 && slot_dim > 0 && !self.checkpoint.cp_route_w.is_empty();
+        let key_dim = self.checkpoint.key_dim as usize;
+        let use_v6 = key_dim > 0 && !self.checkpoint.portolan_keys.is_empty();
+        let use_cp = p_slots > 0 && slot_dim > 0 && (!self.checkpoint.cp_route_w.is_empty() || use_v6);
         let mut x_resid = emb_row.to_vec();
-        let mut layer_rotors = Vec::with_capacity(c);
+        let mut layer_gs: Vec<Vec<f32>> = if use_v6 { Vec::with_capacity(l) } else { Vec::new() };
         for layer in 0..l {
             if use_cp {
                 let mut ms = 0.0_f32;
@@ -145,32 +204,27 @@ impl GraceInferenceEngine {
                 bank = CliffordBankSoA::new(c);
                 let use_conv = !self.checkpoint.conv_w.is_empty();
                 let cb_base = layer * d * 4;
+                let cur_pos = if use_conv { self.conv_pos[layer] } else { 0 };
                 for i in 0..d {
                     let mut xn = x_resid[i] * inv_rms * self.checkpoint.ln_gamma[layer * d + i];
                     if use_conv {
                         let off = cb_base + i * 4;
-                        self.conv_buf[off] = self.conv_buf[off + 1];
-                        self.conv_buf[off + 1] = self.conv_buf[off + 2];
-                        self.conv_buf[off + 2] = self.conv_buf[off + 3];
-                        self.conv_buf[off + 3] = xn;
-                        xn = self.checkpoint.conv_w[off] * self.conv_buf[off]
-                            + self.checkpoint.conv_w[off + 1] * self.conv_buf[off + 1]
-                            + self.checkpoint.conv_w[off + 2] * self.conv_buf[off + 2]
-                            + self.checkpoint.conv_w[off + 3] * self.conv_buf[off + 3];
+                        self.conv_buf[off + cur_pos] = xn;
+                        let p0 = (cur_pos + 1) & 3;
+                        let p1 = (cur_pos + 2) & 3;
+                        let p2 = (cur_pos + 3) & 3;
+                        xn = self.checkpoint.conv_w[off] * self.conv_buf[off + p0]
+                            + self.checkpoint.conv_w[off + 1] * self.conv_buf[off + p1]
+                            + self.checkpoint.conv_w[off + 2] * self.conv_buf[off + p2]
+                            + self.checkpoint.conv_w[off + 3] * self.conv_buf[off + cur_pos];
                     }
                     bank.lanes[i % 16][(i / 16) % c] += xn;
                 }
+                if use_conv {
+                    self.conv_pos[layer] = (cur_pos + 1) & 3;
+                }
             }
-            layer_rotors.clear();
-            for ch in 0..c {
-                let comps = self.checkpoint.layer_bivectors[layer * c + ch];
-                let biv = Bivector4D {
-                    components: comps,
-                    _pad: [0.0; 2],
-                };
-                layer_rotors.push(Rotor4D::exp_map(&biv));
-            }
-            bank.apply_rotors_reversible(&layer_rotors);
+            bank.apply_rotors_reversible(&self.cached_layer_rotors[layer * c..(layer + 1) * c]);
             bank.apply_grade_norm_silu_gate(&self.checkpoint.grade_biases);
 
             if use_cp {
@@ -181,19 +235,45 @@ impl GraceInferenceEngine {
                         x_cl[(ch * 16 + blade) % d] += mv.blades[blade];
                     }
                 }
-                // Portolan Router: alpha = softmax(cp_route_w @ x_cl)
-                let rw_base = layer * p_slots * d;
+                // Portolan Router: V6 Coordinate-Keyed Routing OR V4/V5 fixed matrix
                 let mut alpha = vec![0.0_f32; p_slots];
                 let mut max_a = f32::NEG_INFINITY;
-                for p in 0..p_slots {
-                    let row = &self.checkpoint.cp_route_w[rw_base + p * d..rw_base + (p + 1) * d];
-                    let mut dot = 0.0_f32;
-                    for i in 0..d {
-                        dot += row[i] * x_cl[i];
+                if use_v6 {
+                    let rq_base = layer * key_dim * d;
+                    let mut rq = vec![0.0_f32; key_dim];
+                    for k in 0..key_dim {
+                        let row = &self.checkpoint.cp_route_q[rq_base + k * d..rq_base + (k + 1) * d];
+                        let mut dot = 0.0_f32;
+                        for i in 0..d {
+                            dot += row[i] * x_cl[i];
+                        }
+                        rq[k] = dot;
                     }
-                    alpha[p] = dot;
-                    if dot > max_a {
-                        max_a = dot;
+                    let inv_sqrt_kd = 1.0 / (key_dim as f32).sqrt();
+                    for p in 0..p_slots {
+                        let k_row = &self.checkpoint.portolan_keys[p * key_dim..(p + 1) * key_dim];
+                        let mut dot = 0.0_f32;
+                        for k in 0..key_dim {
+                            dot += k_row[k] * rq[k];
+                        }
+                        let val = dot * inv_sqrt_kd;
+                        alpha[p] = val;
+                        if val > max_a {
+                            max_a = val;
+                        }
+                    }
+                } else {
+                    let rw_base = layer * p_slots * d;
+                    for p in 0..p_slots {
+                        let row = &self.checkpoint.cp_route_w[rw_base + p * d..rw_base + (p + 1) * d];
+                        let mut dot = 0.0_f32;
+                        for i in 0..d {
+                            dot += row[i] * x_cl[i];
+                        }
+                        alpha[p] = dot;
+                        if dot > max_a {
+                            max_a = dot;
+                        }
                     }
                 }
                 let mut sum_a = 0.0_f32;
@@ -221,8 +301,7 @@ impl GraceInferenceEngine {
                     let p_off = st_base + p * slot_dim;
                     let ap = alpha[p];
                     for j in 0..slot_dim {
-                        let a_base = self.checkpoint.cp_ssm_a[p_off + j].clamp(0.01, 0.99);
-                        let logit_a = (a_base / (1.0 - a_base)).ln();
+                        let logit_a = self.cached_cp_ssm_logit_a[p_off + j];
                         let z = logit_a + self.checkpoint.cp_ssm_delta_w[p_off + j] * u_t[j];
                         let a_eff = 1.0 / (1.0 + (-z).exp());
                         self.portolan_states[p_off + j] =
@@ -257,6 +336,9 @@ impl GraceInferenceEngine {
                                 s += m_proj[p * slot_dim + j] * self.portolan_states[q_off + j];
                             }
                             s *= inv_sqrt_sd;
+                            if use_v6 {
+                                s += self.checkpoint.tree_bias[p * p_slots + q_idx];
+                            }
                             scores[q_idx] = s;
                             if s > max_ms {
                                 max_ms = s;
@@ -277,16 +359,25 @@ impl GraceInferenceEngine {
                             h_meta[p * slot_dim + j] = self.portolan_states[p_off + j] + 0.25 * agg;
                         }
                     }
-                    // Global Meta-SSM coordinator
+                    // Global Meta-SSM coordinator (V6 blends Fast + Medium timescales)
                     let g_off = layer * slot_dim;
+                    let mut g_l = if use_v6 { vec![0.0_f32; slot_dim] } else { Vec::new() };
                     for j in 0..slot_dim {
                         let mut mean_h = 0.0_f32;
                         for p in 0..p_slots {
                             mean_h += h_meta[p * slot_dim + j];
                         }
                         mean_h /= p_slots as f32;
-                        let ag = 1.0 / (1.0 + (-self.checkpoint.meta_ssm_a[g_off + j]).exp());
+                        let ag = self.cached_meta_ag[g_off + j];
                         self.meta_states[g_off + j] = ag * self.meta_states[g_off + j] + (1.0 - ag) * mean_h;
+                        if use_v6 {
+                            let ag_m = self.cached_meta_ag_med[g_off + j];
+                            self.meta_states_med[g_off + j] = ag_m * self.meta_states_med[g_off + j] + (1.0 - ag_m) * mean_h;
+                            g_l[j] = 0.5 * (self.meta_states[g_off + j] + self.meta_states_med[g_off + j]);
+                        }
+                    }
+                    if use_v6 {
+                        layer_gs.push(g_l);
                     }
                 } else {
                     h_meta.copy_from_slice(&self.portolan_states[st_base..st_base + p_slots * slot_dim]);
@@ -334,7 +425,12 @@ impl GraceInferenceEngine {
                 if use_meta {
                     let g_off = layer * slot_dim;
                     for j in 0..slot_dim {
-                        ctx[j] += 0.25 * self.meta_states[g_off + j];
+                        let gv = if use_v6 {
+                            0.5 * (self.meta_states[g_off + j] + self.meta_states_med[g_off + j])
+                        } else {
+                            self.meta_states[g_off + j]
+                        };
+                        ctx[j] += 0.25 * gv;
                     }
                 }
                 let op_base = layer * d * slot_dim;
@@ -431,9 +527,46 @@ impl GraceInferenceEngine {
         let entropy_proxy = (x_norm / (d as f32).sqrt()).clamp(0.0, 1.0);
         let director_decision = self.director.select_mode(entropy_proxy, system_pressure);
 
-        // 6. Stage 2a O(1) SSM Unwinder recurrence (V1-V3) OR V4 final RMSNorm output
+        // 6. Stage 2a O(1) SSM Unwinder recurrence (V1-V3) OR V4-V6 final RMSNorm output
         let mut y_t = vec![0.0_f32; d];
         if use_cp {
+            if use_v6 && !layer_gs.is_empty() {
+                // Vertical LxL Cross-Layer Meta-Meta-Attention over [g_1(t)..g_L(t)]
+                let inv_sqrt_sd = 1.0 / (slot_dim as f32).sqrt();
+                let mut v_scores = vec![0.0_f32; layer_gs.len()];
+                let mut max_vs = f32::NEG_INFINITY;
+                for (li, gl) in layer_gs.iter().enumerate() {
+                    let mut dot = 0.0_f32;
+                    for j in 0..slot_dim {
+                        dot += gl[j] * self.checkpoint.vert_attn_q[j];
+                    }
+                    let val = dot * inv_sqrt_sd;
+                    v_scores[li] = val;
+                    if val > max_vs {
+                        max_vs = val;
+                    }
+                }
+                let mut sum_vs = 0.0_f32;
+                for s in &mut v_scores {
+                    *s = (*s - max_vs).exp();
+                    sum_vs += *s;
+                }
+                let mut g_vert = vec![0.0_f32; slot_dim];
+                for (li, gl) in layer_gs.iter().enumerate() {
+                    let wl = v_scores[li] / sum_vs.max(1e-8);
+                    for j in 0..slot_dim {
+                        g_vert[j] += wl * gl[j];
+                    }
+                }
+                for i in 0..d {
+                    let row = &self.checkpoint.vert_o_proj[i * slot_dim..(i + 1) * slot_dim];
+                    let mut dot = 0.0_f32;
+                    for j in 0..slot_dim {
+                        dot += row[j] * g_vert[j];
+                    }
+                    x_resid[i] += dot;
+                }
+            }
             let mut ms = 0.0_f32;
             for &v in &x_resid {
                 ms += v * v;
