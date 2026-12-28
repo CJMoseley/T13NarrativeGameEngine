@@ -247,3 +247,34 @@ Rather than forcing T13 jargon through Gemma 4 alone, **`T13-GRACE`** now trains
 ### 3. Two-Stage Quantization-Aware Schedule
 - **Steps 1–70% (BF16 Warm-Up):** Clean `bfloat16` optimization across Stage 0 (`S0-Gutenberg-BF16`, steps 1–40%) and Stage 1 (`S1-Novels+Replay-BF16`, steps 40–70%) so Cross-Portolan Attention SSM stabilizes grammar and structure without quantization noise.
 - **Steps 70–100% (Ternary STE QAT + Replay):** Stage 2 (`S2-T13Code+STE`, 50% T13/Code + 30% Novels + 20% Gutenberg replay) with AbsMean ternary STE enabled, followed by **LittleBit-2 Joint-ITQ** (`rank = 32`) export to GitHub-safe paged `T13GCKP4`.
+
+
+---
+
+## `T13GCKP5` → `T13GCKP6`: 3-Axis Unbounded Hierarchical Portolan Meta-Attention & Upthink/Downthink
+
+### 1. Three Orthogonal Meta-Attention Axes ($O(1)$ Constant Per-Token Cost)
+1. **Horizontal Axis — Unbounded Active Working Set + Tree-Biased Meta-Attention:**
+   - The Atlas itself is **not** capped at `63` Portolans (`63` is only the local 6-ring `CascadingReferentPyramid` triangulation horizon per splat: `1+2+4+8+16+32 = 63`).
+   - The `K = 16–32` in-RAM SSM state slots (`~52 KiB`) act as a **resonance-evicted L1 working set** hydrated on demand from $N \to \infty$ Portolans persisted in `LsmStore`.
+   - **Coordinate-Keyed Routing** replaces any fixed `[P, d]` router table: $\alpha_p(t) = \text{softmax}_p(\langle W_q x_{\text{cl}}, \text{Key}(\text{Portolan}_p)\rangle / \sqrt{d_k})$, so new Portolans require zero weight resizing or retraining.
+   - **Tree-Biased Hierarchical Meta-Attention** adds a zero-parameter structural bias $B_{\text{tree}}(p, q)$ derived from shared `PortolanChainAddress` prefix depth and 6-ring proximity directly into the $K \times K$ Meta-Attention logits.
+2. **Vertical Axis — `L×L` Cross-Layer Meta-Meta-Attention:**
+   - A lightweight **`6×6` attention** over each layer's Global Meta-SSM coordinator $[g_1(t), \dots, g_6(t)]$ dynamically fuses local syntax (Layers 1–2) with clause grammar (Layers 3–4) and narrative/rules intent (Layers 5–6) at negligible cost (`36` dot products/token).
+3. **Temporal Axis — Surprise-Gated Multi-Timescale Memory:**
+   - Splits temporal coordination into **Fast Working** ($\tau \approx 4\text{–}16$ tok), **Medium Episodic** ($\tau \approx 64\text{–}512$ tok), and a **Slow Surprise Keyframe Ring** ($K = 8\text{–}16$ `GelePacket` slots written only when surprise $-\log p(x_t) > \theta$, promoting persistent keyframes into `PortolanSplatAtlas` / `LsmStore`).
+
+### 2. Hyperdimensional Upthink & Downthink (`KraitDirector` + `GelePacket`)
+- **Downthink (Reflexive Fast Path, `< 1 ms`):** Under low entropy or `system_pressure > 0.8`, early-exit after Layer 2 using only the top-2 Portolan slots and Grades 0 & 2 (~3× faster for routine prose or tight 60 FPS frames).
+- **Upthink (Hyperdimensional Latent Pondering):** Under high entropy (hard T13 Ordeals, lore contradictions, complex code queries), loop Layers 3–6 for $K = 2\text{–}4$ **silent latent ticks** without emitting a token, routing a `GelePacket` across stacked Portolan strata (`SliceCrossoverMeta`) and reading the Vertical `6×6` Meta-Meta-Attention state before emission.
+
+### 3. Pure-Rust Multi-Threaded CPU Inference Benchmarks (`0%` GPU, Zero External Crates)
+Parallelized `lm_head` projection via `std::thread::scope` with 4-way unrolled dot products (`t13-grace-distill --benchmark`):
+
+| Checkpoint | Format | Disk | Load + CRC32 + Unpack | Unpacked FP32 RAM | Per-Session State | 1-Thread CPU TPS | Multi-Thread CPU TPS | Latency / Token |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `stage2a` | `T13GCKP2` (`V=12288, P=0`) | `3.11 MiB` | `83.7 ms` | `48.01 MiB` | `4.0 KiB` | `140.85 tok/s` | **`771.84 tok/s`** | **`1.30 ms`** |
+| `stage3` | `T13GCKP3` (`V=16384, P=0`) | `4.64 MiB` | `400.6 ms` | `65.53 MiB` | `4.0 KiB` | `101.65 tok/s` | **`538.56 tok/s`** | **`1.86 ms`** |
+| `stage4` | `T13GCKP4` (`V=16384, P=16`) | `2.80 MiB` | `227.0 ms` | `38.32 MiB` | `52.0 KiB` | `85.57 tok/s` | **`277.47 tok/s`** | **`3.60 ms`** |
+
+*Note: `T13GCKP5` (`Causal Conv1D(k=4)` + `16×16` Meta-Attention + Global Meta-SSM coordinator, currently training with `log2(T)` Kogge-Stone parallel prefix scan at 97% RTX 4060 utilization) directly warm-starts `T13GCKP6`.*
