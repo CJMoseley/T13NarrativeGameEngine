@@ -188,6 +188,30 @@ test('End-to-end live Rust t13-client-native <-> AIService Grace bridge', { skip
             }),
             /Scope-blind/i
         );
+
+        // Atlas-grounded generation on normal T13 prompts must not suffer false Void damping
+        for (const p of [
+            'During an Ordeal, when a character draws a card of',
+            'export class T13Session {'
+        ]) {
+            const genResp = await fetch(`http://127.0.0.1:${port}/api/grace/generate`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: p, maxTokens: 20, temperature: 0.45, seed: 42 })
+            });
+            const genData = await genResp.json();
+            assert.equal(genData.ok, true);
+            assert.ok(
+                genData.maxVoidPenalty < 0.05,
+                `Expected negligible void penalty for "${p}", got ${genData.maxVoidPenalty}`
+            );
+        }
+
+        // UI provider wiring check
+        const homeHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+        assert.ok(homeHtml.includes('<option value="grace">'), 'index.html must offer grace provider');
+        const chronJs = fs.readFileSync(path.join(ROOT, 'games', 't13-chronicle-demo', 'main.js'), 'utf8');
+        assert.ok(chronJs.includes("savedAi.provider !== 'grace'"), 'chronicle demo must accept grace provider');
     } finally {
         proc.kill();
     }

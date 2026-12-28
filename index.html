@@ -481,20 +481,21 @@
         <section class="ai-panel" aria-label="Local AI Configuration">
             <p>
                 Running a local AI on your own machine is recommended for the best narrative performance.
-                T13NE currently connects to <a href="https://ollama.com/" target="_blank" rel="noopener">Ollama</a>
-                (a dedicated T13 local AI option is planned to replace this later).
+                T13NE supports <strong>T13-GRACE</strong> (pure-Rust local native engine) and
+                <a href="https://ollama.com/" target="_blank" rel="noopener">Ollama</a>.
             </p>
             <div class="ai-form-row">
                 <div class="ai-field">
                     <label for="ai-provider">AI Provider</label>
                     <select id="ai-provider" class="ai-input">
+                        <option value="grace">T13-GRACE (Local Native)</option>
                         <option value="ollama">Local Ollama</option>
                         <option value="mock">Built-in Fallback (Mock)</option>
                     </select>
                 </div>
                 <div class="ai-field">
-                    <label for="ai-base-url">Ollama Endpoint</label>
-                    <input id="ai-base-url" class="ai-input" type="url" value="http://localhost:11434" placeholder="http://localhost:11434">
+                    <label for="ai-base-url">Local Endpoint</label>
+                    <input id="ai-base-url" class="ai-input" type="url" value="http://127.0.0.1:13130" placeholder="http://127.0.0.1:13130">
                 </div>
                 <div class="ai-field">
                     <label for="ai-model">Model</label>
@@ -557,22 +558,54 @@
         const cfg = readConfig();
         const ai = cfg.ai || {};
         providerEl.value = ai.provider || 'mock';
-        urlEl.value = ai.baseUrl || 'http://localhost:11434';
-        modelEl.value = ai.model || 'falcon3:3b';
+        function syncProviderUi() {
+          if (providerEl.value === 'grace') {
+            if (!urlEl.value || urlEl.value.includes('11434')) urlEl.value = ai.graceBaseUrl || 'http://127.0.0.1:13130';
+            if (!modelEl.value || modelEl.value === 'falcon3:3b') modelEl.value = 't13-grace-gemma4-all-stage6';
+            testBtn.textContent = 'Test T13-GRACE Native';
+          } else {
+            if (!urlEl.value || urlEl.value.includes('13130')) urlEl.value = ai.baseUrl || 'http://localhost:11434';
+            testBtn.textContent = 'Test Local Ollama';
+          }
+        }
+        urlEl.value = ai.provider === 'grace'
+          ? (ai.graceBaseUrl || ai.baseUrl || 'http://127.0.0.1:13130')
+          : (ai.baseUrl || 'http://localhost:11434');
+        modelEl.value = ai.model || (ai.provider === 'grace' ? 't13-grace-gemma4-all-stage6' : 'falcon3:3b');
+        syncProviderUi();
+        providerEl.addEventListener('change', syncProviderUi);
 
         saveBtn.addEventListener('click', () => {
           const next = readConfig();
+          const cleanUrl = (urlEl.value || (providerEl.value === 'grace' ? 'http://127.0.0.1:13130' : 'http://localhost:11434')).replace(/\/+$/, '');
           next.ai = {
             ...(next.ai || {}),
             provider: providerEl.value,
-            baseUrl: (urlEl.value || 'http://localhost:11434').replace(/\/+$/, ''),
-            model: (modelEl.value || '').trim() || 'falcon3:3b'
+            baseUrl: cleanUrl,
+            ...(providerEl.value === 'grace' ? { graceBaseUrl: cleanUrl } : {}),
+            model: (modelEl.value || '').trim() || (providerEl.value === 'grace' ? 't13-grace-gemma4-all-stage6' : 'falcon3:3b')
           };
           localStorage.setItem('T13NE_CONFIG', JSON.stringify(next));
           statusEl.textContent = 'Saved AI settings to T13NE_CONFIG (' + next.ai.provider + ' / ' + next.ai.model + ').';
         });
 
         testBtn.addEventListener('click', async () => {
+          if (providerEl.value === 'grace') {
+            const baseUrl = (urlEl.value || 'http://127.0.0.1:13130').replace(/\/+$/, '');
+            statusEl.textContent = 'Testing ' + baseUrl + '/api/grace/status ...';
+            try {
+              const res = await fetch(baseUrl + '/api/grace/status');
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              modelEl.value = data.modelName || 't13-grace-gemma4-all-stage6';
+              statusEl.textContent = 'Connected to T13-GRACE (' + (data.format || 'T13GCKP6') + ') — Atlas: '
+                + (data.atlasPortolans || 0) + ' Portolans / ' + (data.atlasSplats || 0)
+                + ' splats | 24-Facet JEPA: ' + (data.facetJepaLoaded ? 'loaded' : 'missing') + '.';
+            } catch (err) {
+              statusEl.textContent = 'Could not reach T13-GRACE at ' + baseUrl + '. Start t13-client-native --serve-bridge 13130 first.';
+            }
+            return;
+          }
           const baseUrl = (urlEl.value || 'http://localhost:11434').replace(/\/+$/, '');
           statusEl.textContent = 'Testing ' + baseUrl + '/api/tags ...';
           try {

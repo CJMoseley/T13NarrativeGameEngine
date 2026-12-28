@@ -150,7 +150,8 @@ pub fn load_portolan_atlas_from_bundle_dir(dir: &Path) -> Result<PortolanSplatAt
 }
 
 /// Maps prompt token IDs onto a deterministic 4D query coordinate in `atlas`,
-/// respecting `viewer_scope` so Referee-only splats never influence Player queries.
+/// respecting `viewer_scope` so Referee-only splats never influence Player queries
+/// and preferring non-Void Portolans so normal prompts do not land on guard zones.
 pub fn estimate_query_pos_from_tokens(
     atlas: &PortolanSplatAtlas,
     tokens: &[u32],
@@ -159,11 +160,18 @@ pub fn estimate_query_pos_from_tokens(
     if tokens.is_empty() || atlas.portolans.is_empty() {
         return [0.0; 4];
     }
+    let void_portolans: std::collections::HashSet<u64> = atlas
+        .splats
+        .values()
+        .filter(|s| matches!(s.kind, StructuralSplatKind::Void { .. }))
+        .map(|s| s.owner_portolan_id)
+        .collect();
+
     let mut sum = [0.0_f64; 4];
     let mut count = 0.0_f64;
 
     for splat in atlas.splats.values() {
-        if splat.provenance.scope > viewer_scope {
+        if splat.provenance.scope > viewer_scope || void_portolans.contains(&splat.owner_portolan_id) {
             continue;
         }
         if let StructuralSplatKind::Semantic {
@@ -183,8 +191,16 @@ pub fn estimate_query_pos_from_tokens(
         return [sum[0] / count, sum[1] / count, sum[2] / count, sum[3] / count];
     }
 
-    // Deterministic fallback: centroid of token-hashed Portolan frames.
-    let mut keys: Vec<u64> = atlas.portolans.keys().copied().collect();
+    // Deterministic fallback: centroid of token-hashed non-Void Portolan frames.
+    let mut keys: Vec<u64> = atlas
+        .portolans
+        .keys()
+        .copied()
+        .filter(|pid| !void_portolans.contains(pid))
+        .collect();
+    if keys.is_empty() {
+        keys = atlas.portolans.keys().copied().collect();
+    }
     keys.sort_unstable();
     let n = keys.len();
     for &tok in tokens {
@@ -250,6 +266,31 @@ mod tests {
         for (pid, _, _) in &anchors {
             assert_ne!(*pid, 22);
             assert_ne!(*pid, 57);
+        }
+    }
+
+    #[test]
+    fn normal_prompts_avoid_false_void_penalty_on_canonical_atlas() {
+        let atlas_p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/t13-canonical-atlas");
+        let tok_p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../models/t13-grace-gemma4-all-stage6/bpe_tokenizer.json");
+        if !atlas_p.exists() || !tok_p.exists() {
+            return;
+        }
+        let atlas = load_portolan_atlas_from_bundle_dir(&atlas_p).unwrap();
+        let tok = crate::bpe::GraceBpeTokenizer::from_file(&tok_p).unwrap();
+        for prompt in [
+            "During an Ordeal, when a character draws a card of",
+            "Fiona stepped into the rain-slicked courtyard and smelled",
+            "export class T13Session {",
+        ] {
+            let ids = tok.encode(prompt);
+            let qpos = estimate_query_pos_from_tokens(&atlas, &ids, ScopeLevel::Player);
+            let vp = atlas.void_repulsion_penalty(qpos);
+            assert!(
+                vp < 0.05,
+                "Expected negligible void penalty for '{prompt}', got {vp} at {qpos:?}"
+            );
         }
     }
 }

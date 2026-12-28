@@ -1071,54 +1071,76 @@ if (typeof document !== 'undefined') {
             } catch (e) {
                 savedAi = {};
             }
-            if (savedAi.provider !== 'ollama') {
+            if (savedAi.provider !== 'ollama' && savedAi.provider !== 'grace') {
                 if (aiStatusEl) {
-                    aiStatusEl.innerHTML = 'Local Ollama is not active. Configure it on the <a href="../index.html" style="color:#9dc1ff;">T13 Home page</a> first.';
+                    aiStatusEl.innerHTML = 'No local AI is active. Configure <strong>T13-GRACE (Local Native)</strong> or <strong>Local Ollama</strong> on the <a href="../index.html" style="color:#9dc1ff;">T13 Home page</a> first.';
                 }
                 return;
             }
             const story = demo.getStory();
-            if (aiStatusEl) aiStatusEl.textContent = 'Narrating with Local Ollama...';
+            const isGrace = savedAi.provider === 'grace';
+            if (aiStatusEl) {
+                aiStatusEl.textContent = isGrace
+                    ? 'Narrating scene beats with T13-GRACE (Local Native)...'
+                    : 'Narrating with Local Ollama...';
+            }
             aiNarrateBtn.disabled = true;
             try {
                 AIService.configure(savedAi);
-                const prompt = [
-                    `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}". Do not mention cards, rules, or game mechanics.`,
-                    `Plot Motifs: ${(story.motifs || [story.motif]).join(', ')}`,
-                    `Characters:\n${story.characters.map(c => [
-                        `- ${c.name}`,
-                        `  Persona: ${c.persona.name}${c.significator ? ` | Significator: ${c.significator}` : ''} | Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
-                        `  Goal: ${c.drives.goal}`,
-                        `  Gift: ${c.drives.gift}`,
-                        `  Motivation: ${c.persona.motivation}`,
-                        `  Shadow: ${c.persona.shadow}`,
-                        `  Collated Chi Gains: ${c.drives.chi.join('; ')}`,
-                        `  Collated Yang / Yin Gains: Yang when ${c.drives.yang.join('; ')} | Yin when ${c.drives.yin.join('; ')}`,
-                        `  Collated Stressors & Avoids: ${c.drives.stress.join('; ')}`,
-                        `  Core (${c.core.name}): ${c.core.text}`,
-                        `  I-Ching (${c.iching.name}): ${c.iching.text}${c.iching.unchanging ? ` | Unchanging Power: ${c.iching.unchanging}` : ''}`,
-                        `  Skills: ${c.skills.map(s => s.name).join(', ')}`,
-                        `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}${c.chemistry ? ' | ' + c.chemistry : ''}`
-                    ].join('\n')).join('\n')}`,
-                    `First Impressions Grid (directional initial attitudes, -10 to +10; show how these alter over the story):\n${story.impressionsGrid.names.map((n, i) =>
-                        `- ${n} toward: ${story.impressionsGrid.names.map((m, j) => i === j ? null : `${m}: ${story.impressionsGrid.matrix[i][j].Value} (${impressionTone(story.impressionsGrid.matrix[i][j].Value)})`).filter(Boolean).join(', ')}`
-                    ).join('\n')}`,
-                    `Locations:\n${story.locations.map(l => `- ${l.name}: ${l.atmosphere}`).join('\n')}`,
-                    `Scene Beats:\n${story.scenes.map((s, i) => `[${s.act}] Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
-                    `Write engaging fiction prose with dialogue and sensory detail under Act and Scene headings.`
-                ].join('\n\n');
-                const prose = await AIService.generateText(prompt, { retries: 0, timeout: 180000 });
+                let prose = '';
+                if (isGrace) {
+                    const sections = [];
+                    for (let i = 0; i < story.scenes.length; i++) {
+                        const s = story.scenes[i];
+                        const beatPrompt = `${story.title} — ${s.title}: ${s.summary}`;
+                        const beat = await AIService.generateText(beatPrompt, {
+                            maxTokens: 56,
+                            temperature: 0.45,
+                            retries: 0,
+                            timeout: 30000
+                        });
+                        sections.push(`## [${s.act}] Scene ${i + 1}: ${s.title}\n${beat}`);
+                    }
+                    prose = sections.join('\n\n');
+                } else {
+                    const prompt = [
+                        `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}". Do not mention cards, rules, or game mechanics.`,
+                        `Plot Motifs: ${(story.motifs || [story.motif]).join(', ')}`,
+                        `Characters:\n${story.characters.map(c => [
+                            `- ${c.name}`,
+                            `  Persona: ${c.persona.name}${c.significator ? ` | Significator: ${c.significator}` : ''} | Traits: ${c.adjectives.join(', ')} | Style: ${c.style} | Sway: ${c.sway}`,
+                            `  Goal: ${c.drives.goal}`,
+                            `  Gift: ${c.drives.gift}`,
+                            `  Motivation: ${c.persona.motivation}`,
+                            `  Shadow: ${c.persona.shadow}`,
+                            `  Collated Chi Gains: ${c.drives.chi.join('; ')}`,
+                            `  Collated Yang / Yin Gains: Yang when ${c.drives.yang.join('; ')} | Yin when ${c.drives.yin.join('; ')}`,
+                            `  Collated Stressors & Avoids: ${c.drives.stress.join('; ')}`,
+                            `  Core (${c.core.name}): ${c.core.text}`,
+                            `  I-Ching (${c.iching.name}): ${c.iching.text}${c.iching.unchanging ? ` | Unchanging Power: ${c.iching.unchanging}` : ''}`,
+                            `  Skills: ${c.skills.map(s => s.name).join(', ')}`,
+                            `  Hitches: ${c.hitches.map(h => `${h.name} (${h.tier}: ${h.description})`).join('; ')}${c.chemistry ? ' | ' + c.chemistry : ''}`
+                        ].join('\n')).join('\n')}`,
+                        `First Impressions Grid (directional initial attitudes, -10 to +10; show how these alter over the story):\n${story.impressionsGrid.names.map((n, i) =>
+                            `- ${n} toward: ${story.impressionsGrid.names.map((m, j) => i === j ? null : `${m}: ${story.impressionsGrid.matrix[i][j].Value} (${impressionTone(story.impressionsGrid.matrix[i][j].Value)})`).filter(Boolean).join(', ')}`
+                        ).join('\n')}`,
+                        `Locations:\n${story.locations.map(l => `- ${l.name}: ${l.atmosphere}`).join('\n')}`,
+                        `Scene Beats:\n${story.scenes.map((s, i) => `[${s.act}] Scene ${i + 1} (${s.title}): ${s.summary}`).join('\n')}`,
+                        `Write engaging fiction prose with dialogue and sensory detail under Act and Scene headings.`
+                    ].join('\n\n');
+                    prose = await AIService.generateText(prompt, { retries: 0, timeout: 180000 });
+                }
                 if (!prose || prose.startsWith('[AI Error:')) {
-                    if (aiStatusEl) aiStatusEl.textContent = prose || 'Ollama returned an empty response.';
+                    if (aiStatusEl) aiStatusEl.textContent = prose || `${isGrace ? 'T13-GRACE' : 'Ollama'} returned an empty response.`;
                     return;
                 }
                 if (aiStoryOutput && aiStorySection) {
                     aiStoryOutput.textContent = prose;
                     aiStorySection.style.display = 'block';
                 }
-                if (aiStatusEl) aiStatusEl.textContent = `Narrated using ${savedAi.model || 'Ollama'} (shown below Scenes).`;
+                if (aiStatusEl) aiStatusEl.textContent = `Narrated using ${isGrace ? 'T13-GRACE (Local Native)' : (savedAi.model || 'Ollama')} (shown below Scenes).`;
             } catch (err) {
-                if (aiStatusEl) aiStatusEl.textContent = `Ollama narration failed: ${err.message}`;
+                if (aiStatusEl) aiStatusEl.textContent = `${isGrace ? 'T13-GRACE' : 'Ollama'} narration failed: ${err.message}`;
             } finally {
                 aiNarrateBtn.disabled = false;
             }

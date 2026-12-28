@@ -13,7 +13,16 @@ use t13_grace_algebra::{Bivector4D, LieAlgebraRotorMap, Multivector4D, Rotor4D};
 use t13_grace_core::{ScopeLevel, Utid};
 use t13_grace_store::{key_portolan, key_splat, GraceColumnFamily, GraceStorageEngine};
 
-use crate::portolan_atlas::{minkowski_distance_4d, CascadingReferentPyramid, PortolanFrameNode};
+use crate::portolan_atlas::{CascadingReferentPyramid, PortolanFrameNode};
+
+#[inline]
+fn euclidean_distance_4d(a: [f64; 4], b: [f64; 4]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    let dw = a[3] - b[3];
+    (dx * dx + dy * dy + dz * dz + dw * dw).sqrt() as f32
+}
 
 /// `SPEC_01 §4.2` provenance & versioned revision metadata.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,6 +177,7 @@ impl PortolanSplatAtlas {
 
     /// Blends Grade-2 bivectors of nearby `PureMetric (0x91)` splats in Lie-algebra
     /// space and maps once via `Rotor4D::exp_map`, guaranteeing an exact unit 4D rotor.
+    /// Uses spherical 4D Euclidean distance so distant light-cone points never bleed across strata.
     pub fn blend_metric_rotor(
         &self,
         query_pos: [f64; 4],
@@ -186,12 +196,12 @@ impl PortolanSplatAtlas {
                 ..
             } = &splat.kind
             {
-                let d = minkowski_distance_4d(query_pos, *coords, 1.0) as f32;
+                let d = euclidean_distance_4d(query_pos, *coords);
                 let r = influence_radius.max(1e-4);
-                if d > r * 3.0 {
+                if d > r * 2.0 {
                     continue;
                 }
-                let w = (-0.5 * (d / r) * (d / r)).exp();
+                let w = (-2.0 * (d / r) * (d / r)).exp();
                 for i in 0..6 {
                     eff.components[i] += w * multivector.blades[5 + i];
                 }
@@ -202,7 +212,8 @@ impl PortolanSplatAtlas {
     }
 
     /// Computes repulsive deflection force from nearby `Void` splats (contradictions /
-    /// forbidden regions).
+    /// forbidden regions) using spherical 4D Euclidean distance so unrelated prompts
+    /// along the Minkowski light-cone never trigger false global logit damping.
     pub fn void_repulsion_penalty(&self, query_pos: [f64; 4]) -> f32 {
         let mut penalty = 0.0_f32;
         for splat in self.splats.values() {
@@ -212,10 +223,10 @@ impl PortolanSplatAtlas {
                 radius,
             } = &splat.kind
             {
-                let d = minkowski_distance_4d(query_pos, *coords, 1.0) as f32;
+                let d = euclidean_distance_4d(query_pos, *coords);
                 let r = radius.max(1e-4);
-                if d < r * 3.0 {
-                    penalty += negative_opacity * (-0.5 * (d / r) * (d / r)).exp();
+                if d < r * 2.0 {
+                    penalty += negative_opacity * (-2.0 * (d / r) * (d / r)).exp();
                 }
             }
         }
