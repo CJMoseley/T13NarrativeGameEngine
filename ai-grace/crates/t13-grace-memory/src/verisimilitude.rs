@@ -88,6 +88,90 @@ impl VerisimilitudeMatrix {
     }
 }
 
+/// First-occurrence citation record ("where Grace first read what").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstOccurrenceRecord {
+    pub source_uri: String,
+    pub line_or_chunk: String,
+    pub turn_id: u64,
+    pub timestamp_ms: u64,
+}
+
+/// Tracks the first-seen provenance citation for every concept/fact/neologism.
+#[derive(Default)]
+pub struct FirstOccurrenceLedger {
+    records: HashMap<String, FirstOccurrenceRecord>,
+}
+
+impl FirstOccurrenceLedger {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records the citation ONLY if `term_key` has never been seen before.
+    pub fn record_if_first(&mut self, term_key: &str, rec: FirstOccurrenceRecord) -> bool {
+        if self.records.contains_key(term_key) {
+            return false;
+        }
+        self.records.insert(term_key.to_string(), rec);
+        true
+    }
+
+    pub fn get(&self, term_key: &str) -> Option<&FirstOccurrenceRecord> {
+        self.records.get(term_key)
+    }
+
+    pub fn len(&self) -> usize {
+        self.records.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+}
+
+/// Original `Project-Phasm` Authority Atlas with bootstrap domain priors and
+/// recursive source self-vetting (`trust` shifts gently toward observed accuracy).
+#[derive(Default)]
+pub struct AuthorityAtlas {
+    sources: HashMap<String, f32>,
+}
+
+impl AuthorityAtlas {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn trust_for(&mut self, source_uri: &str) -> f32 {
+        if let Some(&t) = self.sources.get(source_uri) {
+            return t;
+        }
+        let lower = source_uri.to_ascii_lowercase();
+        let prior = if lower.contains("docs/rules") || lower.contains("canon") {
+            0.95
+        } else if lower.contains("docs/architecture") || lower.contains("crates/") || lower.contains("src/") {
+            0.85
+        } else if lower.contains("novel") || lower.contains("paradox") || lower.contains("ironmaster") {
+            0.70
+        } else if lower.contains("chat") || lower.contains("rumor") {
+            0.30
+        } else {
+            0.50
+        };
+        self.sources.insert(source_uri.to_string(), prior);
+        prior
+    }
+
+    /// Recursively updates a source's authority via exponential moving average.
+    pub fn update_source_authority(&mut self, source_uri: &str, observed_accuracy: f32, lr: f32) -> f32 {
+        let cur = self.trust_for(source_uri);
+        let alpha = lr.clamp(0.01, 0.50);
+        let updated = (cur * (1.0 - alpha) + observed_accuracy.clamp(0.0, 1.0) * alpha).clamp(0.05, 0.99);
+        self.sources.insert(source_uri.to_string(), updated);
+        updated
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

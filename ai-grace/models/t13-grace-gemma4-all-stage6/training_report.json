@@ -1,0 +1,22 @@
+{
+  "model_name": "t13-grace-gemma4-all-stage6",
+  "format": "T13GCKP6",
+  "precision": "Blended FP32 (geometry/control) + BF16 (routers/attn/FFN) + Per-Row INT8 (tied vocab)",
+  "architecture": "3-Axis Unbounded Hierarchical Portolan Meta-Attention SSM (H: CoordKey+TreeBias, T: Fast+Med, V: 6x6)",
+  "tokens_seen": 9830400,
+  "corpus_tokens": {
+    "stage0": 17120893,
+    "stage1": 807795,
+    "stage2": 5332910
+  },
+  "steps": 1600,
+  "initial_ce": 9.7764,
+  "final_ce": 3.9545,
+  "final_ppl": 52.17,
+  "final_top1": 0.3289,
+  "checkpoint": {
+    "total_bytes": 12312652,
+    "page_count": 1,
+    "payload_crc32": "0x2144df1c"
+  }
+}

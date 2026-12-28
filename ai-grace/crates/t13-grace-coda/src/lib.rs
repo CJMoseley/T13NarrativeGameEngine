@@ -8,9 +8,12 @@
 //! enforces zero-trust verifiable networked AI offloading (`offload`).
 
 pub mod checkpoint;
+pub mod engram_cache;
 pub mod jepa;
 pub mod offload;
 pub mod unwinder;
+
+pub use engram_cache::{CachedSsmState, EngramCacheKey, SsmEngramCache};
 
 pub use checkpoint::{
     GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_V3_MAGIC, CKPT_V3_VERSION,

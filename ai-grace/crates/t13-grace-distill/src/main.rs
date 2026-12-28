@@ -25,7 +25,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
     );
     std::process::exit(1);
 }
@@ -380,6 +380,12 @@ fn main() {
                 + ckpt.conv_w.len()
                 + ckpt.meta_proj_w.len()
                 + ckpt.meta_ssm_a.len()
+                + ckpt.cp_route_q.len()
+                + ckpt.portolan_keys.len()
+                + ckpt.tree_bias.len()
+                + ckpt.meta_ssm_a_med.len()
+                + ckpt.vert_attn_q.len()
+                + ckpt.vert_o_proj.len()
                 + ckpt.embed_proj.len()
                 + if ckpt.tied_embeddings { 0 } else { ckpt.lm_head.len() };
             let weight_mib = (weight_floats * 4) as f64 / (1024.0 * 1024.0);
@@ -394,6 +400,7 @@ fn main() {
                 + engine.portolan_states.len()
                 + engine.conv_buf.len()
                 + engine.meta_states.len()
+                + engine.meta_states_med.len()
                 + engine.last_latent_y.len())
                 * 4;
             let state_kib = state_bytes as f64 / 1024.0;
@@ -411,6 +418,68 @@ fn main() {
                 "BENCH | path={} | V={} C={} D={} L={} P={} | load_ms={:.2} | weight_ram_mib={:.2} | state_kib={:.1} | cpu_ms_per_tok={:.2} | cpu_tps={:.2}",
                 path, v, c, d, l, p_slots, load_ms, weight_mib, state_kib, ms_per_tok, tps
             );
+        }
+        "--generate-ids" => {
+            let (Some(path), Some(csv_ids)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut max_new_tokens: usize = 40;
+            let mut temperature: f32 = 0.7;
+            let mut top_k: usize = 40;
+            let mut seed: u64 = 1337;
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--tokens" if i + 1 < args.len() => {
+                        max_new_tokens = args[i + 1].parse().unwrap_or(40).max(1);
+                        i += 2;
+                    }
+                    "--temp" if i + 1 < args.len() => {
+                        temperature = args[i + 1].parse().unwrap_or(0.7);
+                        i += 2;
+                    }
+                    "--top-k" if i + 1 < args.len() => {
+                        top_k = args[i + 1].parse().unwrap_or(40).max(1);
+                        i += 2;
+                    }
+                    "--seed" if i + 1 < args.len() => {
+                        seed = args[i + 1].parse().unwrap_or(1337);
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            let ckpt = match GraceCheckpoint::load_any(Path::new(path)) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Generate load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let v = ckpt.vocab_size as u32;
+            let prompt_ids: Vec<u32> = csv_ids
+                .split(',')
+                .filter_map(|s| s.trim().parse::<u32>().ok())
+                .map(|id| id % v)
+                .collect();
+            let mut engine = match GraceInferenceEngine::new(ckpt, seed) {
+                Ok(e) => e,
+                Err(e) => {
+                    eprintln!("Engine init FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let gen = engine.generate(
+                &prompt_ids,
+                max_new_tokens,
+                temperature,
+                top_k,
+                None,
+                [0.0; 4],
+                ScopeLevel::Player,
+            );
+            let out_csv: Vec<String> = gen.tokens.iter().map(|t| t.to_string()).collect();
+            println!("GEN_IDS={}", out_csv.join(","));
         }
         "--package-paged" => {
             let (Some(in_path), Some(out_dir)) = (args.get(2), args.get(3)) else {

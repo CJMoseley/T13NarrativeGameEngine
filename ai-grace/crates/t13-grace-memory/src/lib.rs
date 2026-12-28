@@ -21,4 +21,7 @@ pub use portolan_atlas::{
     PendingAnchorLifecycle, PendingAnchorSplat, PortolanChainAddress, PortolanFrameNode,
 };
 pub use splats::{PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind};
-pub use verisimilitude::{GhostSplat, SourceTrustTier, VerisimilitudeMatrix};
+pub use verisimilitude::{
+    AuthorityAtlas, FirstOccurrenceLedger, FirstOccurrenceRecord, GhostSplat, SourceTrustTier,
+    VerisimilitudeMatrix,
+};

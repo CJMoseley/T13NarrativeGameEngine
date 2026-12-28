@@ -46,8 +46,8 @@ CKPT_V6_VERSION = 6
 
 def pack_matrix_bf16(mat: torch.Tensor) -> bytes:
     """Packs `[rows, cols]` float tensor as little-endian BF16 (top 16 bits of IEEE FP32)."""
-    t = mat.detach().cpu().to(torch.float32).contiguous().view(torch.uint32)
-    u16 = (t >> 16).to(torch.int32).numpy().astype(np.uint16)
+    arr = mat.detach().cpu().to(torch.float32).contiguous().numpy()
+    u16 = (arr.view(np.uint32) >> 16).astype(np.uint16)
     return u16.tobytes()
 
 
@@ -283,7 +283,7 @@ def main() -> None:
     print(f"[data] Loaded tokens: stage0={len(s0):,} | stage1={len(s1):,} | stage2={len(s2):,}", flush=True)
 
     model = ThreeAxisPortolanGraceV6().to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01, fused=(dev.type == "cuda"))
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps, eta_min=args.lr * 0.1)
 
     s0_end = int(args.steps * 0.40)
@@ -338,8 +338,11 @@ def main() -> None:
                 flush=True,
             )
 
-    payload = model.serialize_v6_bytes()
     pdir = Path(args.paged_out)
+    pdir.mkdir(parents=True, exist_ok=True)
+    safety_pt = Path(args.corpus_dir).parent / "stage6_safety.pt"
+    torch.save(model.state_dict(), safety_pt)
+    payload = model.serialize_v6_bytes()
     manifest = write_paged_checkpoint_dir(pdir, payload, "T13GCKP6", min(int(24 * 1024 * 1024), MAX_SAFE_PAGE_BYTES))
     shutil.copy2(cdir / "bpe_tokenizer.json", pdir / "bpe_tokenizer.json")
     report = {

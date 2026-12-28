@@ -1,8 +1,8 @@
 {
   "format": "T13GRACE_PAGED_V1",
   "kind": "checkpoint",
-  "payload_format": "T13GCKP3",
-  "total_bytes": 4870204,
+  "payload_format": "T13GCKP6",
+  "total_bytes": 12312652,
   "page_size_bytes": 25165824,
   "page_count": 1,
   "payload_crc32": "0x2144df1c",
@@ -11,7 +11,7 @@
     {
       "index": 0,
       "file": "pages/page_0000.t13pg",
-      "bytes": 4870204,
+      "bytes": 12312652,
       "crc32": "0x2144df1c"
     }
   ]

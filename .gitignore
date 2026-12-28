@@ -43,3 +43,5 @@ dist-client/
 # T13-Grace training artifacts & build outputs
 ai-grace/target/
 ai-grace/distill_out/
+__pycache__/
+*.pyc
