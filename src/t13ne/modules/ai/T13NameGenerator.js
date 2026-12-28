@@ -25,7 +25,9 @@ Please respond with ONLY a valid JSON object in the following format:
 }`
         };
 
-        AIService.configure({ provider: 'mock' }); // Default to mock, can be reconfigured
+        if (!AIService.config?.provider) {
+            AIService.configure({ provider: 'grace' });
+        }
         Logger.message("T13NameGenerator: Instantiated.");
     }
 

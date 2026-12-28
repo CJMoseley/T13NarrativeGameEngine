@@ -26,7 +26,32 @@ const AIService = {
         const { provider, apiKey, baseUrl, model, temperature, systemPrompt } = aiConfig;
 
         try {
-            if (provider === 'openai') {
+            if (provider === 'grace' || !provider) {
+                const gUrl = (aiConfig.graceBaseUrl || baseUrl || 'http://127.0.0.1:13130').replace(/\/+$/, '');
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), options.timeout ?? 5000);
+                try {
+                    const resp = await fetch(`${gUrl}/api/grace/generate`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            prompt,
+                            maxTokens: options.maxTokens ?? 48,
+                            temperature: options.temperature ?? temperature ?? 0.5,
+                            scope: options.scope ?? 'player'
+                        }),
+                        signal: controller.signal
+                    });
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        if (data && typeof data.text === 'string' && data.text.length > 0) {
+                            return data.text;
+                        }
+                    }
+                } finally {
+                    clearTimeout(timer);
+                }
+            } else if (provider === 'openai') {
                 return await this._generateOpenAI(prompt, aiConfig, options);
             } else if (provider === 'gemini') {
                 return await this._generateGemini(prompt, aiConfig, options);

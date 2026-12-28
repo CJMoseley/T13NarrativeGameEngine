@@ -20,13 +20,21 @@ const NATIVE_BIN = path.join(
     process.platform === 'win32' ? 't13-client-native.exe' : 't13-client-native'
 );
 
-test('AIService grace provider offline fallback is deterministic and non-crashing', async () => {
+test('AIService grace provider is default and offline fallback is deterministic', async () => {
+    assert.equal(AIService.config.provider, 'grace');
+
     AIService.configure({
         provider: 'grace',
         graceBaseUrl: 'http://127.0.0.1:19999',
         graceServerFallbackUrl: null,
         retries: 0
     });
+
+    const mockFallback = await AIService.generateText('Hello offline', { timeout: 500 });
+    assert.ok(mockFallback.includes('Praxos'), 'offline default should fall back to mock JSON');
+
+    const strictErr = await AIService.generateText('Hello strict', { timeout: 500, strictGrace: true });
+    assert.ok(strictErr.startsWith('[AI Error:'), 'strictGrace must surface connection error');
 
     const status = await AIService.getGraceStatus({ timeout: 500 });
     assert.equal(status.ok, false);
@@ -210,8 +218,9 @@ test('End-to-end live Rust t13-client-native <-> AIService Grace bridge', { skip
         // UI provider wiring check
         const homeHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
         assert.ok(homeHtml.includes('<option value="grace">'), 'index.html must offer grace provider');
+        assert.ok(homeHtml.includes("ai.provider || 'grace'"), 'index.html must default to grace provider');
         const chronJs = fs.readFileSync(path.join(ROOT, 'games', 't13-chronicle-demo', 'main.js'), 'utf8');
-        assert.ok(chronJs.includes("savedAi.provider !== 'grace'"), 'chronicle demo must accept grace provider');
+        assert.ok(chronJs.includes("effectiveProvider !== 'grace'"), 'chronicle demo must accept grace provider');
     } finally {
         proc.kill();
     }

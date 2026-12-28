@@ -557,7 +557,7 @@
 
         const cfg = readConfig();
         const ai = cfg.ai || {};
-        providerEl.value = ai.provider || 'mock';
+        providerEl.value = ai.provider || 'grace';
         function syncProviderUi() {
           if (providerEl.value === 'grace') {
             if (!urlEl.value || urlEl.value.includes('11434')) urlEl.value = ai.graceBaseUrl || 'http://127.0.0.1:13130';
@@ -568,10 +568,10 @@
             testBtn.textContent = 'Test Local Ollama';
           }
         }
-        urlEl.value = ai.provider === 'grace'
+        urlEl.value = (!ai.provider || ai.provider === 'grace')
           ? (ai.graceBaseUrl || ai.baseUrl || 'http://127.0.0.1:13130')
           : (ai.baseUrl || 'http://localhost:11434');
-        modelEl.value = ai.model || (ai.provider === 'grace' ? 't13-grace-gemma4-all-stage6' : 'falcon3:3b');
+        modelEl.value = ai.model || ((!ai.provider || ai.provider === 'grace') ? 't13-grace-gemma4-all-stage6' : 'falcon3:3b');
         syncProviderUi();
         providerEl.addEventListener('change', syncProviderUi);
 

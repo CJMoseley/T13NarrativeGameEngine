@@ -84,10 +84,11 @@ class T13NE {
                 cachingStrategy: 'loadAndStore' // 'loadAndStore' or 'loadAndDestroy'
             },
             ai: {
-                provider: 'mock',
-                baseUrl: 'http://localhost:11434',
-                model: 'falcon3:3b',
-                temperature: 0.7
+                provider: 'grace',
+                baseUrl: 'http://127.0.0.1:13130',
+                graceBaseUrl: 'http://127.0.0.1:13130',
+                model: 't13-grace-gemma4-all-stage6',
+                temperature: 0.5
             }
         };
 

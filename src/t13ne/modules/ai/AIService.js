@@ -22,13 +22,14 @@ class AIService {
     constructor() {
         this.openai = null;
         this.config = {
-            provider: 'mock', // 'grace', 'openai', 'gemini', 'ollama', 'mock'
+            provider: 'grace', // 'grace' (default local native), 'ollama', 'openai', 'gemini', 'mock'
             apiKey: '',
-            baseUrl: 'http://localhost:11434', // Default for Ollama
+            baseUrl: 'http://127.0.0.1:13130',
             graceBaseUrl: 'http://127.0.0.1:13130', // Default for native t13-client-native Grace bridge
             graceServerFallbackUrl: 'http://localhost:5713', // Optional server/index.js proxy fallback
-            model: '', // Default model
-            temperature: 0.7,
+            model: 't13-grace-gemma4-all-stage6',
+            temperature: 0.5,
+            fallbackToMockOnOffline: true,
             systemPrompt: 'You are a helpful AI assistant for a TTRPG system.',
             retries: 3,
             retryDelay: 1000
@@ -234,20 +235,28 @@ class AIService {
     }
 
     async _generateGrace(prompt, options = {}) {
-        const data = await this._callGraceEndpoint(
-            '/api/grace/generate',
-            'POST',
-            {
-                prompt,
-                maxTokens: options.maxTokens ?? 48,
-                temperature: options.temperature ?? this.config.temperature ?? 0.5,
-                topK: options.topK ?? 40,
-                scope: options.scope ?? 'player',
-                seed: options.seed
-            },
-            options.timeout ?? 30000
-        );
-        return data.text || "";
+        try {
+            const data = await this._callGraceEndpoint(
+                '/api/grace/generate',
+                'POST',
+                {
+                    prompt,
+                    maxTokens: options.maxTokens ?? 48,
+                    temperature: options.temperature ?? this.config.temperature ?? 0.5,
+                    topK: options.topK ?? 40,
+                    scope: options.scope ?? 'player',
+                    seed: options.seed
+                },
+                options.timeout ?? 30000
+            );
+            return data.text || "";
+        } catch (err) {
+            if (options.strictGrace || this.config.fallbackToMockOnOffline === false) {
+                throw err;
+            }
+            Logger.warn(`AIService: T13-GRACE offline (${err.message}); falling back to mock response.`);
+            return await this._generateMock(prompt, options);
+        }
     }
 
     async getGraceStatus(options = {}) {

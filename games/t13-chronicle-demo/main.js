@@ -1071,14 +1071,15 @@ if (typeof document !== 'undefined') {
             } catch (e) {
                 savedAi = {};
             }
-            if (savedAi.provider !== 'ollama' && savedAi.provider !== 'grace') {
+            const effectiveProvider = savedAi.provider || 'grace';
+            if (effectiveProvider !== 'ollama' && effectiveProvider !== 'grace') {
                 if (aiStatusEl) {
                     aiStatusEl.innerHTML = 'No local AI is active. Configure <strong>T13-GRACE (Local Native)</strong> or <strong>Local Ollama</strong> on the <a href="../index.html" style="color:#9dc1ff;">T13 Home page</a> first.';
                 }
                 return;
             }
             const story = demo.getStory();
-            const isGrace = savedAi.provider === 'grace';
+            const isGrace = effectiveProvider === 'grace';
             if (aiStatusEl) {
                 aiStatusEl.textContent = isGrace
                     ? 'Narrating scene beats with T13-GRACE (Local Native)...'
@@ -1086,7 +1087,7 @@ if (typeof document !== 'undefined') {
             }
             aiNarrateBtn.disabled = true;
             try {
-                AIService.configure(savedAi);
+                AIService.configure({ ...savedAi, provider: effectiveProvider });
                 let prose = '';
                 if (isGrace) {
                     const sections = [];
@@ -1097,7 +1098,8 @@ if (typeof document !== 'undefined') {
                             maxTokens: 56,
                             temperature: 0.45,
                             retries: 0,
-                            timeout: 30000
+                            timeout: 30000,
+                            strictGrace: true
                         });
                         sections.push(`## [${s.act}] Scene ${i + 1}: ${s.title}\n${beat}`);
                     }
