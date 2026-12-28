@@ -19,6 +19,8 @@ This repository houses two cleanly separated layers:
 ## T13 Engine Architecture & Developer Reference
 - [Project Root README](../../README.md)
 - [Developer & Maintenance Guide](guides/DevelopersGuide.md)
+- [T13-GRACE AI & Game-Building Co-Pilot Guide (*Geometric Relational Algebraic Cognitive Engine*)](guides/GraceAIGuide.md)
+- [Local AI & Cognitive Architecture Spec](architecture/LOCAL_AI_COGNITIVE_SPECIFICATION.md)
 - [Session Plugins & Gain System Guide](guides/PluginsAndGainsGuide.md)
 - [Current State Assessment](architecture/current-state.md)
 - [Staged TODO Tracker](architecture/TODO.md)
