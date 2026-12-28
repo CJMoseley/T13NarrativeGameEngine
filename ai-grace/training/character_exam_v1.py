@@ -413,9 +413,17 @@ def extract_literary_facts(
     pov_exclude: str | None = None,
     canonical_note: str | None = None,
     author_feedback: str = "",
+    lore_passages: list[str] | None = None,
 ) -> dict:
     """Offline Stage-1 factual extraction via local gemma4:e2b/e4b (zero T13 terminology, Core ONLY)."""
-    digest = "\n---\n".join(p[:420] for p in passages[:24])
+    digest = "\n---\n".join(p[:380] for p in passages[:20])
+    lore_block = ""
+    if lore_passages:
+        lore_digest = "\n---\n".join(p[:360] for p in lore_passages[:8])
+        lore_block = (
+            "\n\n--- WORLD & SPECIES CONTEXT (from elsewhere in the book) ---\n"
+            + lore_digest
+        )
     extra_notes = []
     if pov_exclude:
         extra_notes.append(f"IMPORTANT: Exclude traits, greed, and actions belonging to {pov_exclude}; extract ONLY {name}'s own qualities.")
@@ -436,7 +444,7 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
   "antagonists_threats_and_evidence": ["List every enemy, hostile construct, attacker, trap, or impounded piece of evidence mentioned in the excerpts — these are NOT owned by the character and MUST NEVER be placed in descendants"],
   "persona_motivation_and_avoidance": "2 to 3 plain-English sentences describing what motivates the character emotionally (curiosity, puzzle-solving, discovery, solitude, crafting, rebellion, etc.), what they avoid, and their shadow flaw. Do NOT frame scientists or anomalies as leaders seeking command/followers.",
   "core_identity_and_knack": "2 to 3 plain-English sentences describing who the character really is at their core, the environment/domain they naturally master, and their innate knack.",
-  "capabilities_and_domains": ["12 to 16 DISTINCT real single English words or canonical in-world nouns. NEVER smash two unrelated words together. NO Descendant-only abilities."],
+  "capabilities_and_domains": ["12 to 16 DISTINCT real single English words or canonical in-world nouns. NO CamelCase glued words (NEVER write OlfactoryMemory, ArrestTechniques, or EvidenceCollection — use real single English words like Scent, Memory, Arrest, Evidence, Tracking, Investigation, Law, Procedure!). NO Descendant-only abilities."],
   "named_skills": [
     {{"name": "idiomatic English/T13 skill name", "threads": ["SingleWord1", "SingleWord2"], "description": "one concise sentence"}}
   ],
@@ -471,7 +479,7 @@ Notes:
 - Leave "named_powers" as [] unless the character is "Full_Gestalt" or "is_innately_supernatural_or_cosmic" is true.
 
 Excerpts:
-{digest}"""
+{digest}{lore_block}"""
 
     for model in (FACT_MODEL, "gemma4:e4b"):
         try:
@@ -524,7 +532,7 @@ Respond ONLY with a valid JSON object matching this exact schema (plain modern E
 }}
 
 Excerpts:
-{digest}"""
+{digest}{lore_block}"""
     for model in (FACT_MODEL, "gemma4:e4b"):
         try:
             payload = json.dumps({
@@ -631,9 +639,11 @@ GLUED_SUFFIX_RE = re.compile(
 
 
 def is_valid_atomic_word(word: str) -> bool:
-    """Structural guard: rejects glued AI compounds WITHOUT requiring verbatim prose matches."""
+    """Structural guard: rejects glued AI compounds & CamelCase WITHOUT requiring verbatim prose matches."""
     w = word.strip()
     if not w or " " in w or "_" in w or "-" in w:
+        return False
+    if re.search(r"[a-z][A-Z]", w):
         return False
     wl = w.lower()
     if wl in BANNED_GLUED_WORDS:
@@ -641,6 +651,66 @@ def is_valid_atomic_word(word: str) -> bool:
     if GLUED_SUFFIX_RE.match(wl):
         return False
     return True
+
+
+_COMMON_CAP_STOPWORDS = {
+    "There", "Their", "These", "Those", "Where", "Which", "While", "After", "Before",
+    "About", "Could", "Would", "Should", "Might", "Never", "Again", "Still", "Under",
+    "Other", "First", "Every", "Being", "Having", "Without", "Through", "Because",
+    "Between", "Chapter", "Maybe", "Perhaps", "Nothing", "Something", "Anything",
+    "Everything", "Someone", "Anyone", "Everyone", "Inside", "Outside", "Against",
+    "Another", "Right", "Wrong", "Would", "Shall", "Since", "Until", "Though",
+}
+
+
+def extract_world_lore_passages(
+    book_txt: str,
+    char_passages: list[str],
+    exclude_terms: list[str],
+    pov_exclude: str | None = None,
+    max_lore: int = 8,
+) -> list[str]:
+    """General 2-hop world-lore retrieval: pulls rare capitalized species/faction/setting nouns."""
+    joined = " ".join(char_passages)
+    excl_l = {t.lower() for t in exclude_terms}
+    if pov_exclude:
+        for tok in re.findall(r"[A-Z][a-z]{3,}", pov_exclude.split("(")[0]):
+            excl_l.add(tok.lower())
+    cand_counts: dict[str, int] = {}
+    for tok in re.findall(r"\b[A-Z][a-z]{4,}(?:-[A-Z][a-z]+)?\b", joined):
+        if tok in _COMMON_CAP_STOPWORDS or tok.lower() in excl_l:
+            continue
+        cand_counts[tok] = cand_counts.get(tok, 0) + 1
+    rare_terms: list[str] = []
+    for tok, cnt in sorted(cand_counts.items(), key=lambda x: -x[1]):
+        if cnt < 2:
+            continue
+        book_cnt = len(re.findall(r"\b" + re.escape(tok) + r"\b", book_txt))
+        if 3 <= book_cnt <= 120:
+            rare_terms.append(tok)
+        if len(rare_terms) >= 10:
+            break
+    if not rare_terms:
+        return []
+    char_set = set(char_passages)
+    paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", book_txt)]
+    scored: list[tuple[int, str]] = []
+    for p in paras:
+        if not (80 <= len(p) <= 700) or p in char_set:
+            continue
+        hits = sum(1 for t in rare_terms if re.search(r"\b" + re.escape(t) + r"\b", p))
+        if hits >= 1:
+            if re.search(r"species|born|league|rights|equality|abomination|prejudice|origin|invent|substance|society", p, re.I):
+                hits += 2
+            scored.append((hits, p))
+    scored.sort(key=lambda x: -x[0])
+    out: list[str] = []
+    for _, p in scored:
+        if p not in out:
+            out.append(p)
+        if len(out) >= max_lore:
+            break
+    return out
 
 
 def boon_adjective(facet_entry: dict, boon: int) -> str:
@@ -696,6 +766,7 @@ Character profile:
 Anti-hubness rules (FOLLOW STRICTLY):
 - Do NOT choose Fiend unless the character is genuinely selfish, ruthless, and callously harms others for personal gratification (confident or tough detectives/heroes are NOT Fiends!).
 - Do NOT choose Leader unless the character primarily seeks followers and command.
+- Do NOT choose Crafter unless the character is an artisan/maker who physically manufactures or crafts objects — detectives, trackers, or characters with heightened senses (e.g. acute smell or danger sense) match Sensor!
 - Do NOT choose Pentagon merely because the character appears in an adventure story — choose Pentagon ONLY if their core personality is a restless, reckless, freedom-loving thrill-seeker.
 - Match the character's actual occupation, role, and temperament (e.g. an investigator/detective driven to solve cases matches Sleuth; a hard-working, witty, responsible big-picture thinker matches Hexagon).
 
@@ -816,9 +887,16 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
 
     chosen, passages, alt_passages, book_txt = rng.choice(candidates)
     name = chosen["name"]
-    print(f"[Exam V6] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(alt_passages)} alt passages, blind={no_feedback})")
+    lore_passages = extract_world_lore_passages(
+        book_txt,
+        passages,
+        exclude_terms=chosen.get("search", []) + chosen.get("aliases", []),
+        pov_exclude=chosen.get("pov_exclude"),
+        max_lore=8,
+    )
+    print(f"[Exam V7] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(lore_passages)} lore + {len(alt_passages)} alt passages, blind={no_feedback})")
 
-    # Stage 1: Offline plain-English literary facts (Core ONLY + optional active-learning feedback)
+    # Stage 1: Offline plain-English literary facts (Core ONLY + 2-hop world lore + optional feedback)
     author_feedback = load_character_feedback(name, include_character_specific=not no_feedback)
     facts = extract_literary_facts(
         name,
@@ -827,6 +905,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
         pov_exclude=chosen.get("pov_exclude"),
         canonical_note=chosen.get("canonical_note"),
         author_feedback=author_feedback,
+        lore_passages=lore_passages if lore_passages else None,
     )
     species_anatomy = str(facts.get("species_anatomy_and_stigma", "")).strip()
     antagonists = [str(a).strip() for a in facts.get("antagonists_threats_and_evidence", []) if str(a).strip()]
@@ -1349,6 +1428,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
                 "score": round(float(per_scores[int(f_match["index"])]), 3),
             })
     if cls_personas:
+        cls_personas = [x for _, x in sorted(enumerate(cls_personas), key=lambda ix: -(0.08 * (3 - ix[0]) + ix[1]["score"]))]
         persona_top3 = cls_personas
         best_per_name = persona_top3[0]["name"]
         best_per = next((f["index"] for f in facets if f"{f['persona'].get('Name', '')} ({f['name']})" == best_per_name), best_per)
@@ -1365,6 +1445,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
                 "score": round(float(cor_scores[int(f_match["index"])]), 3),
             })
     if cls_cores:
+        cls_cores = [x for _, x in sorted(enumerate(cls_cores), key=lambda ix: -(0.08 * (3 - ix[0]) + ix[1]["score"]))]
         core_top3 = cls_cores
         best_cor_name = core_top3[0]["name"]
         best_cor = next((f["index"] for f in facets if f"{f.get('core', '')} ({f['name']})" == best_cor_name), best_cor)
@@ -1410,13 +1491,14 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     for ax in annexes:
         ax.pop("raw_threads", None)
     exam = {
-        "exam_version": "v6",
+        "exam_version": "v7",
         "character": name,
         "full_written_name": primary_name,
         "pronouns": chosen.get("pronouns", "they/them"),
         "source_book": chosen["book_marker"],
         "blind_exam": no_feedback,
         "passages_analyzed": len(passages),
+        "lore_passages_analyzed": len(lore_passages),
         "alt_passages_analyzed": len(alt_passages),
         "species_anatomy_and_stigma": species_anatomy,
         "antagonists_threats_and_evidence": antagonists,
@@ -1456,7 +1538,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     }
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    out_path = EXAMS_DIR / f"exam_v6_{slug}.json"
+    out_path = EXAMS_DIR / f"exam_v7_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
     print(json.dumps(exam, indent=2))
     print(f"\n[Saved] {out_path}")
