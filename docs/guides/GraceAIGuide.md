@@ -74,11 +74,11 @@ The four local Gemma 4 teachers have different hidden widths and MoE structures 
 
 ---
 
-### 3.5 Training Status: Committed Stage 2a Seed vs. Full-Corpus Distillation Passes
-- **What is committed today (`models/t13-grace-gemma4-all-stage2a`):** A **Stage 1 + Stage 2a multi-teacher seed checkpoint** (`0.54 MiB` paged 2-bit ternary `T13GCKP2`, `vocab=4096, channels=16, d_ssm=256, layers=4`) distilled across **236 stratified sequences / 2,770 supervised token steps** (~1.4% of the 17,023-chunk corpus) from all 4 updated Gemma 4 teachers (`e2b`: 110, `e4b`: 110, `26b`: 8, `31b`: 8), achieving `KL: 7.435510 → 0.172657` and `90.07%` top-1 teacher agreement on the seed batch.
-- **Still needed for production fluency:**
-  1. **Pass 2 — Full 17,023-Chunk Rules + Codebase Saturation (~2–4h unattended GPU run):** Scale resumable caching (`4,000–17,000` chunks on `e2b`/`e4b` + `250+` high-value chunks on `26b`/`31b`) and scale student capacity (`vocab_size=16384..32768`, `num_channels=32..64`, `d_ssm=512..1024`, `num_layers=8..12`), which in 2-bit ternary `T13GCKP2` still fits in **~6–22 MiB** (1–2 GitHub-safe pages).
-  2. **Pass 3 — General Q&A, JEPA Counterfactual Card Rollouts & Phase 2b:** Distill multi-turn Author/Referee Q&A + legal-vs-illegal T13 action pairs for `CliffordJepaPredictor`, then unlock Phase 2b (Clause Block Diffusion, full Nano-Expert routing, Latent CoT).
+### 3.5 Training Status: Pass 2 Completed (~12.6M Params) & Tomorrow's Remaining Manifold Steps
+- **Completed & verified today (`models/t13-grace-gemma4-all-stage2a`):** **Pass 2 Scaled Multi-Teacher Checkpoint** (`3.11 MiB` / `3,256,884` bytes paged 2-bit ternary `T13GCKP2`, ~12.6M params: `vocab=12288, channels=32, d_ssm=512, layers=6`) trained on RTX 4060 CUDA across **1,048 sequences / 12,309 supervised top-64 steps** (`e2b`: 497, `e4b`: 497, `26b`: 27, `31b`: 27; ~6.1% of the 17,051-chunk corpus), achieving `KL: 8.380988 → 0.512910`, `final_jepa_loss = 0.253198`, `final_rel_loss = 0.027103`, and **`84.78%` top-1 teacher agreement**.
+- **Remaining for full production fluency & manifold geometry:**
+  1. **Populate Full 63-Landmark Portolan Atlas (`t13-canonical-atlas`):** Replace the 4-Portolan / 3-Splat bootstrap bundle (`762 B`) by projecting all **63 canonical T13 Landmarks** and remaining `~16,000` rules/codebase chunks through `CanonicalPortolanProjector` into real stacked 4D Portolans, 6-ring pyramids, `PureMetric (0x91)`, `Semantic (0xA1)`, and `Void` splats.
+  2. **Pass 3 — Embodied NPC Counterfactuals & Dialogue Saturation:** Distill contrastive *(good vs. blocked/Void)* trajectories across navigation probes, combat, speech, emotion, and card play + multi-turn Author/Referee Q&A, then unlock Phase 2b (Clause Block Diffusion, full Nano-Expert routing, Latent CoT).
 
 ---
 
@@ -90,17 +90,25 @@ Grace pairs with `AIService.js` (`generateTextStream`, `generateJson`, user cons
 - **Role Privacy (`scopes.json`):** Player-facing prompts strictly redact `3=ref` Referee secrets, shadow motives, and hidden stakes.
 - **Diegetic UI Masking:** Standalone games (such as *Wormhole Racers*) expose zero raw T13 tabletop jargon (`Yin`, `Yang`, `Facet`, `Sway`, `Boon`, `Chi`, `Yarn-Teller`, `Monster Pool`, `Psychosocial`).
 
-### Mode B — Clifford-JEPA Gameplay & Option Decision Engine (`CliffordJepaPredictor`)
-Rather than asking an LLM to emit free text to pick a move, T13's rules engine passes the finite list of **legal candidate options** (card play from hand, Sway/Chi spend, Plot beat, tactical stance) directly to `t13_grace_coda::CliffordJepaPredictor::rank_options`:
-1. Prefill the shared context once and snapshot `(ssm_state, last_latent_y, position, nodens)`.
+### Mode B — Embodied NPC Clifford-JEPA & Option Decision Engine (`CliffordJepaPredictor`)
+Rather than asking an LLM to emit free text to pick a move, T13's rules engine passes legal candidate actions across **`Navigation`, `CombatAttack`, `SpeechChoice`, `EmotionalShift`, `CardPlay`, and `EnvironmentSolve`** into `rank_options` / `rank_embodied_actions`, conditioned on hardware-scaled **`SensorComputeTier`** (`Tier0DistanceProbes` → `Tier1Psychosocial` → `Tier2TacticalGrid` → `Tier3CameraVisionLatent`):
+1. Prefill the shared context + active sensor tokens once and snapshot `(ssm_state, last_latent_y, position, nodens)`.
 2. Drop any option with `required_scope > viewer_scope` (`3=ref` hidden from players).
-3. Step each legal option forward through the Clifford+SSM transition operator **with zero text decoding**.
+3. Step each legal option (+ optional 2-step `follow_up_tokens` rollout) through the Clifford+SSM transition operator **with zero text decoding**.
 4. Score every option by energy (lower = better fit):
-   $$E(z_t, a_k) = w_l \|z_{t+1} - z_{\text{goal}}\|_2^2 + w_p\,d_{\text{Minkowski}}(\hat{x}_{t+1}, x_{\text{goal}})^2 + w_v\,V_{\text{void}}(\hat{x}_{t+1}) - w_h\,H_{\text{Gematria}}(a_k)$$
+   $$E(z_t, a_k) = w_l \|z_{t+1} - z_{\text{goal}}\|_2^2 + w_p\,d_{\text{Minkowski}}(\hat{x}_{t+1}, x_{\text{goal}})^2 + w_v\,\big(V_{\text{void}}(\hat{x}_{t+1}) + P_{\text{probe}}\big) - w_h\,H_{\text{Gematria}}(a_k)$$
 
 ### Mode C — Internal Codebase Expert & Game-Building Co-Pilot
 Because Grace's training curriculum includes **14,407 chunks of the live T13NGE codebase** alongside `394` architecture chunks and `2,209` rule chunks, she can act as an offline specialist inside **Author Studio 2.0**:
 - **Author Studio 2.0 Panels:** `WorkspaceWindowManager`, `NarrativeNodeGraphPanel` (`.ng` DAGs), `StateMachineGraphPanel`, `CodeJsonEditorPanel`, `T13GematriaInspectorPanel`, and `AiBudgetAndDiagnosticsPanel`.
 - **Codebase & Schema Queries:** Answer questions about `src/t13ne/`, `crates/t13-*`, `server/`, and `mcp/` APIs, event buses, and JSON schemas offline.
 - **Scaffolding New Standalone Games:** Guide authors through the canonical *Wormhole Racers* adapter pattern (`ViewManager` game adapter, `moduleSettingsSchema` → `T13RuleSettings`, shared species `PsychosocialSpace` + Bridge Nodes, `.ng` Narrative DAGs, Facet/Annex/Species JSON packs, and session Gain plugins).
-- **Per-Game Specialization:** Attach a tiny swappable **`BivectorDeltaPack`** per game or setting so each project develops its own tone and tactical intuition on top of the shared `T13-Grace` base.
+- **Per-Game Specialization:** Attach a tiny swappable **`BivectorDeltaPack`** per game or setting so each project develops its own tone and tactical intuition on top of the shared `T13-GRACE` base.
+
+---
+
+## 5. Zero-Trust Networked AI Offloading & Anti-Cheat (`t13-grace-coda::offload`)
+To let modest-GPU players offload heavy `T13-GRACE` / `CliffordJepaPredictor` decisions to stronger networked machines without compromising game integrity:
+- **Role Tiering:** **`DedicatedNonPlayerNode`** (trusted headless/spectator compute node) vs. **`PeerPlayerWorker`** (another player's GPU, **hard-capped at `ScopeLevel::Player`** so `3=ref` secrets never leave the authority).
+- **Closed Legal-Option Envelopes:** Workers only rank indices inside `legal_candidates`, bound to `session_revision`, `state_snapshot_hash` (`t13_net_snapshot_checksum`), and `checkpoint_crc32`.
+- **Deterministic Canary Spot-Checks & `PeerTrustLedger`:** Authority hosts run `< 0.2 ms` single-candidate + rival canary verification checking `ssm_trace_crc32` and energy ordering to catch "dumb-boss" sabotage or tampered weights, automatically quarantining dishonest peers with instant local Tier-0 fallback.
