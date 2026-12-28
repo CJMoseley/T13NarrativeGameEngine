@@ -141,7 +141,9 @@ ROSTER = [
         "source": "stage0",
         "book_marker": "The First Men In The Moon",
         "search": ["Cavor"],
-        "aliases": ["Cavor", "Mr. Cavor", "Professor Cavor"],
+        "aliases": ["Joseph Cavor", "Selwyn Cavor", "Cavor", "Mr. Cavor", "Professor Cavor"],
+        "pov_exclude": "Bedford (narrator/businessman/colonizer)",
+        "pronouns": "he/him",
     },
     {
         "name": "Desi",
@@ -149,6 +151,9 @@ ROSTER = [
         "book_marker": "Paradox War / An0ma1y (Local Novels)",
         "search": ["Desi"],
         "aliases": ["Desi", "Desi Clary", "Des"],
+        "pronouns": "she/her",
+        "canonical_structure": "Full_Gestalt",
+        "canonical_note": "Prime Anomaly of the Sway table; Full Character / Gestalt with Alternates — separate Core Desi from Alternate-specific skills.",
     },
     {
         "name": "Teucoi",
@@ -331,25 +336,43 @@ def ollama_embed(texts: list[str], batch_size: int = 32) -> np.ndarray:
     return np.array(out, dtype=np.float32)
 
 
-def extract_literary_facts(name: str, book: str, passages: list[str]) -> dict:
-    """Offline Stage-1 factual extraction via local gemma4:e4b (zero T13 terminology)."""
+def extract_literary_facts(
+    name: str,
+    book: str,
+    passages: list[str],
+    pov_exclude: str | None = None,
+    canonical_note: str | None = None,
+) -> dict:
+    """Offline Stage-1 factual extraction via local gemma4:e2b (zero T13 terminology)."""
     digest = "\n---\n".join(p[:320] for p in passages[:18])
-    prompt = f"""Analyze the literary character "{name}" from "{book}" based on these excerpts.
+    extra_notes = []
+    if pov_exclude:
+        extra_notes.append(f"IMPORTANT: Exclude traits, greed, and actions belonging to {pov_exclude}; extract ONLY {name}'s own qualities.")
+    if canonical_note:
+        extra_notes.append(f"IMPORTANT: {canonical_note}")
+    notes_block = ("\n" + "\n".join(extra_notes) + "\n") if extra_notes else ""
+    prompt = f"""Analyze the literary character "{name}" from "{book}" based on these excerpts.{notes_block}
 Respond ONLY with a valid JSON object matching this exact schema (plain modern English, no markdown, no RPG jargon):
 {{
   "age_category": "Kid" | "Young-Adult" | "Adult" | "Aged",
   "experience_tier": "Fresh" | "Experienced" | "Veteran" | "Maxed",
-  "is_supernatural_or_legendary": boolean,
-  "capabilities_and_domains": ["8 to 12 single clean broad atomic nouns/verbs with NO underscores (e.g. Physics, Gravity, Alchemy, Invention, Bow, Arrows, Sword, Robbery, Forests, Woodcraft, Disguise, Stealth, Diplomacy) — NO proper place names, NO filler words"],
-  "location_and_lore_descendants": ["2 to 4 named places, items, or groups from the book"],
-  "defining_actions_and_traits": ["8 to 10 concise modern-English sentences describing what the character actually does, fights for, excels at, and how they behave"],
+  "character_structure": "Detailed" | "Full_Gestalt",
+  "is_innately_supernatural_or_cosmic": boolean,
+  "capabilities_and_domains": ["8 to 12 single-word broad atomic nouns/verbs with NO spaces or underscores (e.g. Physics, Gravity, Alchemy, Invention, Bow, Arrows, Sword, Robbery, Forests, Woodcraft, Disguise, Stealth, Diplomacy) — NO proper place names, NO filler words"],
+  "alternates": [{{"name": "optional alternate persona/identity if Gestalt", "skills": ["1 to 3 single-word skills belonging only to that alternate"]}}],
+  "location_and_lore_descendants": ["2 to 4 named places, items, inventions, or groups from the book"],
+  "defining_actions_and_traits": ["8 to 10 concise modern-English sentences describing what the character actually does, excels at, and how they behave"],
+  "weaknesses_and_blindspots": ["4 to 6 concise modern-English sentences describing what the character is BAD at, physically fragile in, socially blind to, or lacks"],
   "resolved_past_struggles": ["1 to 3 past hardships, wars, crusades, or early flaws the character already survived or overcame"],
   "flaws_duties_and_hazards": [
     {{"summary": "concise real flaw, moral duty, compulsion, defensive vulnerability, or curse", "trigger": "broad single-word trigger", "severity": "minor" | "major" | "extreme"}}
   ]
 }}
 
-Note: Use "Veteran" for seasoned characters with past wars, crusades, or many adventures; "Experienced" for mid-career characters; "Fresh" only for novices or youths just starting out.
+Notes:
+- Set "is_innately_supernatural_or_cosmic" to true ONLY if the character themselves is innately magical/cosmic/supernatural (NOT merely using an invention, vehicle, or gadget like a sphere or ship).
+- Use "Full_Gestalt" only for composite/Gestalt characters with multiple alternates; otherwise "Detailed".
+- Use "Veteran" for seasoned characters with past wars, crusades, or many adventures; "Experienced" for mid-career characters; "Fresh" only for novices or youths just starting out.
 
 Excerpts:
 {digest}"""
@@ -388,6 +411,12 @@ def extract_passages(book_text: str, terms: list[str], max_passages: int = 36) -
     return [hits[int(i * step)] for i in range(max_passages)]
 
 
+def boon_adjective(facet_entry: dict, boon: int) -> str:
+    adjs = facet_entry.get("facet_adjectives", [])
+    if not adjs:
+        return ""
+    best = min(adjs, key=lambda a: abs(int(a.get("boon", 13)) - boon))
+    return str(best.get("adjective", ""))
 def norm_rows(m: np.ndarray) -> np.ndarray:
     n = np.linalg.norm(m, axis=1, keepdims=True)
     return m / np.maximum(n, 1e-6)
@@ -435,20 +464,31 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
 
     chosen, passages = rng.choice(candidates)
     name = chosen["name"]
-    print(f"[Exam V2] Selected: {name} (from {chosen['book_marker']}, {len(passages)} passages)")
+    print(f"[Exam V3] Selected: {name} (from {chosen['book_marker']}, {len(passages)} passages)")
 
     # Stage 1: Offline plain-English literary facts
-    facts = extract_literary_facts(name, chosen["book_marker"], passages)
+    facts = extract_literary_facts(
+        name,
+        chosen["book_marker"],
+        passages,
+        pov_exclude=chosen.get("pov_exclude"),
+        canonical_note=chosen.get("canonical_note"),
+    )
     cap_words = [str(w).replace("_", " ").strip() for w in facts.get("capabilities_and_domains", []) if str(w).strip()]
     descendants = [str(d).strip() for d in facts.get("location_and_lore_descendants", []) if str(d).strip()]
     traits = [str(t).strip() for t in facts.get("defining_actions_and_traits", []) if str(t).strip()]
+    weaknesses = [str(w).strip() for w in facts.get("weaknesses_and_blindspots", []) if str(w).strip()]
+    alternates = facts.get("alternates", []) if isinstance(facts.get("alternates"), list) else []
     raw_hitches = facts.get("flaws_duties_and_hazards", [])[:4]
     raw_resolved = facts.get("resolved_past_struggles", [])[:3]
     age_category = facts.get("age_category", "Adult")
     exp_tier = str(facts.get("experience_tier", "Experienced"))
     if exp_tier not in ("Fresh", "Experienced", "Veteran", "Maxed"):
         exp_tier = "Experienced"
-    is_supernatural = bool(facts.get("is_supernatural_or_legendary", False))
+    char_structure = chosen.get("canonical_structure") or str(facts.get("character_structure", "Detailed"))
+    if char_structure not in ("Detailed", "Full_Gestalt"):
+        char_structure = "Detailed"
+    is_supernatural = bool(facts.get("is_innately_supernatural_or_cosmic", False))
 
     # Stage 2: Load Grace's FacetJepaTeacher
     ckpt = torch.load(TEACHER_PT, map_location="cpu", weights_only=False)
@@ -457,18 +497,19 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     teacher.eval()
 
     persona_texts = [
-        f"{f['persona'].get('Name', '')}: {f['persona'].get('Motivation', '')} {f['persona'].get('Avoid', '')}"
+        f"{f['persona'].get('Name', '')}: {f['persona'].get('Motivation', '')} {f['persona'].get('Avoid', '')} {f['persona'].get('Shadow', '')}"
         for f in facets
     ]
     core_texts = [f"{f.get('core', '')}: {f.get('core_text', '')}" for f in facets]
     hitch_texts = [f"{f.get('hitch', '')}: {f.get('hitch_text', '')}" for f in facets]
     hit_summaries = [f"{h.get('summary', '')} (trigger: {h.get('trigger', '')})" for h in raw_hitches]
 
-    all_txt = traits + cap_words + passages[:12] + persona_texts + core_texts + hitch_texts + hit_summaries
+    all_txt = traits + weaknesses + cap_words + passages[:12] + persona_texts + core_texts + hitch_texts + hit_summaries
     embs = ollama_embed(all_txt, batch_size=32)
 
     o = 0
     tr_embs = embs[o : o + len(traits)]; o += len(traits)
+    wk_embs = embs[o : o + len(weaknesses)]; o += len(weaknesses)
     cp_embs = embs[o : o + len(cap_words)]; o += len(cap_words)
     ps_embs = embs[o : o + min(12, len(passages))]; o += min(12, len(passages))
     per_embs = embs[o : o + 24]; o += 24
@@ -479,17 +520,18 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     # Weighted Facet evidence: traits (1.5) + capabilities (1.2) + passages (0.3)
     def score_embs(arr: np.ndarray) -> np.ndarray:
         if len(arr) == 0:
-            return np.zeros((0, 24), dtype=np.float32)
+            return np.zeros((0, 24), dtype=np.float32), np.zeros((0,), dtype=np.float32)
         with torch.no_grad():
             t = torch.tensor(arr, dtype=torch.float32)
             fl, _, al, _ = teacher(t, torch.zeros_like(t))
             return torch.sigmoid(fl).numpy(), torch.sigmoid(al).numpy()
 
     tr_f, _ = score_embs(tr_embs)
+    wk_f, _ = score_embs(wk_embs)
     cp_f, cp_a = score_embs(cp_embs)
     ps_f, _ = score_embs(ps_embs)
 
-    # Combine weighted mean Facet signal
+    # Combine weighted positive Facet signal, then subtract explicit negative weakness pull
     weights = []
     mats = []
     if len(tr_f):
@@ -498,15 +540,17 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         mats.append(cp_f.mean(axis=0)); weights.append(1.2)
     if len(ps_f):
         mats.append(ps_f.mean(axis=0)); weights.append(0.3)
-    mean_f = np.average(np.stack(mats, axis=0), axis=0, weights=weights)
+    pos_f = np.average(np.stack(mats, axis=0), axis=0, weights=weights)
+    neg_f = wk_f.mean(axis=0) if len(wk_f) else np.zeros(24, dtype=np.float32)
+    net_f = pos_f - 0.65 * neg_f
 
-    # Scale FIRST from Age + Experience Tier + Supernatural/Legendary
+    # Scale FIRST from Age + Experience Tier + Innately Supernatural/Cosmic
     age_scale = {"New-born": -4, "Infant": -3, "Kid": -2, "Young-Adult": -1, "Adult": 0, "Aged": 0}.get(age_category, 0)
     exp_scale = {"Fresh": 0, "Experienced": 1, "Veteran": 2, "Maxed": 3}.get(exp_tier, 1)
     scale = age_scale + exp_scale + (1 if is_supernatural else 0)
     center = 13 + scale
 
-    # Build 13 + Scale 12-pair Stat Block (SCOPE_RULER indexed by boon - scale per Plots-in-T13.md)
+    # Evidence-gated 13 + Scale 12-pair Stat Block with canonical Boon Adjectives
     tau = 0.16
     max_dev = 6
     stat_block = []
@@ -514,15 +558,29 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     hex1_bits = 0
     hex2_bits = 0
     for pidx, (ya, yi) in enumerate(PAIRS):
-        delta_raw = float(mean_f[ya] - mean_f[yi])
-        dev = int(round(max_dev * math.tanh(delta_raw / tau)))
-        y_boon = max(1, center + dev)
-        n_boon = max(1, center - dev)
-        assert y_boon + n_boon == 26 + 2 * scale or y_boon == 1 or n_boon == 1
+        delta_raw = float(net_f[ya] - net_f[yi])
+        strength = float(abs(pos_f[ya] - pos_f[yi]) + 0.65 * abs(neg_f[ya] - neg_f[yi]))
+        conf_gate = float(np.clip(strength / 0.12, 0.35, 1.0))
+        dev = int(round(max_dev * conf_gate * math.tanh(delta_raw / tau)))
+        y_base = max(1, 13 + dev)
+        n_base = max(1, 13 - dev)
+        y_boon = max(1, y_base + scale)
+        n_boon = max(1, n_base + scale)
         stat_block.append({
-            "yang_facet": FACET_NAMES[ya], "yang_boon": y_boon, "yang_scope": SCOPE_RULER.get(y_boon - scale, "Extreme"),
-            "yin_facet": FACET_NAMES[yi], "yin_boon": n_boon, "yin_scope": SCOPE_RULER.get(n_boon - scale, "Extreme"),
+            "yang_facet": FACET_NAMES[ya],
+            "yang_base": y_base,
+            "yang_scale": scale,
+            "yang_boon": y_boon,
+            "yang_adjective": boon_adjective(facets[ya], y_boon),
+            "yang_scope": SCOPE_RULER.get(y_base, "Extreme"),
+            "yin_facet": FACET_NAMES[yi],
+            "yin_base": n_base,
+            "yin_scale": scale,
+            "yin_boon": n_boon,
+            "yin_adjective": boon_adjective(facets[yi], n_boon),
+            "yin_scope": SCOPE_RULER.get(n_base, "Extreme"),
             "raw_delta": round(delta_raw, 4),
+            "conf_gate": round(conf_gate, 3),
         })
         boon_by_facet[FACET_NAMES[ya]] = y_boon
         boon_by_facet[FACET_NAMES[yi]] = n_boon
@@ -589,13 +647,20 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             })
 
     total_hitches = len(hitches) + len(resolved_hitches)
-    char_type = "Demon" if any(h["tier"] == "Woe" for h in hitches) else ("Hero" if total_hitches >= 3 else "Grunt")
+    if char_structure == "Full_Gestalt":
+        char_type = "Full Character (Gestalt)"
+    elif any(h["tier"] == "Woe" for h in hitches):
+        char_type = "Demon"
+    elif total_hitches >= 3:
+        char_type = "Hero"
+    else:
+        char_type = "Grunt"
 
-    # Atomic Proficiencies (Grade-1 filter: single/short broad headwords only)
+    # Strict single-word atomic Proficiencies (Grade-1 filter: len == 1 word, atomicity >= 0.60)
     profs = []
     for i, w in enumerate(cap_words):
         n_w = len(w.split())
-        if n_w <= 2 and cp_a[i] >= 0.55:
+        if n_w == 1 and cp_a[i] >= 0.60:
             fi = int(np.argmax(cp_f[i]))
             profs.append({
                 "name": w,
@@ -604,14 +669,33 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                 "atomicity": round(float(cp_a[i]), 3),
             })
 
-    # Persona & Core matched with mean-centered cosine similarity
+    # Persona & Core matched with mean-centered cosine similarity + net Facet prior
     p_mean = tr_embs.mean(axis=0) if len(tr_embs) else ps_embs.mean(axis=0)
     p_mean /= max(np.linalg.norm(p_mean), 1e-6)
-    best_per = int(np.argmax(centered_sim(per_embs, p_mean)))
-    best_cor = int(np.argmax(centered_sim(cor_embs, p_mean)))
+    f_prior = (net_f - net_f.mean()) / max(float(net_f.std()), 1e-6)
+    per_scores = centered_sim(per_embs, p_mean) + 0.35 * f_prior
+    cor_scores = centered_sim(cor_embs, p_mean) + 0.35 * f_prior
+    best_per = int(np.argmax(per_scores))
+    best_cor = int(np.argmax(cor_scores))
 
-    # Build Annexes: Skills (2 Threads) + Talents (3 Threads for Experienced/Veteran/Maxed)
+    # Build Annexes: Power (5 Threads for Veteran/Maxed/Full_Gestalt) + Talent (3 Threads) + Skill (2 Threads)
     annexes = []
+    if len(profs) >= 5 and (exp_tier in ("Veteran", "Maxed") or char_structure == "Full_Gestalt"):
+        ps5 = profs[:5]
+        val5 = sum(BOON_TABLE[min(40, boon_by_facet.get(p["facet"], center))][2] for p in ps5)
+        pb = value_to_boon(val5)
+        p_info_b = BOON_TABLE[pb]
+        annexes.append({
+            "type": "Power",
+            "name": " / ".join(p["name"] for p in ps5[:3]) + f" (+{len(ps5) - 3})",
+            "threads": [f"{p['name']} ({p['facet']})" for p in ps5],
+            "tangle": ps5[0]["facet"],
+            "value": val5,
+            "boon": pb,
+            "dice": p_info_b[3],
+            "draw_play": f"{p_info_b[0]}/3",
+            "grt": 2,
+        })
     if len(profs) >= 3 and exp_tier in ("Experienced", "Veteran", "Maxed"):
         rp, cp, up = profs[0], profs[1], profs[2]
         rv = BOON_TABLE[min(40, boon_by_facet.get(rp["facet"], center))][2]
@@ -704,13 +788,15 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     nominative_alternates.sort(key=lambda x: -x["holistic_fit"])
 
     exam = {
-        "exam_version": "v2",
+        "exam_version": "v3",
         "character": name,
+        "pronouns": chosen.get("pronouns", "they/them"),
         "source_book": chosen["book_marker"],
         "passages_analyzed": len(passages),
         "age_category": age_category,
         "experience_tier": exp_tier,
-        "is_supernatural_or_legendary": is_supernatural,
+        "character_structure": char_structure,
+        "is_innately_supernatural_or_cosmic": is_supernatural,
         "character_type": char_type,
         "scale": scale,
         "baseline_center": center,
@@ -723,6 +809,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         "persona": f"{facets[best_per]['persona'].get('Name', '')} ({facets[best_per]['name']})",
         "core": f"{facets[best_cor].get('core', '')} ({facets[best_cor]['name']})",
         "stat_block": stat_block,
+        "weaknesses_and_blindspots": weaknesses,
         "iching": {
             "present_logical": hex1_bits,
             "present_name": p_info[0],
@@ -731,6 +818,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             "changing_lines": changing_lines,
         },
         "proficiencies": profs,
+        "alternates": alternates,
         "location_and_lore_descendants": descendants,
         "hitches": hitches,
         "resolved_hitches": resolved_hitches,
@@ -738,7 +826,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     }
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    out_path = EXAMS_DIR / f"exam_v2_{slug}.json"
+    out_path = EXAMS_DIR / f"exam_v3_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
     print(json.dumps(exam, indent=2))
     print(f"\n[Saved] {out_path}")

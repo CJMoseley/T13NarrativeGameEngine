@@ -107,7 +107,7 @@ def parse_canonical_facets() -> list[dict]:
         ):
             adjs.append({"boon": int(am.group(1)), "adjective": am.group(2).strip()})
 
-        persona_m = re.search(r"'Persona'\s*=>\s*array\s*\((.*?)\)\s*,", blk, re.S)
+        persona_m = re.search(r"'Persona'\s*=>\s*array\s*\((.*?)'Psychosocial'\s*=>", blk, re.S)
         persona = {}
         if persona_m:
             pb = persona_m.group(1)
