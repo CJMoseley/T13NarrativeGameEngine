@@ -220,3 +220,30 @@ Gemma 4 (`e2b`, `e4b`, `26b`, `31b` local GGUF blobs) is strictly an **offline t
 3. **End-to-End CUDA → Pure-Rust `T13GRACE_CKPT_V1` Round-Trip:** `train_grace_cuda.py --smoke-test` converges KL loss on RTX 4060 CUDA and exports a `.t13bin` checkpoint verified directly by `t13-grace-distill --verify-checkpoint`.
 4. **Anchor Firewall & Scope Privacy Gates:** Simulated shadow updates violating anchor invariants, `scopes.json` (`3=ref`), or terminology (`HP`/`XP`) are rejected and logged to `cf_failures` without touching live state.
 5. **Offline Determinism & Performance Governor Non-Regression:** Full T13NGE playability with zero Layer 1 daemon; active background AI requests respect `EnginePerformanceGovernor` 60/30/15 FPS budgets with zero main-thread stalls.
+
+
+---
+
+## Cross-Portolan Attention SSM (`T13GCKP4`) & Staged Curriculum Update
+
+### 1. Architecture Upgrade: Per-Layer Cross-Portolan Attention SSM (`T13GCKP4`)
+To eliminate the single-state bottleneck where one global SSM vector at the output of Layer 6 had to store English grammar, Rust code, T13 rules, and spatial NPC memory simultaneously, **`T13GCKP4`** equips **every layer** (`L=6`) with a **Cross-Portolan Attention SSM**:
+1. **RMSNorm → Reversible `Cl(4,0)` Double-Rotors + Grade-Norm SiLU Gate:** Transforms the token representation into geometric multivector bank `x_cl`.
+2. **Sparse Portolan Router:** Computes $\alpha(t) = \text{softmax}(W_{\text{route}}\,x_{\text{cl}})$ over $P = 16$ dedicated Portolan state-machine slots (`slot_dim = 128`).
+3. **Per-Portolan Selective SSM Update:** Each slot updates independently with input-selective decay $a_p(u_t) = \sigma(\text{logit}(a_p) + \Delta_p \odot u_t)$, preserving dormant slots against cross-domain interference:
+   $$h_p(t) = a_p(u_t) \odot h_p(t-1) + \alpha_p(t)\,u_t$$
+4. **$O(P) = O(1)$ Cross-Portolan Attention:** Because $P$ is fixed, each layer cross-attends across all $P$ Portolan state machines in constant time and memory per token:
+   $$y_{\text{cp}} = W_o \sum_{p=1}^{P} \text{softmax}\!\left(\frac{\langle q_t, h_p(t) \rangle}{\sqrt{d_{\text{slot}}}}\right) h_p(t)$$
+5. **Residual Cross-Channel Mixing & Weight-Tied LittleBit-2 Vocab:** Combines $x \leftarrow x + y_{\text{cp}} + U\,\text{SiLU}(V\,x_{\text{cl}})/\sqrt{r_{\text{mix}}}$ (`mix_rank = 64`), final RMSNorm, and a **weight-tied** `embed_proj` / `lm_head` (`16,384 × 512`) compressed with **LittleBit-2 Joint-ITQ** (`rank = 32`).
+
+### 2. Local-Only Staged Curriculum & Specialist Teacher Separation
+Rather than forcing T13 jargon through Gemma 4 alone, **`T13-GRACE`** now trains on a **10.57M-token staged curriculum** stored strictly inside gitignored `ai-grace/distill_out/local_corpus/` (zero raw manuscripts or third-party books ever enter Git):
+- **Stage 0 — Elementary English Prose (`5,806,512` tokens):** 72 public-domain Project Gutenberg books streamed locally from `D:\GoogleDrive\LightBrain\data\txt-files.tar.zip`.
+- **Stage 1 — User Novels & Lore (`797,038` tokens):** Deduplicated locally (`5,189` repeated paragraphs skipped) from *An0ma1y*, *Paradox War*, *Ironmaster*, `Book Of Shadows`, and exported Google Docs.
+- **Stage 2 — T13NGE Rules, Architecture & Code (`3,966,059` tokens):** 791 source and spec files across `T13NGE` (`docs/`, `crates/`, `src/t13ne/`), `Project-Grace`, `Project-PWCA`, `DNGE`, and `Phantasm`.
+- **Tokenizer:** Corpus-native **`16,384`-vocab byte-level BPE** (`bpe_tokenizer.json`), eliminating `<UNK>`/`<pad>` drops on character names and Rust identifiers.
+- **Specialist Local Teacher Roles:** `bge-m3` (Portolan Atlas embedding seeder), `BitNet-b1.58-2B-4T` (ternary-native English calibration), `nemotron-3-nano:4b` / `lfm2.5-thinking` (native SSM/dynamical-system teachers), `qwen2.5-coder` (code foundation), and `gemma4` (general English/dialogue/reasoning only).
+
+### 3. Two-Stage Quantization-Aware Schedule
+- **Steps 1–70% (BF16 Warm-Up):** Clean `bfloat16` optimization across Stage 0 (`S0-Gutenberg-BF16`, steps 1–40%) and Stage 1 (`S1-Novels+Replay-BF16`, steps 40–70%) so Cross-Portolan Attention SSM stabilizes grammar and structure without quantization noise.
+- **Steps 70–100% (Ternary STE QAT + Replay):** Stage 2 (`S2-T13Code+STE`, 50% T13/Code + 30% Novels + 20% Gutenberg replay) with AbsMean ternary STE enabled, followed by **LittleBit-2 Joint-ITQ** (`rank = 32`) export to GitHub-safe paged `T13GCKP4`.
