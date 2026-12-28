@@ -43,6 +43,50 @@ EXAMS_DIR = DISTILL_OUT / "exams"
 FEEDBACK_JSONL = DISTILL_OUT / "canonical_char_feedback.jsonl"
 GEOMETRY_PHP = REPO_MAIN / "wordpress_legacy" / "includes" / "class-t13-ne-geometry.php"
 ICHING_PHP = REPO_MAIN / "wordpress_legacy" / "includes" / "class-t13-ne-iching.php"
+DICE_PHP = REPO_MAIN / "wordpress_legacy" / "includes" / "class-t13-ne-dice.php"
+
+_STD_SIDES = {4, 6, 8, 10, 12, 20}
+
+
+def parse_canonical_dice() -> dict[int, str]:
+    """Parse canonical T13 Normal Dice from class-t13-ne-dice.php (prefer Main=true, then standard polyhedra)."""
+    if not DICE_PHP.exists():
+        return {b: BOON_TABLE[b][3] for b in BOON_TABLE}
+    src = DICE_PHP.read_text(encoding="utf-8", errors="ignore")
+    by_boon: dict[int, list[tuple[str, bool]]] = {}
+    for m in re.finditer(r"array\(([^)]+)\)", src):
+        blk = m.group(1)
+        if "Dice_Id" not in blk:
+            continue
+        dm = re.search(r"'Die'\s*=>\s*'([^']+)'", blk)
+        mm = re.search(r"'Main'\s*=>\s*(true|false)", blk)
+        bm = re.search(r"'Boon'\s*=>\s*'(\d+)'", blk)
+        if dm and bm:
+            by_boon.setdefault(int(bm.group(1)), []).append((dm.group(1), mm.group(1) == "true" if mm else False))
+
+    def _rank(item: tuple[str, bool]) -> tuple:
+        die, is_main = item
+        dm = re.match(r"(\d+)d(\d+)([+-]\d+)?$", die)
+        if not dm:
+            return (9, 9, 9, 9, 9, 9)
+        n, s, mod = int(dm.group(1)), int(dm.group(2)), int(dm.group(3) or 0)
+        return (0 if is_main else 1, 0 if s in _STD_SIDES else 1, 0 if mod == 0 else (1 if mod > 0 else 2), abs(mod), n, -s)
+
+    out: dict[int, str] = {}
+    for b in range(1, 41):
+        opts = by_boon.get(b, [])
+        if opts:
+            out[b] = sorted(opts, key=_rank)[0][0]
+        elif b in BOON_TABLE:
+            out[b] = BOON_TABLE[b][3]
+    return out
+
+
+def boon_die(boon: int, dice_map: dict[int, str]) -> str:
+    b = max(1, min(40, int(boon)))
+    if b in dice_map:
+        return dice_map[b]
+    return BOON_TABLE[b][3]
 
 OLLAMA_EMBED_URL = "http://127.0.0.1:11434/api/embed"
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
@@ -416,12 +460,12 @@ def extract_literary_facts(
     lore_passages: list[str] | None = None,
 ) -> dict:
     """Offline Stage-1 factual extraction via local gemma4:e2b/e4b (zero T13 terminology, Core ONLY)."""
-    digest = "\n---\n".join(p[:380] for p in passages[:20])
+    digest = "\n---\n".join(p[:360] for p in passages[:24])
     lore_block = ""
     if lore_passages:
-        lore_digest = "\n---\n".join(p[:360] for p in lore_passages[:8])
+        lore_digest = "\n---\n".join(p[:340] for p in lore_passages[:6])
         lore_block = (
-            "\n\n--- WORLD & SPECIES CONTEXT (from elsewhere in the book) ---\n"
+            "\n\n--- BACKGROUND WORLD LORE (setting/species context ONLY — do NOT assume the character personally led or navigated these political organizations unless the character excerpts explicitly state so) ---\n"
             + lore_digest
         )
     extra_notes = []
@@ -631,6 +675,10 @@ CANONICAL_ANCHOR_FACETS: dict[str, list[int]] = {
     "mechanics": [2, 14],    # Craft, Orthodox
     "relativity": [14, 10],  # Orthodox, Key
     "calculation": [14, 10], # Orthodox, Key
+    "scent": [10, 13],       # Key, Nature
+    "smells": [10, 13],      # Key, Nature
+    "pheromones": [10, 13],  # Key, Nature
+    "forensics": [10, 14],   # Key, Orthodox
 }
 
 GLUED_SUFFIX_RE = re.compile(
@@ -753,7 +801,29 @@ def classify_personality_and_geometry(
         f"- {g} {geo_descs[g]['name']} | Goal={geo_descs[g]['goal']} | Gift={geo_descs[g]['gift']} | {geo_descs[g]['desc'][:150]}"
         for g in sorted(geo_descs)
     )
-    prompt = f"""Classify the character "{name}" against the 24 canonical Personas, 24 canonical Cores, and 13 canonical Geometries below.
+    hitch_lines = "\n".join(
+        f"- {f['name']}: {f.get('hitch', '')} ({f.get('hitch_text', '')[:90]})"
+        for f in facets
+    )
+    pair_guide = (
+        "1. Awe (charm/awe/majesty) vs Jeer (wit/mockery/cynicism)\n"
+        "2. Gossamer (light/agile/poor) vs Burden (heavy/wealthy/encumbered)\n"
+        "3. Craft (making/mechanics/skill) vs Nature (instinct/biology/wild)\n"
+        "4. Dominion (command/authority/followers) vs Yonder (range/travel/distance)\n"
+        "5. Key (insight/mystery/perception) vs Enigma (secrecy/stealth/riddle)\n"
+        "6. Fury (rage/aggression/impulse) vs Quiet (calm/restraint/patience)\n"
+        "7. Heresy (subversive/rule-breaking/weird) vs Orthodox (procedural/lawful/knowledge)\n"
+        "8. Zeal (passion/urgency/drive) vs Inertia (endurance/patience/routine)\n"
+        "9. Liberty (freedom/luck/improvisation) vs Wyrd (fate/duty/law/judgment)\n"
+        "10. Phoenix (renewal/fire/vitality) vs Miasma (decay/poison/chemistry)\n"
+        "11. Trial (offensive/contest/combat) vs Rook (cautious/defensive/protective)\n"
+        "12. Sin (selfish/immoral/wicked) vs Virtue (good/moral/decent)"
+    )
+    raw_hitches_txt = "\n".join(
+        f"- [{i}] {h.get('summary', '')} (trigger: {h.get('trigger', '')})"
+        for i, h in enumerate(facts.get("flaws_duties_and_hazards", [])[:4])
+    )
+    prompt = f"""Classify the character "{name}" against the 24 canonical Personas, 24 canonical Cores, 13 canonical Geometries, 12 Facet Pairs, and 24 Hitch Types below.
 
 Character profile:
 - Species/Anatomy/Stigma: {facts.get('species_anatomy_and_stigma', '')}
@@ -761,14 +831,16 @@ Character profile:
 - Core Identity & Knack: {facts.get('core_identity_and_knack', '')}
 - Defining Actions & Traits: {'; '.join(str(x) for x in facts.get('defining_actions_and_traits', [])[:8])}
 - Weaknesses & Blindspots: {'; '.join(str(x) for x in facts.get('weaknesses_and_blindspots', [])[:5])}
-- Flaws/Duties/Hazards: {'; '.join(str(h.get('summary', '')) for h in facts.get('flaws_duties_and_hazards', [])[:4])}
+- Flaws/Duties/Hazards:
+{raw_hitches_txt}
 
 Anti-hubness rules (FOLLOW STRICTLY):
 - Do NOT choose Fiend unless the character is genuinely selfish, ruthless, and callously harms others for personal gratification (confident or tough detectives/heroes are NOT Fiends!).
 - Do NOT choose Leader unless the character primarily seeks followers and command.
 - Do NOT choose Crafter unless the character is an artisan/maker who physically manufactures or crafts objects — detectives, trackers, or characters with heightened senses (e.g. acute smell or danger sense) match Sensor!
 - Do NOT choose Pentagon merely because the character appears in an adventure story — choose Pentagon ONLY if their core personality is a restless, reckless, freedom-loving thrill-seeker.
-- Match the character's actual occupation, role, and temperament (e.g. an investigator/detective driven to solve cases matches Sleuth; a hard-working, witty, responsible big-picture thinker matches Hexagon).
+- Do NOT default procedural/disciplined characters to Orthodox (Bias) unless they genuinely suffer from closed-minded prejudice or confirmation bias! Persecution/prejudice suffered by a minority matches Dominion (Social) or Jeer (Odd); sensory overload matches Yonder (Loss-of-Sense) or Awe (Irrational).
+- Evaluate the 12 Facet pairs holistically (do NOT inflate Fury/Dominion from a single snarl or rank title; rate a good, decent character with negative Sin/Virtue lean so Virtue > Sin).
 
 24 Personas:
 {persona_lines}
@@ -779,11 +851,19 @@ Anti-hubness rules (FOLLOW STRICTLY):
 13 Geometries:
 {geo_lines}
 
+12 Yang/Yin Facet Pairs (lean from -5 Yin to +5 Yang, 0 = average):
+{pair_guide}
+
+24 Canonical Hitch Types:
+{hitch_lines}
+
 Respond ONLY with a valid JSON object matching this schema:
 {{
   "persona_top3": [{{"name": "exact Persona Name", "facet": "exact Facet Name", "reason": "one concise sentence"}}],
   "core_top3": [{{"name": "exact Core Name", "facet": "exact Facet Name", "reason": "one concise sentence"}}],
-  "geometry_top3": [{{"geometry": 6, "name": "exact Geometry Name", "reason": "one concise sentence"}}]
+  "geometry_top3": [{{"geometry": 6, "name": "exact Geometry Name", "reason": "one concise sentence"}}],
+  "facet_pair_leanings": [{{"yang": "Awe", "yin": "Jeer", "lean": 0}}],
+  "hitch_facet_assignments": [{{"index": 0, "facet": "exact Facet Name", "reason": "one concise phrase"}}]
 }}"""
     for model in (FACT_MODEL, "gemma4:e4b"):
         try:
@@ -824,6 +904,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     geo_descs = parse_geometry_descriptions()
     iching_names = parse_iching_names()
     resolved_edges = parse_resolved_hitch_edges()
+    dice_map = parse_canonical_dice()
 
     candidates = []
     stage1_docs = stage1_txt.split("<|endoftext|>") if stage1_txt else []
@@ -1420,17 +1501,119 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
         for r, g in enumerate(ranked_13[:3])
     ]
 
-    # Reasoned Persona, Core, and Geometry classification (replaces hubness-prone raw bge-m3 argmax)
+    # Reasoned Persona, Core, Geometry, 12-pair Facet leanings & Hitch assignment (fixes bge-m3 hubness)
     cls_res = classify_personality_and_geometry(name, facts, facets, geo_descs)
     facet_by_name = {f["name"].lower(): f for f in facets}
     persona_by_name = {f["persona"].get("Name", "").lower(): f for f in facets}
     core_by_name = {f.get("core", "").lower(): f for f in facets}
 
+    # Blend reasoned 12-pair leanings (65%) with neural JEPA deltas (35%) when provided
+    lean_map: dict[tuple[str, str], int] = {}
+    for lp in cls_res.get("facet_pair_leanings", []):
+        if isinstance(lp, dict) and lp.get("yang") and lp.get("yin"):
+            try:
+                lv = max(-5, min(5, int(lp.get("lean", 0))))
+                lean_map[(str(lp["yang"]).strip().lower(), str(lp["yin"]).strip().lower())] = lv
+            except Exception:
+                pass
+    if lean_map:
+        stat_block = []
+        boon_by_facet = {}
+        hex1_bits = 0
+        hex2_bits = 0
+        for pidx, (ya, yi) in enumerate(PAIRS):
+            delta_raw = float(net_f[ya] - net_f[yi])
+            strength = float(abs(pos_f[ya] - pos_f[yi]) + 0.65 * abs(neg_f[ya] - neg_f[yi]))
+            conf_gate = float(np.clip(strength / 0.12, 0.35, 1.0))
+            jepa_dev = max_dev * conf_gate * math.tanh(delta_raw / tau)
+            yn_l, nn_l = FACET_NAMES[ya].lower(), FACET_NAMES[yi].lower()
+            if (yn_l, nn_l) in lean_map:
+                llm_dev = (lean_map[(yn_l, nn_l)] / 5.0) * max_dev
+                dev = int(round(max(-max_dev, min(max_dev, 0.65 * llm_dev + 0.35 * jepa_dev))))
+            else:
+                dev = int(round(jepa_dev))
+            y_base = max(1, 13 + dev)
+            n_base = max(1, 13 - dev)
+            y_boon = max(1, y_base + scale)
+            n_boon = max(1, n_base + scale)
+            stat_block.append({
+                "yang_facet": FACET_NAMES[ya],
+                "yang_base": y_base,
+                "yang_scale": scale,
+                "yang_boon": y_boon,
+                "yang_die": boon_die(y_boon, dice_map),
+                "yang_adjective": boon_adjective(facets[ya], y_boon),
+                "yang_scope": scope_label(y_base),
+                "yin_facet": FACET_NAMES[yi],
+                "yin_base": n_base,
+                "yin_scale": scale,
+                "yin_boon": n_boon,
+                "yin_die": boon_die(n_boon, dice_map),
+                "yin_adjective": boon_adjective(facets[yi], n_boon),
+                "yin_scope": scope_label(n_base),
+                "raw_delta": round(delta_raw, 4),
+                "conf_gate": round(conf_gate, 3),
+            })
+            boon_by_facet[FACET_NAMES[ya]] = y_boon
+            boon_by_facet[FACET_NAMES[yi]] = n_boon
+            bit = 1 if y_boon > n_boon else 0
+            if pidx < 6:
+                hex1_bits |= (bit << pidx)
+            else:
+                hex2_bits |= (bit << (pidx - 6))
+        changing_lines = [i + 1 for i in range(6) if ((hex1_bits ^ hex2_bits) >> i) & 1]
+    else:
+        for r in stat_block:
+            r["yang_die"] = boon_die(r["yang_boon"], dice_map)
+            r["yin_die"] = boon_die(r["yin_boon"], dice_map)
+
+    # Apply reasoned canonical Hitch facet assignments when provided
+    hitch_assign_map: dict[int, dict] = {}
+    for ha in cls_res.get("hitch_facet_assignments", []):
+        if isinstance(ha, dict) and isinstance(ha.get("index"), int):
+            hitch_assign_map[ha["index"]] = ha
+    for idx_h, h_obj in enumerate(hitches):
+        ha = hitch_assign_map.get(idx_h)
+        if not ha:
+            continue
+        f_match = facet_by_name.get(str(ha.get("facet", "")).strip().lower())
+        if f_match:
+            f_nm = f_match["name"]
+            f_boon = boon_by_facet.get(f_nm, center)
+            h_obj["hitch_type"] = f"{f_nm} ({f_match['hitch']})"
+            h_obj["gnarl"] = f"{f_nm} ({f_match['gnarl']})"
+            h_obj["facet_boon"] = f_boon
+            if h_obj["tier"] == "Quirk":
+                bane = max(2, min(max(4, round(f_boon * 0.45)), f_boon // 2))
+            elif h_obj["tier"] == "Flaw":
+                bane = max(4, min(max(8, round(f_boon * 0.80)), f_boon))
+            else:
+                bane = min(40, f_boon + 2)
+            h_obj["bane"] = bane
+            h_obj["marks"] = BOON_TABLE[bane][1]
+            h_obj["ruins"] = BOON_TABLE[bane][0]
+
+    # Fix parenthetical stripping bug so "Sleuth (Key)" or "Sleuth" both resolve cleanly
+    def _resolve_persona_or_core(item: dict, name_map: dict) -> dict | None:
+        raw_nm = str(item.get("name", "")).strip()
+        clean_nm = re.sub(r"\s*\([^)]*\)", "", raw_nm).strip().lower()
+        fac_str = str(item.get("facet", "")).strip().lower()
+        if not fac_str:
+            pm = re.search(r"\(([^)]+)\)", raw_nm)
+            if pm:
+                fac_str = pm.group(1).strip().lower()
+        return name_map.get(clean_nm) or facet_by_name.get(fac_str)
+
+    # Moral alignment guardrail on bge-m3 fallback: penalize Fiend (Sin) when Virtue > Sin
+    if boon_by_facet.get("Virtue", 13) > boon_by_facet.get("Sin", 13):
+        sin_idx = FACET_NAMES.index("Sin")
+        per_scores[sin_idx] -= 0.25
+
     cls_personas = []
     for cp_item in cls_res.get("persona_top3", [])[:3]:
         if not isinstance(cp_item, dict):
             continue
-        f_match = persona_by_name.get(str(cp_item.get("name", "")).lower()) or facet_by_name.get(str(cp_item.get("facet", "")).lower())
+        f_match = _resolve_persona_or_core(cp_item, persona_by_name)
         if f_match:
             cls_personas.append({
                 "name": f"{f_match['persona'].get('Name', '')} ({f_match['name']})",
@@ -1447,7 +1630,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     for cc_item in cls_res.get("core_top3", [])[:3]:
         if not isinstance(cc_item, dict):
             continue
-        f_match = core_by_name.get(str(cc_item.get("name", "")).lower()) or facet_by_name.get(str(cc_item.get("facet", "")).lower())
+        f_match = _resolve_persona_or_core(cc_item, core_by_name)
         if f_match:
             cls_cores.append({
                 "name": f"{f_match.get('core', '')} ({f_match['name']})",
@@ -1459,6 +1642,13 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
         core_top3 = cls_cores
         best_cor_name = core_top3[0]["name"]
         best_cor = next((f["index"] for f in facets if f"{f.get('core', '')} ({f['name']})" == best_cor_name), best_cor)
+
+    # Refresh Annex & Descendant Annex dice to canonical polyhedral Normal Dice
+    for ax in annexes:
+        ax["dice"] = boon_die(ax["boon"], dice_map)
+    for d in descendants:
+        for da in d.get("annexes", []):
+            da["dice"] = boon_die(da["boon"], dice_map)
 
     cls_geos = []
     for cg_item in cls_res.get("geometry_top3", [])[:3]:
@@ -1501,7 +1691,7 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     for ax in annexes:
         ax.pop("raw_threads", None)
     exam = {
-        "exam_version": "v7",
+        "exam_version": "v8",
         "character": name,
         "full_written_name": primary_name,
         "pronouns": chosen.get("pronouns", "they/them"),
@@ -1548,9 +1738,9 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     }
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    out_path = EXAMS_DIR / f"exam_v7_{slug}.json"
+    out_path = EXAMS_DIR / f"exam_v8_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
-    sheet_path = EXAMS_DIR / f"exam_v7_{slug}_sheet.md"
+    sheet_path = EXAMS_DIR / f"exam_v8_{slug}_sheet.md"
     sheet_md = render_t13_sheet_markdown(exam, facets)
     sheet_path.write_text(sheet_md, encoding="utf-8")
     print(sheet_md)
@@ -1621,16 +1811,19 @@ def render_t13_sheet_markdown(exam: dict, facets: list[dict]) -> str:
         "",
         "## Statblock (12 Yang/Yin Facet Pairs)",
         "",
-        "| Yang Facet | Adj | Boon (Base+Scale) | Scope | Sway | Yin Facet | Adj | Boon (Base+Scale) | Scope | Sway |",
-        "|---|---|---:|---|---|---|---:|---|---|",
+        "| Yang Facet | Adjective | Boon (Base+Scale) | Die | Yin Facet | Adjective | Boon (Base+Scale) | Die |",
+        "|---|---|---:|---|---|---|---:|---|",
     ])
+    dice_map_md = parse_canonical_dice()
     for r in sb:
         yf, nf = r["yang_facet"], r["yin_facet"]
         yb, nb = r.get("yang_base", r["yang_boon"] - scale), r.get("yin_base", r["yin_boon"] - scale)
         ys, ns = r.get("yang_scale", scale), r.get("yin_scale", scale)
+        yd = r.get("yang_die") or boon_die(r["yang_boon"], dice_map_md)
+        nd = r.get("yin_die") or boon_die(r["yin_boon"], dice_map_md)
         lines.append(
-            f"| {yf} | {r.get('yang_adjective', '')} | **{r['yang_boon']}** ({yb}+{ys}) | {r.get('yang_scope', '')} | {facet_sway.get(yf, '')} "
-            f"| {nf} | {r.get('yin_adjective', '')} | **{r['yin_boon']}** ({nb}+{ns}) | {r.get('yin_scope', '')} | {facet_sway.get(nf, '')} |"
+            f"| {yf} | {r.get('yang_adjective', '')} | **{r['yang_boon']}** ({yb}+{ys}) | `{yd}` "
+            f"| {nf} | {r.get('yin_adjective', '')} | **{r['yin_boon']}** ({nb}+{ns}) | `{nd}` |"
         )
     cl = ", ".join(str(x) for x in ich.get("changing_lines", [])) or "none"
     lines.extend([
