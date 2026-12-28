@@ -2,7 +2,7 @@ use std::env;
 use std::path::Path;
 
 use t13_grace_algebra::{Bivector4D, Multivector4D};
-use t13_grace_coda::{GraceCheckpoint, GraceInferenceEngine};
+use t13_grace_coda::{FacetJepaAssessor, GraceCheckpoint, GraceInferenceEngine};
 use t13_grace_core::{GelePacket, ScopeLevel};
 use t13_grace_distill::{
     build_full_portolan_atlas, build_t13_curriculum, discover_ollama_models,
@@ -25,7 +25,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
     );
     std::process::exit(1);
 }
@@ -480,6 +480,67 @@ fn main() {
             );
             let out_csv: Vec<String> = gen.tokens.iter().map(|t| t.to_string()).collect();
             println!("GEN_IDS={}", out_csv.join(","));
+        }
+        "--assess-word" => {
+            let (Some(path), Some(word)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut ctx: Option<&str> = None;
+            let mut i = 4;
+            while i < args.len() {
+                if args[i] == "--context" && i + 1 < args.len() {
+                    ctx = Some(args[i + 1].as_str());
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            let assessor = match FacetJepaAssessor::load(Path::new(path)) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("FacetJEPA load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let res = assessor.assess_word(word, ctx, None);
+            let top4: Vec<String> = res
+                .ranked_facets
+                .iter()
+                .take(4)
+                .map(|(_, n, p)| format!("{n}:{p:.2}"))
+                .collect();
+            println!(
+                "FACET_ASSESS | word={:?} | ctx={:?} | top4=[{}] | role={} | atomic={:.2} ({})",
+                res.word,
+                res.context.as_deref().unwrap_or(""),
+                top4.join(", "),
+                res.top_role,
+                res.atomicity_prob,
+                res.clifford_grade_label
+            );
+        }
+        "--assess-annex" => {
+            let (Some(path), Some(root_w), Some(chan_w)) = (args.get(2), args.get(3), args.get(4)) else {
+                usage()
+            };
+            let assessor = match FacetJepaAssessor::load(Path::new(path)) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("FacetJEPA load FAILED: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let res = assessor.assess_annex_knot(root_w, chan_w);
+            println!(
+                "ANNEX_KNOT | {} ({}) -> {} ({}) | |u^v|={:.3} | align={:+.3} | {}",
+                res.root_word,
+                res.root_top_facet,
+                res.channel_word,
+                res.channel_top_facet,
+                res.bivector_norm,
+                res.harmonic_alignment,
+                res.note
+            );
         }
         "--package-paged" => {
             let (Some(in_path), Some(out_dir)) = (args.get(2), args.get(3)) else {

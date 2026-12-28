@@ -9,11 +9,16 @@
 
 pub mod checkpoint;
 pub mod engram_cache;
+pub mod facet_jepa;
 pub mod jepa;
 pub mod offload;
 pub mod unwinder;
 
 pub use engram_cache::{CachedSsmState, EngramCacheKey, SsmEngramCache};
+pub use facet_jepa::{
+    encode_hashed_text, AnnexKnotAssessment, FacetAssessment, FacetJepaAssessor,
+    DEFAULT_ANTI_FACETS, FACET_IS_YANG, FACET_NAMES, FJEP_MAGIC, FJEP_VERSION, ROLE_NAMES,
+};
 
 pub use checkpoint::{
     GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_V3_MAGIC, CKPT_V3_VERSION,
