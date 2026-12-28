@@ -1239,7 +1239,16 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     annexes = []
     used_profs: set[str] = set()
 
+    def _assign_slot_roles(atype: str, count: int) -> list[str]:
+        if atype == "Skill" or count == 2:
+            return ["Root (Tangle)", "Channel"][:count]
+        if count == 3:
+            return ["Root (Tangle)", "Channel", "Umbral"]
+        roles = ["Root", "Channel", "Tangle", "Umbral", "Nimbed", "Edge", "Glow", "Success"]
+        return [roles[i] if i < len(roles) else "Free" for i in range(count)]
+
     def _build_annex(atype: str, aname: str, threads: list[str], desc: str = "", enforce_unique: bool = True) -> dict | None:
+        aname = re.sub(r"\s*/\s*", " and ", str(aname)).strip()
         clean_t: list[str] = []
         seen_local: set[str] = set()
         for t in threads:
@@ -1256,10 +1265,21 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
             return None
         ctx_str = f"{aname}: {desc}" if desc else aname
         tf = [(t, resolve_word_facet(t, ctx_str)) for t in clean_t]
+        slot_roles = _assign_slot_roles(atype, len(tf))
+        slots = [
+            {
+                "slot": slot_roles[i],
+                "proficiency": tf[i][0],
+                "facet": tf[i][1],
+                "facet_boon": boon_by_facet.get(tf[i][1], center),
+            }
+            for i in range(len(tf))
+        ]
         val = sum(BOON_TABLE[min(40, boon_by_facet.get(f, center))][2] for _, f in tf)
         ab = value_to_boon(val)
         bi = BOON_TABLE[ab]
-        dp = f"{bi[0]}/3" if atype == "Power" else (f"{bi[0]}/2" if atype == "Talent" else f"{bi[0]}/1")
+        play = 3 if atype == "Power" else (2 if atype == "Talent" else 1)
+        dp = f"{bi[0]}/{play}"
         grt = 2 if atype == "Power" else (1 if atype == "Talent" else 0)
         if enforce_unique:
             for t, _ in tf:
@@ -1267,11 +1287,15 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
         return {
             "type": atype,
             "name": aname,
+            "slots": slots,
             "threads": [f"{t} ({f})" for t, f in tf],
             "raw_threads": [t for t, _ in tf],
             "tangle": tf[0][1],
             "value": val,
             "boon": ab,
+            "draw": bi[0],
+            "play": play,
+            "score": bi[1],
             "dice": bi[3],
             "draw_play": dp,
             "grt": grt,
@@ -1300,22 +1324,8 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
             if ax:
                 annexes.append(ax)
 
-    # Fallback using ONLY unused atomic Proficiencies
-    avail = [p for p in profs if p["name"].lower() not in used_profs]
-    if sum(1 for a in annexes if a["type"] == "Talent") < 1 and len(avail) >= 3:
-        t3 = [avail[0]["name"], avail[1]["name"], avail[2]["name"]]
-        ax = _build_annex("Talent", f"{t3[0]} / {t3[1]} ({t3[2]})", t3)
-        if ax:
-            annexes.append(ax)
-            avail = [p for p in profs if p["name"].lower() not in used_profs]
-    n_skills = sum(1 for a in annexes if a["type"] == "Skill")
-    while n_skills < 3 and len(avail) >= 2:
-        t2 = [avail[0]["name"], avail[1]["name"]]
-        ax = _build_annex("Skill", f"{t2[0]} / {t2[1]}", t2)
-        if ax:
-            annexes.append(ax)
-            n_skills += 1
-        avail = [p for p in profs if p["name"].lower() not in used_profs]
+    # Remaining unused atomic Proficiencies belong cleanly in Personality Proficiency Slots
+    # (never synthetically stapled together with '/' into fake Skills or Talents).
 
     # Assert T13 Proficiency Exclusivity Law across all Character Annexes & unify proficiencies
     seen_char_threads: dict[str, str] = {}
@@ -1540,8 +1550,151 @@ def run_exam(seed: int | None = None, character: str | None = None, no_feedback:
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
     out_path = EXAMS_DIR / f"exam_v7_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
-    print(json.dumps(exam, indent=2))
+    sheet_path = EXAMS_DIR / f"exam_v7_{slug}_sheet.md"
+    sheet_md = render_t13_sheet_markdown(exam, facets)
+    sheet_path.write_text(sheet_md, encoding="utf-8")
+    print(sheet_md)
     print(f"\n[Saved] {out_path}")
+    print(f"[Saved] {sheet_path}")
+
+
+def _fmt_annex_md(ax: dict) -> list[str]:
+    lines = [
+        f"- **{ax['type']}: {ax['name']}** — **Boon {ax['boon']}** "
+        f"(Draw {ax.get('draw', ax.get('draw_play', '?'))}, Play {ax.get('play', '?')}, "
+        f"Score {ax.get('score', '?')}, Value {ax['value']}, Dice `{ax['dice']}`, "
+        f"GRT {ax.get('grt', 0)}, Tangle: {ax['tangle']})"
+    ]
+    if ax.get("description"):
+        lines.append(f"  - *{ax['description']}*")
+    slots = ax.get("slots", [])
+    if slots:
+        for idx, s in enumerate(slots, 1):
+            lines.append(
+                f"  - {idx}. **{s['slot']}:** {s['proficiency']} ({s['facet']}, Boon {s.get('facet_boon', '?')})"
+            )
+    else:
+        for idx, t in enumerate(ax.get("threads", []), 1):
+            lines.append(f"  - {idx}. {t}")
+    return lines
+
+
+def render_t13_sheet_markdown(exam: dict, facets: list[dict]) -> str:
+    """Render an exam JSON in canonical T13 Character Sheet format (zero '/' synthetic Annex names)."""
+    geo = exam.get("geometry", {})
+    sb = exam.get("stat_block", [])
+    scale = exam.get("scale", 0)
+    ich = exam.get("iching", {})
+    boon_map = {}
+    max_yang = 0
+    max_yin = 0
+    yang_vals = []
+    for row in sb:
+        boon_map[row["yang_facet"]] = row["yang_boon"]
+        boon_map[row["yin_facet"]] = row["yin_boon"]
+        max_yang += int(row["yang_boon"])
+        max_yin += int(row["yin_boon"])
+        yang_vals.append(str(row["yang_base"]))
+    statcode = f"{scale}:{','.join(yang_vals)}:{ich.get('present_logical', 0)}={ich.get('future_logical', 0)}"
+    facet_sway = {f["name"]: f.get("sway", "") for f in facets}
+
+    lines = [
+        f"# {exam.get('full_written_name') or exam['character']}",
+        "",
+        f"**Character Type:** {exam.get('character_structure', 'Detailed')} Character · "
+        f"**PC Type:** {exam.get('character_type', 'Hero')} · "
+        f"**Age / Tier:** {exam.get('age_category', 'Adult')} / {exam.get('experience_tier', 'Veteran')} · "
+        f"**Scale:** `{scale:+d}` · "
+        f"**Pronouns:** {exam.get('pronouns', 'they/them')}",
+        f"**Primary Geometry:** **{geo.get('primary', '?')} {geo.get('primary_name', '')}** "
+        f"(Nascent `{geo.get('nascent', '?')} {geo.get('nascent_name', '')}`, "
+        f"Facade `{geo.get('facade', '?')} {geo.get('facade_name', '')}`, "
+        f"Soul `{geo.get('soul', '?')} {geo.get('soul_name', '')}`)",
+        f"**Statcode:** `{statcode}` · **Max Yang:** `{max_yang}` · **Max Yin:** `{max_yin}`",
+        f"**Source:** {exam.get('source_book', '')} (`{exam.get('passages_analyzed', 0)}` core, "
+        f"`{exam.get('lore_passages_analyzed', 0)}` world-lore, blind=`{exam.get('blind_exam', False)}`)",
+    ]
+    if exam.get("species_anatomy_and_stigma"):
+        lines.append(f"**Species / Anatomy:** {exam['species_anatomy_and_stigma']}")
+
+    lines.extend([
+        "",
+        "## Statblock (12 Yang/Yin Facet Pairs)",
+        "",
+        "| Yang Facet | Adj | Boon (Base+Scale) | Scope | Sway | Yin Facet | Adj | Boon (Base+Scale) | Scope | Sway |",
+        "|---|---|---:|---|---|---|---:|---|---|",
+    ])
+    for r in sb:
+        yf, nf = r["yang_facet"], r["yin_facet"]
+        yb, nb = r.get("yang_base", r["yang_boon"] - scale), r.get("yin_base", r["yin_boon"] - scale)
+        ys, ns = r.get("yang_scale", scale), r.get("yin_scale", scale)
+        lines.append(
+            f"| {yf} | {r.get('yang_adjective', '')} | **{r['yang_boon']}** ({yb}+{ys}) | {r.get('yang_scope', '')} | {facet_sway.get(yf, '')} "
+            f"| {nf} | {r.get('yin_adjective', '')} | **{r['yin_boon']}** ({nb}+{ns}) | {r.get('yin_scope', '')} | {facet_sway.get(nf, '')} |"
+        )
+    cl = ", ".join(str(x) for x in ich.get("changing_lines", [])) or "none"
+    lines.extend([
+        "",
+        f"**I-Ching:** Present `{ich.get('present_logical', '?')}` *{ich.get('present_name', '')}* "
+        f"-> Future `{ich.get('future_logical', '?')}` *{ich.get('future_name', '')}* (Changing lines: {cl})",
+        "",
+        "## Personality Annex",
+        "",
+        f"- **Persona:** **{exam.get('persona', '')}**",
+    ])
+    for p in exam.get("persona_top3", []):
+        rsn = f" — *{p['reason']}*" if p.get("reason") else ""
+        lines.append(f"  - Candidate: {p['name']} (score `{p.get('score', 0)}`){rsn}")
+    lines.append(f"- **Core:** **{exam.get('core', '')}**")
+    for c in exam.get("core_top3", []):
+        rsn = f" — *{c['reason']}*" if c.get("reason") else ""
+        lines.append(f"  - Candidate: {c['name']} (score `{c.get('score', 0)}`){rsn}")
+
+    lines.extend(["", "### Active Hitches"])
+    for h in exam.get("hitches", []):
+        lines.append(
+            f"- **{h['tier']}: {h['hitch_type']}** (Gnarl: {h['gnarl']}, Bane {h['bane']}, "
+            f"Marks {h['marks']}, Ruins {h['ruins']}, Trigger: `{h['trigger']}`) — {h['summary']}"
+        )
+    lines.extend(["", "### Resolved Hitches (Edges)"])
+    for rh in exam.get("resolved_hitches", []):
+        lines.append(f"- **{rh['resolved_hitch_edge']} ({rh['facet']})** — {rh['summary']}")
+
+    pps = exam.get("personality_proficiency_slots", [])
+    lines.extend(["", "### Personality Proficiency Slots"])
+    if pps:
+        for p in pps:
+            lines.append(f"- **{p['name']}** ({p['facet']}, Facet Boon {boon_map.get(p['facet'], '?')})")
+    else:
+        lines.append("- *(none)*")
+
+    lines.extend(["", "## Character Annexes (Powers, Talents, Skills)", ""])
+    for ax in exam.get("annexes", []):
+        lines.extend(_fmt_annex_md(ax))
+
+    lines.extend(["", "## Descendants", ""])
+    descs = exam.get("descendants", [])
+    if descs:
+        for d in descs:
+            lines.append(f"- **{d['name']}** ({d.get('descendant_type', 'Item')}) — {d.get('summary', '')}")
+            for da in d.get("annexes", []):
+                for ln in _fmt_annex_md(da):
+                    lines.append("  " + ln)
+            for dh in d.get("hitches", []):
+                lines.append(f"  - Descendant Hitch: {dh}")
+    else:
+        lines.append("- *(none)*")
+
+    alts = exam.get("detailed_alternates", [])
+    if alts:
+        lines.extend(["", "## Detailed Alternates", ""])
+        for a in alts:
+            lines.append(f"- **{a['name']}** ({a['alt_type']}, {a['similarity']}, {a['integration']}) — {a['summary']}")
+
+    antags = exam.get("antagonists_threats_and_evidence", [])
+    if antags:
+        lines.extend(["", f"> **Quarantined Antagonists / Threats / Evidence (not Descendants):** {', '.join(antags)}"])
+    return "\n".join(lines) + "\n"
 
 
 def record_feedback(exam_path: Path, corr_path: Path) -> None:
@@ -1560,9 +1713,15 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--character", type=str, default=None)
     ap.add_argument("--no-feedback", action="store_true")
+    ap.add_argument("--render-sheet", type=str, default=None, metavar="EXAM_JSON")
     ap.add_argument("--record-feedback", nargs=2, metavar=("EXAM_JSON", "CORRECTIONS_JSON"))
     args = ap.parse_args()
-    if args.record_feedback:
+    if args.render_sheet:
+        ex_path = Path(args.render_sheet)
+        exam = json.loads(ex_path.read_text(encoding="utf-8"))
+        facets = json.loads(LEXICON_JSON.read_text(encoding="utf-8"))
+        print(render_t13_sheet_markdown(exam, facets))
+    elif args.record_feedback:
         record_feedback(Path(args.record_feedback[0]), Path(args.record_feedback[1]))
     else:
         run_exam(seed=args.seed, character=args.character, no_feedback=args.no_feedback)
