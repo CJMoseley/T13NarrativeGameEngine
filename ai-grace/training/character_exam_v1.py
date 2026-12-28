@@ -169,6 +169,7 @@ ROSTER = [
     },
     {
         "name": "Fiona Talbot",
+        "full_written_name": "Fiona Henry-Canute-Victoria-Henry Gordon-Setter Talbot",
         "source": "stage1",
         "primary_doc_index": 42,
         "first_person_pov": False,
@@ -379,7 +380,7 @@ def ollama_embed(texts: list[str], batch_size: int = 32) -> np.ndarray:
     return np.array(out, dtype=np.float32)
 
 
-def load_character_feedback(name: str) -> str:
+def load_character_feedback(name: str, include_character_specific: bool = True) -> str:
     """Load prior author corrections from canonical_char_feedback.jsonl for active learning."""
     if not FEEDBACK_JSONL.exists():
         return ""
@@ -398,11 +399,11 @@ def load_character_feedback(name: str) -> str:
         if rec.get("exam_file") == "global_rule":
             for v in corr.values():
                 notes.append(f"GLOBAL RULE: {v}")
-        elif str(corr.get("character", "")).lower() == name.lower():
+        elif include_character_specific and str(corr.get("character", "")).lower() == name.lower():
             summary_parts = [f"{k}={v}" for k, v in corr.items() if k not in ("character", "pronouns")]
             if summary_parts:
                 notes.append(f"PRIOR AUTHOR FEEDBACK ({name}): " + "; ".join(summary_parts[:5]))
-    return "\n".join(notes[-6:])
+    return "\n".join(notes[-8:])
 
 
 def extract_literary_facts(
@@ -414,7 +415,7 @@ def extract_literary_facts(
     author_feedback: str = "",
 ) -> dict:
     """Offline Stage-1 factual extraction via local gemma4:e2b/e4b (zero T13 terminology, Core ONLY)."""
-    digest = "\n---\n".join(p[:320] for p in passages[:18])
+    digest = "\n---\n".join(p[:420] for p in passages[:24])
     extra_notes = []
     if pov_exclude:
         extra_notes.append(f"IMPORTANT: Exclude traits, greed, and actions belonging to {pov_exclude}; extract ONLY {name}'s own qualities.")
@@ -424,47 +425,48 @@ def extract_literary_facts(
         extra_notes.append("AUTHOR CORRECTIONS (follow strictly):\n" + author_feedback)
     notes_block = ("\n" + "\n".join(extra_notes) + "\n") if extra_notes else ""
     prompt = f"""Analyze the literary character "{name}" from "{book}" based on these excerpts.{notes_block}
-Infer real human competencies, hobbies, disciplines, quirks/curses, and Descendant equipment from BEHAVIOR, EVENTS, and OUTCOMES (do NOT expect literal skill names in the prose; do NOT lift incidental prose verbs like "races" from "my mind races").
+Infer real human competencies, hobbies, disciplines, species/physiology, quirks/curses, and Descendant equipment from BEHAVIOR, EVENTS, and OUTCOMES (do NOT expect literal skill names in the prose; do NOT lift incidental prose verbs like "races" from "my mind races").
 Respond ONLY with a valid JSON object matching this exact schema (plain modern English, no markdown, no RPG jargon):
 {{
   "age_category": "Kid" | "Young-Adult" | "Adult" | "Aged",
   "experience_tier": "Fresh" | "Experienced" | "Veteran" | "Maxed",
   "character_structure": "Detailed" | "Full_Gestalt",
   "is_innately_supernatural_or_cosmic": boolean,
+  "species_anatomy_and_stigma": "Concise description of the character's physical form, species/heritage (e.g. human vs non-human, animal-headed/Theriocephalic, undead, construct), natural physical senses/traits (fur, muzzle, scent, fangs, tail, etc.), and any social prejudice or stigma attached to their form.",
+  "antagonists_threats_and_evidence": ["List every enemy, hostile construct, attacker, trap, or impounded piece of evidence mentioned in the excerpts — these are NOT owned by the character and MUST NEVER be placed in descendants"],
   "persona_motivation_and_avoidance": "2 to 3 plain-English sentences describing what motivates the character emotionally (curiosity, puzzle-solving, discovery, solitude, crafting, rebellion, etc.), what they avoid, and their shadow flaw. Do NOT frame scientists or anomalies as leaders seeking command/followers.",
   "core_identity_and_knack": "2 to 3 plain-English sentences describing who the character really is at their core, the environment/domain they naturally master, and their innate knack.",
-  "capabilities_and_domains": ["12 to 16 DISTINCT real single English words or canonical in-world nouns (e.g. Chemistry, Metallurgy, Physics, Engineering, Astronomy, Optics, Mathematics, Writing, Studying, Reading, Microbiology, Science, Fiction, Toon, Poke, Technogremlin). NEVER smash two unrelated words together. NO Descendant-only abilities."],
+  "capabilities_and_domains": ["12 to 16 DISTINCT real single English words or canonical in-world nouns. NEVER smash two unrelated words together. NO Descendant-only abilities."],
   "named_skills": [
-    {{"name": "idiomatic English/T13 skill name (e.g. Physical Chemistry, Smithing, Astronautical Engineering, Astrophysics, Theoretical Physics)", "threads": ["SingleWord1", "SingleWord2"], "description": "one concise sentence"}}
+    {{"name": "idiomatic English/T13 skill name", "threads": ["SingleWord1", "SingleWord2"], "description": "one concise sentence"}}
   ],
   "named_talents": [
     {{"name": "idiomatic talent name", "threads": ["SingleWord1", "SingleWord2", "SingleWord3"], "description": "one concise sentence"}}
   ],
   "named_powers": [
-    {{"name": "idiomatic power name (empty list [] for mortal civilian scientists)", "threads": ["W1", "W2", "W3", "W4", "W5"], "description": "one concise sentence"}}
+    {{"name": "idiomatic power name (empty list [] for mortal civilian characters)", "threads": ["W1", "W2", "W3", "W4", "W5"], "description": "one concise sentence"}}
   ],
   "descendants": [
     {{
-      "name": "e.g. Cavorite / Lunar Sphere or Femites",
-      "descendant_type": "Item" | "Vehicle" | "Symbiote" | "Location" | "Group",
+      "name": "e.g. Cavorite / Lunar Sphere, Femites, or Theriocephalic (Gordon-Setter Talbot)",
+      "descendant_type": "Species/Body" | "Item" | "Vehicle" | "Symbiote" | "Location" | "Pact/Faction",
       "summary": "one concise sentence",
       "annexes": [{{"name": "idiomatic Descendant Annex name", "type": "Skill" | "Talent" | "Power", "threads": ["Word1", "Word2"]}}],
-      "hitches": ["optional Descendant hitch/upkeep"]
+      "hitches": ["optional Descendant hitch/upkeep/stigma"]
     }}
   ],
   "defining_actions_and_traits": ["8 to 10 concise modern-English sentences describing what the character actually does, excels at, and how they behave"],
   "weaknesses_and_blindspots": ["4 to 6 concise modern-English sentences describing what the character is BAD at, physically fragile in, socially blind to, or lacks"],
   "resolved_past_struggles": ["1 to 3 past hardships, wars, crusades, or early flaws the character already survived or overcame"],
   "flaws_duties_and_hazards": [
-    {{"summary": "concise real flaw, moral duty, compulsion, defensive vulnerability, or curse", "trigger": "broad single-word trigger", "severity": "minor" | "major" | "extreme"}}
+    {{"summary": "concise real flaw, moral duty, compulsion, species stigma, defensive vulnerability, or curse", "trigger": "broad single-word trigger", "severity": "minor" | "major" | "extreme"}}
   ]
 }}
 
 Notes:
+- ONLY include in "descendants" what the character IS (non-human species/body/lineage with innate traits, e.g. Theriocephalic/Gordon-Setter physiology), OWNS, CARRIES, or BELONGS TO (e.g. police force, guild, political league). NEVER include enemies, hostile machines, or impounded evidence!
 - EVERY Proficiency word may be used in AT MOST ONE Character Annex (named_powers / named_talents / named_skills) — ZERO reuse across Annexes! Upgrade a Skill into a Talent/Power if a core discipline spans multiple roles.
 - Every thread word in named_skills, named_talents, and named_powers MUST be drawn from capabilities_and_domains so the character's Proficiencies actually live inside their Annexes (zero orphan Proficiencies, zero reuse across Annexes).
-- Keep equipment, inventions, vehicles, and symbiotic upgrades (Cavorite, Lunar Sphere, Femites) in "descendants" with their OWN Descendant Annexes & Hitches — NEVER list them as the Character's personal Skills.
-- Use normal, idiomatic English/T13 names — NEVER clunky AI phrases like "Conceptualizing phenomena", "Substance invention", "Device construction", "Celestial observation", or "Theoretical writing".
 - Provide 3 to 5 disjoint "named_skills" (2 unique words each) and 1 "named_talent" (3 unique words).
 - Leave "named_powers" as [] unless the character is "Full_Gestalt" or "is_innately_supernatural_or_cosmic" is true.
 
@@ -661,7 +663,83 @@ def centered_sim(protos: np.ndarray, query: np.ndarray) -> np.ndarray:
     return pc @ qc
 
 
-def run_exam(seed: int | None = None, character: str | None = None) -> None:
+def classify_personality_and_geometry(
+    name: str,
+    facts: dict,
+    facets: list[dict],
+    geo_descs: dict[int, dict],
+) -> dict:
+    """Structured reasoned classification of Persona, Core, and Geometry (fixes bge-m3 hubness)."""
+    persona_lines = "\n".join(
+        f"- {f['persona'].get('Name', '')} ({f['name']}): "
+        f"{f['persona'].get('Motivation', '')[:150]} | Avoids: {f['persona'].get('Avoid', '')[:100]}"
+        for f in facets
+    )
+    core_lines = "\n".join(
+        f"- {f.get('core', '')} ({f['name']}): {f.get('core_text', '')[:150]}"
+        for f in facets
+    )
+    geo_lines = "\n".join(
+        f"- {g} {geo_descs[g]['name']} | Goal={geo_descs[g]['goal']} | Gift={geo_descs[g]['gift']} | {geo_descs[g]['desc'][:150]}"
+        for g in sorted(geo_descs)
+    )
+    prompt = f"""Classify the character "{name}" against the 24 canonical Personas, 24 canonical Cores, and 13 canonical Geometries below.
+
+Character profile:
+- Species/Anatomy/Stigma: {facts.get('species_anatomy_and_stigma', '')}
+- Motivation & Avoidance: {facts.get('persona_motivation_and_avoidance', '')}
+- Core Identity & Knack: {facts.get('core_identity_and_knack', '')}
+- Defining Actions & Traits: {'; '.join(str(x) for x in facts.get('defining_actions_and_traits', [])[:8])}
+- Weaknesses & Blindspots: {'; '.join(str(x) for x in facts.get('weaknesses_and_blindspots', [])[:5])}
+- Flaws/Duties/Hazards: {'; '.join(str(h.get('summary', '')) for h in facts.get('flaws_duties_and_hazards', [])[:4])}
+
+Anti-hubness rules (FOLLOW STRICTLY):
+- Do NOT choose Fiend unless the character is genuinely selfish, ruthless, and callously harms others for personal gratification (confident or tough detectives/heroes are NOT Fiends!).
+- Do NOT choose Leader unless the character primarily seeks followers and command.
+- Do NOT choose Pentagon merely because the character appears in an adventure story — choose Pentagon ONLY if their core personality is a restless, reckless, freedom-loving thrill-seeker.
+- Match the character's actual occupation, role, and temperament (e.g. an investigator/detective driven to solve cases matches Sleuth; a hard-working, witty, responsible big-picture thinker matches Hexagon).
+
+24 Personas:
+{persona_lines}
+
+24 Cores:
+{core_lines}
+
+13 Geometries:
+{geo_lines}
+
+Respond ONLY with a valid JSON object matching this schema:
+{{
+  "persona_top3": [{{"name": "exact Persona Name", "facet": "exact Facet Name", "reason": "one concise sentence"}}],
+  "core_top3": [{{"name": "exact Core Name", "facet": "exact Facet Name", "reason": "one concise sentence"}}],
+  "geometry_top3": [{{"geometry": 6, "name": "exact Geometry Name", "reason": "one concise sentence"}}]
+}}"""
+    for model in (FACT_MODEL, "gemma4:e4b"):
+        try:
+            payload = json.dumps({
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "format": "json",
+                "stream": False,
+                "think": False,
+                "options": {"num_ctx": 8192, "num_predict": 2048},
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                OLLAMA_CHAT_URL,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            content = data.get("message", {}).get("content", "").strip()
+            return json.loads(content)
+        except Exception as e:
+            print(f"  [warn] classify_personality_and_geometry {model} failed: {e}")
+    return {}
+
+
+def run_exam(seed: int | None = None, character: str | None = None, no_feedback: bool = False) -> None:
     rng = random.Random(seed)
     EXAMS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -738,10 +816,10 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
 
     chosen, passages, alt_passages, book_txt = rng.choice(candidates)
     name = chosen["name"]
-    print(f"[Exam V5] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(alt_passages)} alt passages)")
+    print(f"[Exam V6] Selected: {name} (from {chosen['book_marker']}, {len(passages)} core + {len(alt_passages)} alt passages, blind={no_feedback})")
 
-    # Stage 1: Offline plain-English literary facts (Core ONLY + active-learning feedback)
-    author_feedback = load_character_feedback(name)
+    # Stage 1: Offline plain-English literary facts (Core ONLY + optional active-learning feedback)
+    author_feedback = load_character_feedback(name, include_character_specific=not no_feedback)
     facts = extract_literary_facts(
         name,
         chosen["book_marker"],
@@ -750,6 +828,8 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         canonical_note=chosen.get("canonical_note"),
         author_feedback=author_feedback,
     )
+    species_anatomy = str(facts.get("species_anatomy_and_stigma", "")).strip()
+    antagonists = [str(a).strip() for a in facts.get("antagonists_threats_and_evidence", []) if str(a).strip()]
     cap_words = [str(w).replace("_", " ").strip() for w in facts.get("capabilities_and_domains", []) if str(w).strip()]
     raw_descendants = facts.get("descendants", []) if isinstance(facts.get("descendants"), list) else []
     traits = [str(t).strip() for t in facts.get("defining_actions_and_traits", []) if str(t).strip()]
@@ -1158,18 +1238,40 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
             n_skills += 1
         avail = [p for p in profs if p["name"].lower() not in used_profs]
 
-    # Assert T13 Proficiency Exclusivity Law across all Character Annexes
-    seen_char_threads: set[str] = set()
+    # Assert T13 Proficiency Exclusivity Law across all Character Annexes & unify proficiencies
+    seen_char_threads: dict[str, str] = {}
     for ax in annexes:
         for rt in ax.get("raw_threads", []):
-            assert rt.lower() not in seen_char_threads, f"Duplicate Proficiency across Annexes: {rt}"
-            seen_char_threads.add(rt.lower())
-    unslotted_proficiencies = [p for p in profs if p["name"].lower() not in seen_char_threads]
+            rtl = rt.lower()
+            assert rtl not in seen_char_threads, f"Duplicate Proficiency across Annexes: {rt}"
+            seen_char_threads[rtl] = ax["name"]
+            if rtl in prof_by_lower:
+                prof_by_lower[rtl]["slotted_in"] = ax["name"]
+            else:
+                tf_lbl = next((x for x in ax.get("threads", []) if x.lower().startswith(rtl + " ")), "")
+                m_f = re.search(r"\(([^)]+)\)", tf_lbl)
+                new_p = {
+                    "name": rt,
+                    "facet": m_f.group(1) if m_f else ax["tangle"],
+                    "confidence": 0.75,
+                    "atomicity": 1.0,
+                    "slotted_in": ax["name"],
+                }
+                profs.append(new_p)
+                prof_by_lower[rtl] = new_p
+    for p in profs:
+        p.setdefault("slotted_in", None)
+    unslotted_proficiencies = [p for p in profs if p.get("slotted_in") is None]
 
-    # Build structured Descendants with their OWN Descendant Annexes & Hitches
+    # Build structured Descendants with Antagonist Quarantine Filter
+    antag_lowers = [a.lower() for a in antagonists]
     descendants = []
     for d in raw_descendants:
         if not isinstance(d, dict) or not d.get("name"):
+            continue
+        dn = str(d["name"]).strip()
+        dnl = dn.lower()
+        if any((al in dnl or dnl in al) for al in antag_lowers if len(al) >= 4):
             continue
         d_annexes = []
         for da in d.get("annexes", []):
@@ -1189,7 +1291,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
                 d_ax.pop("raw_threads", None)
                 d_annexes.append(d_ax)
         descendants.append({
-            "name": str(d["name"]).strip(),
+            "name": dn,
             "descendant_type": str(d.get("descendant_type", "Item")),
             "summary": str(d.get("summary", "")).strip(),
             "annexes": d_annexes,
@@ -1229,10 +1331,67 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
         for r, g in enumerate(ranked_13[:3])
     ]
 
-    geo = calc_geometry(name)
+    # Reasoned Persona, Core, and Geometry classification (replaces hubness-prone raw bge-m3 argmax)
+    cls_res = classify_personality_and_geometry(name, facts, facets, geo_descs)
+    facet_by_name = {f["name"].lower(): f for f in facets}
+    persona_by_name = {f["persona"].get("Name", "").lower(): f for f in facets}
+    core_by_name = {f.get("core", "").lower(): f for f in facets}
+
+    cls_personas = []
+    for cp_item in cls_res.get("persona_top3", [])[:3]:
+        if not isinstance(cp_item, dict):
+            continue
+        f_match = persona_by_name.get(str(cp_item.get("name", "")).lower()) or facet_by_name.get(str(cp_item.get("facet", "")).lower())
+        if f_match:
+            cls_personas.append({
+                "name": f"{f_match['persona'].get('Name', '')} ({f_match['name']})",
+                "reason": str(cp_item.get("reason", "")).strip(),
+                "score": round(float(per_scores[int(f_match["index"])]), 3),
+            })
+    if cls_personas:
+        persona_top3 = cls_personas
+        best_per_name = persona_top3[0]["name"]
+        best_per = next((f["index"] for f in facets if f"{f['persona'].get('Name', '')} ({f['name']})" == best_per_name), best_per)
+
+    cls_cores = []
+    for cc_item in cls_res.get("core_top3", [])[:3]:
+        if not isinstance(cc_item, dict):
+            continue
+        f_match = core_by_name.get(str(cc_item.get("name", "")).lower()) or facet_by_name.get(str(cc_item.get("facet", "")).lower())
+        if f_match:
+            cls_cores.append({
+                "name": f"{f_match.get('core', '')} ({f_match['name']})",
+                "reason": str(cc_item.get("reason", "")).strip(),
+                "score": round(float(cor_scores[int(f_match["index"])]), 3),
+            })
+    if cls_cores:
+        core_top3 = cls_cores
+        best_cor_name = core_top3[0]["name"]
+        best_cor = next((f["index"] for f in facets if f"{f.get('core', '')} ({f['name']})" == best_cor_name), best_cor)
+
+    cls_geos = []
+    for cg_item in cls_res.get("geometry_top3", [])[:3]:
+        if not isinstance(cg_item, dict):
+            continue
+        gnum = cg_item.get("geometry")
+        if isinstance(gnum, int) and 1 <= gnum <= 13:
+            cls_geos.append({
+                "rank": len(cls_geos) + 1,
+                "geometry": gnum,
+                "name": geo_descs.get(gnum, {"name": GEOMETRY_NAMES[gnum]})["name"],
+                "holistic_fit": g_fit_map.get(gnum, 0.0),
+                "goal": geo_descs.get(gnum, {}).get("goal", ""),
+                "gift": geo_descs.get(gnum, {}).get("gift", ""),
+                "reason": str(cg_item.get("reason", "")).strip(),
+            })
+    if cls_geos:
+        calculated_best_fit_geometries = cls_geos
+
+    primary_name = chosen.get("full_written_name") or name
+    geo = calc_geometry(primary_name)
     geo_info = geo_descs.get(geo["primary"], {"name": geo["primary_name"], "desc": ""})
     geo_align = g_fit_map.get(geo["primary"], 0.0)
-    alias_list = list(dict.fromkeys([name] + chosen.get("aliases", [])))
+    alias_list = list(dict.fromkeys([primary_name, name] + chosen.get("aliases", [])))
     nominative_alternates = []
     for alias in alias_list:
         ag = calc_geometry(alias)
@@ -1251,12 +1410,16 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     for ax in annexes:
         ax.pop("raw_threads", None)
     exam = {
-        "exam_version": "v5",
+        "exam_version": "v6",
         "character": name,
+        "full_written_name": primary_name,
         "pronouns": chosen.get("pronouns", "they/them"),
         "source_book": chosen["book_marker"],
+        "blind_exam": no_feedback,
         "passages_analyzed": len(passages),
         "alt_passages_analyzed": len(alt_passages),
+        "species_anatomy_and_stigma": species_anatomy,
+        "antagonists_threats_and_evidence": antagonists,
         "age_category": age_category,
         "experience_tier": exp_tier,
         "character_structure": char_structure,
@@ -1293,7 +1456,7 @@ def run_exam(seed: int | None = None, character: str | None = None) -> None:
     }
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    out_path = EXAMS_DIR / f"exam_v5_{slug}.json"
+    out_path = EXAMS_DIR / f"exam_v6_{slug}.json"
     out_path.write_text(json.dumps(exam, indent=2), encoding="utf-8")
     print(json.dumps(exam, indent=2))
     print(f"\n[Saved] {out_path}")
@@ -1314,12 +1477,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--character", type=str, default=None)
+    ap.add_argument("--no-feedback", action="store_true")
     ap.add_argument("--record-feedback", nargs=2, metavar=("EXAM_JSON", "CORRECTIONS_JSON"))
     args = ap.parse_args()
     if args.record_feedback:
         record_feedback(Path(args.record_feedback[0]), Path(args.record_feedback[1]))
     else:
-        run_exam(seed=args.seed, character=args.character)
+        run_exam(seed=args.seed, character=args.character, no_feedback=args.no_feedback)
 
 
 if __name__ == "__main__":
