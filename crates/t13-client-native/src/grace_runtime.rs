@@ -328,6 +328,10 @@ impl GraceRuntime {
                 .get("cfgGuidanceScale")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0) as f32,
+            inference_loops: req
+                .get("inferenceLoops")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1) as u32,
         };
         let out = self.engine.unwind_with_live_portolan_waking(
             &self.tokenizer,
@@ -1031,6 +1035,10 @@ impl GraceRuntime {
                 .get("cfgGuidanceScale")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0) as f32,
+            inference_loops: req
+                .get("inferenceLoops")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1) as u32,
         };
 
         let t0 = Instant::now();

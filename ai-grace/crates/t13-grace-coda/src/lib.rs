@@ -47,6 +47,7 @@ pub use offload::{
     PeerTrustLedger, PeerTrustRecord, VerificationVerdict,
 };
 pub use unwinder::{
-    composite_manifold_energy, GenerationConstraints, GenerationResult, GraceInferenceEngine,
-    IngestedPromptGele, PortolanContextFrame, StepOutput, UnwindPipelineResult, WokenPortolan,
+    composite_manifold_energy, BranchCombineMode, GenerationConstraints, GenerationResult,
+    GraceInferenceEngine, IngestedPromptGele, ParallelBranchSummary, PortolanContextFrame,
+    StepOutput, UnwindPipelineResult, WokenPortolan,
 };

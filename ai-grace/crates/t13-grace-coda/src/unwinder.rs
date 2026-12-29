@@ -46,6 +46,31 @@ pub struct GenerationConstraints<'a> {
     pub repeat_penalty: f32,
     /// Diffusion-inspired prior-contrast guidance scale (`0.0` = off; typical `0.15..=0.5`).
     pub cfg_guidance_scale: f32,
+    /// Optional recurrent looped-inference depth multiplier (`1` = standard single pass).
+    pub inference_loops: u32,
+}
+
+/// Strategy for combining multi-threaded parallel Upthink `GelePacket` branches.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BranchCombineMode {
+    /// Selects the single highest-energy branch passing Context Region & Void checks.
+    SelectBest,
+    /// Boltzmann-weights all valid branches by manifold energy into a consensus `GelePacket`
+    /// and unwinds from the aggregated Downthink plan.
+    AggregateConsensus,
+}
+
+/// Summary of one parallel Upthink branch evaluated during multi-threaded inference.
+#[derive(Clone, Debug)]
+pub struct ParallelBranchSummary {
+    pub branch_index: usize,
+    pub temp_variance: f32,
+    pub gele_hex: String,
+    pub manifold_energy: f32,
+    pub context_cosine: f32,
+    pub in_context_region: bool,
+    pub hit_void_portolan: bool,
+    pub weight: f32,
 }
 
 /// Portolan woken during prompt ingestion (`"input"`) or live generation (`"output"`).
@@ -58,12 +83,16 @@ pub struct WokenPortolan {
     pub role: &'static str,
 }
 
-/// Stage 1 output: prompt ingested into a canonical 256-byte `GelePacket` + prefilled state.
+/// Stage 1 output: prompt ingested into a canonical 256-byte `GelePacket` + prefilled state
+/// + Upthink plan & InfoNCE Contrastive Context-Region anchor.
 #[derive(Clone, Debug)]
 pub struct IngestedPromptGele {
     pub prompt_tokens: Vec<u32>,
     pub input_pos_4d: [f64; 4],
     pub prompt_latent_sig: Vec<f32>,
+    pub upthink_plan: Vec<f32>,
+    pub contrastive_plan_sig: Vec<f32>,
+    pub downthink_bias: Vec<f32>,
     pub packet: t13_grace_core::GelePacket,
     pub prefilled_state: crate::engram_cache::CachedSsmState,
 }
@@ -75,6 +104,7 @@ pub struct PortolanContextFrame {
     pub context_coords_4d: [f64; 4],
     pub context_radius_4d: f32,
     pub context_steering_vec: Vec<f32>,
+    pub contrastive_target_sig: Vec<f32>,
     pub void_penalty: f32,
 }
 
@@ -89,20 +119,26 @@ pub struct UnwindPipelineResult {
     pub context_eval: t13_grace_memory::ContextRegionEval,
     pub mean_token_prob: f32,
     pub repeat_ratio: f32,
+    pub hit_void_portolan: bool,
+    pub stopped_by_eos: bool,
+    pub upthink_steps: u32,
+    pub contrastive_space: bool,
 }
 
 /// Diffusion-inspired composite energy score for ranking multi-pass refinements.
 /// Higher is better: rewards Context Region alignment & confidence while penalizing
 /// Void repulsion and repetition loops.
 pub fn composite_manifold_energy(res: &UnwindPipelineResult) -> f32 {
+    let void_hit_pen = if res.hit_void_portolan { 1.25 } else { 0.0 };
     res.context_eval.max_cosine
         - 0.5 * res.generation.max_void_penalty
+        - void_hit_pen
         - 0.35 * res.repeat_ratio
         + 0.15 * res.mean_token_prob
 }
 
 pub struct GraceInferenceEngine {
-    pub checkpoint: GraceCheckpoint,
+    pub checkpoint: std::sync::Arc<GraceCheckpoint>,
     pub ssm_state: Vec<f32>,
     /// V4 per-layer Cross-Portolan Attention SSM state bank (`[L * P * slot_dim]`).
     pub portolan_states: Vec<f32>,
@@ -124,6 +160,14 @@ pub struct GraceInferenceEngine {
     pub swa_len: Vec<usize>,
     /// V7 live activation counts per Micro-Expert (`[num_experts]`).
     pub expert_activations: Vec<u64>,
+    /// V7 recurrent looped-inference depth (`1` = standard single pass).
+    pub runtime_inference_loops: u32,
+    /// V7 frozen Dedicated Output-to-Input Cross-Attention K memory (`[L * mem_len * kv_dim]`).
+    pub xattn_mem_k: Vec<f32>,
+    /// V7 frozen Dedicated Output-to-Input Cross-Attention V memory (`[L * mem_len * kv_dim]`).
+    pub xattn_mem_v: Vec<f32>,
+    /// V7 frozen Cross-Attention memory length (prompt tokens + Upthink plan slots).
+    pub xattn_mem_len: usize,
     /// Precomputed static `Cl(4,0)` layer rotors (`[L * C]`) — eliminates `L * C` `exp_map` calls/tok.
     cached_layer_rotors: Vec<Rotor4D>,
     /// Precomputed `logit(clamp(cp_ssm_a, 0.01, 0.99))` — eliminates `L * P * sd` `ln()` calls/tok.
@@ -208,7 +252,7 @@ impl GraceInferenceEngine {
         };
         let n_exp = checkpoint.num_experts as usize;
         Ok(Self {
-            checkpoint,
+            checkpoint: std::sync::Arc::new(checkpoint),
             ssm_state: vec![0.0_f32; d],
             portolan_states: vec![0.0_f32; ps_len],
             conv_buf: vec![0.0_f32; conv_len],
@@ -220,6 +264,10 @@ impl GraceInferenceEngine {
             swa_pos: vec![0usize; swa_l_len],
             swa_len: vec![0usize; swa_l_len],
             expert_activations: vec![0u64; n_exp],
+            runtime_inference_loops: 1,
+            xattn_mem_k: Vec::new(),
+            xattn_mem_v: Vec::new(),
+            xattn_mem_len: 0,
             cached_layer_rotors,
             cached_cp_ssm_logit_a,
             cached_meta_ag,
@@ -248,9 +296,254 @@ impl GraceInferenceEngine {
         self.swa_v_buf.fill(0.0);
         self.swa_pos.fill(0);
         self.swa_len.fill(0);
+        self.xattn_mem_k.clear();
+        self.xattn_mem_v.clear();
+        self.xattn_mem_len = 0;
         self.last_latent_y.fill(0.0);
         self.position = 0;
         self.nodens.reset();
+    }
+
+    /// Creates a zero-copy worker engine sharing the `Arc<GraceCheckpoint>` for parallel
+    /// multi-threaded Upthink / `GelePacket` branch execution.
+    pub fn fork_branch_worker(&self, seed: u64) -> Self {
+        Self {
+            checkpoint: std::sync::Arc::clone(&self.checkpoint),
+            ssm_state: self.ssm_state.clone(),
+            portolan_states: self.portolan_states.clone(),
+            conv_buf: self.conv_buf.clone(),
+            conv_pos: self.conv_pos.clone(),
+            meta_states: self.meta_states.clone(),
+            meta_states_med: self.meta_states_med.clone(),
+            swa_k_buf: self.swa_k_buf.clone(),
+            swa_v_buf: self.swa_v_buf.clone(),
+            swa_pos: self.swa_pos.clone(),
+            swa_len: self.swa_len.clone(),
+            expert_activations: vec![0u64; self.expert_activations.len()],
+            runtime_inference_loops: self.runtime_inference_loops,
+            xattn_mem_k: self.xattn_mem_k.clone(),
+            xattn_mem_v: self.xattn_mem_v.clone(),
+            xattn_mem_len: self.xattn_mem_len,
+            cached_layer_rotors: self.cached_layer_rotors.clone(),
+            cached_cp_ssm_logit_a: self.cached_cp_ssm_logit_a.clone(),
+            cached_meta_ag: self.cached_meta_ag.clone(),
+            cached_meta_ag_med: self.cached_meta_ag_med.clone(),
+            last_latent_y: self.last_latent_y.clone(),
+            position: self.position,
+            director: KraitDirector::default(),
+            nodens: NodensStandingWaveDetector::default(),
+            kan_stripe: self.kan_stripe.clone(),
+            rng: Xoshiro256StarStar::seed(seed),
+        }
+    }
+
+    /// Returns `true` if this checkpoint contains V7 Upthink + Contrastive heads.
+    pub fn has_upthink(&self) -> bool {
+        self.checkpoint.upthink_steps > 0
+            && self.checkpoint.upthink_dim > 0
+            && !self.checkpoint.upthink_gate_w.is_empty()
+    }
+
+    /// Pre-projects frozen `[Input Hidden States || Upthink Plan Slots]` into every layer's
+    /// Dedicated Output-to-Input Cross-Attention KV memory bank.
+    pub fn set_cross_attn_memory(&mut self, mem_vecs: &[Vec<f32>]) {
+        if mem_vecs.is_empty() || self.checkpoint.xattn_k_proj.is_empty() || self.checkpoint.n_heads == 0 {
+            self.xattn_mem_k.clear();
+            self.xattn_mem_v.clear();
+            self.xattn_mem_len = 0;
+            return;
+        }
+        let d = self.checkpoint.d_ssm as usize;
+        let l = self.checkpoint.num_layers as usize;
+        let nh = self.checkpoint.n_heads as usize;
+        let nkv = self.checkpoint.n_kv_heads as usize;
+        let kv_dim = nkv * (d / nh);
+        let m = mem_vecs.len();
+        self.xattn_mem_k = vec![0.0_f32; l * m * kv_dim];
+        self.xattn_mem_v = vec![0.0_f32; l * m * kv_dim];
+        self.xattn_mem_len = m;
+        for layer in 0..l {
+            let kv_base = layer * kv_dim * d;
+            for (t, mv) in mem_vecs.iter().enumerate() {
+                let out_off = (layer * m + t) * kv_dim;
+                for i in 0..kv_dim {
+                    let kr = &self.checkpoint.xattn_k_proj[kv_base + i * d..kv_base + (i + 1) * d];
+                    let vr = &self.checkpoint.xattn_v_proj[kv_base + i * d..kv_base + (i + 1) * d];
+                    let mut dk = 0.0_f32;
+                    let mut dv = 0.0_f32;
+                    for j in 0..d.min(mv.len()) {
+                        dk += kr[j] * mv[j];
+                        dv += vr[j] * mv[j];
+                    }
+                    self.xattn_mem_k[out_off + i] = dk;
+                    self.xattn_mem_v[out_off + i] = dv;
+                }
+            }
+        }
+    }
+
+    /// Runs `K` silent `2x` higher-dimensional (`2 * d_ssm`) Upthink cycles over `h_last`.
+    /// Optional `temp_var > 0.0` injects deterministic perturbation for parallel branches.
+    pub fn run_upthink_cycles(
+        &self,
+        h_last: &[f32],
+        steps_override: Option<u32>,
+        temp_var: f32,
+        seed: u64,
+    ) -> (Vec<Vec<f32>>, Vec<f32>, Vec<f32>, Vec<f32>) {
+        let d = self.checkpoint.d_ssm as usize;
+        if !self.has_upthink() || h_last.len() < d {
+            let mut unit = h_last.to_vec();
+            let n = unit.iter().map(|&v| v * v).sum::<f32>().sqrt();
+            if n > 1e-6 {
+                for v in &mut unit {
+                    *v /= n;
+                }
+            }
+            return (vec![h_last.to_vec()], h_last.to_vec(), unit, vec![0.0_f32; d]);
+        }
+        let steps = steps_override.unwrap_or(self.checkpoint.upthink_steps).clamp(1, 8) as usize;
+        let uh = d * 2;
+        let ud = self.checkpoint.upthink_dim as usize;
+        let mut u = h_last[..d].to_vec();
+        if temp_var > 0.0 {
+            let mut rng = Xoshiro256StarStar::seed(seed);
+            for slot in &mut u {
+                let r = (((rng.next_u64() >> 40) as f32) / ((1u32 << 24) as f32) * 2.0 - 1.0);
+                *slot += r * temp_var;
+            }
+        }
+        let mut trace = Vec::with_capacity(steps);
+        for _ in 0..steps {
+            let mut ms = 0.0_f32;
+            for &val in &u {
+                ms += val * val;
+            }
+            let inv_rms = 1.0 / (ms / (d as f32) + 1e-6).sqrt();
+            let mut un = vec![0.0_f32; d];
+            for i in 0..d {
+                un[i] = u[i] * inv_rms * self.checkpoint.upthink_ln_gamma[i];
+            }
+            let mut hid = vec![0.0_f32; uh];
+            for k in 0..uh {
+                let gr = &self.checkpoint.upthink_gate_w[k * d..(k + 1) * d];
+                let ur = &self.checkpoint.upthink_up_w[k * d..(k + 1) * d];
+                let mut dg = 0.0_f32;
+                let mut du = 0.0_f32;
+                for j in 0..d {
+                    dg += gr[j] * un[j];
+                    du += ur[j] * un[j];
+                }
+                hid[k] = (dg / (1.0 + (-dg).exp())) * du;
+            }
+            for i in 0..d {
+                let dr = &self.checkpoint.upthink_down_w[i * uh..(i + 1) * uh];
+                let mut dot = 0.0_f32;
+                for k in 0..uh {
+                    dot += dr[k] * hid[k];
+                }
+                u[i] += dot;
+            }
+            trace.push(u.clone());
+        }
+        // Final plan RMSNorm
+        let mut ms_p = 0.0_f32;
+        for &val in &u {
+            ms_p += val * val;
+        }
+        let inv_rms_p = 1.0 / (ms_p / (d as f32) + 1e-6).sqrt();
+        let mut u_plan = vec![0.0_f32; d];
+        for i in 0..d {
+            u_plan[i] = u[i] * inv_rms_p * self.checkpoint.upthink_plan_ln_gamma[i];
+        }
+        // InfoNCE contrastive plan projection
+        let mut c_plan = vec![0.0_f32; ud];
+        for i in 0..ud {
+            let row = &self.checkpoint.contrast_plan_proj[i * d..(i + 1) * d];
+            let mut dot = 0.0_f32;
+            for j in 0..d {
+                dot += row[j] * u_plan[j];
+            }
+            c_plan[i] = dot;
+        }
+        let cn = c_plan.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        if cn > 1e-6 {
+            for v in &mut c_plan {
+                *v /= cn;
+            }
+        }
+        // Pre-logit Downthink steering bias
+        let mut dt_bias = vec![0.0_f32; d];
+        for i in 0..d {
+            let row = &self.checkpoint.downthink_proj[i * d..(i + 1) * d];
+            let mut dot = 0.0_f32;
+            for j in 0..d {
+                dot += row[j] * u_plan[j];
+            }
+            dt_bias[i] = dot;
+        }
+        (trace, u_plan, c_plan, dt_bias)
+    }
+
+    /// Projects a generated latent mean into the InfoNCE Contrastive Context-Region space
+    /// (zero-mean-centered L2 fallback for legacy V6 checkpoints without an Upthink head).
+    pub fn project_contrastive_answer(&self, raw_gen_lat_mean: &[f32]) -> Vec<f32> {
+        let d = self.checkpoint.d_ssm as usize;
+        if self.has_upthink() && raw_gen_lat_mean.len() >= d {
+            let ud = self.checkpoint.upthink_dim as usize;
+            let mut out = vec![0.0_f32; ud];
+            for i in 0..ud {
+                let row = &self.checkpoint.contrast_ans_proj[i * d..(i + 1) * d];
+                let mut dot = 0.0_f32;
+                for j in 0..d {
+                    dot += row[j] * raw_gen_lat_mean[j];
+                }
+                out[i] = dot;
+            }
+            let n = out.iter().map(|&v| v * v).sum::<f32>().sqrt();
+            if n > 1e-6 {
+                for v in &mut out {
+                    *v /= n;
+                }
+            }
+            return out;
+        }
+        // Zero-mean centered fallback eliminates raw anisotropy floor on V6
+        let mean = if !raw_gen_lat_mean.is_empty() {
+            raw_gen_lat_mean.iter().sum::<f32>() / (raw_gen_lat_mean.len() as f32)
+        } else {
+            0.0
+        };
+        let mut out: Vec<f32> = raw_gen_lat_mean.iter().map(|&v| v - mean).collect();
+        let n = out.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        if n > 1e-6 {
+            for v in &mut out {
+                *v /= n;
+            }
+        }
+        out
+    }
+
+    /// Computes logits from `self.last_latent_y + y_extra_bias` (true pre-logit Downthink steering!).
+    pub fn compute_steered_logits(&self, y_extra_bias: &[f32], void_penalty: f32) -> Vec<f32> {
+        let v = self.checkpoint.vocab_size as usize;
+        let d = self.checkpoint.d_ssm as usize;
+        let damp = 1.0 / (1.0 + void_penalty.max(0.0));
+        let mut y = self.last_latent_y.clone();
+        for i in 0..d.min(y_extra_bias.len()) {
+            y[i] += y_extra_bias[i];
+        }
+        let lm_head = &self.checkpoint.lm_head;
+        let mut logits = vec![0.0_f32; v];
+        for (tok, slot) in logits.iter_mut().enumerate() {
+            let row = &lm_head[tok * d..(tok + 1) * d];
+            let mut acc = 0.0_f32;
+            for i in 0..d {
+                acc += y[i] * row[i];
+            }
+            *slot = acc * damp;
+        }
+        logits
     }
 
     /// Captures the complete recurrent state for `SsmEngramCache` / `T13SSTM1` persistence.
@@ -520,6 +813,77 @@ impl GraceInferenceEngine {
                         dot += row[j] * attn_out[j];
                     }
                     x_resid[i] += dot;
+                }
+
+                // Dedicated Output-to-Input Cross-Attention against frozen [Input || Upthink] KV bank
+                if self.xattn_mem_len > 0 && !self.checkpoint.xattn_q_proj.is_empty() {
+                    let xq_dim = d / 2;
+                    let xnh = (nh / 2).max(1);
+                    let x_group = (xnh / nkv).max(1);
+                    let m = self.xattn_mem_len;
+                    let mut ms_x = 0.0_f32;
+                    for &val in &x_resid {
+                        ms_x += val * val;
+                    }
+                    let inv_rms_x = 1.0 / (ms_x / (d as f32) + 1e-6).sqrt();
+                    let mut xx = vec![0.0_f32; d];
+                    for i in 0..d {
+                        xx[i] = x_resid[i] * inv_rms_x * self.checkpoint.xattn_ln_gamma[layer * d + i];
+                    }
+                    let mut xq = vec![0.0_f32; xq_dim];
+                    let xq_base = layer * xq_dim * d;
+                    for i in 0..xq_dim {
+                        let row = &self.checkpoint.xattn_q_proj[xq_base + i * d..xq_base + (i + 1) * d];
+                        let mut dot = 0.0_f32;
+                        for j in 0..d {
+                            dot += row[j] * xx[j];
+                        }
+                        xq[i] = dot;
+                    }
+                    let mut xout = vec![0.0_f32; xq_dim];
+                    let mut xscores = vec![0.0_f32; m];
+                    let m_base = layer * m * kv_dim;
+                    for h in 0..xnh {
+                        let kvh = (h / x_group).min(nkv - 1);
+                        let q_off = h * head_dim;
+                        let kv_h_off = kvh * head_dim;
+                        let mut max_s = f32::NEG_INFINITY;
+                        for t in 0..m {
+                            let k_off = m_base + t * kv_dim + kv_h_off;
+                            let mut dot = 0.0_f32;
+                            for j in 0..head_dim {
+                                dot += xq[q_off + j] * self.xattn_mem_k[k_off + j];
+                            }
+                            let s = dot * inv_sqrt_hd;
+                            xscores[t] = s;
+                            if s > max_s {
+                                max_s = s;
+                            }
+                        }
+                        let mut sum_e = 0.0_f32;
+                        for s in &mut xscores {
+                            *s = (*s - max_s).exp();
+                            sum_e += *s;
+                        }
+                        let inv_sum = 1.0 / sum_e.max(1e-8);
+                        for j in 0..head_dim {
+                            let mut acc = 0.0_f32;
+                            for t in 0..m {
+                                let v_off = m_base + t * kv_dim + kv_h_off;
+                                acc += (xscores[t] * inv_sum) * self.xattn_mem_v[v_off + j];
+                            }
+                            xout[q_off + j] = acc;
+                        }
+                    }
+                    let xo_base = layer * d * xq_dim;
+                    for i in 0..d {
+                        let row = &self.checkpoint.xattn_o_proj[xo_base + i * xq_dim..xo_base + (i + 1) * xq_dim];
+                        let mut dot = 0.0_f32;
+                        for j in 0..xq_dim {
+                            dot += row[j] * xout[j];
+                        }
+                        x_resid[i] += dot;
+                    }
                 }
             }
 
@@ -1373,20 +1737,25 @@ impl GraceInferenceEngine {
                 }
                 None => 0,
             };
-            generated.push(next_tok);
-            let out = self.step_token(next_tok, atlas, query_pos, viewer_scope, 0.0);
-            if constraints.steering_gain > 0.0 {
-                if let Some(sv) = constraints.context_steering_vec {
-                    let g = constraints.steering_gain.clamp(0.0, 0.35);
-                    for i in 0..d.min(sv.len()) {
-                        self.last_latent_y[i] = (1.0 - g) * self.last_latent_y[i] + g * sv[i];
-                    }
-                }
+            if tokenizer.eos_id() == Some(next_tok) {
+                break;
             }
+            generated.push(next_tok);
+            let mut out = self.step_token(next_tok, atlas, query_pos, viewer_scope, 0.0);
             for i in 0..d {
                 gen_lat_sum[i] += self.last_latent_y[i];
             }
             gen_lat_cnt += 1;
+            if constraints.steering_gain > 0.0 {
+                if let Some(sv) = constraints.context_steering_vec {
+                    let g = constraints.steering_gain.clamp(0.0, 0.35);
+                    let mut bias = vec![0.0_f32; d];
+                    for i in 0..d.min(sv.len()) {
+                        bias[i] = g * sv[i];
+                    }
+                    out.logits = self.compute_steered_logits(&bias, out.void_penalty);
+                }
+            }
             if out.void_penalty > max_void {
                 max_void = out.void_penalty;
             }
@@ -1456,10 +1825,20 @@ impl GraceInferenceEngine {
             1.0,
             0.95,
         );
+        let (up_trace, upthink_plan, contrastive_plan_sig, downthink_bias) =
+            self.run_upthink_cycles(&self.last_latent_y, None, 0.0, key.prefix_hash);
+        // Freeze Input latent summary + Upthink trace into Dedicated Output-to-Input Cross-Attn memory
+        let mut xattn_mem = Vec::with_capacity(1 + up_trace.len());
+        xattn_mem.push(lat_sum.clone());
+        xattn_mem.extend(up_trace);
+        self.set_cross_attn_memory(&xattn_mem);
         IngestedPromptGele {
             prompt_tokens,
             input_pos_4d,
             prompt_latent_sig: lat_sum,
+            upthink_plan,
+            contrastive_plan_sig,
+            downthink_bias,
             packet,
             prefilled_state,
         }
@@ -1511,6 +1890,7 @@ impl GraceInferenceEngine {
             context_coords_4d: ingested.input_pos_4d,
             context_radius_4d: radius_4d,
             context_steering_vec: steering_vec,
+            contrastive_target_sig: ingested.contrastive_plan_sig.clone(),
             void_penalty,
         }
     }
@@ -1683,14 +2063,21 @@ impl GraceInferenceEngine {
                 *v *= inv;
             }
         }
-        let context_eval = t13_grace_memory::evaluate_ephemeral_context_region(
+        let mut context_eval = t13_grace_memory::evaluate_ephemeral_context_region(
             frame.context_coords_4d,
             frame.context_radius_4d,
-            &frame.context_steering_vec,
+            &frame.contrastive_target_sig,
             min_context_cos,
             cur_pos_4d,
-            &gen_lat_sum,
+            &self.project_contrastive_answer(&gen_lat_sum),
         );
+        let hit_void_portolan = max_void >= 0.5
+            || frame.woken_input_portolans.iter().any(|w| w.name.to_ascii_lowercase().contains("void"))
+            || woken_output_portolans.iter().any(|w| w.name.to_ascii_lowercase().contains("void"));
+        if hit_void_portolan {
+            context_eval.in_region = false;
+        }
+        let stopped_by_eos = tokenizer.eos_id().map(|e| generated.last().copied() == Some(e)).unwrap_or(false);
         let mean_token_prob = if !generated.is_empty() {
             prob_sum / (generated.len() as f32)
         } else {
@@ -1720,6 +2107,10 @@ impl GraceInferenceEngine {
             context_eval,
             mean_token_prob,
             repeat_ratio,
+            hit_void_portolan,
+            stopped_by_eos,
+            upthink_steps: self.checkpoint.upthink_steps,
+            contrastive_space: self.has_upthink(),
         }
     }
 }

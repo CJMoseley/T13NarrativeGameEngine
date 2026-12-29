@@ -177,6 +177,7 @@ def greedy_generate(model: GraceV7Hybrid, tok: Tokenizer, prompt: str, max_new: 
             if any(b in s for b in ["t13", "mcp", "##", "```", "|**"]):
                 ban.add(tid)
 
+    eos_id = tok.token_to_id("<|endoftext|>")
     gen = []
     for _ in range(max_new):
         logits = model(x)[:, -1, :].squeeze(0).float()
@@ -190,6 +191,8 @@ def greedy_generate(model: GraceV7Hybrid, tok: Tokenizer, prompt: str, max_new: 
             else:
                 logits[prev] *= 1.15
         nxt = int(logits.argmax().item())
+        if eos_id is not None and nxt == eos_id:
+            break
         gen.append(nxt)
         x = torch.cat([x, torch.tensor([[nxt]], dtype=torch.long, device=device)], dim=1)
     _, h_all = model(x, return_hidden=True)
@@ -259,6 +262,9 @@ def main() -> None:
         for _ in range(8):
             for t in tasks:
                 full_ids = tok.encode(t["prompt"] + t["gold"]).ids
+                eos_id = tok.token_to_id("<|endoftext|>")
+                if eos_id is not None:
+                    full_ids = full_ids + [int(eos_id)]
                 p_len = len(tok.encode(t["prompt"]).ids)
                 if len(full_ids) <= p_len + 1:
                     continue

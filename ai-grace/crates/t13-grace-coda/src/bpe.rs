@@ -156,6 +156,19 @@ impl GraceBpeTokenizer {
         self.id_to_token.len()
     }
 
+    /// Returns the `<|endoftext|>` / `<eos>` token ID if present in the tokenizer.
+    pub fn eos_id(&self) -> Option<u32> {
+        for cand in ["<|endoftext|>", "<eos>", "</s>"] {
+            if let Some(&id) = self.vocab.get(cand) {
+                return Some(id);
+            }
+            if let Some((_, id, _)) = self.added_tokens.iter().find(|(c, _, _)| c == cand) {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
     /// Encodes a UTF-8 string into BPE token IDs.
     pub fn encode(&self, text: &str) -> Vec<u32> {
         let mut out = Vec::new();

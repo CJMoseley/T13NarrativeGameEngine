@@ -730,7 +730,7 @@ mod tests {
         engine.last_latent_y = vec![0.0_f32; d];
         engine.last_latent_y[0] = 1.0;
         // Strongly align domain 4 (CardPlay) with e_0
-        engine.checkpoint.jepa_action_head[4 * d] = 6.0;
+        std::sync::Arc::make_mut(&mut engine.checkpoint).jepa_action_head[4 * d] = 6.0;
         let probs = CliffordJepaPredictor::predict_domain_distribution(&engine).unwrap();
         let sum: f32 = probs.iter().sum();
         assert!((sum - 1.0).abs() < 1e-4);

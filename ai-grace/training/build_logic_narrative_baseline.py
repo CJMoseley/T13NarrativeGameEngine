@@ -133,12 +133,15 @@ def main() -> None:
     }
     (OUT_DIR / "baseline_eval.json").write_text(json.dumps(eval_payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    # Tokenize into stage3_logic_narrative.bin (uint16)
+    # Tokenize into stage3_logic_narrative.bin (uint16) with explicit <|endoftext|> (id=2)
     tok = Tokenizer.from_file(str(CORPUS_DIR / "bpe_tokenizer.json"))
+    eos_id = tok.token_to_id("<|endoftext|>")
     all_ids: list[int] = []
     for rec in train_records:
-        chunk = f"{rec['prompt']} {rec['target']}\n\n"
+        chunk = f"{rec['prompt']} {rec['target']}"
         all_ids.extend(tok.encode(chunk).ids)
+        if eos_id is not None:
+            all_ids.append(int(eos_id))
     arr = np.array(all_ids, dtype=np.uint16)
     bin_path = OUT_DIR / "stage3_logic_narrative.bin"
     arr.tofile(bin_path)

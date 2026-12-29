@@ -136,6 +136,38 @@ pub struct GraceCheckpoint {
     pub exp_v: Vec<f32>,
     /// V7 Micro-Expert up/out projection (`[L * num_experts * d_ssm * expert_rank]`, BF16).
     pub exp_u: Vec<f32>,
+    /// V7 silent Upthink abstraction loop count (`0` if disabled).
+    pub upthink_steps: u32,
+    /// V7 InfoNCE Contrastive Context-Region projection dimension (`0` if disabled).
+    pub upthink_dim: u32,
+    /// V7 Upthink recursive RMSNorm scale (`[d_ssm]`, FP32).
+    pub upthink_ln_gamma: Vec<f32>,
+    /// V7 Upthink final plan RMSNorm scale (`[d_ssm]`, FP32).
+    pub upthink_plan_ln_gamma: Vec<f32>,
+    /// V7 per-layer recurrent looped-inference gate (`[num_layers]`, FP32).
+    pub loop_gate: Vec<f32>,
+    /// V7 2x higher-dimensional Upthink SwiGLU gate (`[(2 * d_ssm) * d_ssm]`, BF16).
+    pub upthink_gate_w: Vec<f32>,
+    /// V7 2x higher-dimensional Upthink SwiGLU up (`[(2 * d_ssm) * d_ssm]`, BF16).
+    pub upthink_up_w: Vec<f32>,
+    /// V7 2x higher-dimensional Upthink SwiGLU down (`[d_ssm * (2 * d_ssm)]`, BF16).
+    pub upthink_down_w: Vec<f32>,
+    /// V7 InfoNCE Contrastive Plan projector (`[upthink_dim * d_ssm]`, BF16).
+    pub contrast_plan_proj: Vec<f32>,
+    /// V7 InfoNCE Contrastive Answer projector (`[upthink_dim * d_ssm]`, BF16).
+    pub contrast_ans_proj: Vec<f32>,
+    /// V7 Pre-logit Downthink plan conditioning matrix (`[d_ssm * d_ssm]`, BF16).
+    pub downthink_proj: Vec<f32>,
+    /// V7 Dedicated Output-to-Input Cross-Attention RMSNorm (`[L * d_ssm]`, FP32).
+    pub xattn_ln_gamma: Vec<f32>,
+    /// V7 Cross-Attention Q projection (`[L * (d_ssm/2) * d_ssm]`, BF16).
+    pub xattn_q_proj: Vec<f32>,
+    /// V7 Cross-Attention K projection (`[L * kv_dim * d_ssm]`, BF16).
+    pub xattn_k_proj: Vec<f32>,
+    /// V7 Cross-Attention V projection (`[L * kv_dim * d_ssm]`, BF16).
+    pub xattn_v_proj: Vec<f32>,
+    /// V7 Cross-Attention O projection (`[L * d_ssm * (d_ssm/2)]`, BF16).
+    pub xattn_o_proj: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` token embedding table.
     pub embed_proj: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` un-embedding projection (dimension-matched to `d_ssm`).
@@ -402,6 +434,22 @@ impl GraceCheckpoint {
             ffn_down: Vec::new(),
             exp_v: Vec::new(),
             exp_u: Vec::new(),
+            upthink_steps: 0,
+            upthink_dim: 0,
+            upthink_ln_gamma: Vec::new(),
+            upthink_plan_ln_gamma: Vec::new(),
+            loop_gate: Vec::new(),
+            upthink_gate_w: Vec::new(),
+            upthink_up_w: Vec::new(),
+            upthink_down_w: Vec::new(),
+            contrast_plan_proj: Vec::new(),
+            contrast_ans_proj: Vec::new(),
+            downthink_proj: Vec::new(),
+            xattn_ln_gamma: Vec::new(),
+            xattn_q_proj: Vec::new(),
+            xattn_k_proj: Vec::new(),
+            xattn_v_proj: Vec::new(),
+            xattn_o_proj: Vec::new(),
             embed_proj: (0..v * d).map(|_| next_f32()).collect(),
             lm_head: (0..v * d).map(|_| next_f32()).collect(),
         }
@@ -614,7 +662,18 @@ impl GraceCheckpoint {
         let ne = self.num_experts as usize;
         let er = self.expert_rank as usize;
         let kv_dim = if nh > 0 { nkv * (d / nh) } else { 0 };
-        let flags: u32 = if self.tied_embeddings { 1 } else { 0 };
+        let has_upthink = self.upthink_steps > 0
+            && self.upthink_dim > 0
+            && !self.upthink_gate_w.is_empty();
+        let has_xattn = !self.xattn_q_proj.is_empty();
+        let flags: u32 = (if self.tied_embeddings { 1 } else { 0 })
+            | (if has_upthink { 2 } else { 0 })
+            | (if has_xattn { 4 } else { 0 });
+        let upthink_packed: u32 = if has_upthink {
+            ((self.upthink_steps & 0xFFFF) << 16) | (self.upthink_dim & 0xFFFF)
+        } else {
+            0u32
+        };
 
         out.extend_from_slice(&CKPT_V7_MAGIC);
         for w in [
@@ -634,7 +693,7 @@ impl GraceCheckpoint {
             self.expert_rank,
             self.expert_top_k,
             flags,
-            0u32,
+            upthink_packed,
         ] {
             out.extend_from_slice(&w.to_le_bytes());
         }
@@ -696,6 +755,24 @@ impl GraceCheckpoint {
         pack_matrix_int8_rowwise(&self.embed_proj, v, d, &mut out);
         if !self.tied_embeddings {
             pack_matrix_int8_rowwise(&self.lm_head, v, d, &mut out);
+        }
+        if has_upthink {
+            push_f32_slice(&mut out, &self.upthink_ln_gamma);
+            push_f32_slice(&mut out, &self.upthink_plan_ln_gamma);
+            push_f32_slice(&mut out, &self.loop_gate);
+            pack_matrix_bf16(&self.upthink_gate_w, &mut out);
+            pack_matrix_bf16(&self.upthink_up_w, &mut out);
+            pack_matrix_bf16(&self.upthink_down_w, &mut out);
+            pack_matrix_bf16(&self.contrast_plan_proj, &mut out);
+            pack_matrix_bf16(&self.contrast_ans_proj, &mut out);
+            pack_matrix_bf16(&self.downthink_proj, &mut out);
+        }
+        if has_xattn {
+            push_f32_slice(&mut out, &self.xattn_ln_gamma);
+            pack_matrix_bf16(&self.xattn_q_proj, &mut out);
+            pack_matrix_bf16(&self.xattn_k_proj, &mut out);
+            pack_matrix_bf16(&self.xattn_v_proj, &mut out);
+            pack_matrix_bf16(&self.xattn_o_proj, &mut out);
         }
         let _ = p;
         let crc = crc32_ieee(&out);
@@ -889,6 +966,13 @@ impl GraceCheckpoint {
         let num_channels = read_u32(16);
         let d_ssm = read_u32(20);
         let num_layers = read_u32(24);
+        let v7_flags = if is_v7 && bytes.len() >= 76 { read_u32(68) } else { 0 };
+        let v7_upthink_packed = if is_v7 && bytes.len() >= 76 { read_u32(72) } else { 0 };
+        let has_upthink = is_v7 && ((v7_flags & 2) != 0) && v7_upthink_packed != 0;
+        let has_xattn = is_v7 && ((v7_flags & 4) != 0);
+        let upthink_steps = if has_upthink { (v7_upthink_packed >> 16) & 0xFFFF } else { 0 };
+        let upthink_dim = if has_upthink { v7_upthink_packed & 0xFFFF } else { 0 };
+
         let (
             mix_rank,
             littlebit2_rank,
@@ -1255,6 +1339,55 @@ impl GraceCheckpoint {
             (e, h)
         };
 
+        let (
+            upthink_ln_gamma,
+            upthink_plan_ln_gamma,
+            loop_gate,
+            upthink_gate_w,
+            upthink_up_w,
+            upthink_down_w,
+            contrast_plan_proj,
+            contrast_ans_proj,
+            downthink_proj,
+        ) = if has_upthink {
+            let ud = upthink_dim as usize;
+            let uh = d * 2;
+            let u_ln = read_vec(&mut cur, d);
+            let up_ln = read_vec(&mut cur, d);
+            let lg = read_vec(&mut cur, l);
+            let ug = unpack_matrix_bf16(payload_slice, &mut cur, uh, d)?;
+            let uu = unpack_matrix_bf16(payload_slice, &mut cur, uh, d)?;
+            let udw = unpack_matrix_bf16(payload_slice, &mut cur, d, uh)?;
+            let cpp = unpack_matrix_bf16(payload_slice, &mut cur, ud, d)?;
+            let cap = unpack_matrix_bf16(payload_slice, &mut cur, ud, d)?;
+            let dtp = unpack_matrix_bf16(payload_slice, &mut cur, d, d)?;
+            (u_ln, up_ln, lg, ug, uu, udw, cpp, cap, dtp)
+        } else {
+            (
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            )
+        };
+
+        let (xattn_ln_gamma, xattn_q_proj, xattn_k_proj, xattn_v_proj, xattn_o_proj) = if has_xattn {
+            let xq_dim = d / 2;
+            let xlng = read_vec(&mut cur, l * d);
+            let xqp = unpack_matrix_bf16(payload_slice, &mut cur, l * xq_dim, d)?;
+            let xkp = unpack_matrix_bf16(payload_slice, &mut cur, l * kv_dim, d)?;
+            let xvp = unpack_matrix_bf16(payload_slice, &mut cur, l * kv_dim, d)?;
+            let xop = unpack_matrix_bf16(payload_slice, &mut cur, l * d, xq_dim)?;
+            (xlng, xqp, xkp, xvp, xop)
+        } else {
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        };
+
         if cur != payload_slice.len() {
             return Err(format!(
                 "Checkpoint size mismatch: parsed {} bytes, expected {} bytes",
@@ -1319,6 +1452,22 @@ impl GraceCheckpoint {
             ffn_down,
             exp_v,
             exp_u,
+            upthink_steps,
+            upthink_dim,
+            upthink_ln_gamma,
+            upthink_plan_ln_gamma,
+            loop_gate,
+            upthink_gate_w,
+            upthink_up_w,
+            upthink_down_w,
+            contrast_plan_proj,
+            contrast_ans_proj,
+            downthink_proj,
+            xattn_ln_gamma,
+            xattn_q_proj,
+            xattn_k_proj,
+            xattn_v_proj,
+            xattn_o_proj,
             embed_proj,
             lm_head,
         };
