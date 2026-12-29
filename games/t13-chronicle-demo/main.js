@@ -1090,17 +1090,58 @@ if (typeof document !== 'undefined') {
                 AIService.configure({ ...savedAi, provider: effectiveProvider });
                 let prose = '';
                 if (isGrace) {
+                    const slug = String(story.title || 'story').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'story';
+                    const profileId = `game_player_chronicle_${slug}`;
+                    try {
+                        await AIService.establishGraceState({
+                            profileId,
+                            mode: 'game_player',
+                            game: story.title,
+                            genre: story.genre || 'General',
+                            era: story.era || 'Contemporary',
+                            tags: story.motifs || (story.motif ? [story.motif] : []),
+                            extraContext: story.characters.map(c => `${c.name} (${c.persona.name})`).join(', '),
+                            reset: true
+                        });
+                    } catch {
+                        // Proceed with stateless generation if state prefill fails
+                    }
+                    const npcPackets = new Map();
+                    for (const c of story.characters) {
+                        try {
+                            const packed = await AIService.packNpcGele({
+                                npcId: c.name,
+                                name: c.name,
+                                genre: story.genre || 'General',
+                                tags: c.adjectives || [],
+                                persona: `${c.persona.name}: ${c.drives.goal}`
+                            });
+                            if (packed && packed.ok && packed.geleHex) {
+                                npcPackets.set(c.name, packed.geleHex);
+                            }
+                        } catch {
+                            // Optional NPC packet packing
+                        }
+                    }
                     const sections = [];
                     for (let i = 0; i < story.scenes.length; i++) {
                         const s = story.scenes[i];
+                        const leadChar = story.characters[i % Math.max(1, story.characters.length)];
+                        const npcGeleHex = leadChar ? npcPackets.get(leadChar.name) : null;
                         const beatPrompt = `${story.title} — ${s.title}: ${s.summary}`;
-                        const beat = await AIService.generateText(beatPrompt, {
+                        const out = await AIService.generateGraceFull(beatPrompt, {
                             maxTokens: 56,
                             temperature: 0.45,
                             retries: 0,
-                            timeout: 30000
+                            timeout: 30000,
+                            profileId,
+                            persistTurn: true,
+                            npcGeleHex: npcGeleHex || undefined
                         });
-                        sections.push(`## [${s.act}] Scene ${i + 1}: ${s.title}\n${beat}`);
+                        if (leadChar && out && out.updatedNpcGeleHex) {
+                            npcPackets.set(leadChar.name, out.updatedNpcGeleHex);
+                        }
+                        sections.push(`## [${s.act}] Scene ${i + 1}: ${s.title}\n${out?.text || ''}`);
                     }
                     prose = sections.join('\n\n');
                 } else {

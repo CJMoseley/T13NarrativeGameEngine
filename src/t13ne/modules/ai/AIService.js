@@ -28,7 +28,7 @@ class AIService {
             graceServerFallbackUrl: 'http://localhost:5713', // Optional server/index.js proxy fallback
             model: 't13-grace-gemma4-all-stage6',
             temperature: 0.5,
-            systemPrompt: 'You are a helpful AI assistant for a TTRPG system.',
+            systemPrompt: 'You are Grace, an AI developed to act as an automated T13 AI Referee, Yarn-Teller, and Co-author / expert developer in the T13 Narrative Game Engine.',
             retries: 3,
             retryDelay: 1000
         };
@@ -236,20 +236,91 @@ class AIService {
     }
 
     async _generateGrace(prompt, options = {}) {
-        const data = await this._callGraceEndpoint(
+        const data = await this.generateGraceFull(prompt, options);
+        return data.text || "";
+    }
+
+    async generateGraceFull(prompt, options = {}) {
+        const payload = {
+            prompt,
+            maxTokens: options.maxTokens ?? 48,
+            temperature: options.temperature ?? this.config.temperature ?? 0.5,
+            topK: options.topK ?? 40,
+            scope: options.scope ?? 'player',
+            seed: options.seed
+        };
+        const profileId = options.profileId ?? this.config.profileId;
+        if (profileId) payload.profileId = profileId;
+        if (options.persistTurn !== undefined) payload.persistTurn = Boolean(options.persistTurn);
+        if (options.npcGeleHex) payload.npcGeleHex = options.npcGeleHex;
+        if (options.npcBlend !== undefined) payload.npcBlend = options.npcBlend;
+        return await this._callGraceEndpoint(
             '/api/grace/generate',
             'POST',
-            {
-                prompt,
-                maxTokens: options.maxTokens ?? 48,
-                temperature: options.temperature ?? this.config.temperature ?? 0.5,
-                topK: options.topK ?? 40,
-                scope: options.scope ?? 'player',
-                seed: options.seed
-            },
+            payload,
             options.timeout ?? 30000
         );
-        return data.text || "";
+    }
+
+    async establishGraceState(profile = {}, options = {}) {
+        return await this._callGraceEndpoint(
+            '/api/grace/state/establish',
+            'POST',
+            profile,
+            options.timeout ?? 20000
+        );
+    }
+
+    async listGraceStates(options = {}) {
+        try {
+            return await this._callGraceEndpoint('/api/grace/state/list', 'GET', null, options.timeout ?? 4000);
+        } catch (err) {
+            return { ok: false, offline: true, states: [], error: err.message };
+        }
+    }
+
+    async resetGraceState(profileId, { deleteState = false, timeout = 5000 } = {}) {
+        return await this._callGraceEndpoint(
+            '/api/grace/state/reset',
+            'POST',
+            { profileId, delete: Boolean(deleteState) },
+            timeout
+        );
+    }
+
+    async packNpcGele(npcProfile = {}, options = {}) {
+        return await this._callGraceEndpoint(
+            '/api/grace/npc/pack',
+            'POST',
+            npcProfile,
+            options.timeout ?? 15000
+        );
+    }
+
+    async saveGeleFile(spec = {}, options = {}) {
+        return await this._callGraceEndpoint(
+            '/api/grace/gele/save',
+            'POST',
+            spec,
+            options.timeout ?? 15000
+        );
+    }
+
+    async loadGeleFile(ref = {}, options = {}) {
+        return await this._callGraceEndpoint(
+            '/api/grace/gele/load',
+            'POST',
+            ref,
+            options.timeout ?? 15000
+        );
+    }
+
+    async listGeleFiles(options = {}) {
+        try {
+            return await this._callGraceEndpoint('/api/grace/gele/list', 'GET', null, options.timeout ?? 4000);
+        } catch (err) {
+            return { ok: false, offline: true, files: [], error: err.message };
+        }
     }
 
     async getGraceStatus(options = {}) {

@@ -824,6 +824,41 @@ app.post('/api/grace/generate', async (req, res) => {
   res.status(out.status).json(out.data);
 });
 
+app.get('/api/grace/state/list', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/state/list', 'GET', null, 5000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/state/establish', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/state/establish', 'POST', req.body || {}, 20000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/state/reset', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/state/reset', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/npc/pack', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/npc/pack', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
+});
+
+app.get('/api/grace/gele/list', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/gele/list', 'GET', null, 5000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/gele/save', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/gele/save', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
+});
+
+app.post('/api/grace/gele/load', async (req, res) => {
+  const out = await forwardToGrace('/api/grace/gele/load', 'POST', req.body || {}, 15000);
+  res.status(out.status).json(out.data);
+});
+
 app.post('/api/grace/jepa/rank', async (req, res) => {
   const out = await forwardToGrace('/api/grace/jepa/rank', 'POST', req.body || {}, 15000);
   res.status(out.status).json(out.data);

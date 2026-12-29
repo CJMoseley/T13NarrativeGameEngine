@@ -153,6 +153,89 @@ impl GraceInferenceEngine {
         self.nodens.reset();
     }
 
+    /// Captures the complete recurrent state for `SsmEngramCache` / `T13SSTM1` persistence.
+    pub fn capture_state(&self) -> crate::engram_cache::CachedSsmState {
+        crate::engram_cache::CachedSsmState {
+            ssm_state: self.ssm_state.clone(),
+            portolan_states: self.portolan_states.clone(),
+            conv_buf: self.conv_buf.clone(),
+            conv_pos: self.conv_pos.clone(),
+            meta_states: self.meta_states.clone(),
+            meta_states_med: self.meta_states_med.clone(),
+            last_latent_y: self.last_latent_y.clone(),
+            position: self.position,
+        }
+    }
+
+    /// Restores a previously captured recurrent state if all buffer lengths match this checkpoint.
+    pub fn restore_state(&mut self, state: &crate::engram_cache::CachedSsmState) -> Result<(), String> {
+        if state.ssm_state.len() != self.ssm_state.len()
+            || state.portolan_states.len() != self.portolan_states.len()
+            || state.conv_buf.len() != self.conv_buf.len()
+            || state.conv_pos.len() != self.conv_pos.len()
+            || state.meta_states.len() != self.meta_states.len()
+            || state.meta_states_med.len() != self.meta_states_med.len()
+            || state.last_latent_y.len() != self.last_latent_y.len()
+        {
+            return Err("CachedSsmState dimensions do not match loaded checkpoint".into());
+        }
+        self.ssm_state.copy_from_slice(&state.ssm_state);
+        self.portolan_states.copy_from_slice(&state.portolan_states);
+        self.conv_buf.copy_from_slice(&state.conv_buf);
+        self.conv_pos.copy_from_slice(&state.conv_pos);
+        self.meta_states.copy_from_slice(&state.meta_states);
+        self.meta_states_med.copy_from_slice(&state.meta_states_med);
+        self.last_latent_y.copy_from_slice(&state.last_latent_y);
+        self.position = state.position;
+        self.nodens.reset();
+        Ok(())
+    }
+
+    /// Hotswaps an NPC's compact 256-byte `GelePacket` directly into the engine's
+    /// recurrent state in `< 0.05 ms` without re-prefilling establishing tokens.
+    pub fn hotswap_npc_gele(&mut self, pkt: &t13_grace_core::GelePacket, blend: f32) {
+        let w = blend.clamp(0.0, 1.0);
+        let keep = 1.0 - w;
+        for (i, slot) in self.last_latent_y.iter_mut().enumerate() {
+            *slot = keep * (*slot) + w * pkt.multivector_channels[i % 16];
+        }
+        for (i, slot) in self.ssm_state.iter_mut().enumerate() {
+            *slot = keep * (*slot) + w * pkt.multivector_channels[i % 16];
+        }
+        for (i, slot) in self.portolan_states.iter_mut().enumerate() {
+            *slot = keep * (*slot) + w * pkt.meta_kv[i % 16];
+        }
+        for (i, slot) in self.meta_states.iter_mut().enumerate() {
+            *slot = keep * (*slot) + w * pkt.meta_kv[i % 16];
+        }
+        for (i, slot) in self.meta_states_med.iter_mut().enumerate() {
+            *slot = keep * (*slot) + w * pkt.meta_kv[i % 16];
+        }
+        let pos = pkt.p_code.h_genome[3] as usize;
+        if pos > 0 && pos <= 4096 {
+            self.position = pos;
+        }
+        self.nodens.reset();
+    }
+
+    /// Prefills `tokens` into the current recurrent state without resetting.
+    pub fn prefill_tokens(
+        &mut self,
+        tokens: &[u32],
+        atlas: Option<&PortolanSplatAtlas>,
+        query_pos: [f64; 4],
+        viewer_scope: ScopeLevel,
+    ) -> f32 {
+        let mut max_void = 0.0_f32;
+        for &tok in tokens {
+            let out = self.step_token(tok, atlas, query_pos, viewer_scope, 0.0);
+            if out.void_penalty > max_void {
+                max_void = out.void_penalty;
+            }
+        }
+        max_void
+    }
+
     /// Executes one sequential, race-free forward step on `token_id`.
     pub fn step_token(
         &mut self,
@@ -786,6 +869,84 @@ impl GraceInferenceEngine {
         let text = tokenizer.decode(&res.tokens);
         (text, res, query_pos)
     }
+
+    /// Continues generation from the current warm recurrent state without resetting.
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_continuing(
+        &mut self,
+        prompt_tokens: &[u32],
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        query_pos: [f64; 4],
+        viewer_scope: ScopeLevel,
+    ) -> GenerationResult {
+        let mut last_out = None;
+        let mut max_void = 0.0_f32;
+        let mut halted = false;
+
+        for &tok in prompt_tokens {
+            let out = self.step_token(tok, atlas, query_pos, viewer_scope, 0.0);
+            if out.void_penalty > max_void {
+                max_void = out.void_penalty;
+            }
+            last_out = Some(out);
+        }
+
+        let mut generated = Vec::with_capacity(max_new_tokens);
+        for _ in 0..max_new_tokens {
+            let next_tok = match &last_out {
+                Some(out) => self.sample_token(&out.logits, temperature, top_k),
+                None => 0,
+            };
+            generated.push(next_tok);
+            let out = self.step_token(next_tok, atlas, query_pos, viewer_scope, 0.0);
+            if out.void_penalty > max_void {
+                max_void = out.void_penalty;
+            }
+            if out.standing_wave_halted {
+                halted = true;
+                break;
+            }
+            last_out = Some(out);
+        }
+
+        GenerationResult {
+            tokens: generated,
+            halted_by_nodens: halted,
+            max_void_penalty: max_void,
+        }
+    }
+
+    /// Continues pure-Rust text generation from the current warm recurrent state.
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_text_continuing(
+        &mut self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        prompt: &str,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+    ) -> (String, GenerationResult, [f64; 4]) {
+        let prompt_tokens = tokenizer.encode(prompt);
+        let query_pos = atlas
+            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .unwrap_or([0.0; 4]);
+        let res = self.generate_continuing(
+            &prompt_tokens,
+            max_new_tokens,
+            temperature,
+            top_k,
+            atlas,
+            query_pos,
+            viewer_scope,
+        );
+        let text = tokenizer.decode(&res.tokens);
+        (text, res, query_pos)
+    }
 }
 
 #[cfg(test)]
@@ -883,5 +1044,26 @@ mod tests {
         let step_atlas = e3.step_token(3, Some(&atlas), [0.0; 4], ScopeLevel::Player, 0.0);
         assert!(step_atlas.void_penalty > 3.9);
         assert_ne!(step_plain.logits, step_atlas.logits);
+    }
+
+    #[test]
+    fn capture_restore_and_continuing_generation_are_bit_exact() {
+        let ckpt = GraceCheckpoint::deterministic_init(32, 4, 64, 2, 77);
+        let mut e_full = GraceInferenceEngine::new(ckpt.clone(), 123).unwrap();
+        let mut e_split = GraceInferenceEngine::new(ckpt, 123).unwrap();
+
+        let prefix = [1u32, 4, 7, 11];
+        let cont = [2u32, 9];
+
+        let _ = e_full.prefill_tokens(&prefix, None, [0.0; 4], ScopeLevel::Player);
+        let out_full = e_full.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
+
+        let _ = e_split.prefill_tokens(&prefix, None, [0.0; 4], ScopeLevel::Player);
+        let snap = e_split.capture_state();
+        e_split.reset_state();
+        e_split.restore_state(&snap).unwrap();
+        let out_split = e_split.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
+
+        assert_eq!(out_full.tokens, out_split.tokens);
     }
 }

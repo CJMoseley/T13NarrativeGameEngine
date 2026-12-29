@@ -207,6 +207,62 @@ fn handle_client(mut stream: TcpStream, root: &Path, grace: &mut Option<GraceRun
                 &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
             ),
         },
+        ("POST", "/api/grace/state/establish") => match ensure_grace(grace, root).and_then(|rt| rt.handle_state_establish_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("GET", "/api/grace/state/list") => match ensure_grace(grace, root) {
+            Ok(rt) => write_http_json(stream, "200 OK", &rt.handle_state_list_json()),
+            Err(e) => write_http_json(
+                stream,
+                "503 Service Unavailable",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/state/reset") => match ensure_grace(grace, root).and_then(|rt| rt.handle_state_reset_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/npc/pack") => match ensure_grace(grace, root).and_then(|rt| rt.handle_npc_pack_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/gele/save") => match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_save_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/gele/load") => match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_load_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("GET", "/api/grace/gele/list") => match ensure_grace(grace, root) {
+            Ok(rt) => write_http_json(stream, "200 OK", &rt.handle_gele_list_json()),
+            Err(e) => write_http_json(
+                stream,
+                "503 Service Unavailable",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
         ("POST", "/api/grace/jepa/rank") => match ensure_grace(grace, root).and_then(|rt| rt.handle_jepa_rank_json(&body)) {
             Ok(json) => write_http_json(stream, "200 OK", &json),
             Err(e) => write_http_json(

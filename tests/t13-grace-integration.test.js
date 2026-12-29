@@ -216,6 +216,126 @@ test('End-to-end live Rust t13-client-native <-> AIService Grace bridge', { skip
             );
         }
 
+        // Separated saved state isolation: dev_copilot vs game_player_ironmaster
+        const devEst1 = await AIService.establishGraceState({
+            profileId: 'test_dev_copilot',
+            mode: 'dev_copilot',
+            tags: ['rust', 't13nge'],
+            mcpTools: ['query_engine_graph', 'search_t13_rules'],
+            reset: true
+        });
+        assert.equal(devEst1.ok, true);
+        assert.equal(devEst1.mode, 'dev_copilot');
+        assert.equal(devEst1.cacheHit, false);
+
+        const devEst2 = await AIService.establishGraceState({
+            profileId: 'test_dev_copilot',
+            mode: 'dev_copilot',
+            tags: ['rust', 't13nge'],
+            mcpTools: ['query_engine_graph', 'search_t13_rules']
+        });
+        assert.equal(devEst2.cacheHit, true);
+
+        const gameEst = await AIService.establishGraceState({
+            profileId: 'test_game_ironmaster',
+            mode: 'game_player',
+            game: 'Ironmaster',
+            genre: 'Gaslamp Detective',
+            tags: ['Forensics', 'Theriocephalic'],
+            reset: true
+        });
+        assert.equal(gameEst.ok, true);
+        assert.equal(gameEst.mode, 'game_player');
+
+        const listed = await AIService.listGraceStates();
+        assert.equal(listed.ok, true);
+        assert.ok(listed.states.some((s) => s.profileId === 'test_dev_copilot'));
+        assert.ok(listed.states.some((s) => s.profileId === 'test_game_ironmaster'));
+
+        // Advance gameplay state; dev_copilot position must remain untouched
+        const turn1 = await AIService.generateGraceFull('Fiona examined the gaslight grate.', {
+            profileId: 'test_game_ironmaster',
+            persistTurn: true,
+            maxTokens: 12,
+            temperature: 0.4
+        });
+        assert.equal(turn1.ok, true);
+        assert.ok(turn1.statePosition > gameEst.position);
+        const afterList = await AIService.listGraceStates();
+        const devAfter = afterList.states.find((s) => s.profileId === 'test_dev_copilot');
+        assert.equal(devAfter.position, devEst1.position, 'dev_copilot state must remain isolated from gameplay');
+
+        // 256-byte GelePacket NPC hotswapping
+        const fiona = await AIService.packNpcGele({
+            npcId: 'fiona_talbot',
+            name: 'Fiona Talbot',
+            genre: 'Gaslamp Detective',
+            tags: ['Forensics', 'Scent', 'Procedure'],
+            persona: 'Sleuth Sensor detective',
+            emotionalState: [0.1, 0.3, 0.5, 0.6]
+        });
+        const hoxton = await AIService.packNpcGele({
+            npcId: 'constable_hoxton',
+            name: 'Constable Hoxton',
+            genre: 'Gaslamp Detective',
+            tags: ['Authority', 'Protocol'],
+            persona: 'Stern Yard constable',
+            emotionalState: [-0.3, 0.6, 0.4, -0.4]
+        });
+        assert.equal(fiona.byteSize, 256);
+        assert.equal(fiona.geleHex.length, 512);
+        assert.equal(hoxton.geleHex.length, 512);
+        assert.notEqual(fiona.geleHex, hoxton.geleHex);
+
+        const fionaTurn = await AIService.generateGraceFull('What do you smell?', {
+            profileId: 'test_game_ironmaster',
+            npcGeleHex: fiona.geleHex,
+            maxTokens: 12,
+            temperature: 0.4
+        });
+        assert.equal(fionaTurn.ok, true);
+        assert.equal(typeof fionaTurn.updatedNpcGeleHex, 'string');
+        assert.equal(fionaTurn.updatedNpcGeleHex.length, 512);
+
+        const hoxtonRank = await AIService.rankNpcActions({
+            context: 'Suspect flees down the alley.',
+            npcGeleHex: hoxton.geleHex,
+            candidates: [
+                { id: 'cite', text: 'Blow whistle and cite procedure', domain: 'SpeechChoice', gematriaScore: 0.5 },
+                { id: 'chase', text: 'Pursue along the alley', domain: 'Navigation', gematriaScore: 0.4 }
+            ]
+        });
+        assert.equal(hoxtonRank.ok, true);
+        assert.equal(hoxtonRank.ranked.length, 2);
+
+        // Clean up temporary test state files
+        await AIService.resetGraceState('test_game_ironmaster', { deleteState: true });
+        await AIService.resetGraceState('test_dev_copilot', { deleteState: true });
+
+        // Shareable .gele library files: list + load starter files + hotswap
+        const geleList = await AIService.listGeleFiles();
+        assert.equal(geleList.ok, true);
+        assert.ok(geleList.files.some((f) => f.id === 'dev_copilot'));
+        assert.ok(geleList.files.some((f) => f.id === 'fiona_talbot'));
+
+        const fionaGele = await AIService.loadGeleFile({ id: 'fiona_talbot' });
+        assert.equal(fionaGele.ok, true);
+        assert.equal(fionaGele.displayName, 'Detective Fiona Talbot');
+        assert.equal(fionaGele.t13ngeId, 't13:npc:ironmaster:fiona_talbot');
+        assert.ok(fionaGele.summary.includes('Theriocephalic'));
+        assert.equal(fionaGele.ckptMatch, true);
+        assert.equal(fionaGele.rehydrated, false);
+        assert.equal(fionaGele.packetBytes, 256);
+        assert.equal(fionaGele.geleHex.length, 512);
+
+        const loadedTurn = await AIService.generateGraceFull('What is on the grate?', {
+            npcGeleHex: fionaGele.geleHex,
+            maxTokens: 10,
+            temperature: 0.4
+        });
+        assert.equal(loadedTurn.ok, true);
+        assert.equal(loadedTurn.updatedNpcGeleHex.length, 512);
+
         // UI provider wiring check
         const homeHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
         assert.ok(homeHtml.includes('<option value="grace">'), 'index.html must offer grace provider');

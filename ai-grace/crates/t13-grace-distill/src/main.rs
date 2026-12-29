@@ -948,6 +948,32 @@ fn main() {
             let dt_ms = t0.elapsed().as_secs_f64() * 1000.0;
             println!("JEPA_HEAD_CHECK | separable={ok}/6 | elapsed_ms={dt_ms:.3}");
         }
+        "--inspect-gele" => {
+            let Some(path) = args.get(2) else { usage() };
+            match t13_grace_coda::GeleFile::load_from_file(Path::new(path)) {
+                Ok(gf) => {
+                    let file_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                    println!(
+                        "GELE VERIFIED (T13GELE1, CRC-32 OK) | id={} | display_name={} | t13nge_id={} | mode={} | game={} | genre={} | tags={:?} | author={} | ckpt_crc32=0x{:08x} | file_bytes={} | packet_bytes=256\n  SUMMARY: {}",
+                        gf.profile.profile_id,
+                        gf.display_name,
+                        gf.t13nge_id,
+                        gf.profile.mode.as_str(),
+                        gf.profile.game,
+                        gf.profile.genre,
+                        gf.profile.tags,
+                        gf.author,
+                        gf.ckpt_crc32,
+                        file_bytes,
+                        gf.summary
+                    );
+                }
+                Err(e) => {
+                    eprintln!("GELE inspect error: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
         "--inspect-gguf" => {
             let Some(path) = args.get(2) else { usage() };
             match GgufHeader::parse_file(Path::new(path)) {

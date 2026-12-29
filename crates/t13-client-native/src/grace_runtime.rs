@@ -2,17 +2,20 @@
 //! Zero external crates.io dependencies. Zero HTTP hop for native Rust callers.
 //! Also exposes JSON request handlers for the loopback `--serve-bridge` server.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use t13_grace_coda::mini_json::{json_escape, parse_json, JsonValue};
 use t13_grace_coda::{
-    execute_offload_job_on_worker, load_portolan_atlas_from_bundle_dir, retrieve_top_anchors,
-    verify_offload_receipt_with_spotcheck, CliffordJepaPredictor, ComputeNodeRole,
-    EmbodiedActionCandidate, EmbodiedSensorFrame, FacetJepaAssessor, GraceBpeTokenizer,
-    GraceCheckpoint, GraceInferenceEngine, JepaCandidateOption, JepaDecisionGoal, NpcActionDomain,
-    OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor, PeerTrustLedger,
-    SensorComputeTier, VerificationVerdict,
+    estimate_query_pos_from_tokens, execute_offload_job_on_worker, gele_from_hex, gele_to_hex,
+    load_portolan_atlas_from_bundle_dir, pack_state_to_gele, retrieve_top_anchors,
+    verify_offload_receipt_with_spotcheck, CachedSsmState, CliffordJepaPredictor, ComputeNodeRole,
+    EmbodiedActionCandidate, EmbodiedSensorFrame, EngramCacheKey, FacetJepaAssessor, GeleFile,
+    GraceBpeTokenizer, GraceCheckpoint, GraceInferenceEngine, GraceProfileMode, GraceStateProfile,
+    JepaCandidateOption, JepaDecisionGoal, NpcActionDomain, OffloadExecutionReceipt,
+    OffloadJobEnvelope, OffloadWorkerDescriptor, PeerTrustLedger, SensorComputeTier,
+    SsmEngramCache, VerificationVerdict,
 };
 use t13_grace_core::{validate_t13_terminology, ScopeLevel};
 use t13_grace_memory::PortolanSplatAtlas;
@@ -20,12 +23,46 @@ use t13_grace_store::crc32_ieee;
 
 pub struct GraceRuntime {
     pub models_dir: PathBuf,
+    pub state_dir: PathBuf,
+    pub gele_dir: PathBuf,
     pub engine: GraceInferenceEngine,
     pub tokenizer: GraceBpeTokenizer,
     pub atlas: Option<PortolanSplatAtlas>,
     pub facet_jepa: Option<FacetJepaAssessor>,
     pub trust_ledger: PeerTrustLedger,
+    pub engram_cache: SsmEngramCache,
+    pub profiles: BTreeMap<String, (GraceStateProfile, EngramCacheKey, CachedSsmState)>,
     pub checkpoint_crc32: u32,
+}
+
+fn sanitize_profile_id(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(64));
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else if ch.is_whitespace() || ch == '.' {
+            out.push('_');
+        }
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    if out.is_empty() {
+        "default".to_string()
+    } else {
+        out
+    }
+}
+
+fn parse_string_vec(v: Option<&JsonValue>) -> Vec<String> {
+    v.and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.as_str().map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn scope_from_value(v: Option<&JsonValue>, default: ScopeLevel) -> ScopeLevel {
@@ -181,13 +218,23 @@ impl GraceRuntime {
             None
         };
 
+        let state_dir = root
+            .join("ai-grace")
+            .join("distill_out")
+            .join("saved_states");
+        let gele_dir = models_dir.join("gele_library");
+
         Ok(Self {
             models_dir,
+            state_dir,
+            gele_dir,
             engine,
             tokenizer,
             atlas,
             facet_jepa,
             trust_ledger: PeerTrustLedger::default(),
+            engram_cache: SsmEngramCache::new(32),
+            profiles: BTreeMap::new(),
             checkpoint_crc32,
         })
     }
@@ -214,6 +261,527 @@ impl GraceRuntime {
         )
     }
 
+    pub fn handle_state_establish_json(&mut self, body: &str) -> Result<String, String> {
+        let req = parse_json(body)?;
+        let raw_id = req
+            .get("profileId")
+            .and_then(|v| v.as_str())
+            .ok_or("Missing 'profileId'")?;
+        let profile_id = sanitize_profile_id(raw_id);
+        let mode = req
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .map(GraceProfileMode::from_str_lossy)
+            .unwrap_or(GraceProfileMode::GamePlayer);
+        let profile = GraceStateProfile {
+            profile_id: profile_id.clone(),
+            mode,
+            game: req.get("game").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            genre: req.get("genre").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            era: req.get("era").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            tags: parse_string_vec(req.get("tags")),
+            mcp_tools: parse_string_vec(req.get("mcpTools")),
+            extra_context: req
+                .get("extraContext")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        };
+        let persist = req.get("persist").and_then(|v| v.as_bool()).unwrap_or(true);
+        let reset = req.get("reset").and_then(|v| v.as_bool()).unwrap_or(false);
+        let scope = mode.max_scope();
+        let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
+
+        let t0 = Instant::now();
+        let establishing_prompt = profile.build_establishing_prompt();
+        let tokens = self.tokenizer.encode(&establishing_prompt);
+        let key = EngramCacheKey::new(&tokens, self.checkpoint_crc32, atlas_rev);
+        let state_path = self.state_dir.join(format!("{profile_id}.t13state"));
+
+        let mut cache_hit = false;
+        let state = if !reset {
+            if let Some(st) = self.engram_cache.get(&key) {
+                cache_hit = true;
+                st.clone()
+            } else if state_path.is_file() {
+                if let Ok(st) = CachedSsmState::load_from_file(&state_path, key) {
+                    cache_hit = true;
+                    self.engram_cache.insert(key, st.clone());
+                    st
+                } else {
+                    self.engine.reset_state();
+                    let qpos = self
+                        .atlas
+                        .as_ref()
+                        .map(|a| estimate_query_pos_from_tokens(a, &tokens, scope))
+                        .unwrap_or([0.0; 4]);
+                    let _ = self.engine.prefill_tokens(&tokens, self.atlas.as_ref(), qpos, scope);
+                    let st = self.engine.capture_state();
+                    self.engram_cache.insert(key, st.clone());
+                    if persist {
+                        let _ = st.save_to_file(&state_path, key);
+                    }
+                    st
+                }
+            } else {
+                self.engine.reset_state();
+                let qpos = self
+                    .atlas
+                    .as_ref()
+                    .map(|a| estimate_query_pos_from_tokens(a, &tokens, scope))
+                    .unwrap_or([0.0; 4]);
+                let _ = self.engine.prefill_tokens(&tokens, self.atlas.as_ref(), qpos, scope);
+                let st = self.engine.capture_state();
+                self.engram_cache.insert(key, st.clone());
+                if persist {
+                    let _ = st.save_to_file(&state_path, key);
+                }
+                st
+            }
+        } else {
+            self.engine.reset_state();
+            let qpos = self
+                .atlas
+                .as_ref()
+                .map(|a| estimate_query_pos_from_tokens(a, &tokens, scope))
+                .unwrap_or([0.0; 4]);
+            let _ = self.engine.prefill_tokens(&tokens, self.atlas.as_ref(), qpos, scope);
+            let st = self.engine.capture_state();
+            self.engram_cache.insert(key, st.clone());
+            if persist {
+                let _ = st.save_to_file(&state_path, key);
+            }
+            st
+        };
+
+        let position = state.position;
+        self.profiles.insert(profile_id.clone(), (profile, key, state));
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok(format!(
+            "{{\"ok\":true,\"profileId\":\"{}\",\"mode\":\"{}\",\"scope\":{},\"cacheHit\":{},\"position\":{},\"prefixHash\":\"0x{:016x}\",\"establishingPrompt\":\"{}\",\"elapsedMs\":{:.2}}}",
+            json_escape(&profile_id),
+            mode.as_str(),
+            scope as u8,
+            cache_hit,
+            position,
+            key.prefix_hash,
+            json_escape(&establishing_prompt),
+            elapsed_ms
+        ))
+    }
+
+    pub fn handle_state_list_json(&self) -> String {
+        let items = self
+            .profiles
+            .iter()
+            .map(|(id, (p, _k, st))| {
+                let tags_json = p
+                    .tags
+                    .iter()
+                    .map(|t| format!("\"{}\"", json_escape(t)))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let tools_json = p
+                    .mcp_tools
+                    .iter()
+                    .map(|t| format!("\"{}\"", json_escape(t)))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!(
+                    "{{\"profileId\":\"{}\",\"mode\":\"{}\",\"scope\":{},\"game\":\"{}\",\"genre\":\"{}\",\"era\":\"{}\",\"tags\":[{}],\"mcpTools\":[{}],\"position\":{}}}",
+                    json_escape(id),
+                    p.mode.as_str(),
+                    p.mode.max_scope() as u8,
+                    json_escape(&p.game),
+                    json_escape(&p.genre),
+                    json_escape(&p.era),
+                    tags_json,
+                    tools_json,
+                    st.position
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("{{\"ok\":true,\"states\":[{}]}}", items)
+    }
+
+    pub fn handle_state_reset_json(&mut self, body: &str) -> Result<String, String> {
+        let req = parse_json(body)?;
+        let raw_id = req
+            .get("profileId")
+            .and_then(|v| v.as_str())
+            .ok_or("Missing 'profileId'")?;
+        let profile_id = sanitize_profile_id(raw_id);
+        let delete = req.get("delete").and_then(|v| v.as_bool()).unwrap_or(false);
+        let state_path = self.state_dir.join(format!("{profile_id}.t13state"));
+        if delete {
+            let removed = self.profiles.remove(&profile_id).is_some();
+            if state_path.is_file() {
+                let _ = std::fs::remove_file(&state_path);
+            }
+            return Ok(format!(
+                "{{\"ok\":true,\"profileId\":\"{}\",\"deleted\":{}}}",
+                json_escape(&profile_id),
+                removed
+            ));
+        }
+        let Some((profile, _old_key, _old_st)) = self.profiles.get(&profile_id).cloned() else {
+            return Err(format!("Unknown profileId '{profile_id}'"));
+        };
+        let scope = profile.mode.max_scope();
+        let prompt = profile.build_establishing_prompt();
+        let tokens = self.tokenizer.encode(&prompt);
+        let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
+        let key = EngramCacheKey::new(&tokens, self.checkpoint_crc32, atlas_rev);
+        self.engine.reset_state();
+        let qpos = self
+            .atlas
+            .as_ref()
+            .map(|a| estimate_query_pos_from_tokens(a, &tokens, scope))
+            .unwrap_or([0.0; 4]);
+        let _ = self.engine.prefill_tokens(&tokens, self.atlas.as_ref(), qpos, scope);
+        let st = self.engine.capture_state();
+        self.engram_cache.insert(key, st.clone());
+        let _ = st.save_to_file(&state_path, key);
+        let pos = st.position;
+        self.profiles.insert(profile_id.clone(), (profile, key, st));
+        Ok(format!(
+            "{{\"ok\":true,\"profileId\":\"{}\",\"reset\":true,\"position\":{}}}",
+            json_escape(&profile_id),
+            pos
+        ))
+    }
+
+    pub fn handle_npc_pack_json(&mut self, body: &str) -> Result<String, String> {
+        let req = parse_json(body)?;
+        let raw_id = req
+            .get("npcId")
+            .or_else(|| req.get("profileId"))
+            .and_then(|v| v.as_str())
+            .ok_or("Missing 'npcId'")?;
+        let npc_id = sanitize_profile_id(raw_id);
+        let name = req
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&npc_id)
+            .to_string();
+        let emotional_4d = parse_f32_array4(req.get("emotionalState"), [0.0; 4]);
+        let tau_balance = req
+            .get("tauBalance")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0) as f32;
+        let half_life = req
+            .get("halfLife")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.95) as f32;
+        let profile = GraceStateProfile {
+            profile_id: npc_id.clone(),
+            mode: GraceProfileMode::NpcActor,
+            game: name,
+            genre: req.get("genre").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            era: req.get("era").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            tags: parse_string_vec(req.get("tags")),
+            mcp_tools: Vec::new(),
+            extra_context: req
+                .get("extraContext")
+                .or_else(|| req.get("persona"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        };
+        let t0 = Instant::now();
+        let prompt = profile.build_establishing_prompt();
+        let tokens = self.tokenizer.encode(&prompt);
+        let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
+        let key = EngramCacheKey::new(&tokens, self.checkpoint_crc32, atlas_rev);
+        let state = if let Some(st) = self.engram_cache.get(&key) {
+            st.clone()
+        } else {
+            self.engine.reset_state();
+            let qpos = self
+                .atlas
+                .as_ref()
+                .map(|a| estimate_query_pos_from_tokens(a, &tokens, ScopeLevel::Player))
+                .unwrap_or([0.0; 4]);
+            let _ = self
+                .engine
+                .prefill_tokens(&tokens, self.atlas.as_ref(), qpos, ScopeLevel::Player);
+            let st = self.engine.capture_state();
+            self.engram_cache.insert(key, st.clone());
+            st
+        };
+        let npc_id_hash = t13_abi::fnv1a64(npc_id.as_bytes());
+        let pkt = pack_state_to_gele(&state, key, npc_id_hash, emotional_4d, tau_balance, half_life);
+        let gele_hex = gele_to_hex(&pkt);
+        let mv_json = pkt
+            .multivector_channels
+            .iter()
+            .map(|v| format!("{v:.4}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let kv_json = pkt
+            .meta_kv
+            .iter()
+            .map(|v| format!("{v:.4}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok(format!(
+            "{{\"ok\":true,\"npcId\":\"{}\",\"byteSize\":256,\"geleHex\":\"{}\",\"multivector\":[{}],\"metaKv\":[{}],\"emotionalState\":[{:.4},{:.4},{:.4},{:.4}],\"prefixHash\":\"0x{:016x}\",\"position\":{},\"elapsedMs\":{:.2}}}",
+            json_escape(&npc_id),
+            gele_hex,
+            mv_json,
+            kv_json,
+            emotional_4d[0],
+            emotional_4d[1],
+            emotional_4d[2],
+            emotional_4d[3],
+            key.prefix_hash,
+            state.position,
+            elapsed_ms
+        ))
+    }
+
+    pub fn handle_gele_save_json(&mut self, body: &str) -> Result<String, String> {
+        let req = parse_json(body)?;
+        let raw_id = req
+            .get("id")
+            .or_else(|| req.get("npcId"))
+            .or_else(|| req.get("profileId"))
+            .and_then(|v| v.as_str())
+            .ok_or("Missing 'id'")?;
+        let id = sanitize_profile_id(raw_id);
+        let mode = req
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .map(GraceProfileMode::from_str_lossy)
+            .unwrap_or(GraceProfileMode::NpcActor);
+        let name = req
+            .get("name")
+            .or_else(|| req.get("game"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(&id)
+            .to_string();
+        let mcp_tools = if matches!(mode, GraceProfileMode::NpcActor | GraceProfileMode::GamePlayer) {
+            Vec::new()
+        } else {
+            parse_string_vec(req.get("mcpTools"))
+        };
+        let profile = GraceStateProfile {
+            profile_id: id.clone(),
+            mode,
+            game: name,
+            genre: req.get("genre").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            era: req.get("era").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            tags: parse_string_vec(req.get("tags")),
+            mcp_tools,
+            extra_context: req
+                .get("extraContext")
+                .or_else(|| req.get("persona"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        };
+        let display_name = req
+            .get("displayName")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| profile.game.clone());
+        let t13nge_id = req
+            .get("t13ngeId")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| format!("t13:{}:{}", mode.as_str(), id));
+        let summary = req
+            .get("summary")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| profile.extra_context.clone());
+        let author = req
+            .get("author")
+            .and_then(|v| v.as_str())
+            .unwrap_or("T13NGE")
+            .to_string();
+        let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
+        let packet = if let Some(hex) = req.get("geleHex").and_then(|v| v.as_str()) {
+            gele_from_hex(hex)?
+        } else {
+            let prompt = profile.build_establishing_prompt();
+            let tokens = self.tokenizer.encode(&prompt);
+            let key = EngramCacheKey::new(&tokens, self.checkpoint_crc32, atlas_rev);
+            let scope = mode.max_scope();
+            let st = if let Some(cached) = self.engram_cache.get(&key) {
+                cached.clone()
+            } else {
+                self.engine.reset_state();
+                let qpos = self
+                    .atlas
+                    .as_ref()
+                    .map(|a| estimate_query_pos_from_tokens(a, &tokens, scope))
+                    .unwrap_or([0.0; 4]);
+                let _ = self.engine.prefill_tokens(&tokens, self.atlas.as_ref(), qpos, scope);
+                let captured = self.engine.capture_state();
+                self.engram_cache.insert(key, captured.clone());
+                captured
+            };
+            let emotional_4d = parse_f32_array4(req.get("emotionalState"), [0.0; 4]);
+            let tau = req.get("tauBalance").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+            let hl = req.get("halfLife").and_then(|v| v.as_f64()).unwrap_or(0.95) as f32;
+            pack_state_to_gele(&st, key, t13_abi::fnv1a64(id.as_bytes()), emotional_4d, tau, hl)
+        };
+        let gf = GeleFile {
+            profile,
+            display_name: display_name.clone(),
+            t13nge_id: t13nge_id.clone(),
+            summary: summary.clone(),
+            author,
+            ckpt_crc32: self.checkpoint_crc32,
+            atlas_rev,
+            packet,
+        };
+        let path = self.gele_dir.join(format!("{id}.gele"));
+        let file_bytes = gf.save_to_file(&path)?;
+        let hex = gele_to_hex(&gf.packet);
+        Ok(format!(
+            "{{\"ok\":true,\"id\":\"{}\",\"displayName\":\"{}\",\"t13ngeId\":\"{}\",\"summary\":\"{}\",\"path\":\"{}\",\"fileBytes\":{},\"packetBytes\":256,\"ckptCrc32\":\"0x{:08x}\",\"geleHex\":\"{}\"}}",
+            json_escape(&id),
+            json_escape(&display_name),
+            json_escape(&t13nge_id),
+            json_escape(&summary),
+            json_escape(&path.to_string_lossy().replace('\\', "/")),
+            file_bytes,
+            self.checkpoint_crc32,
+            hex
+        ))
+    }
+
+    pub fn handle_gele_load_json(&mut self, body: &str) -> Result<String, String> {
+        let req = parse_json(body)?;
+        let (raw_bytes, gf) = if let Some(file_hex) = req.get("fileHex").and_then(|v| v.as_str()) {
+            let clean = file_hex.trim();
+            if clean.len() % 2 != 0 {
+                return Err("Invalid fileHex length".into());
+            }
+            let mut bytes = Vec::with_capacity(clean.len() / 2);
+            for i in 0..clean.len() / 2 {
+                bytes.push(
+                    u8::from_str_radix(&clean[i * 2..i * 2 + 2], 16)
+                        .map_err(|_| format!("Invalid hex at byte {i}"))?,
+                );
+            }
+            let g = GeleFile::from_bytes(&bytes)?;
+            (bytes.len(), g)
+        } else {
+            let raw_id = req
+                .get("id")
+                .and_then(|v| v.as_str())
+                .ok_or("Missing 'id' or 'fileHex'")?;
+            let id = sanitize_profile_id(raw_id);
+            let path = self.gele_dir.join(format!("{id}.gele"));
+            let bytes = std::fs::read(&path).map_err(|e| format!("Read {:?} failed: {e}", path))?;
+            let g = GeleFile::from_bytes(&bytes)?;
+            (bytes.len(), g)
+        };
+        let ckpt_match = gf.ckpt_crc32 == self.checkpoint_crc32;
+        let mut rehydrated = false;
+        let packet = if ckpt_match {
+            gf.packet
+        } else {
+            // Forward-compatible rehydration on upgraded Grace checkpoints
+            rehydrated = true;
+            let prompt = gf.profile.build_establishing_prompt();
+            let tokens = self.tokenizer.encode(&prompt);
+            let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
+            let key = EngramCacheKey::new(&tokens, self.checkpoint_crc32, atlas_rev);
+            let scope = gf.profile.mode.max_scope();
+            self.engine.reset_state();
+            let qpos = self
+                .atlas
+                .as_ref()
+                .map(|a| estimate_query_pos_from_tokens(a, &tokens, scope))
+                .unwrap_or([0.0; 4]);
+            let _ = self.engine.prefill_tokens(&tokens, self.atlas.as_ref(), qpos, scope);
+            let st = self.engine.capture_state();
+            pack_state_to_gele(
+                &st,
+                key,
+                t13_abi::fnv1a64(gf.profile.profile_id.as_bytes()),
+                gf.packet.p_code.v_dim,
+                gf.packet.p_code.tau_balance,
+                gf.packet.metabolic_half_life,
+            )
+        };
+        let tags_json = gf
+            .profile
+            .tags
+            .iter()
+            .map(|t| format!("\"{}\"", json_escape(t)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let hex = gele_to_hex(&packet);
+        Ok(format!(
+            "{{\"ok\":true,\"id\":\"{}\",\"displayName\":\"{}\",\"t13ngeId\":\"{}\",\"summary\":\"{}\",\"mode\":\"{}\",\"game\":\"{}\",\"genre\":\"{}\",\"era\":\"{}\",\"tags\":[{}],\"extraContext\":\"{}\",\"author\":\"{}\",\"ckptMatch\":{},\"rehydrated\":{},\"fileBytes\":{},\"packetBytes\":256,\"geleHex\":\"{}\"}}",
+            json_escape(&gf.profile.profile_id),
+            json_escape(&gf.display_name),
+            json_escape(&gf.t13nge_id),
+            json_escape(&gf.summary),
+            gf.profile.mode.as_str(),
+            json_escape(&gf.profile.game),
+            json_escape(&gf.profile.genre),
+            json_escape(&gf.profile.era),
+            tags_json,
+            json_escape(&gf.profile.extra_context),
+            json_escape(&gf.author),
+            ckpt_match,
+            rehydrated,
+            raw_bytes,
+            hex
+        ))
+    }
+
+    pub fn handle_gele_list_json(&self) -> String {
+        let mut items = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&self.gele_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) != Some("gele") {
+                    continue;
+                }
+                if let Ok(bytes) = std::fs::read(&p) {
+                    if let Ok(gf) = GeleFile::from_bytes(&bytes) {
+                        let tags_json = gf
+                            .profile
+                            .tags
+                            .iter()
+                            .map(|t| format!("\"{}\"", json_escape(t)))
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        items.push(format!(
+                            "{{\"id\":\"{}\",\"displayName\":\"{}\",\"t13ngeId\":\"{}\",\"summary\":\"{}\",\"mode\":\"{}\",\"game\":\"{}\",\"genre\":\"{}\",\"era\":\"{}\",\"tags\":[{}],\"author\":\"{}\",\"fileBytes\":{},\"ckptMatch\":{}}}",
+                            json_escape(&gf.profile.profile_id),
+                            json_escape(&gf.display_name),
+                            json_escape(&gf.t13nge_id),
+                            json_escape(&gf.summary),
+                            gf.profile.mode.as_str(),
+                            json_escape(&gf.profile.game),
+                            json_escape(&gf.profile.genre),
+                            json_escape(&gf.profile.era),
+                            tags_json,
+                            json_escape(&gf.author),
+                            bytes.len(),
+                            gf.ckpt_crc32 == self.checkpoint_crc32
+                        ));
+                    }
+                }
+            }
+        }
+        format!(
+            "{{\"ok\":true,\"dir\":\"{}\",\"files\":[{}]}}",
+            json_escape(&self.gele_dir.to_string_lossy().replace('\\', "/")),
+            items.join(",")
+        )
+    }
+
     pub fn handle_generate_json(&mut self, body: &str) -> Result<String, String> {
         let req = parse_json(body)?;
         let prompt = req
@@ -234,21 +802,145 @@ impl GraceRuntime {
             .and_then(|v| v.as_u64())
             .unwrap_or(40)
             .clamp(1, 256) as usize;
-        let scope = scope_from_value(req.get("scope"), ScopeLevel::Player);
+        let mut scope = scope_from_value(req.get("scope"), ScopeLevel::Player);
         if let Some(seed) = req.get("seed").and_then(|v| v.as_u64()) {
             self.engine.reseed(seed);
         }
+        let profile_id = req
+            .get("profileId")
+            .and_then(|v| v.as_str())
+            .map(sanitize_profile_id);
+        let persist_turn = req
+            .get("persistTurn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(profile_id.is_some());
+        let npc_gele_hex = req.get("npcGeleHex").and_then(|v| v.as_str());
+        let npc_blend = req
+            .get("npcBlend")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.75) as f32;
+        let npc_pkt = match npc_gele_hex {
+            Some(hex) if !hex.trim().is_empty() => Some(gele_from_hex(hex)?),
+            _ => None,
+        };
 
         let t0 = Instant::now();
-        let (text, res, qpos) = self.engine.generate_text(
-            &self.tokenizer,
-            prompt,
-            max_tokens,
-            temperature,
-            top_k,
-            self.atlas.as_ref(),
-            scope,
-        );
+        let (text, res, qpos, state_pos, updated_npc_hex) = if let Some(pid) = profile_id.as_deref() {
+            if let Some((profile, key, saved)) = self.profiles.get(pid).cloned() {
+                if (profile.mode == GraceProfileMode::GamePlayer || npc_pkt.is_some())
+                    && scope > ScopeLevel::Player
+                {
+                    scope = ScopeLevel::Player;
+                }
+                self.engine.restore_state(&saved)?;
+                if let Some(pkt) = &npc_pkt {
+                    self.engine.hotswap_npc_gele(pkt, npc_blend);
+                }
+                let (t, r, qp) = self.engine.generate_text_continuing(
+                    &self.tokenizer,
+                    prompt,
+                    max_tokens,
+                    temperature,
+                    top_k,
+                    self.atlas.as_ref(),
+                    scope,
+                );
+                let new_pos = self.engine.position;
+                let upd = npc_pkt.as_ref().map(|pkt| {
+                    let st = self.engine.capture_state();
+                    let np = pack_state_to_gele(
+                        &st,
+                        key,
+                        pkt.p_code.h_genome[0],
+                        pkt.p_code.v_dim,
+                        pkt.p_code.tau_balance,
+                        pkt.metabolic_half_life,
+                    );
+                    gele_to_hex(&np)
+                });
+                if persist_turn {
+                    let updated = self.engine.capture_state();
+                    self.profiles.insert(pid.to_string(), (profile, key, updated));
+                }
+                (t, r, qp, new_pos, upd)
+            } else {
+                if npc_pkt.is_some() && scope > ScopeLevel::Player {
+                    scope = ScopeLevel::Player;
+                }
+                self.engine.reset_state();
+                if let Some(pkt) = &npc_pkt {
+                    self.engine.hotswap_npc_gele(pkt, npc_blend);
+                }
+                let (t, r, qp) = self.engine.generate_text_continuing(
+                    &self.tokenizer,
+                    prompt,
+                    max_tokens,
+                    temperature,
+                    top_k,
+                    self.atlas.as_ref(),
+                    scope,
+                );
+                let upd = npc_pkt.as_ref().map(|pkt| {
+                    let st = self.engine.capture_state();
+                    let key = EngramCacheKey {
+                        prefix_hash: pkt.p_code.h_genome[1],
+                        ckpt_crc32: self.checkpoint_crc32,
+                        atlas_rev: if self.atlas.is_some() { 1 } else { 0 },
+                    };
+                    let np = pack_state_to_gele(
+                        &st,
+                        key,
+                        pkt.p_code.h_genome[0],
+                        pkt.p_code.v_dim,
+                        pkt.p_code.tau_balance,
+                        pkt.metabolic_half_life,
+                    );
+                    gele_to_hex(&np)
+                });
+                (t, r, qp, self.engine.position, upd)
+            }
+        } else if let Some(pkt) = &npc_pkt {
+            if scope > ScopeLevel::Player {
+                scope = ScopeLevel::Player;
+            }
+            self.engine.reset_state();
+            self.engine.hotswap_npc_gele(pkt, npc_blend);
+            let (t, r, qp) = self.engine.generate_text_continuing(
+                &self.tokenizer,
+                prompt,
+                max_tokens,
+                temperature,
+                top_k,
+                self.atlas.as_ref(),
+                scope,
+            );
+            let st = self.engine.capture_state();
+            let key = EngramCacheKey {
+                prefix_hash: pkt.p_code.h_genome[1],
+                ckpt_crc32: self.checkpoint_crc32,
+                atlas_rev: if self.atlas.is_some() { 1 } else { 0 },
+            };
+            let np = pack_state_to_gele(
+                &st,
+                key,
+                pkt.p_code.h_genome[0],
+                pkt.p_code.v_dim,
+                pkt.p_code.tau_balance,
+                pkt.metabolic_half_life,
+            );
+            (t, r, qp, self.engine.position, Some(gele_to_hex(&np)))
+        } else {
+            let (t, r, qp) = self.engine.generate_text(
+                &self.tokenizer,
+                prompt,
+                max_tokens,
+                temperature,
+                top_k,
+                self.atlas.as_ref(),
+                scope,
+            );
+            (t, r, qp, self.engine.position, None)
+        };
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let terminology_ok = if scope <= ScopeLevel::Player {
             validate_t13_terminology(&text).is_ok()
@@ -279,14 +971,25 @@ impl GraceRuntime {
             .map(|t| t.to_string())
             .collect::<Vec<_>>()
             .join(",");
+        let pid_field = profile_id
+            .as_deref()
+            .map(|p| format!("\"{}\"", json_escape(p)))
+            .unwrap_or_else(|| "null".to_string());
+        let npc_field = updated_npc_hex
+            .as_deref()
+            .map(|h| format!("\"{h}\""))
+            .unwrap_or_else(|| "null".to_string());
 
         Ok(format!(
-            "{{\"ok\":true,\"text\":\"{}\",\"tokens\":[{}],\"haltedByNodens\":{},\"maxVoidPenalty\":{:.4},\"terminologyOk\":{},\"anchors\":[{}],\"elapsedMs\":{:.2}}}",
+            "{{\"ok\":true,\"text\":\"{}\",\"tokens\":[{}],\"haltedByNodens\":{},\"maxVoidPenalty\":{:.4},\"terminologyOk\":{},\"profileId\":{},\"statePosition\":{},\"updatedNpcGeleHex\":{},\"anchors\":[{}],\"elapsedMs\":{:.2}}}",
             json_escape(&text),
             ids_json,
             res.halted_by_nodens,
             res.max_void_penalty,
             terminology_ok,
+            pid_field,
+            state_pos,
+            npc_field,
             anchors_json,
             elapsed_ms
         ))
@@ -300,12 +1003,26 @@ impl GraceRuntime {
         } else {
             Vec::new()
         };
-        let viewer_scope = scope_from_value(req.get("viewerScope"), ScopeLevel::Player);
+        let mut viewer_scope = scope_from_value(req.get("viewerScope"), ScopeLevel::Player);
+        let npc_pkt = match req.get("npcGeleHex").and_then(|v| v.as_str()) {
+            Some(hex) if !hex.trim().is_empty() => Some(gele_from_hex(hex)?),
+            _ => None,
+        };
+        if npc_pkt.is_some() && viewer_scope > ScopeLevel::Player {
+            viewer_scope = ScopeLevel::Player;
+        }
         let system_pressure = req
             .get("systemPressure")
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0) as f32;
         let goal_coords = parse_f64_array4(req.get("goalCoords"), [0.0; 4]);
+        let emotional_state = if req.get("emotionalState").is_some() {
+            parse_f32_array4(req.get("emotionalState"), [0.0; 4])
+        } else if let Some(pkt) = &npc_pkt {
+            pkt.p_code.v_dim
+        } else {
+            [0.0; 4]
+        };
         let sensor = EmbodiedSensorFrame {
             active_tier: match req.get("sensorTier").and_then(|v| v.as_u64()).unwrap_or(1) {
                 0 => SensorComputeTier::Tier0DistanceProbes,
@@ -315,7 +1032,7 @@ impl GraceRuntime {
             },
             distance_probes_8: parse_f32_array8(req.get("distanceProbes"), [1.0; 8]),
             target_rel_pos: goal_coords,
-            emotional_state: parse_f32_array4(req.get("emotionalState"), [0.0; 4]),
+            emotional_state,
             tactical_affordances: Vec::new(),
             vision_camera_latent: Vec::new(),
         };
@@ -364,10 +1081,19 @@ impl GraceRuntime {
             });
         }
 
-        let goal = JepaDecisionGoal {
+        let mut goal = JepaDecisionGoal {
             goal_portolan_coords: goal_coords,
             ..JepaDecisionGoal::default()
         };
+        if let Some(pkt) = &npc_pkt {
+            let d = self.engine.checkpoint.d_ssm as usize;
+            let mut tgt = vec![0.0_f32; d];
+            for (i, slot) in tgt.iter_mut().enumerate() {
+                *slot = pkt.multivector_channels[i % 16];
+            }
+            goal.target_latent = tgt;
+            goal.latent_weight = 0.25;
+        }
 
         let t0 = Instant::now();
         let ranked = CliffordJepaPredictor::rank_embodied_actions(

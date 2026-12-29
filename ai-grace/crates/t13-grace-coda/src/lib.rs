@@ -12,6 +12,7 @@ pub mod bpe;
 pub mod checkpoint;
 pub mod engram_cache;
 pub mod facet_jepa;
+pub mod gele_file;
 pub mod jepa;
 pub mod mini_json;
 pub mod offload;
@@ -21,7 +22,11 @@ pub use atlas_loader::{
     estimate_query_pos_from_tokens, load_portolan_atlas_from_bundle_dir, retrieve_top_anchors,
 };
 pub use bpe::GraceBpeTokenizer;
-pub use engram_cache::{CachedSsmState, EngramCacheKey, SsmEngramCache};
+pub use engram_cache::{
+    gele_from_bytes, gele_from_hex, gele_to_bytes, gele_to_hex, pack_state_to_gele, CachedSsmState,
+    EngramCacheKey, GraceProfileMode, GraceStateProfile, SsmEngramCache, STATE_MAGIC,
+};
+pub use gele_file::{GeleFile, GELE_FILE_MAGIC, GELE_FILE_VERSION};
 pub use facet_jepa::{
     encode_hashed_text, AnnexKnotAssessment, FacetAssessment, FacetJepaAssessor,
     DEFAULT_ANTI_FACETS, FACET_IS_YANG, FACET_NAMES, FJEP_MAGIC, FJEP_VERSION, ROLE_NAMES,
