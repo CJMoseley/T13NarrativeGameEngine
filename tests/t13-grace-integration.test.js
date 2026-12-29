@@ -20,7 +20,10 @@ const NATIVE_BIN = path.join(
     process.platform === 'win32' ? 't13-client-native.exe' : 't13-client-native'
 );
 
-test('AIService grace provider is default and offline fallback is deterministic', async () => {
+test('AIService grace provider is default and legacy mock migrates to grace', async () => {
+    assert.equal(AIService.config.provider, 'grace');
+
+    AIService.configure({ provider: 'mock' });
     assert.equal(AIService.config.provider, 'grace');
 
     AIService.configure({
@@ -30,11 +33,9 @@ test('AIService grace provider is default and offline fallback is deterministic'
         retries: 0
     });
 
-    const mockFallback = await AIService.generateText('Hello offline', { timeout: 500 });
-    assert.ok(mockFallback.includes('Praxos'), 'offline default should fall back to mock JSON');
-
-    const strictErr = await AIService.generateText('Hello strict', { timeout: 500, strictGrace: true });
-    assert.ok(strictErr.startsWith('[AI Error:'), 'strictGrace must surface connection error');
+    const offlineErr = await AIService.generateText('Hello offline', { timeout: 500 });
+    assert.ok(offlineErr.startsWith('[AI Error:'), 'offline Grace must report error instead of mock Praxos JSON');
+    assert.ok(!offlineErr.includes('Praxos'));
 
     const status = await AIService.getGraceStatus({ timeout: 500 });
     assert.equal(status.ok, false);
@@ -80,7 +81,7 @@ test('T13AnnexSynthesizer warns on compound proficiencies and falls back cleanly
     const synth = await synthesizeSkillAnnex({
         rootProf: { name: 'Scent', facet: 'Key' },
         channelProf: { name: 'Tracking', facet: 'Yonder' },
-        aiService: { config: { provider: 'mock' }, generateText: async () => '' }
+        aiService: { config: { provider: 'grace' }, generateText: async () => '' }
     });
     assert.ok(synth.name.includes('Scent'));
 });
@@ -218,7 +219,8 @@ test('End-to-end live Rust t13-client-native <-> AIService Grace bridge', { skip
         // UI provider wiring check
         const homeHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
         assert.ok(homeHtml.includes('<option value="grace">'), 'index.html must offer grace provider');
-        assert.ok(homeHtml.includes("ai.provider || 'grace'"), 'index.html must default to grace provider');
+        assert.ok(!homeHtml.includes('<option value="mock">'), 'index.html must not offer legacy mock provider');
+        assert.ok(homeHtml.includes("=== 'mock') ? 'grace'"), 'index.html must migrate legacy mock to grace');
         const chronJs = fs.readFileSync(path.join(ROOT, 'games', 't13-chronicle-demo', 'main.js'), 'utf8');
         assert.ok(chronJs.includes("effectiveProvider !== 'grace'"), 'chronicle demo must accept grace provider');
     } finally {

@@ -103,7 +103,7 @@ export class DialogueScene extends T13Scene {
         const numOptions = 3;
 
         // Try AI first
-        if (aiService && aiService.config.provider !== 'mock') {
+        if (aiService && typeof aiService.generateText === 'function') {
             const prompt = `Generate ${numOptions} dialogue options for ${actor.name} performing the T13 Ordeal Action: "${action.Type}" towards ${target.name}.
             Description: ${action.Description}
             
@@ -111,10 +111,12 @@ export class DialogueScene extends T13Scene {
             
             try {
                 const response = await aiService.generateText(prompt);
-                const jsonMatch = response.match(/\[[\s\S]*\]/);
-                if (jsonMatch) {
-                    const parsed = JSON.parse(jsonMatch[0]);
-                    return parsed.map(o => ({ ...o, actionType: action.Type }));
+                if (response && !String(response).startsWith('[AI Error:')) {
+                    const jsonMatch = String(response).match(/\[[\s\S]*\]/);
+                    if (jsonMatch) {
+                        const parsed = JSON.parse(jsonMatch[0]);
+                        return parsed.map(o => ({ ...o, actionType: action.Type }));
+                    }
                 }
             } catch (e) {
                 Logger.warn(`DialogueScene: AI failed for action ${action.Type} from ${actor.name} to ${target.name}.`);

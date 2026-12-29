@@ -490,7 +490,6 @@
                     <select id="ai-provider" class="ai-input">
                         <option value="grace">T13-GRACE (Local Native)</option>
                         <option value="ollama">Local Ollama</option>
-                        <option value="mock">Built-in Fallback (Mock)</option>
                     </select>
                 </div>
                 <div class="ai-field">
@@ -557,7 +556,7 @@
 
         const cfg = readConfig();
         const ai = cfg.ai || {};
-        providerEl.value = ai.provider || 'grace';
+        providerEl.value = (!ai.provider || ai.provider === 'mock') ? 'grace' : ai.provider;
         function syncProviderUi() {
           if (providerEl.value === 'grace') {
             if (!urlEl.value || urlEl.value.includes('11434')) urlEl.value = ai.graceBaseUrl || 'http://127.0.0.1:13130';

@@ -62,11 +62,13 @@ const AIService = {
             console.error("Worker AI Error:", e);
         }
 
-        // Mock Fallback
+        // Honest offline fallback when local T13-GRACE is unavailable
         return JSON.stringify({
-            rationale: "Mock response (Worker)",
+            ok: false,
+            offline: true,
+            rationale: "Local T13-GRACE runtime unavailable; deterministic rules fallback active.",
             cardsToPlay: [],
-            narrativeEffect: "The worker calculated a narrative beat.",
+            narrativeEffect: "",
             spawnSubPlot: null
         });
     },

@@ -7,7 +7,6 @@
  * - openai: Uses the OpenAI SDK when apiKey is provided. Cloud-hosted, requires API key and billing.
  * - gemini: Uses Google Generative Language via REST with an API key.
  * - ollama: Local, self-hosted LLM host (default baseUrl http://localhost:11434). Requires models to be pulled into the Ollama instance.
- * - mock: Development fallback with deterministic mock responses for testing.
  *
  * Design notes:
  * - The service exposes a provider-agnostic API (generateText) so callers can remain uncoupled to the provider.
@@ -22,14 +21,13 @@ class AIService {
     constructor() {
         this.openai = null;
         this.config = {
-            provider: 'grace', // 'grace' (default local native), 'ollama', 'openai', 'gemini', 'mock'
+            provider: 'grace', // 'grace' (default local native), 'ollama', 'openai', 'gemini'
             apiKey: '',
             baseUrl: 'http://127.0.0.1:13130',
             graceBaseUrl: 'http://127.0.0.1:13130', // Default for native t13-client-native Grace bridge
             graceServerFallbackUrl: 'http://localhost:5713', // Optional server/index.js proxy fallback
             model: 't13-grace-gemma4-all-stage6',
             temperature: 0.5,
-            fallbackToMockOnOffline: true,
             systemPrompt: 'You are a helpful AI assistant for a TTRPG system.',
             retries: 3,
             retryDelay: 1000
@@ -41,7 +39,12 @@ class AIService {
      * @param {object} config 
      */
     configure(config = {}) {
-        this.config = { ...this.config, ...config };
+        const next = { ...config };
+        if (next.provider === 'mock') {
+            next.provider = 'grace';
+            Logger.message("AIService: Migrated legacy 'mock' provider to local 'grace'.");
+        }
+        this.config = { ...this.config, ...next };
         if (this.config.provider !== 'openai' || !this.config.apiKey) {
             this.openai = null;
         }
@@ -78,17 +81,15 @@ class AIService {
         while (attempt <= retries) {
             try {
                 switch (this.config.provider) {
-                    case 'grace':
-                        return await this._generateGrace(prompt, options);
                     case 'openai':
                         return await this._generateOpenAI(prompt, options);
                     case 'gemini':
                         return await this._generateGemini(prompt, options);
                     case 'ollama':
                         return await this._generateOllama(prompt, options);
-                    case 'mock':
+                    case 'grace':
                     default:
-                        return await this._generateMock(prompt, options);
+                        return await this._generateGrace(prompt, options);
                 }
             } catch (error) {
                 attempt++;
@@ -235,28 +236,20 @@ class AIService {
     }
 
     async _generateGrace(prompt, options = {}) {
-        try {
-            const data = await this._callGraceEndpoint(
-                '/api/grace/generate',
-                'POST',
-                {
-                    prompt,
-                    maxTokens: options.maxTokens ?? 48,
-                    temperature: options.temperature ?? this.config.temperature ?? 0.5,
-                    topK: options.topK ?? 40,
-                    scope: options.scope ?? 'player',
-                    seed: options.seed
-                },
-                options.timeout ?? 30000
-            );
-            return data.text || "";
-        } catch (err) {
-            if (options.strictGrace || this.config.fallbackToMockOnOffline === false) {
-                throw err;
-            }
-            Logger.warn(`AIService: T13-GRACE offline (${err.message}); falling back to mock response.`);
-            return await this._generateMock(prompt, options);
-        }
+        const data = await this._callGraceEndpoint(
+            '/api/grace/generate',
+            'POST',
+            {
+                prompt,
+                maxTokens: options.maxTokens ?? 48,
+                temperature: options.temperature ?? this.config.temperature ?? 0.5,
+                topK: options.topK ?? 40,
+                scope: options.scope ?? 'player',
+                seed: options.seed
+            },
+            options.timeout ?? 30000
+        );
+        return data.text || "";
     }
 
     async getGraceStatus(options = {}) {
@@ -310,20 +303,6 @@ class AIService {
 
     async verifyOffloadReceipt(payload, options = {}) {
         return await this._callGraceEndpoint('/api/grace/offload/verify', 'POST', payload, options.timeout ?? 15000);
-    }
-
-    async _generateMock(prompt, options = {}) {
-        // Updated mock to return a high-quality JSON response as expected by the name generator.
-        return new Promise(resolve => {
-            setTimeout(() => {
-                const mockResponse = {
-                    common: "Praxos",
-                    full: "Praxos Star System",
-                    aliases: "PX-7, The Void's Lantern, G'teth"
-                };
-                resolve(JSON.stringify(mockResponse, null, 2));
-            }, 300);
-        });
     }
 
     /**

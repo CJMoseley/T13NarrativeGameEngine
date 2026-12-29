@@ -106,6 +106,9 @@ class T13NE {
             codex: { ...defaults.codex, ...(savedConfig.codex || {}) },
             ai: { ...defaults.ai, ...(savedConfig.ai || {}) }
         };
+        if (!this.config.ai.provider || this.config.ai.provider === 'mock') {
+            this.config.ai.provider = 'grace';
+        }
     }
 
     /**
