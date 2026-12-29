@@ -48,6 +48,8 @@ export const COMPONENT_SCHEMAS = Object.freeze({
   PhysicsBody: ['mass', 'radius', 'restitution'],
   Vehicle6Dof: ['maxSpeed', 'thrust', 'drag'],
   AudioEmitter: ['loudnessDb', 'sourceId', 'factionId'],
+  PatternIdentity: ['t13ngeId', 'kind', 'tapestry', 'displayName', 'model', 'skin'],
+  GraceBrain: ['geleId', 'gelePath', 'mode', 'profileId', 'hasPacket'],
 });
 
 const TAG_BY_ID = new Map(U128_TAG_CATALOG.map((t) => [t.id, t]));

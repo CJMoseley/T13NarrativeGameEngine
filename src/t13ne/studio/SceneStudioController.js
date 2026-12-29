@@ -14,10 +14,10 @@ export const GIZMO_MODES = Object.freeze([
 
 export const PREFAB_LIBRARY = Object.freeze([
   { id: 'camera_rig', label: 'Camera Rig', type: 'camera_rig', components: { Camera: { fov: 60 } } },
-  { id: 'player_actor', label: 'Player Actor', type: 'player_actor', components: { PhysicsBody: { mass: 1, radius: 0.5 } } },
-  { id: 'npc_agent', label: 'NPC Agent', type: 'npc_agent', components: { PhysicsBody: { mass: 1, radius: 0.5 }, AiProbe: { rays: 5 } } },
+  { id: 'player_actor', label: 'Player Actor', type: 'player_actor', components: { PhysicsBody: { mass: 1, radius: 0.5 }, PatternIdentity: { t13ngeId: '', kind: 'pc', tapestry: 'universal', displayName: 'Player Actor', model: '', skin: '' } } },
+  { id: 'npc_agent', label: 'NPC Agent', type: 'npc_agent', components: { PhysicsBody: { mass: 1, radius: 0.5 }, AiProbe: { rays: 5 }, PatternIdentity: { t13ngeId: '', kind: 'npc', tapestry: 'universal', displayName: 'NPC Agent', model: '', skin: '' }, GraceBrain: { geleId: '', gelePath: '', mode: 'npc_actor', profileId: '', hasPacket: false } } },
   { id: 'light_probe', label: 'Light Probe', type: 'light_probe', components: { Light: { intensity: 1.0, color: '#ffffff' } } },
-  { id: 'physics_prop', label: 'Physics Prop', type: 'physics_prop', components: { PhysicsBody: { mass: 2, radius: 0.6 } } },
+  { id: 'physics_prop', label: 'Physics Prop', type: 'physics_prop', components: { PhysicsBody: { mass: 2, radius: 0.6 }, PatternIdentity: { t13ngeId: '', kind: 'prop', tapestry: 'universal', displayName: 'Physics Prop', model: '', skin: '' } } },
   { id: 'spline_track', label: 'Spline Track', type: 'spline_track', components: { Spline: { closed: false, radius: 12 } } },
   { id: 'trigger_volume', label: 'Trigger Volume', type: 'trigger_volume', components: { Trigger: { radius: 3.0 } } },
   { id: 'portal_gate', label: 'Portal Gate', type: 'portal_gate', components: { Portal: { targetScene: null } } },

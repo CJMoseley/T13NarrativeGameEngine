@@ -1,4 +1,5 @@
 import Logger from './core/Logger.js';
+import T13PatternRegistry from './core/T13PatternRegistry.js';
 import T13NE_Facets from './modules/mechanics/t13ne-facets.js';
 import { RuleCatalog } from './modules/mechanics/RuleCatalog.js';
 import CodexDB from './modules/codex/CodexDB.js';
@@ -506,6 +507,10 @@ class T13NE {
         // Load AI Service
         this.modules.AIService = AIService;
         this.modules.AIService.configure(this.config.ai);
+
+        // Load canonical T13 Pattern Registry
+        this.modules.PatternRegistry = new T13PatternRegistry({ aiService: this.modules.AIService });
+        Logger.message("T13NE: PatternRegistry module loaded.");
 
         // Load AI Description Generator
         this.modules.DescriptionGenerator = new T13Descriptions(this, this.modules.AIService);

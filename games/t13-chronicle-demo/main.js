@@ -28,6 +28,7 @@ import {
     buildGameCast
 } from '../../src/t13ne/modules/characters/T13CharacterCreator.js';
 import AIService from '../../src/t13ne/modules/ai/AIService.js';
+import T13PatternRegistry from '../../src/t13ne/core/T13PatternRegistry.js';
 
 const LOOM_PAIRS_BY_RANK = {
     Scene: 0,
@@ -1106,19 +1107,26 @@ if (typeof document !== 'undefined') {
                     } catch {
                         // Proceed with stateless generation if state prefill fails
                     }
-                    const npcPackets = new Map();
+                    const patternRegistry = new T13PatternRegistry({
+                        defaultTapestry: slug,
+                        aiService: AIService
+                    });
+                    const characterPatterns = new Map();
                     for (const c of story.characters) {
+                        const pattern = patternRegistry.registerPattern({
+                            kind: 'npc',
+                            tapestry: slug,
+                            displayName: c.name,
+                            summary: `${c.persona.name}: ${c.drives.goal}`,
+                            tags: c.adjectives || []
+                        });
+                        characterPatterns.set(c.name, pattern);
                         try {
-                            const packed = await AIService.packNpcGele({
-                                npcId: c.name,
-                                name: c.name,
+                            await patternRegistry.hydrateGraceBrain(pattern.t13ngeId, {
                                 genre: story.genre || 'General',
-                                tags: c.adjectives || [],
-                                persona: `${c.persona.name}: ${c.drives.goal}`
+                                era: story.era || 'Contemporary',
+                                packIfMissing: true
                             });
-                            if (packed && packed.ok && packed.geleHex) {
-                                npcPackets.set(c.name, packed.geleHex);
-                            }
                         } catch {
                             // Optional NPC packet packing
                         }
@@ -1127,20 +1135,24 @@ if (typeof document !== 'undefined') {
                     for (let i = 0; i < story.scenes.length; i++) {
                         const s = story.scenes[i];
                         const leadChar = story.characters[i % Math.max(1, story.characters.length)];
-                        const npcGeleHex = leadChar ? npcPackets.get(leadChar.name) : null;
+                        const leadPattern = leadChar ? characterPatterns.get(leadChar.name) : null;
                         const beatPrompt = `${story.title} — ${s.title}: ${s.summary}`;
-                        const out = await AIService.generateGraceFull(beatPrompt, {
-                            maxTokens: 56,
-                            temperature: 0.45,
-                            retries: 0,
-                            timeout: 30000,
-                            profileId,
-                            persistTurn: true,
-                            npcGeleHex: npcGeleHex || undefined
-                        });
-                        if (leadChar && out && out.updatedNpcGeleHex) {
-                            npcPackets.set(leadChar.name, out.updatedNpcGeleHex);
-                        }
+                        const out = leadPattern
+                            ? await patternRegistry.hotswapSpeak(leadPattern.t13ngeId, beatPrompt, {
+                                maxTokens: 56,
+                                temperature: 0.45,
+                                timeout: 30000,
+                                profileId,
+                                persistTurn: true
+                            })
+                            : await AIService.generateGraceFull(beatPrompt, {
+                                maxTokens: 56,
+                                temperature: 0.45,
+                                retries: 0,
+                                timeout: 30000,
+                                profileId,
+                                persistTurn: true
+                            });
                         sections.push(`## [${s.act}] Scene ${i + 1}: ${s.title}\n${out?.text || ''}`);
                     }
                     prose = sections.join('\n\n');
