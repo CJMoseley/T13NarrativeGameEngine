@@ -77,6 +77,91 @@ pub enum StructuralSplatKind {
         influence_range: f32,
         decay: f32,
     },
+    /// Context Region Splat (`0xB1`): soft steering + hard pass/fail boundary
+    /// constraining generated latent vectors to stay inside an active narrative,
+    /// lore, or task region.
+    ContextRegion {
+        label: String,
+        coords: [f64; 4],
+        radius_4d: f32,
+        direction_sig: Vec<f32>,
+        min_cosine: f32,
+        steering_gain: f32,
+        hard_reject: bool,
+    },
+}
+
+/// Evaluation result returned by `PortolanSplatAtlas::evaluate_context_region`
+/// or `evaluate_ephemeral_context_region`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContextRegionEval {
+    pub matched_regions: usize,
+    pub in_region: bool,
+    pub min_distance_4d: f32,
+    pub max_cosine: f32,
+    pub steering_vec: Vec<f32>,
+}
+
+/// Computes cosine similarity between two float slices (`0.0` if empty or zero-norm).
+#[inline]
+pub fn cosine_similarity_f32(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    if n == 0 {
+        return 0.0;
+    }
+    let mut dot = 0.0_f64;
+    let mut na = 0.0_f64;
+    let mut nb = 0.0_f64;
+    for i in 0..n {
+        let av = a[i] as f64;
+        let bv = b[i] as f64;
+        dot += av * bv;
+        na += av * av;
+        nb += bv * bv;
+    }
+    let denom = (na * nb).sqrt();
+    if denom < 1e-12 {
+        0.0
+    } else {
+        (dot / denom) as f32
+    }
+}
+
+/// Normalizes a vector in-place to unit L2 length.
+#[inline]
+fn normalize_vec_unit(v: &mut [f32]) {
+    let norm = v.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>().sqrt();
+    if norm > 1e-12 {
+        let inv = (1.0 / norm) as f32;
+        for x in v.iter_mut() {
+            *x *= inv;
+        }
+    }
+}
+
+/// Evaluates an ephemeral (per-turn dynamic prompt/Pattern) `ContextRegion` constraint
+/// against a 4D query coordinate and candidate latent signature vector.
+pub fn evaluate_ephemeral_context_region(
+    coords: [f64; 4],
+    radius_4d: f32,
+    direction_sig: &[f32],
+    min_cosine: f32,
+    query_pos: [f64; 4],
+    latent_sig: &[f32],
+) -> ContextRegionEval {
+    let dist = euclidean_distance_4d(query_pos, coords);
+    let cos = cosine_similarity_f32(direction_sig, latent_sig);
+    let in_dist = radius_4d <= 0.0 || dist <= radius_4d;
+    let in_cos = direction_sig.is_empty() || cos >= min_cosine;
+    let mut steering_vec = direction_sig.to_vec();
+    normalize_vec_unit(&mut steering_vec);
+    ContextRegionEval {
+        matched_regions: 1,
+        in_region: in_dist && in_cos,
+        min_distance_4d: dist,
+        max_cosine: cos,
+        steering_vec,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -276,6 +361,84 @@ impl PortolanSplatAtlas {
             ))
         }
     }
+
+    /// Evaluates all visible `ContextRegion (0xB1)` splats in the atlas against
+    /// `(query_pos, latent_sig)` and returns a pass/fail gate plus unit steering vector.
+    pub fn evaluate_context_region(
+        &self,
+        query_pos: [f64; 4],
+        latent_sig: &[f32],
+        viewer_scope: ScopeLevel,
+    ) -> ContextRegionEval {
+        let mut matched_regions = 0usize;
+        let mut min_distance_4d = f32::INFINITY;
+        let mut max_cosine = f32::NEG_INFINITY;
+        let mut any_pass = false;
+        let mut any_hard = false;
+        let mut steer_accum: Vec<f32> = Vec::new();
+
+        for splat in self.splats.values() {
+            if splat.provenance.scope > viewer_scope {
+                continue;
+            }
+            if let StructuralSplatKind::ContextRegion {
+                coords,
+                radius_4d,
+                direction_sig,
+                min_cosine,
+                steering_gain,
+                hard_reject,
+                ..
+            } = &splat.kind
+            {
+                matched_regions += 1;
+                let dist = euclidean_distance_4d(query_pos, *coords);
+                let cos = cosine_similarity_f32(direction_sig, latent_sig);
+                if dist < min_distance_4d {
+                    min_distance_4d = dist;
+                }
+                if cos > max_cosine {
+                    max_cosine = cos;
+                }
+                let in_dist = *radius_4d <= 0.0 || dist <= *radius_4d;
+                let in_cos = direction_sig.is_empty() || cos >= *min_cosine;
+                if in_dist && in_cos {
+                    any_pass = true;
+                }
+                if *hard_reject {
+                    any_hard = true;
+                }
+                if *steering_gain > 0.0 && !direction_sig.is_empty() {
+                    if steer_accum.len() < direction_sig.len() {
+                        steer_accum.resize(direction_sig.len(), 0.0);
+                    }
+                    let mut u = direction_sig.clone();
+                    normalize_vec_unit(&mut u);
+                    for (i, &val) in u.iter().enumerate() {
+                        steer_accum[i] += (*steering_gain) * val;
+                    }
+                }
+            }
+        }
+
+        if matched_regions == 0 {
+            return ContextRegionEval {
+                matched_regions: 0,
+                in_region: true,
+                min_distance_4d: 0.0,
+                max_cosine: 1.0,
+                steering_vec: Vec::new(),
+            };
+        }
+        normalize_vec_unit(&mut steer_accum);
+        ContextRegionEval {
+            matched_regions,
+            in_region: if any_hard { any_pass } else { true },
+            min_distance_4d,
+            max_cosine,
+            steering_vec: steer_accum,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -384,5 +547,66 @@ mod tests {
         assert!(persisted.is_some());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn context_region_splat_accepts_in_region_and_rejects_orthogonal_vectors() {
+        let mut atlas = PortolanSplatAtlas::new();
+        atlas
+            .insert_portolan(
+                PortolanFrameNode {
+                    portolan_id: 7,
+                    shard_id: 0,
+                    coords: [1.0, 0.0, 0.0, 0.0],
+                    stacking_axis: 0,
+                    shared_dim_id: 0,
+                    chain_addr: PortolanChainAddress::default(),
+                    neighbor_rings: vec![7],
+                    pheromone_density: 1.0,
+                    standing_wave_energy: 1.0,
+                },
+                None,
+            )
+            .unwrap();
+        atlas
+            .promote_canonical_splat(
+                StructuralSplat {
+                    splat_id: 700,
+                    shard_id: 0,
+                    owner_portolan_id: 7,
+                    kind: StructuralSplatKind::ContextRegion {
+                        label: "ironmaster_scene".into(),
+                        coords: [1.0, 0.0, 0.0, 0.0],
+                        radius_4d: 2.0,
+                        direction_sig: vec![1.0, 0.0, 0.0, 0.0],
+                        min_cosine: 0.5,
+                        steering_gain: 0.25,
+                        hard_reject: true,
+                    },
+                    provenance: SplatProvenance {
+                        creator: "test".into(),
+                        policy_version: 1,
+                        revision_id: 1,
+                        parent_revision_id: 0,
+                        evidence_summary: "verified context cone".into(),
+                        verified_independently: true,
+                        scope: ScopeLevel::Player,
+                    },
+                },
+                None,
+            )
+            .unwrap();
+
+        let pass_eval =
+            atlas.evaluate_context_region([1.2, 0.0, 0.0, 0.0], &[0.9, 0.2, 0.0, 0.0], ScopeLevel::Player);
+        assert_eq!(pass_eval.matched_regions, 1);
+        assert!(pass_eval.in_region);
+        assert!(pass_eval.max_cosine > 0.9);
+        assert!((pass_eval.steering_vec[0] - 1.0).abs() < 1e-5);
+
+        let fail_eval =
+            atlas.evaluate_context_region([1.2, 0.0, 0.0, 0.0], &[0.0, 1.0, 0.0, 0.0], ScopeLevel::Player);
+        assert!(!fail_eval.in_region);
+        assert!(fail_eval.max_cosine.abs() < 1e-5);
     }
 }

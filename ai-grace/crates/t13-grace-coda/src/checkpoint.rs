@@ -31,6 +31,9 @@ pub const CKPT_V5_MAGIC: [u8; 8] = *b"T13GCKP5";
 pub const CKPT_V5_VERSION: u32 = 5;
 pub const CKPT_V6_MAGIC: [u8; 8] = *b"T13GCKP6";
 pub const CKPT_V6_VERSION: u32 = 6;
+pub const CKPT_V7_MAGIC: [u8; 8] = *b"T13GCKP7";
+pub const CKPT_V7_VERSION: u32 = 7;
+pub const MICRO_EXPERT_MAGIC: [u8; 8] = *b"T13EXP01";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraceCheckpoint {
@@ -97,6 +100,42 @@ pub struct GraceCheckpoint {
     pub vert_attn_q: Vec<f32>,
     /// Optional V6 Vertical output projection (`[d_ssm * slot_dim]`, BF16).
     pub vert_o_proj: Vec<f32>,
+    /// V7 Hybrid SWA-GQA attention heads (`0` for V1–V6).
+    pub n_heads: u32,
+    /// V7 Hybrid SWA-GQA KV head count (`0` for V1–V6).
+    pub n_kv_heads: u32,
+    /// V7 Sliding-Window Attention length in tokens (`0` for V1–V6).
+    pub swa_window: u32,
+    /// V7 number of persisted, lockable Micro-Experts per layer (`0` for V1–V6).
+    pub num_experts: u32,
+    /// V7 bottleneck rank per Micro-Expert (`0` for V1–V6).
+    pub expert_rank: u32,
+    /// V7 top-k routed Micro-Experts per token (`0` for V1–V6).
+    pub expert_top_k: u32,
+    /// V7 SWA RMSNorm scale (`[L * d_ssm]`, FP32).
+    pub attn_ln_gamma: Vec<f32>,
+    /// V7 FFN/MoE RMSNorm scale (`[L * d_ssm]`, FP32).
+    pub ffn_ln_gamma: Vec<f32>,
+    /// V7 Micro-Expert router weights (`[L * num_experts * d_ssm]`, FP32).
+    pub exp_router_w: Vec<f32>,
+    /// V7 SWA Q projection (`[L * d_ssm * d_ssm]`, BF16).
+    pub attn_q_proj: Vec<f32>,
+    /// V7 SWA K projection (`[L * kv_dim * d_ssm]`, BF16).
+    pub attn_k_proj: Vec<f32>,
+    /// V7 SWA V projection (`[L * kv_dim * d_ssm]`, BF16).
+    pub attn_v_proj: Vec<f32>,
+    /// V7 SWA O projection (`[L * d_ssm * d_ssm]`, BF16).
+    pub attn_o_proj: Vec<f32>,
+    /// V7 Shared SwiGLU gate projection (`[L * mix_rank * d_ssm]`, BF16).
+    pub ffn_gate: Vec<f32>,
+    /// V7 Shared SwiGLU up projection (`[L * mix_rank * d_ssm]`, BF16).
+    pub ffn_up: Vec<f32>,
+    /// V7 Shared SwiGLU down projection (`[L * d_ssm * mix_rank]`, BF16).
+    pub ffn_down: Vec<f32>,
+    /// V7 Micro-Expert down/in projection (`[L * num_experts * expert_rank * d_ssm]`, BF16).
+    pub exp_v: Vec<f32>,
+    /// V7 Micro-Expert up/out projection (`[L * num_experts * d_ssm * expert_rank]`, BF16).
+    pub exp_u: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` token embedding table.
     pub embed_proj: Vec<f32>,
     /// Row-major `[vocab_size, d_ssm]` un-embedding projection (dimension-matched to `d_ssm`).
@@ -160,6 +199,38 @@ fn unpack_matrix_ternary_v2(
         }
     }
     Ok(mat)
+}
+
+fn pack_matrix_bf16(mat: &[f32], out: &mut Vec<u8>) {
+    for &v in mat {
+        let bits = (v.to_bits() >> 16) as u16;
+        out.extend_from_slice(&bits.to_le_bytes());
+    }
+}
+
+fn pack_matrix_int8_rowwise(mat: &[f32], rows: usize, cols: usize, out: &mut Vec<u8>) {
+    let mut scales = Vec::with_capacity(rows);
+    for r in 0..rows {
+        let row = &mat[r * cols..(r + 1) * cols];
+        let mut max_abs = 0.0_f32;
+        for &v in row {
+            let a = v.abs();
+            if a > max_abs {
+                max_abs = a;
+            }
+        }
+        let sc = (max_abs / 127.0).max(1e-8);
+        scales.push(sc);
+        out.extend_from_slice(&sc.to_le_bytes());
+    }
+    for r in 0..rows {
+        let row = &mat[r * cols..(r + 1) * cols];
+        let inv = 1.0 / scales[r];
+        for &v in row {
+            let q = (v * inv).round().clamp(-127.0, 127.0) as i8;
+            out.push(q as u8);
+        }
+    }
 }
 
 fn unpack_matrix_bf16(
@@ -313,6 +384,24 @@ impl GraceCheckpoint {
             meta_ssm_a_med: Vec::new(),
             vert_attn_q: Vec::new(),
             vert_o_proj: Vec::new(),
+            n_heads: 0,
+            n_kv_heads: 0,
+            swa_window: 0,
+            num_experts: 0,
+            expert_rank: 0,
+            expert_top_k: 0,
+            attn_ln_gamma: Vec::new(),
+            ffn_ln_gamma: Vec::new(),
+            exp_router_w: Vec::new(),
+            attn_q_proj: Vec::new(),
+            attn_k_proj: Vec::new(),
+            attn_v_proj: Vec::new(),
+            attn_o_proj: Vec::new(),
+            ffn_gate: Vec::new(),
+            ffn_up: Vec::new(),
+            ffn_down: Vec::new(),
+            exp_v: Vec::new(),
+            exp_u: Vec::new(),
             embed_proj: (0..v * d).map(|_| next_f32()).collect(),
             lm_head: (0..v * d).map(|_| next_f32()).collect(),
         }
@@ -378,7 +467,7 @@ impl GraceCheckpoint {
             }
             check_slice("jepa_action_head", &self.jepa_action_head)?;
         }
-        if self.mix_rank > 0 {
+        if self.mix_rank > 0 && self.n_heads == 0 {
             let mr = self.mix_rank as usize;
             if self.layer_mix_u.len() != l * d * mr || self.layer_mix_v.len() != l * mr * d {
                 return Err("layer_mix_u/v length mismatch against num_layers * d_ssm * mix_rank".into());
@@ -508,6 +597,181 @@ impl GraceCheckpoint {
         Ok(out)
     }
 
+    /// Serializes `T13GRACE_CKPT_V7` (`T13GCKP7`) — Blended-Precision Hybrid SWA-GQA
+    /// + 3-Axis Portolan Meta-Attention SSM + Shared SwiGLU + Top-K Persisted Micro-Experts.
+    pub fn to_v7_bytes(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let mut out = Vec::new();
+        let d = self.d_ssm as usize;
+        let v = self.vocab_size as usize;
+        let l = self.num_layers as usize;
+        let mr = self.mix_rank as usize;
+        let kd = self.key_dim as usize;
+        let p = self.num_portolan_slots as usize;
+        let sd = self.slot_dim as usize;
+        let nh = self.n_heads as usize;
+        let nkv = self.n_kv_heads as usize;
+        let ne = self.num_experts as usize;
+        let er = self.expert_rank as usize;
+        let kv_dim = if nh > 0 { nkv * (d / nh) } else { 0 };
+        let flags: u32 = if self.tied_embeddings { 1 } else { 0 };
+
+        out.extend_from_slice(&CKPT_V7_MAGIC);
+        for w in [
+            CKPT_V7_VERSION,
+            self.vocab_size,
+            self.num_channels,
+            self.d_ssm,
+            self.num_layers,
+            self.mix_rank,
+            self.key_dim,
+            self.num_portolan_slots,
+            self.slot_dim,
+            self.n_heads,
+            self.n_kv_heads,
+            self.swa_window,
+            self.num_experts,
+            self.expert_rank,
+            self.expert_top_k,
+            flags,
+            0u32,
+        ] {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+
+        // FP32 control & geometry tensors
+        for &g in &self.grade_biases {
+            out.extend_from_slice(&g.to_le_bytes());
+        }
+        for biv in &self.layer_bivectors {
+            for &x in biv {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        let push_f32_slice = |buf: &mut Vec<u8>, xs: &[f32]| {
+            for &x in xs {
+                buf.extend_from_slice(&x.to_le_bytes());
+            }
+        };
+        push_f32_slice(&mut out, &self.cp_ssm_a);
+        push_f32_slice(&mut out, &self.cp_ssm_delta_w);
+        push_f32_slice(&mut out, &self.ln_gamma);
+        push_f32_slice(&mut out, &self.final_ln_gamma);
+        push_f32_slice(&mut out, &self.jepa_action_head);
+        push_f32_slice(&mut out, &self.conv_w);
+        push_f32_slice(&mut out, &self.meta_ssm_a);
+        push_f32_slice(&mut out, &self.meta_ssm_a_med);
+        push_f32_slice(&mut out, &self.vert_attn_q);
+        push_f32_slice(&mut out, &self.portolan_keys);
+        push_f32_slice(&mut out, &self.tree_bias);
+        push_f32_slice(&mut out, &self.attn_ln_gamma);
+        push_f32_slice(&mut out, &self.ffn_ln_gamma);
+        push_f32_slice(&mut out, &self.exp_router_w);
+
+        // Per-layer BF16 matrices
+        for layer in 0..l {
+            pack_matrix_bf16(&self.cp_route_q[layer * kd * d..(layer + 1) * kd * d], &mut out);
+            pack_matrix_bf16(&self.cp_in_proj[layer * sd * d..(layer + 1) * sd * d], &mut out);
+            pack_matrix_bf16(&self.cp_q_proj[layer * sd * d..(layer + 1) * sd * d], &mut out);
+            pack_matrix_bf16(&self.cp_o_proj[layer * d * sd..(layer + 1) * d * sd], &mut out);
+            pack_matrix_bf16(&self.meta_proj_w[layer * sd * sd..(layer + 1) * sd * sd], &mut out);
+
+            pack_matrix_bf16(&self.attn_q_proj[layer * d * d..(layer + 1) * d * d], &mut out);
+            pack_matrix_bf16(&self.attn_k_proj[layer * kv_dim * d..(layer + 1) * kv_dim * d], &mut out);
+            pack_matrix_bf16(&self.attn_v_proj[layer * kv_dim * d..(layer + 1) * kv_dim * d], &mut out);
+            pack_matrix_bf16(&self.attn_o_proj[layer * d * d..(layer + 1) * d * d], &mut out);
+
+            pack_matrix_bf16(&self.ffn_gate[layer * mr * d..(layer + 1) * mr * d], &mut out);
+            pack_matrix_bf16(&self.ffn_up[layer * mr * d..(layer + 1) * mr * d], &mut out);
+            pack_matrix_bf16(&self.ffn_down[layer * d * mr..(layer + 1) * d * mr], &mut out);
+
+            if ne > 0 && er > 0 {
+                let ev_stride = ne * er * d;
+                let eu_stride = ne * d * er;
+                pack_matrix_bf16(&self.exp_v[layer * ev_stride..(layer + 1) * ev_stride], &mut out);
+                pack_matrix_bf16(&self.exp_u[layer * eu_stride..(layer + 1) * eu_stride], &mut out);
+            }
+        }
+        pack_matrix_bf16(&self.vert_o_proj, &mut out);
+        pack_matrix_int8_rowwise(&self.embed_proj, v, d, &mut out);
+        if !self.tied_embeddings {
+            pack_matrix_int8_rowwise(&self.lm_head, v, d, &mut out);
+        }
+        let _ = p;
+        let crc = crc32_ieee(&out);
+        out.extend_from_slice(&crc.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Exports one verified Micro-Expert (`expert_idx`) across all layers into a standalone
+    /// CRC-32 checked `T13EXP01` blob for preservation, sharing, or locking.
+    pub fn export_micro_expert_bytes(&self, expert_idx: usize) -> Result<Vec<u8>, String> {
+        let ne = self.num_experts as usize;
+        let er = self.expert_rank as usize;
+        let d = self.d_ssm as usize;
+        let l = self.num_layers as usize;
+        if ne == 0 || expert_idx >= ne {
+            return Err(format!("Invalid expert_idx {expert_idx} (num_experts={ne})"));
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&MICRO_EXPERT_MAGIC);
+        for w in [1u32, self.num_layers, self.d_ssm, self.expert_rank, expert_idx as u32] {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+        for layer in 0..l {
+            let r_off = (layer * ne + expert_idx) * d;
+            for &x in &self.exp_router_w[r_off..r_off + d] {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+            let v_off = (layer * ne + expert_idx) * er * d;
+            let u_off = (layer * ne + expert_idx) * d * er;
+            pack_matrix_bf16(&self.exp_v[v_off..v_off + er * d], &mut out);
+            pack_matrix_bf16(&self.exp_u[u_off..u_off + d * er], &mut out);
+        }
+        let crc = crc32_ieee(&out);
+        out.extend_from_slice(&crc.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Hot-loads a standalone `T13EXP01` Micro-Expert blob into slot `expert_idx`.
+    pub fn import_micro_expert_bytes(&mut self, expert_idx: usize, bytes: &[u8]) -> Result<(), String> {
+        if bytes.len() < 32 || bytes[0..8] != MICRO_EXPERT_MAGIC {
+            return Err("Invalid T13EXP01 micro-expert header".into());
+        }
+        let stored_crc = u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().map_err(|_| "CRC err")?);
+        if crc32_ieee(&bytes[..bytes.len() - 4]) != stored_crc {
+            return Err("T13EXP01 CRC-32 mismatch".into());
+        }
+        let read_u32 = |off: usize| -> u32 {
+            u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+        };
+        let l = read_u32(12) as usize;
+        let d = read_u32(16) as usize;
+        let er = read_u32(20) as usize;
+        let ne = self.num_experts as usize;
+        if l != self.num_layers as usize || d != self.d_ssm as usize || er != self.expert_rank as usize || expert_idx >= ne {
+            return Err("T13EXP01 dimension mismatch against loaded checkpoint".into());
+        }
+        let payload = &bytes[..bytes.len() - 4];
+        let mut cur = 28usize;
+        for layer in 0..l {
+            let r_off = (layer * ne + expert_idx) * d;
+            for i in 0..d {
+                self.exp_router_w[r_off + i] = f32::from_le_bytes([
+                    payload[cur], payload[cur + 1], payload[cur + 2], payload[cur + 3],
+                ]);
+                cur += 4;
+            }
+            let ev = unpack_matrix_bf16(payload, &mut cur, er, d)?;
+            let eu = unpack_matrix_bf16(payload, &mut cur, d, er)?;
+            let v_off = (layer * ne + expert_idx) * er * d;
+            let u_off = (layer * ne + expert_idx) * d * er;
+            self.exp_v[v_off..v_off + er * d].copy_from_slice(&ev);
+            self.exp_u[u_off..u_off + d * er].copy_from_slice(&eu);
+        }
+        Ok(())
+    }
+
     /// Serializes `T13GRACE_CKPT_V4` (`T13GCKP4`) — Cross-Portolan Attention SSM with weight-tied
     /// vocab embeddings (rank=0 primary ternary fallback in pure Rust; CUDA trainer exports full
     /// LittleBit-2 Joint-ITQ dual-branch residual factors).
@@ -590,9 +854,10 @@ impl GraceCheckpoint {
         let is_v4 = bytes[0..8] == CKPT_V4_MAGIC;
         let is_v5 = bytes[0..8] == CKPT_V5_MAGIC;
         let is_v6 = bytes[0..8] == CKPT_V6_MAGIC;
+        let is_v7 = bytes[0..8] == CKPT_V7_MAGIC;
         let is_v4_or_v5 = is_v4 || is_v5;
-        if !is_v1 && !is_v2 && !is_v3 && !is_v4_or_v5 && !is_v6 {
-            return Err("Invalid checkpoint magic (expected T13GCKP1..6)".into());
+        if !is_v1 && !is_v2 && !is_v3 && !is_v4_or_v5 && !is_v6 && !is_v7 {
+            return Err("Invalid checkpoint magic (expected T13GCKP1..7)".into());
         }
         let stored_crc = u32::from_le_bytes(
             bytes[bytes.len() - 4..]
@@ -616,6 +881,7 @@ impl GraceCheckpoint {
             || (is_v4 && version != CKPT_V4_VERSION)
             || (is_v5 && version != CKPT_V5_VERSION)
             || (is_v6 && version != CKPT_V6_VERSION)
+            || (is_v7 && version != CKPT_V7_VERSION)
         {
             return Err(format!("Unsupported checkpoint version {version}"));
         }
@@ -623,43 +889,88 @@ impl GraceCheckpoint {
         let num_channels = read_u32(16);
         let d_ssm = read_u32(20);
         let num_layers = read_u32(24);
-        let (mix_rank, littlebit2_rank, key_dim, num_portolan_slots, slot_dim, tied_embeddings, mut cur) =
-            if is_v6 {
-                if bytes.len() < 52 {
-                    return Err("Checkpoint buffer too small for T13GCKP6 header".into());
-                }
-                let flags = read_u32(44);
-                (
-                    read_u32(28),
-                    0u32,
-                    read_u32(32),
-                    read_u32(36),
-                    read_u32(40),
-                    (flags & 1) != 0,
-                    52usize,
-                )
-            } else if is_v4_or_v5 {
-                if bytes.len() < 48 {
-                    return Err("Checkpoint buffer too small for T13GCKP4/5 header".into());
-                }
-                let flags = read_u32(44);
-                (
-                    read_u32(28),
-                    read_u32(32),
-                    0u32,
-                    read_u32(36),
-                    read_u32(40),
-                    (flags & 1) != 0,
-                    48usize,
-                )
-            } else if is_v3 {
-                if bytes.len() < 40 {
-                    return Err("Checkpoint buffer too small for T13GCKP3 header".into());
-                }
-                (read_u32(28), read_u32(32), 0u32, 0u32, 0u32, false, 36usize)
-            } else {
-                (0u32, 0u32, 0u32, 0u32, 0u32, false, 28usize)
-            };
+        let (
+            mix_rank,
+            littlebit2_rank,
+            key_dim,
+            num_portolan_slots,
+            slot_dim,
+            n_heads,
+            n_kv_heads,
+            swa_window,
+            num_experts,
+            expert_rank,
+            expert_top_k,
+            tied_embeddings,
+            mut cur,
+        ) = if is_v7 {
+            if bytes.len() < 76 {
+                return Err("Checkpoint buffer too small for T13GCKP7 header".into());
+            }
+            let flags = read_u32(68);
+            (
+                read_u32(28),
+                0u32,
+                read_u32(32),
+                read_u32(36),
+                read_u32(40),
+                read_u32(44),
+                read_u32(48),
+                read_u32(52),
+                read_u32(56),
+                read_u32(60),
+                read_u32(64),
+                (flags & 1) != 0,
+                76usize,
+            )
+        } else if is_v6 {
+            if bytes.len() < 52 {
+                return Err("Checkpoint buffer too small for T13GCKP6 header".into());
+            }
+            let flags = read_u32(44);
+            (
+                read_u32(28),
+                0u32,
+                read_u32(32),
+                read_u32(36),
+                read_u32(40),
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                (flags & 1) != 0,
+                52usize,
+            )
+        } else if is_v4_or_v5 {
+            if bytes.len() < 48 {
+                return Err("Checkpoint buffer too small for T13GCKP4/5 header".into());
+            }
+            let flags = read_u32(44);
+            (
+                read_u32(28),
+                read_u32(32),
+                0u32,
+                read_u32(36),
+                read_u32(40),
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                (flags & 1) != 0,
+                48usize,
+            )
+        } else if is_v3 {
+            if bytes.len() < 40 {
+                return Err("Checkpoint buffer too small for T13GCKP3 header".into());
+            }
+            (read_u32(28), read_u32(32), 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, false, 36usize)
+        } else {
+            (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, false, 28usize)
+        };
         if vocab_size == 0 || num_channels == 0 || d_ssm == 0 || num_layers == 0 {
             return Err("Checkpoint header contains zero dimension".into());
         }
@@ -706,14 +1017,19 @@ impl GraceCheckpoint {
             ]);
         }
 
-        let ssm_a = if is_v4_or_v5 || is_v6 { vec![0.85_f32; d] } else { read_vec(&mut cur, d) };
-        let ssm_b = if is_v4_or_v5 || is_v6 { vec![0.35_f32; d] } else { read_vec(&mut cur, d) };
-        let ssm_c = if is_v4_or_v5 || is_v6 { vec![0.50_f32; d] } else { read_vec(&mut cur, d) };
-        let ssm_d = if is_v4_or_v5 || is_v6 { vec![0.15_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_a = if is_v4_or_v5 || is_v6 || is_v7 { vec![0.85_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_b = if is_v4_or_v5 || is_v6 || is_v7 { vec![0.35_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_c = if is_v4_or_v5 || is_v6 || is_v7 { vec![0.50_f32; d] } else { read_vec(&mut cur, d) };
+        let ssm_d = if is_v4_or_v5 || is_v6 || is_v7 { vec![0.15_f32; d] } else { read_vec(&mut cur, d) };
 
         let p = num_portolan_slots as usize;
         let sd = slot_dim as usize;
         let kd = key_dim as usize;
+        let nh = n_heads as usize;
+        let nkv = n_kv_heads as usize;
+        let ne = num_experts as usize;
+        let er = expert_rank as usize;
+        let kv_dim = if nh > 0 { nkv * (d / nh) } else { 0 };
         let (
             ssm_delta_w,
             jepa_action_head,
@@ -736,7 +1052,80 @@ impl GraceCheckpoint {
             meta_ssm_a_med,
             vert_attn_q,
             vert_o_proj,
-        ) = if is_v6 {
+            attn_ln_gamma,
+            ffn_ln_gamma,
+            exp_router_w,
+            attn_q_proj,
+            attn_k_proj,
+            attn_v_proj,
+            attn_o_proj,
+            ffn_gate,
+            ffn_up,
+            ffn_down,
+            exp_v,
+            exp_u,
+        ) = if is_v7 {
+            let ca = read_vec(&mut cur, l * p * sd);
+            let cd = read_vec(&mut cur, l * p * sd);
+            let lng = read_vec(&mut cur, l * d);
+            let flng = read_vec(&mut cur, d);
+            let jh = read_vec(&mut cur, 6 * d);
+            let cw = read_vec(&mut cur, l * d * 4);
+            let ma = read_vec(&mut cur, l * sd);
+            let mam = read_vec(&mut cur, l * sd);
+            let vq = read_vec(&mut cur, sd);
+            let pk = read_vec(&mut cur, p * kd);
+            let tb = read_vec(&mut cur, p * p);
+            let alng = read_vec(&mut cur, l * d);
+            let flng_ffn = read_vec(&mut cur, l * d);
+            let erw = read_vec(&mut cur, l * ne * d);
+
+            let mut rq = Vec::with_capacity(l * kd * d);
+            let mut ip = Vec::with_capacity(l * sd * d);
+            let mut qp = Vec::with_capacity(l * sd * d);
+            let mut op = Vec::with_capacity(l * d * sd);
+            let mut mp = Vec::with_capacity(l * sd * sd);
+
+            let mut aqp = Vec::with_capacity(l * d * d);
+            let mut akp = Vec::with_capacity(l * kv_dim * d);
+            let mut avp = Vec::with_capacity(l * kv_dim * d);
+            let mut aop = Vec::with_capacity(l * d * d);
+
+            let mut fg = Vec::with_capacity(l * mr * d);
+            let mut fu = Vec::with_capacity(l * mr * d);
+            let mut fd = Vec::with_capacity(l * d * mr);
+
+            let mut ev = Vec::with_capacity(l * ne * er * d);
+            let mut eu = Vec::with_capacity(l * ne * d * er);
+
+            for _ in 0..l {
+                rq.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, kd, d)?);
+                ip.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, sd, d)?);
+                qp.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, sd, d)?);
+                op.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, d, sd)?);
+                mp.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, sd, sd)?);
+
+                aqp.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, d, d)?);
+                akp.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, kv_dim, d)?);
+                avp.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, kv_dim, d)?);
+                aop.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, d, d)?);
+
+                fg.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, mr, d)?);
+                fu.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, mr, d)?);
+                fd.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, d, mr)?);
+
+                if ne > 0 && er > 0 {
+                    ev.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, ne * er, d)?);
+                    eu.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, ne * d, er)?);
+                }
+            }
+            let vo = unpack_matrix_bf16(payload_slice, &mut cur, d, sd)?;
+            (
+                Vec::new(), jh, Vec::new(), Vec::new(), Vec::new(), ca, cd, ip, qp, op, lng, flng,
+                cw, mp, ma, pk, tb, rq, mam, vq, vo, alng, flng_ffn, erw, aqp, akp, avp, aop,
+                fg, fu, fd, ev, eu,
+            )
+        } else if is_v6 {
             let ca = read_vec(&mut cur, l * p * sd);
             let cd = read_vec(&mut cur, l * p * sd);
             let lng = read_vec(&mut cur, l * d);
@@ -765,7 +1154,11 @@ impl GraceCheckpoint {
                 mp.extend_from_slice(&unpack_matrix_bf16(payload_slice, &mut cur, sd, sd)?);
             }
             let vo = unpack_matrix_bf16(payload_slice, &mut cur, d, sd)?;
-            (Vec::new(), jh, mu, mv, Vec::new(), ca, cd, ip, qp, op, lng, flng, cw, mp, ma, pk, tb, rq, mam, vq, vo)
+            (
+                Vec::new(), jh, mu, mv, Vec::new(), ca, cd, ip, qp, op, lng, flng, cw, mp, ma,
+                pk, tb, rq, mam, vq, vo, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+            )
         } else if is_v4_or_v5 {
             let ca = read_vec(&mut cur, l * p * sd);
             let cd = read_vec(&mut cur, l * p * sd);
@@ -796,7 +1189,12 @@ impl GraceCheckpoint {
                     mp.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, sd, sd)?);
                 }
             }
-            (Vec::new(), jh, mu, mv, rw, ca, cd, ip, qp, op, lng, flng, cw, mp, ma, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            (
+                Vec::new(), jh, mu, mv, rw, ca, cd, ip, qp, op, lng, flng, cw, mp, ma, Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(),
+            )
         } else if is_v3 {
             let dw = read_vec(&mut cur, d);
             let jh = read_vec(&mut cur, 6 * d);
@@ -810,9 +1208,21 @@ impl GraceCheckpoint {
                     mv.extend_from_slice(&unpack_matrix_ternary_v2(payload_slice, &mut cur, mr, d)?);
                 }
             }
-            (dw, jh, mu, mv, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            (
+                dw, jh, mu, mv, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(),
+            )
         } else {
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            (
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+            )
         };
 
         let (embed_proj, lm_head) = if is_v1 {
@@ -823,7 +1233,7 @@ impl GraceCheckpoint {
             let e = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
             let h = unpack_matrix_ternary_v2(payload_slice, &mut cur, v, d)?;
             (e, h)
-        } else if is_v6 {
+        } else if is_v6 || is_v7 {
             let e = unpack_matrix_int8_rowwise(payload_slice, &mut cur, v, d)?;
             let h = if tied_embeddings {
                 e.clone()
@@ -891,6 +1301,24 @@ impl GraceCheckpoint {
             meta_ssm_a_med,
             vert_attn_q,
             vert_o_proj,
+            n_heads,
+            n_kv_heads,
+            swa_window,
+            num_experts,
+            expert_rank,
+            expert_top_k,
+            attn_ln_gamma,
+            ffn_ln_gamma,
+            exp_router_w,
+            attn_q_proj,
+            attn_k_proj,
+            attn_v_proj,
+            attn_o_proj,
+            ffn_gate,
+            ffn_up,
+            ffn_down,
+            exp_v,
+            exp_u,
             embed_proj,
             lm_head,
         };

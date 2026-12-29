@@ -6,6 +6,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import AIService from '../src/t13ne/modules/ai/AIService.js';
+import {
+    CHRONICLE_OUTPUT_MODES,
+    formatChronicleOutput,
+    validateChronicleModeOutput
+} from '../src/t13ne/modules/narrative/T13ChronicleFormatter.js';
 import { T13CoreEcsWasmBridge } from '../src/t13ne/wasm/T13RustWasmBridge.js';
 import {
     T13PatternRegistry,
@@ -83,6 +88,21 @@ test('T13PatternRegistry: t13ngeId, manifest roundtrip, SceneStudioController, a
     copy.importManifest(manifest);
     assert.equal(copy.get(fiona.t13ngeId).displayName, 'Fiona Talbot');
     assert.equal(copy.get(fiona.t13ngeId).model, 'assets/models/fiona_talbot.glb');
+
+    // All 6 Chronicle output modes format and validate cleanly
+    assert.equal(CHRONICLE_OUTPUT_MODES.length, 6);
+    const sampleStory = {
+        title: 'Ironworks Alley',
+        tapestry: 'ironmaster',
+        characters: [{ name: 'Fiona Talbot' }],
+        scenes: [{ act: 'Act I', title: 'The Iron Grate', summary: 'Fiona inspects the cold brass seam.' }]
+    };
+    const sampleTexts = ['She caught the sharp tang of copper oil beneath the rain-slicked grate.'];
+    for (const mode of CHRONICLE_OUTPUT_MODES) {
+        const formatted = formatChronicleOutput(mode, sampleStory, sampleTexts);
+        const check = validateChronicleModeOutput(mode, formatted);
+        assert.equal(check.pass, true, `Mode ${mode} failed validation: ${check.reason}`);
+    }
 });
 
 test('Live 3-Act Ironmaster Chronicle playthrough via T13PatternRegistry and t13-client-native', { skip: !fs.existsSync(NATIVE_BIN) }, async () => {
@@ -138,8 +158,8 @@ test('Live 3-Act Ironmaster Chronicle playthrough via T13PatternRegistry and t13
         const hoxton = registry.registerPattern({
             kind: 'npc',
             tapestry: 'ironmaster',
-            displayName: 'Constable Hoxton',
-            summary: 'Veteran street constable patrolling the ironworks alleyways.',
+            displayName: 'Detective Chief Superintendent Kenneth Hoxton',
+            summary: 'Commanding officer carrying steel knuckledusters against Fae and magical threats.',
             origin: 'Biological',
             scopeId: 2,
             tags: ['overwatch_ready']
@@ -212,6 +232,8 @@ test('Live 3-Act Ironmaster Chronicle playthrough via T13PatternRegistry and t13
         assert.equal(act1.ok, true);
         assert.ok(act1.text && act1.text.length > 0);
         assert.ok(act1.maxVoidPenalty < 0.05);
+        assert.equal(act1.diegeticMasked, true);
+        assert.equal(act1.terminologyOk, true);
         assert.equal(act1.updatedNpcGeleHex.length, 512);
 
         const scentAssess = await AIService.assessProficiencyWord('Scent');
@@ -228,7 +250,7 @@ test('Live 3-Act Ironmaster Chronicle playthrough via T13PatternRegistry and t13
             [
                 { id: 'inspect_grate', text: 'Inspect the grate for chemical residue', domain: 'EnvironmentSolve', gematriaScore: 0.7 },
                 { id: 'force_grate', text: 'Wrench the iron grate open by force', domain: 'CombatAttack', gematriaScore: 0.2 },
-                { id: 'call_hoxton', text: 'Call Constable Hoxton over to secure the alley', domain: 'SpeechChoice', gematriaScore: 0.5 }
+                { id: 'call_hoxton', text: 'Call Detective Chief Superintendent Kenneth Hoxton to secure the alley', domain: 'SpeechChoice', gematriaScore: 0.5 }
             ]
         );
         assert.equal(act2Decide.ok, true);
@@ -238,18 +260,22 @@ test('Live 3-Act Ironmaster Chronicle playthrough via T13PatternRegistry and t13
 
         const act2Hoxton = await registry.hotswapSpeak(
             hoxton.t13ngeId,
-            'Act II — Constable Hoxton raises his lantern and reports footprints leading toward the foundry gate.',
+            'Act II — Detective Chief Superintendent Kenneth Hoxton adjusts his steel knuckledusters and reports footprints leading toward the foundry gate.',
             { profileId: gameProfile, persistTurn: true, seed: 202, maxTokens: 48, temperature: 0.45 }
         );
         assert.equal(act2Hoxton.ok, true);
         assert.ok(act2Hoxton.text && act2Hoxton.text.length > 0);
         assert.ok(act2Hoxton.maxVoidPenalty < 0.05);
+        assert.equal(act2Hoxton.diegeticMasked, true);
+        assert.equal(act2Hoxton.terminologyOk, true);
 
         const act2Ref = await AIService.generateGraceFull(
             'Referee note: What secret lies behind the Alchemical Iron Grate?',
             { profileId: refProfile, scope: 'referee', persistTurn: true, seed: 203, maxTokens: 36, temperature: 0.4 }
         );
         assert.equal(act2Ref.ok, true);
+        assert.equal(act2Ref.diegeticMasked, true);
+        assert.equal(act2Ref.terminologyOk, true);
         assert.equal(refEst.scope, 3);
         assert.equal(gameEst.scope, 2);
 
@@ -269,6 +295,29 @@ test('Live 3-Act Ironmaster Chronicle playthrough via T13PatternRegistry and t13
         );
         assert.equal(devTurn.ok, true);
         assert.equal(devEst.scope, 0);
+
+        // Explicit 3-stage pipeline endpoint + micro-experts endpoint
+        const pipeRes = await fetch(`http://127.0.0.1:${port}/api/grace/pipeline`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                prompt: 'Referee note: What secret lies behind the Alchemical Iron Grate?',
+                maxTokens: 32,
+                temperature: 0.4,
+                seed: 203
+            })
+        });
+        const pipeData = await pipeRes.json();
+        assert.equal(pipeData.ok, true);
+        assert.equal(pipeData.stage1Ingest.inputGeleHex.length, 512);
+        assert.ok(pipeData.stage2Portolans.wokenInputPortolans.length > 0);
+        assert.equal(pipeData.stage3Unwind.diegeticMasked, true);
+        assert.equal(pipeData.stage3Unwind.terminologyOk, true);
+        assert.ok(Number.isFinite(pipeData.stage3Unwind.manifoldEnergy));
+
+        const expRes = await fetch(`http://127.0.0.1:${port}/api/grace/experts`);
+        const expData = await expRes.json();
+        assert.equal(expData.ok, true);
     } finally {
         await AIService.resetGraceState(devProfile, { deleteState: true }).catch(() => {});
         await AIService.resetGraceState(gameProfile, { deleteState: true }).catch(() => {});

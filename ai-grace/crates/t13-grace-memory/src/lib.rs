@@ -20,7 +20,10 @@ pub use portolan_atlas::{
     compute_gravitational_centre, minkowski_distance_4d, CascadingReferentPyramid,
     PendingAnchorLifecycle, PendingAnchorSplat, PortolanChainAddress, PortolanFrameNode,
 };
-pub use splats::{PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind};
+pub use splats::{
+    cosine_similarity_f32, evaluate_ephemeral_context_region, ContextRegionEval,
+    PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+};
 pub use verisimilitude::{
     AuthorityAtlas, FirstOccurrenceLedger, FirstOccurrenceRecord, GhostSplat, SourceTrustTier,
     VerisimilitudeMatrix,

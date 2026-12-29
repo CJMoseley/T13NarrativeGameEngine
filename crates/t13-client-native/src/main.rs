@@ -199,7 +199,23 @@ fn handle_client(mut stream: TcpStream, root: &Path, grace: &mut Option<GraceRun
                 &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
             ),
         },
+        ("GET", "/api/grace/experts") => match ensure_grace(grace, root) {
+            Ok(rt) => write_http_json(stream, "200 OK", &rt.handle_experts_json()),
+            Err(e) => write_http_json(
+                stream,
+                "503 Service Unavailable",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
         ("POST", "/api/grace/generate") => match ensure_grace(grace, root).and_then(|rt| rt.handle_generate_json(&body)) {
+            Ok(json) => write_http_json(stream, "200 OK", &json),
+            Err(e) => write_http_json(
+                stream,
+                "400 Bad Request",
+                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+            ),
+        },
+        ("POST", "/api/grace/pipeline") => match ensure_grace(grace, root).and_then(|rt| rt.handle_pipeline_json(&body)) {
             Ok(json) => write_http_json(stream, "200 OK", &json),
             Err(e) => write_http_json(
                 stream,
@@ -317,6 +333,40 @@ fn main() {
         let (ok, report) = verify_assets(&root);
         println!("{}", report);
         std::process::exit(if ok { 0 } else { 1 });
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--verify-v7-parity") {
+        let ckpt_path = args.get(pos + 1).expect("missing <ckpt_path>");
+        let tokens_csv = args.get(pos + 2).expect("missing <tokens_csv>");
+        let expected_bin = args.get(pos + 3).expect("missing <expected_logits_f32_bin>");
+        let ckpt = t13_grace_coda::GraceCheckpoint::load_any(Path::new(ckpt_path))
+            .expect("failed to load checkpoint");
+        let mut engine = t13_grace_coda::GraceInferenceEngine::new(ckpt, 42)
+            .expect("failed to init engine");
+        let tokens: Vec<u32> = tokens_csv
+            .split(',')
+            .filter_map(|s| s.trim().parse::<u32>().ok())
+            .collect();
+        let mut last_logits = Vec::new();
+        for &tok in &tokens {
+            let out = engine.step_token(tok, None, [0.0; 4], t13_grace_core::ScopeLevel::Player, 0.0);
+            last_logits = out.logits;
+        }
+        let raw = std::fs::read(expected_bin).expect("failed to read expected logits bin");
+        let expected: Vec<f32> = raw
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        assert_eq!(last_logits.len(), expected.len(), "logit length mismatch");
+        let mut max_diff = 0.0_f32;
+        for (&a, &b) in last_logits.iter().zip(expected.iter()) {
+            let d = (a - b).abs();
+            if d > max_diff {
+                max_diff = d;
+            }
+        }
+        println!("{{\"ok\":{},\"maxAbsDiff\":{:.6},\"len\":{}}}", max_diff < 5e-3, max_diff, last_logits.len());
+        std::process::exit(if max_diff < 5e-3 { 0 } else { 1 });
     }
 
     if let Some(pos) = args.iter().position(|a| a == "--grace-self-test") {

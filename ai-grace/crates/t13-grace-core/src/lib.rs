@@ -13,5 +13,7 @@ pub use fibre::{
     PCodeAttractionResolver, PCodeHeader, TileBlock, LOCAL_CTX_SLOTS, PAGE_SIZE_BYTES,
     SSM_STATE_DIM, TILE_DIM, TILE_ELEMENTS,
 };
-pub use scopes::{redact_for_scope, validate_t13_terminology, ScopeLevel, ScopedItem};
+pub use scopes::{
+    redact_for_scope, validate_diegetic_text, validate_t13_terminology, ScopeLevel, ScopedItem,
+};
 pub use utid::{ModelVocabMap, UniversalLexicon, Utid};

@@ -15,7 +15,7 @@ use t13_grace_core::{GelePacket, PCodeHeader, ScopeLevel};
 use t13_grace_store::crc32_ieee;
 
 pub const STATE_MAGIC: &[u8; 8] = b"T13SSTM1";
-pub const STATE_VERSION: u32 = 1;
+pub const STATE_VERSION: u32 = 2;
 
 /// Separated operational mode for a saved Grace recurrent state.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -73,7 +73,8 @@ pub struct GraceStateProfile {
 
 impl GraceStateProfile {
     /// Renders the canonical establishing prompt for this profile mode.
-    /// Keeps engine-dev / MCP tool context strictly separated from player-facing gameplay.
+    /// Keeps engine-dev / MCP tool context strictly separated from player-facing gameplay
+    /// and avoids triggering README/markdown completions in diegetic/Referee modes.
     pub fn build_establishing_prompt(&self) -> String {
         let mut lines = Vec::new();
         match self.mode {
@@ -85,18 +86,75 @@ impl GraceStateProfile {
                 if !self.mcp_tools.is_empty() {
                     lines.push(format!("MCP Tools: {}.", self.mcp_tools.join(", ")));
                 }
+                if !self.game.trim().is_empty() {
+                    lines.push(format!("Game: {}.", self.game.trim()));
+                }
+                if !self.genre.trim().is_empty() {
+                    lines.push(format!("Genre: {}.", self.genre.trim()));
+                }
+                if !self.era.trim().is_empty() {
+                    lines.push(format!("Era: {}.", self.era.trim()));
+                }
+                if !self.tags.is_empty() {
+                    lines.push(format!("Tags: {}.", self.tags.join(", ")));
+                }
+                if !self.extra_context.trim().is_empty() {
+                    lines.push(format!("Context: {}.", self.extra_context.trim()));
+                }
             }
             GraceProfileMode::GameReferee => {
-                lines.push(
-                    "You are Grace, an AI developed to act as an automated T13 AI Referee and Yarn-Teller in the T13 Narrative Game Engine."
-                        .to_string(),
-                );
+                let mut setting = String::new();
+                if !self.game.trim().is_empty() {
+                    setting.push_str(self.game.trim());
+                }
+                if !self.genre.trim().is_empty() || !self.era.trim().is_empty() {
+                    let meta = [self.genre.trim(), self.era.trim()]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !setting.is_empty() {
+                        setting.push_str(&format!(" ({meta})"));
+                    } else {
+                        setting.push_str(&meta);
+                    }
+                }
+                if !setting.is_empty() {
+                    lines.push(format!("Setting: {setting}."));
+                }
+                if !self.tags.is_empty() {
+                    lines.push(format!("Referee Notes: {}.", self.tags.join(", ")));
+                }
+                if !self.extra_context.trim().is_empty() {
+                    lines.push(self.extra_context.trim().to_string());
+                }
             }
             GraceProfileMode::GamePlayer => {
-                lines.push(
-                    "You are Grace, acting as a diegetic storyteller and NPC cognitive engine."
-                        .to_string(),
-                );
+                let mut setting = String::new();
+                if !self.game.trim().is_empty() {
+                    setting.push_str(self.game.trim());
+                }
+                if !self.genre.trim().is_empty() || !self.era.trim().is_empty() {
+                    let meta = [self.genre.trim(), self.era.trim()]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !setting.is_empty() {
+                        setting.push_str(&format!(" ({meta})"));
+                    } else {
+                        setting.push_str(&meta);
+                    }
+                }
+                if !setting.is_empty() {
+                    lines.push(format!("Setting: {setting}."));
+                }
+                if !self.tags.is_empty() {
+                    lines.push(format!("Themes: {}.", self.tags.join(", ")));
+                }
+                if !self.extra_context.trim().is_empty() {
+                    lines.push(self.extra_context.trim().to_string());
+                }
             }
             GraceProfileMode::NpcActor => {
                 let name = if !self.game.trim().is_empty() {
@@ -104,23 +162,11 @@ impl GraceStateProfile {
                 } else {
                     self.profile_id.as_str()
                 };
-                lines.push(format!("NPC: {name}."));
+                lines.push(format!("Character: {name}."));
+                if !self.extra_context.trim().is_empty() {
+                    lines.push(self.extra_context.trim().to_string());
+                }
             }
-        }
-        if !self.game.trim().is_empty() {
-            lines.push(format!("Game: {}.", self.game.trim()));
-        }
-        if !self.genre.trim().is_empty() {
-            lines.push(format!("Genre: {}.", self.genre.trim()));
-        }
-        if !self.era.trim().is_empty() {
-            lines.push(format!("Era: {}.", self.era.trim()));
-        }
-        if !self.tags.is_empty() {
-            lines.push(format!("Tags: {}.", self.tags.join(", ")));
-        }
-        if !self.extra_context.trim().is_empty() {
-            lines.push(format!("Context: {}.", self.extra_context.trim()));
         }
         lines.join(" ")
     }
@@ -160,6 +206,10 @@ pub struct CachedSsmState {
     pub meta_states_med: Vec<f32>,
     pub last_latent_y: Vec<f32>,
     pub position: usize,
+    pub swa_k_buf: Vec<f32>,
+    pub swa_v_buf: Vec<f32>,
+    pub swa_pos: Vec<usize>,
+    pub swa_len: Vec<usize>,
 }
 
 fn push_f32_vec(buf: &mut Vec<u8>, data: &[f32]) {
@@ -222,6 +272,16 @@ impl CachedSsmState {
         push_f32_vec(&mut buf, &self.meta_states);
         push_f32_vec(&mut buf, &self.meta_states_med);
         push_f32_vec(&mut buf, &self.last_latent_y);
+        push_f32_vec(&mut buf, &self.swa_k_buf);
+        push_f32_vec(&mut buf, &self.swa_v_buf);
+        buf.extend_from_slice(&(self.swa_pos.len() as u32).to_le_bytes());
+        for &p in &self.swa_pos {
+            buf.extend_from_slice(&(p as u32).to_le_bytes());
+        }
+        buf.extend_from_slice(&(self.swa_len.len() as u32).to_le_bytes());
+        for &l in &self.swa_len {
+            buf.extend_from_slice(&(l as u32).to_le_bytes());
+        }
         let crc = crc32_ieee(&buf);
         buf.extend_from_slice(&crc.to_le_bytes());
         buf
@@ -245,7 +305,7 @@ impl CachedSsmState {
             return Err("Invalid T13SSTM1 magic".into());
         }
         let ver = u32::from_le_bytes([body[8], body[9], body[10], body[11]]);
-        if ver != STATE_VERSION {
+        if ver != 1 && ver != STATE_VERSION {
             return Err(format!("Unsupported T13SSTM1 version {ver}"));
         }
         let ckpt_crc32 = u32::from_le_bytes([body[12], body[13], body[14], body[15]]);
@@ -286,6 +346,37 @@ impl CachedSsmState {
         let meta_states = read_f32_vec(body, &mut off)?;
         let meta_states_med = read_f32_vec(body, &mut off)?;
         let last_latent_y = read_f32_vec(body, &mut off)?;
+        let (swa_k_buf, swa_v_buf, swa_pos, swa_len) = if ver >= 2 && off < body.len() {
+            let sk = read_f32_vec(body, &mut off)?;
+            let sv = read_f32_vec(body, &mut off)?;
+            let read_usize_vec = |buf: &[u8], cur: &mut usize| -> Result<Vec<usize>, String> {
+                if *cur + 4 > buf.len() {
+                    return Err("Truncated usize vec len in T13SSTM1".into());
+                }
+                let n = u32::from_le_bytes([buf[*cur], buf[*cur + 1], buf[*cur + 2], buf[*cur + 3]])
+                    as usize;
+                *cur += 4;
+                if *cur + n * 4 > buf.len() {
+                    return Err("Truncated usize vec data in T13SSTM1".into());
+                }
+                let mut v = Vec::with_capacity(n);
+                for _ in 0..n {
+                    v.push(u32::from_le_bytes([
+                        buf[*cur],
+                        buf[*cur + 1],
+                        buf[*cur + 2],
+                        buf[*cur + 3],
+                    ]) as usize);
+                    *cur += 4;
+                }
+                Ok(v)
+            };
+            let sp = read_usize_vec(body, &mut off)?;
+            let sl = read_usize_vec(body, &mut off)?;
+            (sk, sv, sp, sl)
+        } else {
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        };
         Ok(Self {
             ssm_state,
             portolan_states,
@@ -295,6 +386,10 @@ impl CachedSsmState {
             meta_states_med,
             last_latent_y,
             position,
+            swa_k_buf,
+            swa_v_buf,
+            swa_pos,
+            swa_len,
         })
     }
 
@@ -541,6 +636,10 @@ mod tests {
             meta_states_med: vec![0.1],
             last_latent_y: vec![0.9, -0.4],
             position: 4,
+            swa_k_buf: Vec::new(),
+            swa_v_buf: Vec::new(),
+            swa_pos: Vec::new(),
+            swa_len: Vec::new(),
         };
         cache.insert(k1, st.clone());
         assert!(cache.get(&k1).is_some());
@@ -585,9 +684,10 @@ mod tests {
             extra_context: String::new(),
         };
         let p_game = game.build_establishing_prompt();
-        assert!(p_game.contains("Game: Ironmaster."));
-        assert!(p_game.contains("Genre: Gaslamp Detective."));
+        assert!(p_game.contains("Setting: Ironmaster (Gaslamp Detective, Victorian)."));
+        assert!(p_game.contains("Themes: Forensics, Theriocephalic."));
         assert!(!p_game.contains("MUST_NOT_LEAK"));
+        assert!(!p_game.contains("T13"));
         assert_eq!(game.mode.max_scope(), ScopeLevel::Player);
     }
 
@@ -603,6 +703,10 @@ mod tests {
             meta_states_med: vec![0.4; 16],
             last_latent_y: vec![0.5; 32],
             position: 17,
+            swa_k_buf: Vec::new(),
+            swa_v_buf: Vec::new(),
+            swa_pos: Vec::new(),
+            swa_len: Vec::new(),
         };
         let pkt = pack_state_to_gele(&st, key, 0xABCD, [0.2, 0.4, -0.1, 0.8], 1.0, 0.9);
         let hex = gele_to_hex(&pkt);

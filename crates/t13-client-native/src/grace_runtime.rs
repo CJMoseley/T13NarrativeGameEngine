@@ -12,13 +12,13 @@ use t13_grace_coda::{
     load_portolan_atlas_from_bundle_dir, pack_state_to_gele, retrieve_top_anchors,
     verify_offload_receipt_with_spotcheck, CachedSsmState, CliffordJepaPredictor, ComputeNodeRole,
     EmbodiedActionCandidate, EmbodiedSensorFrame, EngramCacheKey, FacetJepaAssessor, GeleFile,
-    GraceBpeTokenizer, GraceCheckpoint, GraceInferenceEngine, GraceProfileMode, GraceStateProfile,
-    JepaCandidateOption, JepaDecisionGoal, NpcActionDomain, OffloadExecutionReceipt,
-    OffloadJobEnvelope, OffloadWorkerDescriptor, PeerTrustLedger, SensorComputeTier,
-    SsmEngramCache, VerificationVerdict,
+    GenerationConstraints, GraceBpeTokenizer, GraceCheckpoint, GraceInferenceEngine,
+    GraceProfileMode, GraceStateProfile, JepaCandidateOption, JepaDecisionGoal, NpcActionDomain,
+    OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor, PeerTrustLedger,
+    SensorComputeTier, SsmEngramCache, VerificationVerdict,
 };
-use t13_grace_core::{validate_t13_terminology, ScopeLevel};
-use t13_grace_memory::PortolanSplatAtlas;
+use t13_grace_core::{validate_diegetic_text, validate_t13_terminology, ScopeLevel};
+use t13_grace_memory::{evaluate_ephemeral_context_region, PortolanSplatAtlas};
 use t13_grace_store::crc32_ieee;
 
 pub struct GraceRuntime {
@@ -33,6 +33,7 @@ pub struct GraceRuntime {
     pub engram_cache: SsmEngramCache,
     pub profiles: BTreeMap<String, (GraceStateProfile, EngramCacheKey, CachedSsmState)>,
     pub checkpoint_crc32: u32,
+    pub diegetic_ban_mask: Vec<bool>,
 }
 
 fn sanitize_profile_id(raw: &str) -> String {
@@ -223,6 +224,25 @@ impl GraceRuntime {
             .join("distill_out")
             .join("saved_states");
         let gele_dir = models_dir.join("gele_library");
+        let v_size = engine.checkpoint.vocab_size as usize;
+        let mut diegetic_ban_mask = vec![false; v_size];
+        for tid in 0..v_size {
+            let s = tokenizer.decode(&[tid as u32]);
+            let sl = s.to_ascii_lowercase();
+            if sl.contains("t13")
+                || sl.contains("t13nge")
+                || sl.contains("mcp")
+                || sl.contains("##")
+                || sl.contains("```")
+                || sl.contains("|**")
+                || s.trim() == "HP"
+                || s.trim() == "XP"
+                || sl.contains(" hp ")
+                || sl.contains(" xp ")
+            {
+                diegetic_ban_mask[tid] = true;
+            }
+        }
 
         Ok(Self {
             models_dir,
@@ -236,21 +256,180 @@ impl GraceRuntime {
             engram_cache: SsmEngramCache::new(32),
             profiles: BTreeMap::new(),
             checkpoint_crc32,
+            diegetic_ban_mask,
         })
+    }
+
+    pub fn handle_pipeline_json(&mut self, body: &str) -> Result<String, String> {
+        let req = parse_json(body)?;
+        let prompt = req
+            .get("prompt")
+            .and_then(|v| v.as_str())
+            .ok_or("Missing 'prompt'")?;
+        let max_tokens = req
+            .get("maxTokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(32)
+            .clamp(1, 256) as usize;
+        let temperature = req
+            .get("temperature")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.45) as f32;
+        let top_k = req
+            .get("topK")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(40)
+            .clamp(1, 256) as usize;
+        let scope = scope_from_value(req.get("scope"), ScopeLevel::Player);
+        let diegetic_masked = req
+            .get("diegetic")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| scope != ScopeLevel::Dev);
+        let min_cos = req
+            .get("minContextCosine")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.05) as f32;
+        if let Some(seed) = req.get("seed").and_then(|v| v.as_u64()) {
+            self.engine.reseed(seed);
+        }
+        let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
+        self.engine.reset_state();
+        let t0 = Instant::now();
+        let ingested = self.engine.ingest_prompt_to_gele(
+            &self.tokenizer,
+            prompt,
+            self.atlas.as_ref(),
+            scope,
+            self.checkpoint_crc32,
+            atlas_rev,
+        );
+        let frame = GraceInferenceEngine::process_gele_against_portolans(
+            &ingested,
+            self.atlas.as_ref(),
+            scope,
+            4.0,
+        );
+        let constraints = GenerationConstraints {
+            forbidden_token_mask: if diegetic_masked {
+                Some(&self.diegetic_ban_mask)
+            } else {
+                None
+            },
+            context_steering_vec: None,
+            steering_gain: req
+                .get("steeringGain")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.08) as f32,
+            repeat_penalty: req
+                .get("repeatPenalty")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.15) as f32,
+            cfg_guidance_scale: req
+                .get("cfgGuidanceScale")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32,
+        };
+        let out = self.engine.unwind_with_live_portolan_waking(
+            &self.tokenizer,
+            &ingested,
+            &frame,
+            max_tokens,
+            temperature,
+            top_k,
+            self.atlas.as_ref(),
+            scope,
+            constraints,
+            min_cos,
+        );
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let terminology_ok = if diegetic_masked {
+            validate_diegetic_text(&out.text).is_ok()
+        } else {
+            validate_t13_terminology(&out.text).is_ok()
+        };
+        let energy = t13_grace_coda::composite_manifold_energy(&out);
+        let fmt_woken = |items: &[t13_grace_coda::WokenPortolan]| -> String {
+            items
+                .iter()
+                .map(|w| {
+                    format!(
+                        "{{\"portolanId\":{},\"name\":\"{}\",\"distance\":{:.4},\"hitStep\":{},\"role\":\"{}\"}}",
+                        w.portolan_id,
+                        json_escape(&w.name),
+                        w.distance,
+                        w.hit_step,
+                        w.role
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let input_gele_hex = gele_to_hex(&ingested.packet);
+        Ok(format!(
+            "{{\"ok\":true,\"stage1Ingest\":{{\"promptTokens\":{},\"inputGeleHex\":\"{}\",\"inputPos4d\":[{:.4},{:.4},{:.4},{:.4}]}},\"stage2Portolans\":{{\"wokenInputPortolans\":[{}],\"voidPenalty\":{:.4}}},\"stage3Unwind\":{{\"text\":\"{}\",\"wokenOutputPortolans\":[{}],\"inContextRegion\":{},\"contextCosine\":{:.4},\"contextDistance4d\":{:.4},\"manifoldEnergy\":{:.4},\"meanTokenProb\":{:.4},\"repeatRatio\":{:.4},\"diegeticMasked\":{},\"terminologyOk\":{}}},\"elapsedMs\":{:.2}}}",
+            ingested.prompt_tokens.len(),
+            input_gele_hex,
+            ingested.input_pos_4d[0],
+            ingested.input_pos_4d[1],
+            ingested.input_pos_4d[2],
+            ingested.input_pos_4d[3],
+            fmt_woken(&frame.woken_input_portolans),
+            frame.void_penalty,
+            json_escape(&out.text),
+            fmt_woken(&out.woken_output_portolans),
+            out.context_eval.in_region,
+            out.context_eval.max_cosine,
+            out.context_eval.min_distance_4d,
+            energy,
+            out.mean_token_prob,
+            out.repeat_ratio,
+            diegetic_masked,
+            terminology_ok,
+            elapsed_ms
+        ))
+    }
+
+    pub fn handle_experts_json(&self) -> String {
+        let c = &self.engine.checkpoint;
+        let manifest_path = self
+            .models_dir
+            .join("t13-grace-gemma4-all-stage6")
+            .join("micro_experts_manifest.json");
+        let manifest_json = std::fs::read_to_string(&manifest_path)
+            .ok()
+            .filter(|s| s.trim().starts_with('{'))
+            .unwrap_or_else(|| "null".to_string());
+        let counts_json = self
+            .engine
+            .expert_activations
+            .iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "{{\"ok\":true,\"numExperts\":{},\"expertRank\":{},\"expertTopK\":{},\"liveActivations\":[{}],\"manifest\":{}}}",
+            c.num_experts, c.expert_rank, c.expert_top_k, counts_json, manifest_json
+        )
     }
 
     pub fn status_json(&self) -> String {
         let c = &self.engine.checkpoint;
+        let fmt_name = if c.n_heads > 0 { "T13GCKP7" } else { "T13GCKP6" };
         let (atlas_portolans, atlas_splats) = match &self.atlas {
             Some(a) => (a.portolans.len(), a.splats.len()),
             None => (0, 0),
         };
         format!(
-            "{{\"ok\":true,\"modelName\":\"t13-grace-gemma4-all-stage6\",\"format\":\"T13GCKP6\",\"vocabSize\":{},\"channels\":{},\"dSsm\":{},\"layers\":{},\"checkpointCrc32\":\"0x{:08x}\",\"jepaHeadTrained\":{},\"atlasLoaded\":{},\"atlasPortolans\":{},\"atlasSplats\":{},\"facetJepaLoaded\":{},\"modelsDir\":\"{}\"}}",
+            "{{\"ok\":true,\"modelName\":\"t13-grace-gemma4-all-stage6\",\"format\":\"{}\",\"vocabSize\":{},\"channels\":{},\"dSsm\":{},\"layers\":{},\"nHeads\":{},\"nKvHeads\":{},\"swaWindow\":{},\"numExperts\":{},\"checkpointCrc32\":\"0x{:08x}\",\"jepaHeadTrained\":{},\"atlasLoaded\":{},\"atlasPortolans\":{},\"atlasSplats\":{},\"facetJepaLoaded\":{},\"modelsDir\":\"{}\"}}",
+            fmt_name,
             c.vocab_size,
             c.num_channels,
             c.d_ssm,
             c.num_layers,
+            c.n_heads,
+            c.n_kv_heads,
+            c.swa_window,
+            c.num_experts,
             self.checkpoint_crc32,
             c.jepa_action_head.len() == 6 * (c.d_ssm as usize),
             self.atlas.is_some(),
@@ -823,9 +1002,40 @@ impl GraceRuntime {
             Some(hex) if !hex.trim().is_empty() => Some(gele_from_hex(hex)?),
             _ => None,
         };
+        let diegetic_masked = req
+            .get("diegetic")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| scope != ScopeLevel::Dev);
+        let repeat_penalty = req
+            .get("repeatPenalty")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.15) as f32;
+        let min_context_cos = req
+            .get("minContextCosine")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.05) as f32;
+        let steering_gain = req
+            .get("steeringGain")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.08) as f32;
+        let constraints = GenerationConstraints {
+            forbidden_token_mask: if diegetic_masked {
+                Some(&self.diegetic_ban_mask)
+            } else {
+                None
+            },
+            context_steering_vec: None,
+            steering_gain,
+            repeat_penalty,
+            cfg_guidance_scale: req
+                .get("cfgGuidanceScale")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32,
+        };
 
         let t0 = Instant::now();
-        let (text, res, qpos, state_pos, updated_npc_hex) = if let Some(pid) = profile_id.as_deref() {
+        let before_exp = self.engine.expert_activations.clone();
+        let (text, res, qpos, state_pos, updated_npc_hex, gen_lat) = if let Some(pid) = profile_id.as_deref() {
             if let Some((profile, key, saved)) = self.profiles.get(pid).cloned() {
                 if (profile.mode == GraceProfileMode::GamePlayer || npc_pkt.is_some())
                     && scope > ScopeLevel::Player
@@ -836,7 +1046,7 @@ impl GraceRuntime {
                 if let Some(pkt) = &npc_pkt {
                     self.engine.hotswap_npc_gele(pkt, npc_blend);
                 }
-                let (t, r, qp) = self.engine.generate_text_continuing(
+                let (t, r, qp, gl) = self.engine.generate_text_continuing_guided_with_latent(
                     &self.tokenizer,
                     prompt,
                     max_tokens,
@@ -844,6 +1054,7 @@ impl GraceRuntime {
                     top_k,
                     self.atlas.as_ref(),
                     scope,
+                    constraints,
                 );
                 let new_pos = self.engine.position;
                 let upd = npc_pkt.as_ref().map(|pkt| {
@@ -862,7 +1073,7 @@ impl GraceRuntime {
                     let updated = self.engine.capture_state();
                     self.profiles.insert(pid.to_string(), (profile, key, updated));
                 }
-                (t, r, qp, new_pos, upd)
+                (t, r, qp, new_pos, upd, gl)
             } else {
                 if npc_pkt.is_some() && scope > ScopeLevel::Player {
                     scope = ScopeLevel::Player;
@@ -871,7 +1082,7 @@ impl GraceRuntime {
                 if let Some(pkt) = &npc_pkt {
                     self.engine.hotswap_npc_gele(pkt, npc_blend);
                 }
-                let (t, r, qp) = self.engine.generate_text_continuing(
+                let (t, r, qp, gl) = self.engine.generate_text_continuing_guided_with_latent(
                     &self.tokenizer,
                     prompt,
                     max_tokens,
@@ -879,6 +1090,7 @@ impl GraceRuntime {
                     top_k,
                     self.atlas.as_ref(),
                     scope,
+                    constraints,
                 );
                 let upd = npc_pkt.as_ref().map(|pkt| {
                     let st = self.engine.capture_state();
@@ -897,7 +1109,7 @@ impl GraceRuntime {
                     );
                     gele_to_hex(&np)
                 });
-                (t, r, qp, self.engine.position, upd)
+                (t, r, qp, self.engine.position, upd, gl)
             }
         } else if let Some(pkt) = &npc_pkt {
             if scope > ScopeLevel::Player {
@@ -905,7 +1117,7 @@ impl GraceRuntime {
             }
             self.engine.reset_state();
             self.engine.hotswap_npc_gele(pkt, npc_blend);
-            let (t, r, qp) = self.engine.generate_text_continuing(
+            let (t, r, qp, gl) = self.engine.generate_text_continuing_guided_with_latent(
                 &self.tokenizer,
                 prompt,
                 max_tokens,
@@ -913,6 +1125,7 @@ impl GraceRuntime {
                 top_k,
                 self.atlas.as_ref(),
                 scope,
+                constraints,
             );
             let st = self.engine.capture_state();
             let key = EngramCacheKey {
@@ -928,9 +1141,10 @@ impl GraceRuntime {
                 pkt.p_code.tau_balance,
                 pkt.metabolic_half_life,
             );
-            (t, r, qp, self.engine.position, Some(gele_to_hex(&np)))
+            (t, r, qp, self.engine.position, Some(gele_to_hex(&np)), gl)
         } else {
-            let (t, r, qp) = self.engine.generate_text(
+            self.engine.reset_state();
+            let (t, r, qp, gl) = self.engine.generate_text_continuing_guided_with_latent(
                 &self.tokenizer,
                 prompt,
                 max_tokens,
@@ -938,15 +1152,41 @@ impl GraceRuntime {
                 top_k,
                 self.atlas.as_ref(),
                 scope,
+                constraints,
             );
-            (t, r, qp, self.engine.position, None)
+            (t, r, qp, self.engine.position, None, gl)
         };
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let terminology_ok = if scope <= ScopeLevel::Player {
+        let terminology_ok = if diegetic_masked {
+            validate_diegetic_text(&text).is_ok()
+        } else if scope <= ScopeLevel::Player {
             validate_t13_terminology(&text).is_ok()
         } else {
             true
         };
+        let ctx_eval = evaluate_ephemeral_context_region(
+            qpos,
+            4.0,
+            &self.engine.last_latent_y,
+            min_context_cos,
+            qpos,
+            &gen_lat,
+        );
+        let active_experts_json = self
+            .engine
+            .expert_activations
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &cnt)| {
+                let prev = before_exp.get(idx).copied().unwrap_or(0);
+                if cnt > prev {
+                    Some(idx.to_string())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",");
         let anchors_json = self
             .atlas
             .as_ref()
@@ -981,12 +1221,17 @@ impl GraceRuntime {
             .unwrap_or_else(|| "null".to_string());
 
         Ok(format!(
-            "{{\"ok\":true,\"text\":\"{}\",\"tokens\":[{}],\"haltedByNodens\":{},\"maxVoidPenalty\":{:.4},\"terminologyOk\":{},\"profileId\":{},\"statePosition\":{},\"updatedNpcGeleHex\":{},\"anchors\":[{}],\"elapsedMs\":{:.2}}}",
+            "{{\"ok\":true,\"text\":\"{}\",\"tokens\":[{}],\"haltedByNodens\":{},\"maxVoidPenalty\":{:.4},\"terminologyOk\":{},\"diegeticMasked\":{},\"inContextRegion\":{},\"contextCosine\":{:.4},\"contextDistance4d\":{:.4},\"activeExperts\":[{}],\"profileId\":{},\"statePosition\":{},\"updatedNpcGeleHex\":{},\"anchors\":[{}],\"elapsedMs\":{:.2}}}",
             json_escape(&text),
             ids_json,
             res.halted_by_nodens,
             res.max_void_penalty,
             terminology_ok,
+            diegetic_masked,
+            ctx_eval.in_region,
+            ctx_eval.max_cosine,
+            ctx_eval.min_distance_4d,
+            active_experts_json,
             pid_field,
             state_pos,
             npc_field,

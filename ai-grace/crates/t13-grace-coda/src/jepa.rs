@@ -445,12 +445,16 @@ impl CliffordJepaPredictor {
         engine.position = snap_pos;
         engine.nodens = snap_nodens.clone();
 
-        // Snapshot & restore V4/V5/V6 recurrent states so candidate scoring is order-independent.
+        // Snapshot & restore V4/V5/V6/V7 recurrent states so candidate scoring is order-independent.
         let saved_portolan = engine.portolan_states.clone();
         let saved_conv_buf = engine.conv_buf.clone();
         let saved_conv_pos = engine.conv_pos.clone();
         let saved_meta = engine.meta_states.clone();
         let saved_meta_med = engine.meta_states_med.clone();
+        let saved_swa_k = engine.swa_k_buf.clone();
+        let saved_swa_v = engine.swa_v_buf.clone();
+        let saved_swa_pos = engine.swa_pos.clone();
+        let saved_swa_len = engine.swa_len.clone();
 
         for &tok in &cand.option_tokens {
             let _ = engine.step_token(tok, atlas, base_pos, viewer_scope, 0.0);
@@ -477,6 +481,10 @@ impl CliffordJepaPredictor {
         engine.conv_pos = saved_conv_pos;
         engine.meta_states = saved_meta;
         engine.meta_states_med = saved_meta_med;
+        engine.swa_k_buf = saved_swa_k;
+        engine.swa_v_buf = saved_swa_v;
+        engine.swa_pos = saved_swa_pos;
+        engine.swa_len = saved_swa_len;
 
         let z_norm = z_next
             .iter()

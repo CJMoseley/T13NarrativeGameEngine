@@ -33,6 +33,74 @@ pub struct GenerationResult {
     pub max_void_penalty: f32,
 }
 
+/// Optional per-generation guardrails applied during sampling & readout.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GenerationConstraints<'a> {
+    /// Vocabulary-sized mask where `true` forces `logits[tok] = -inf` before sampling.
+    pub forbidden_token_mask: Option<&'a [bool]>,
+    /// Optional unit Context Region steering vector (`len == d_ssm`).
+    pub context_steering_vec: Option<&'a [f32]>,
+    /// Steering blend gain applied to `y_t` before `lm_head` (e.g. `0.05..=0.25`).
+    pub steering_gain: f32,
+    /// Mild repetition penalty applied over the last 32 emitted tokens (`1.0` = off).
+    pub repeat_penalty: f32,
+    /// Diffusion-inspired prior-contrast guidance scale (`0.0` = off; typical `0.15..=0.5`).
+    pub cfg_guidance_scale: f32,
+}
+
+/// Portolan woken during prompt ingestion (`"input"`) or live generation (`"output"`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WokenPortolan {
+    pub portolan_id: u64,
+    pub name: String,
+    pub distance: f32,
+    pub hit_step: usize,
+    pub role: &'static str,
+}
+
+/// Stage 1 output: prompt ingested into a canonical 256-byte `GelePacket` + prefilled state.
+#[derive(Clone, Debug)]
+pub struct IngestedPromptGele {
+    pub prompt_tokens: Vec<u32>,
+    pub input_pos_4d: [f64; 4],
+    pub prompt_latent_sig: Vec<f32>,
+    pub packet: t13_grace_core::GelePacket,
+    pub prefilled_state: crate::engram_cache::CachedSsmState,
+}
+
+/// Stage 2 output: Portolan context frame woken from the ingested `GelePacket`.
+#[derive(Clone, Debug)]
+pub struct PortolanContextFrame {
+    pub woken_input_portolans: Vec<WokenPortolan>,
+    pub context_coords_4d: [f64; 4],
+    pub context_radius_4d: f32,
+    pub context_steering_vec: Vec<f32>,
+    pub void_penalty: f32,
+}
+
+/// Stage 3 output: generated text + live-woken output Portolans + Context Region evaluation.
+#[derive(Clone, Debug)]
+pub struct UnwindPipelineResult {
+    pub text: String,
+    pub generation: GenerationResult,
+    pub gen_latent_sig: Vec<f32>,
+    pub final_pos_4d: [f64; 4],
+    pub woken_output_portolans: Vec<WokenPortolan>,
+    pub context_eval: t13_grace_memory::ContextRegionEval,
+    pub mean_token_prob: f32,
+    pub repeat_ratio: f32,
+}
+
+/// Diffusion-inspired composite energy score for ranking multi-pass refinements.
+/// Higher is better: rewards Context Region alignment & confidence while penalizing
+/// Void repulsion and repetition loops.
+pub fn composite_manifold_energy(res: &UnwindPipelineResult) -> f32 {
+    res.context_eval.max_cosine
+        - 0.5 * res.generation.max_void_penalty
+        - 0.35 * res.repeat_ratio
+        + 0.15 * res.mean_token_prob
+}
+
 pub struct GraceInferenceEngine {
     pub checkpoint: GraceCheckpoint,
     pub ssm_state: Vec<f32>,
@@ -46,6 +114,16 @@ pub struct GraceInferenceEngine {
     pub meta_states: Vec<f32>,
     /// V6 medium-episodic temporal coordinator state per layer (`[L * slot_dim]`).
     pub meta_states_med: Vec<f32>,
+    /// V7 Hybrid SWA-GQA K ring buffer (`[L * swa_window * kv_dim]`).
+    pub swa_k_buf: Vec<f32>,
+    /// V7 Hybrid SWA-GQA V ring buffer (`[L * swa_window * kv_dim]`).
+    pub swa_v_buf: Vec<f32>,
+    /// V7 per-layer SWA ring write cursor.
+    pub swa_pos: Vec<usize>,
+    /// V7 per-layer active SWA token count (`0..=swa_window`).
+    pub swa_len: Vec<usize>,
+    /// V7 live activation counts per Micro-Expert (`[num_experts]`).
+    pub expert_activations: Vec<u64>,
     /// Precomputed static `Cl(4,0)` layer rotors (`[L * C]`) — eliminates `L * C` `exp_map` calls/tok.
     cached_layer_rotors: Vec<Rotor4D>,
     /// Precomputed `logit(clamp(cp_ssm_a, 0.01, 0.99))` — eliminates `L * P * sd` `ln()` calls/tok.
@@ -116,6 +194,19 @@ impl GraceInferenceEngine {
         } else {
             checkpoint.num_layers as usize
         };
+        let use_v7 = checkpoint.n_heads > 0
+            && checkpoint.swa_window > 0
+            && !checkpoint.attn_q_proj.is_empty();
+        let (swa_k_len, swa_l_len) = if use_v7 {
+            let head_dim = (checkpoint.d_ssm as usize) / (checkpoint.n_heads as usize);
+            let kv_dim = (checkpoint.n_kv_heads as usize) * head_dim;
+            let l = checkpoint.num_layers as usize;
+            let w = checkpoint.swa_window as usize;
+            (l * w * kv_dim, l)
+        } else {
+            (0, 0)
+        };
+        let n_exp = checkpoint.num_experts as usize;
         Ok(Self {
             checkpoint,
             ssm_state: vec![0.0_f32; d],
@@ -124,6 +215,11 @@ impl GraceInferenceEngine {
             conv_pos: vec![0usize; conv_pos_len],
             meta_states: vec![0.0_f32; meta_len],
             meta_states_med: vec![0.0_f32; meta_med_len],
+            swa_k_buf: vec![0.0_f32; swa_k_len],
+            swa_v_buf: vec![0.0_f32; swa_k_len],
+            swa_pos: vec![0usize; swa_l_len],
+            swa_len: vec![0usize; swa_l_len],
+            expert_activations: vec![0u64; n_exp],
             cached_layer_rotors,
             cached_cp_ssm_logit_a,
             cached_meta_ag,
@@ -148,6 +244,10 @@ impl GraceInferenceEngine {
         self.conv_pos.fill(0);
         self.meta_states.fill(0.0);
         self.meta_states_med.fill(0.0);
+        self.swa_k_buf.fill(0.0);
+        self.swa_v_buf.fill(0.0);
+        self.swa_pos.fill(0);
+        self.swa_len.fill(0);
         self.last_latent_y.fill(0.0);
         self.position = 0;
         self.nodens.reset();
@@ -164,6 +264,10 @@ impl GraceInferenceEngine {
             meta_states_med: self.meta_states_med.clone(),
             last_latent_y: self.last_latent_y.clone(),
             position: self.position,
+            swa_k_buf: self.swa_k_buf.clone(),
+            swa_v_buf: self.swa_v_buf.clone(),
+            swa_pos: self.swa_pos.clone(),
+            swa_len: self.swa_len.clone(),
         }
     }
 
@@ -186,34 +290,34 @@ impl GraceInferenceEngine {
         self.meta_states.copy_from_slice(&state.meta_states);
         self.meta_states_med.copy_from_slice(&state.meta_states_med);
         self.last_latent_y.copy_from_slice(&state.last_latent_y);
+        if state.swa_k_buf.len() == self.swa_k_buf.len()
+            && state.swa_v_buf.len() == self.swa_v_buf.len()
+            && state.swa_pos.len() == self.swa_pos.len()
+            && state.swa_len.len() == self.swa_len.len()
+        {
+            self.swa_k_buf.copy_from_slice(&state.swa_k_buf);
+            self.swa_v_buf.copy_from_slice(&state.swa_v_buf);
+            self.swa_pos.copy_from_slice(&state.swa_pos);
+            self.swa_len.copy_from_slice(&state.swa_len);
+        } else {
+            self.swa_k_buf.fill(0.0);
+            self.swa_v_buf.fill(0.0);
+            self.swa_pos.fill(0);
+            self.swa_len.fill(0);
+        }
         self.position = state.position;
         self.nodens.reset();
         Ok(())
     }
 
-    /// Hotswaps an NPC's compact 256-byte `GelePacket` directly into the engine's
-    /// recurrent state in `< 0.05 ms` without re-prefilling establishing tokens.
+    /// Gently conditions the episodic temporal coordinator (`meta_states_med`) using
+    /// an NPC's compact 256-byte `GelePacket` without scrambling `portolan_states` or
+    /// the SWA-GQA KV window.
     pub fn hotswap_npc_gele(&mut self, pkt: &t13_grace_core::GelePacket, blend: f32) {
-        let w = blend.clamp(0.0, 1.0);
+        let w = (blend.clamp(0.0, 1.0) * 0.08).clamp(0.0, 0.12);
         let keep = 1.0 - w;
-        for (i, slot) in self.last_latent_y.iter_mut().enumerate() {
-            *slot = keep * (*slot) + w * pkt.multivector_channels[i % 16];
-        }
-        for (i, slot) in self.ssm_state.iter_mut().enumerate() {
-            *slot = keep * (*slot) + w * pkt.multivector_channels[i % 16];
-        }
-        for (i, slot) in self.portolan_states.iter_mut().enumerate() {
-            *slot = keep * (*slot) + w * pkt.meta_kv[i % 16];
-        }
-        for (i, slot) in self.meta_states.iter_mut().enumerate() {
-            *slot = keep * (*slot) + w * pkt.meta_kv[i % 16];
-        }
         for (i, slot) in self.meta_states_med.iter_mut().enumerate() {
             *slot = keep * (*slot) + w * pkt.meta_kv[i % 16];
-        }
-        let pos = pkt.p_code.h_genome[3] as usize;
-        if pos > 0 && pos <= 4096 {
-            self.position = pos;
         }
         self.nodens.reset();
     }
@@ -265,27 +369,164 @@ impl GraceInferenceEngine {
 
         // 3. Optional Portolan Splat Atlas Metric rotor blend + Void repulsion
         let mut void_penalty = 0.0_f32;
-        if let Some(portolan_atlas) = atlas {
+        let metric_rotor_opt = if let Some(portolan_atlas) = atlas {
             let (_, metric_rotor) =
                 portolan_atlas.blend_metric_rotor(query_pos, viewer_scope, Bivector4D::ZERO);
             bank.apply_rotors_reversible(&[metric_rotor]);
             void_penalty = portolan_atlas.void_repulsion_penalty(query_pos);
-        }
+            Some(metric_rotor)
+        } else {
+            None
+        };
 
         // 4. Stacked reversible Cl(4,0) rotor layers + equivariant Grade-Norm SiLU gate
-        //    (V4 runs Per-Layer Cross-Portolan Attention SSM when `num_portolan_slots > 0`)
+        //    (V4-V6: Cross-Portolan Attention SSM; V7 Hybrid: SWA-GQA + Portolan SSM + SwiGLU/Micro-Experts)
         let p_slots = self.checkpoint.num_portolan_slots as usize;
         let slot_dim = self.checkpoint.slot_dim as usize;
         let key_dim = self.checkpoint.key_dim as usize;
         let use_v6 = key_dim > 0 && !self.checkpoint.portolan_keys.is_empty();
+        let use_v7 = self.checkpoint.n_heads > 0
+            && self.checkpoint.swa_window > 0
+            && !self.checkpoint.attn_q_proj.is_empty();
         let use_cp = p_slots > 0 && slot_dim > 0 && (!self.checkpoint.cp_route_w.is_empty() || use_v6);
         let mut x_resid = emb_row.to_vec();
         let mut layer_gs: Vec<Vec<f32>> = if use_v6 { Vec::with_capacity(l) } else { Vec::new() };
         for layer in 0..l {
+            // V7 Branch 1: Sliding-Window Grouped-Query Attention (SWA-GQA) with RoPE
+            if use_v7 {
+                let nh = self.checkpoint.n_heads as usize;
+                let nkv = self.checkpoint.n_kv_heads as usize;
+                let head_dim = d / nh;
+                let kv_dim = nkv * head_dim;
+                let win = self.checkpoint.swa_window as usize;
+                let gqa_group = nh / nkv;
+
+                let mut ms_a = 0.0_f32;
+                for &val in &x_resid {
+                    ms_a += val * val;
+                }
+                let inv_rms_a = 1.0 / (ms_a / (d as f32) + 1e-6).sqrt();
+                let mut xa = vec![0.0_f32; d];
+                for i in 0..d {
+                    xa[i] = x_resid[i] * inv_rms_a * self.checkpoint.attn_ln_gamma[layer * d + i];
+                }
+
+                let mut q = vec![0.0_f32; d];
+                let q_base = layer * d * d;
+                for i in 0..d {
+                    let row = &self.checkpoint.attn_q_proj[q_base + i * d..q_base + (i + 1) * d];
+                    let mut dot = 0.0_f32;
+                    for j in 0..d {
+                        dot += row[j] * xa[j];
+                    }
+                    q[i] = dot;
+                }
+                let mut k = vec![0.0_f32; kv_dim];
+                let mut v_cur = vec![0.0_f32; kv_dim];
+                let kv_base = layer * kv_dim * d;
+                for i in 0..kv_dim {
+                    let kr = &self.checkpoint.attn_k_proj[kv_base + i * d..kv_base + (i + 1) * d];
+                    let vr = &self.checkpoint.attn_v_proj[kv_base + i * d..kv_base + (i + 1) * d];
+                    let mut dk = 0.0_f32;
+                    let mut dv = 0.0_f32;
+                    for j in 0..d {
+                        dk += kr[j] * xa[j];
+                        dv += vr[j] * xa[j];
+                    }
+                    k[i] = dk;
+                    v_cur[i] = dv;
+                }
+
+                // Exact pairwise RoPE (theta=10000.0) on Q and K matching PyTorch trainer
+                let pos_f = self.position as f32;
+                let half_hd = head_dim / 2;
+                for h in 0..nh {
+                    let off = h * head_dim;
+                    for idx in 0..half_hd {
+                        let freq = 10000.0_f32.powf(-(2.0 * idx as f32) / (head_dim as f32));
+                        let angle = pos_f * freq;
+                        let (sn, cs) = angle.sin_cos();
+                        let q0 = q[off + idx];
+                        let q1 = q[off + half_hd + idx];
+                        q[off + idx] = q0 * cs - q1 * sn;
+                        q[off + half_hd + idx] = q0 * sn + q1 * cs;
+                    }
+                }
+                for h in 0..nkv {
+                    let off = h * head_dim;
+                    for idx in 0..half_hd {
+                        let freq = 10000.0_f32.powf(-(2.0 * idx as f32) / (head_dim as f32));
+                        let angle = pos_f * freq;
+                        let (sn, cs) = angle.sin_cos();
+                        let k0 = k[off + idx];
+                        let k1 = k[off + half_hd + idx];
+                        k[off + idx] = k0 * cs - k1 * sn;
+                        k[off + half_hd + idx] = k0 * sn + k1 * cs;
+                    }
+                }
+
+                // Push (K, V) into sliding-window ring buffer
+                let write_pos = self.swa_pos[layer];
+                let ring_base = layer * win * kv_dim;
+                let slot_off = ring_base + write_pos * kv_dim;
+                self.swa_k_buf[slot_off..slot_off + kv_dim].copy_from_slice(&k);
+                self.swa_v_buf[slot_off..slot_off + kv_dim].copy_from_slice(&v_cur);
+                self.swa_pos[layer] = (write_pos + 1) % win;
+                if self.swa_len[layer] < win {
+                    self.swa_len[layer] += 1;
+                }
+                let active_len = self.swa_len[layer];
+                let inv_sqrt_hd = 1.0 / (head_dim as f32).sqrt();
+
+                let mut attn_out = vec![0.0_f32; d];
+                let mut scores = vec![0.0_f32; active_len];
+                for h in 0..nh {
+                    let kvh = h / gqa_group;
+                    let q_off = h * head_dim;
+                    let kv_h_off = kvh * head_dim;
+                    let mut max_s = f32::NEG_INFINITY;
+                    for t in 0..active_len {
+                        let k_off = ring_base + t * kv_dim + kv_h_off;
+                        let mut dot = 0.0_f32;
+                        for j in 0..head_dim {
+                            dot += q[q_off + j] * self.swa_k_buf[k_off + j];
+                        }
+                        let s = dot * inv_sqrt_hd;
+                        scores[t] = s;
+                        if s > max_s {
+                            max_s = s;
+                        }
+                    }
+                    let mut sum_e = 0.0_f32;
+                    for s in &mut scores {
+                        *s = (*s - max_s).exp();
+                        sum_e += *s;
+                    }
+                    let inv_sum = 1.0 / sum_e.max(1e-8);
+                    for j in 0..head_dim {
+                        let mut acc = 0.0_f32;
+                        for t in 0..active_len {
+                            let v_off = ring_base + t * kv_dim + kv_h_off;
+                            acc += (scores[t] * inv_sum) * self.swa_v_buf[v_off + j];
+                        }
+                        attn_out[q_off + j] = acc;
+                    }
+                }
+                let o_base = layer * d * d;
+                for i in 0..d {
+                    let row = &self.checkpoint.attn_o_proj[o_base + i * d..o_base + (i + 1) * d];
+                    let mut dot = 0.0_f32;
+                    for j in 0..d {
+                        dot += row[j] * attn_out[j];
+                    }
+                    x_resid[i] += dot;
+                }
+            }
+
             if use_cp {
                 let mut ms = 0.0_f32;
-                for &v in &x_resid {
-                    ms += v * v;
+                for &val in &x_resid {
+                    ms += val * val;
                 }
                 let inv_rms = 1.0 / (ms / (d as f32) + 1e-6).sqrt();
                 bank = CliffordBankSoA::new(c);
@@ -309,6 +550,12 @@ impl GraceInferenceEngine {
                 }
                 if use_conv {
                     self.conv_pos[layer] = (cur_pos + 1) & 3;
+                }
+                // Preserve Portolan Atlas metric rotor on layer 0 (fixes V6 discard bug)
+                if layer == 0 {
+                    if let Some(mr) = metric_rotor_opt {
+                        bank.apply_rotors_reversible(&[mr]);
+                    }
                 }
             }
             bank.apply_rotors_reversible(&self.cached_layer_rotors[layer * c..(layer + 1) * c]);
@@ -528,6 +775,96 @@ impl GraceInferenceEngine {
                         y_cp += row[j] * ctx[j];
                     }
                     x_resid[i] += y_cp;
+                }
+                // V7 Branch 3: Shared SwiGLU + Sparse Top-K Persisted Micro-Experts
+                if use_v7 {
+                    let mr = self.checkpoint.mix_rank as usize;
+                    let mut ms_f = 0.0_f32;
+                    for &val in &x_resid {
+                        ms_f += val * val;
+                    }
+                    let inv_rms_f = 1.0 / (ms_f / (d as f32) + 1e-6).sqrt();
+                    let mut xf = vec![0.0_f32; d];
+                    for i in 0..d {
+                        xf[i] = x_resid[i] * inv_rms_f * self.checkpoint.ffn_ln_gamma[layer * d + i];
+                    }
+                    // Shared SwiGLU
+                    let mut swig = vec![0.0_f32; mr];
+                    let fg_base = layer * mr * d;
+                    for k in 0..mr {
+                        let gr = &self.checkpoint.ffn_gate[fg_base + k * d..fg_base + (k + 1) * d];
+                        let ur = &self.checkpoint.ffn_up[fg_base + k * d..fg_base + (k + 1) * d];
+                        let mut dg = 0.0_f32;
+                        let mut du = 0.0_f32;
+                        for j in 0..d {
+                            dg += gr[j] * xf[j];
+                            du += ur[j] * xf[j];
+                        }
+                        let silu_g = dg / (1.0 + (-dg).exp());
+                        swig[k] = silu_g * du;
+                    }
+                    let fd_base = layer * d * mr;
+                    for i in 0..d {
+                        let dr = &self.checkpoint.ffn_down[fd_base + i * mr..fd_base + (i + 1) * mr];
+                        let mut dot = 0.0_f32;
+                        for k in 0..mr {
+                            dot += dr[k] * swig[k];
+                        }
+                        x_resid[i] += dot;
+                    }
+                    // Sparse Top-K Micro-Experts
+                    let ne = self.checkpoint.num_experts as usize;
+                    let er = self.checkpoint.expert_rank as usize;
+                    let top_k = (self.checkpoint.expert_top_k as usize).clamp(1, ne.max(1));
+                    if ne > 0 && er > 0 {
+                        let mut scores = Vec::with_capacity(ne);
+                        let rw_base = layer * ne * d;
+                        for e in 0..ne {
+                            let row = &self.checkpoint.exp_router_w[rw_base + e * d..rw_base + (e + 1) * d];
+                            let mut dot = 0.0_f32;
+                            for j in 0..d {
+                                dot += row[j] * xf[j];
+                            }
+                            scores.push((e, dot));
+                        }
+                        scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+                        let max_s = scores[0].1;
+                        let mut exp_w = vec![0.0_f32; top_k];
+                        let mut sum_w = 0.0_f32;
+                        for k in 0..top_k {
+                            let w = (scores[k].1 - max_s).exp();
+                            exp_w[k] = w;
+                            sum_w += w;
+                        }
+                        let inv_sqrt_er = 1.0 / (er as f32).sqrt();
+                        for k in 0..top_k {
+                            let e = scores[k].0;
+                            let w = exp_w[k] / sum_w.max(1e-8);
+                            if e < self.expert_activations.len() {
+                                self.expert_activations[e] += 1;
+                            }
+                            let ev_base = (layer * ne + e) * er * d;
+                            let eu_base = (layer * ne + e) * d * er;
+                            let mut hid = vec![0.0_f32; er];
+                            for r in 0..er {
+                                let vr = &self.checkpoint.exp_v[ev_base + r * d..ev_base + (r + 1) * d];
+                                let mut dot = 0.0_f32;
+                                for j in 0..d {
+                                    dot += vr[j] * xf[j];
+                                }
+                                hid[r] = dot / (1.0 + (-dot).exp());
+                            }
+                            for i in 0..d {
+                                let ur = &self.checkpoint.exp_u[eu_base + i * er..eu_base + (i + 1) * er];
+                                let mut dot = 0.0_f32;
+                                for r in 0..er {
+                                    dot += ur[r] * hid[r];
+                                }
+                                x_resid[i] += w * dot * inv_sqrt_er;
+                            }
+                        }
+                    }
+                    continue;
                 }
                 let mr = self.checkpoint.mix_rank as usize;
                 if mr > 0 && !self.checkpoint.layer_mix_u.is_empty() && !self.checkpoint.layer_mix_v.is_empty() {
@@ -931,21 +1268,459 @@ impl GraceInferenceEngine {
         atlas: Option<&PortolanSplatAtlas>,
         viewer_scope: ScopeLevel,
     ) -> (String, GenerationResult, [f64; 4]) {
-        let prompt_tokens = tokenizer.encode(prompt);
-        let query_pos = atlas
-            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
-            .unwrap_or([0.0; 4]);
-        let res = self.generate_continuing(
-            &prompt_tokens,
+        self.generate_text_continuing_guided(
+            tokenizer,
+            prompt,
             max_new_tokens,
             temperature,
             top_k,
             atlas,
-            query_pos,
             viewer_scope,
+            GenerationConstraints::default(),
+        )
+    }
+
+    /// Continues pure-Rust text generation with optional diegetic logit masking,
+    /// repetition penalty, and Context Region steering vector guidance.
+    /// Also returns `(prompt_mean_latent, gen_mean_latent)` for Context Region verification.
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_text_continuing_guided(
+        &mut self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        prompt: &str,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        constraints: GenerationConstraints<'_>,
+    ) -> (String, GenerationResult, [f64; 4]) {
+        let (text, res, qpos, _gen_lat) = self.generate_text_continuing_guided_with_latent(
+            tokenizer,
+            prompt,
+            max_new_tokens,
+            temperature,
+            top_k,
+            atlas,
+            viewer_scope,
+            constraints,
         );
-        let text = tokenizer.decode(&res.tokens);
-        (text, res, query_pos)
+        (text, res, qpos)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_text_continuing_guided_with_latent(
+        &mut self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        prompt: &str,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        constraints: GenerationConstraints<'_>,
+    ) -> (String, GenerationResult, [f64; 4], Vec<f32>) {
+        let prompt_tokens = tokenizer.encode(prompt);
+        let query_pos = atlas
+            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .unwrap_or([0.0; 4]);
+        let d = self.checkpoint.d_ssm as usize;
+        let mut last_out = None;
+        let mut max_void = 0.0_f32;
+        let mut halted = false;
+
+        for &tok in &prompt_tokens {
+            let out = self.step_token(tok, atlas, query_pos, viewer_scope, 0.0);
+            if out.void_penalty > max_void {
+                max_void = out.void_penalty;
+            }
+            last_out = Some(out);
+        }
+
+        let mut generated = Vec::with_capacity(max_new_tokens);
+        let mut gen_lat_sum = vec![0.0_f32; d];
+        let mut gen_lat_cnt = 0usize;
+        let repeat_pen = if constraints.repeat_penalty > 1.0 {
+            constraints.repeat_penalty
+        } else {
+            1.0
+        };
+
+        for _ in 0..max_new_tokens {
+            let next_tok = match &mut last_out {
+                Some(out) => {
+                    if let Some(mask) = constraints.forbidden_token_mask {
+                        for (i, &banned) in mask.iter().enumerate() {
+                            if banned && i < out.logits.len() {
+                                out.logits[i] = f32::NEG_INFINITY;
+                            }
+                        }
+                    }
+                    if repeat_pen > 1.0 {
+                        let start = generated.len().saturating_sub(32);
+                        for &prev in &generated[start..] {
+                            let idx = prev as usize;
+                            if idx < out.logits.len() && out.logits[idx].is_finite() {
+                                if out.logits[idx] > 0.0 {
+                                    out.logits[idx] /= repeat_pen;
+                                } else {
+                                    out.logits[idx] *= repeat_pen;
+                                }
+                            }
+                        }
+                    }
+                    self.sample_token(&out.logits, temperature, top_k)
+                }
+                None => 0,
+            };
+            generated.push(next_tok);
+            let out = self.step_token(next_tok, atlas, query_pos, viewer_scope, 0.0);
+            if constraints.steering_gain > 0.0 {
+                if let Some(sv) = constraints.context_steering_vec {
+                    let g = constraints.steering_gain.clamp(0.0, 0.35);
+                    for i in 0..d.min(sv.len()) {
+                        self.last_latent_y[i] = (1.0 - g) * self.last_latent_y[i] + g * sv[i];
+                    }
+                }
+            }
+            for i in 0..d {
+                gen_lat_sum[i] += self.last_latent_y[i];
+            }
+            gen_lat_cnt += 1;
+            if out.void_penalty > max_void {
+                max_void = out.void_penalty;
+            }
+            if out.standing_wave_halted {
+                halted = true;
+                break;
+            }
+            last_out = Some(out);
+        }
+        if gen_lat_cnt > 0 {
+            let inv = 1.0 / (gen_lat_cnt as f32);
+            for v in &mut gen_lat_sum {
+                *v *= inv;
+            }
+        }
+        let text = tokenizer.decode(&generated);
+        (
+            text,
+            GenerationResult {
+                tokens: generated,
+                halted_by_nodens: halted,
+                max_void_penalty: max_void,
+            },
+            query_pos,
+            gen_lat_sum,
+        )
+    }
+
+    /// Stage 1 of the separated pipeline: ingests `prompt` into the current warm (or reset)
+    /// engine state, computes its unit-normalized `prompt_latent_sig`, and packs a canonical
+    /// 256-byte `GelePacket`.
+    pub fn ingest_prompt_to_gele(
+        &mut self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        prompt: &str,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        ckpt_crc32: u32,
+        atlas_rev: u32,
+    ) -> IngestedPromptGele {
+        let prompt_tokens = tokenizer.encode(prompt);
+        let input_pos_4d = atlas
+            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .unwrap_or([0.0; 4]);
+        let d = self.checkpoint.d_ssm as usize;
+        let mut lat_sum = vec![0.0_f32; d];
+        for &tok in &prompt_tokens {
+            let _ = self.step_token(tok, atlas, input_pos_4d, viewer_scope, 0.0);
+            for i in 0..d {
+                lat_sum[i] += self.last_latent_y[i];
+            }
+        }
+        let norm = lat_sum.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        if norm > 1e-6 {
+            let inv = 1.0 / norm;
+            for v in &mut lat_sum {
+                *v *= inv;
+            }
+        }
+        let prefilled_state = self.capture_state();
+        let key = crate::engram_cache::EngramCacheKey::new(&prompt_tokens, ckpt_crc32, atlas_rev);
+        let packet = crate::engram_cache::pack_state_to_gele(
+            &prefilled_state,
+            key,
+            key.prefix_hash,
+            [0.0; 4],
+            1.0,
+            0.95,
+        );
+        IngestedPromptGele {
+            prompt_tokens,
+            input_pos_4d,
+            prompt_latent_sig: lat_sum,
+            packet,
+            prefilled_state,
+        }
+    }
+
+    /// Stage 2 of the separated pipeline: processes the ingested `GelePacket` against the
+    /// `PortolanSplatAtlas` to wake top-3 Input Portolans and construct a Context Region frame.
+    pub fn process_gele_against_portolans(
+        ingested: &IngestedPromptGele,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        radius_4d: f32,
+    ) -> PortolanContextFrame {
+        let mut woken_input_portolans = Vec::new();
+        let mut void_penalty = 0.0_f32;
+        let mut steering_vec = ingested.prompt_latent_sig.clone();
+
+        if let Some(a) = atlas {
+            void_penalty = a.void_repulsion_penalty(ingested.input_pos_4d);
+            for (pid, name, dist) in crate::atlas_loader::retrieve_top_anchors(a, ingested.input_pos_4d, viewer_scope, 3) {
+                woken_input_portolans.push(WokenPortolan {
+                    portolan_id: pid,
+                    name,
+                    distance: dist as f32,
+                    hit_step: 0,
+                    role: "input",
+                });
+            }
+            let region_eval = a.evaluate_context_region(
+                ingested.input_pos_4d,
+                &ingested.prompt_latent_sig,
+                viewer_scope,
+            );
+            if region_eval.matched_regions > 0 && !region_eval.steering_vec.is_empty() {
+                for i in 0..steering_vec.len().min(region_eval.steering_vec.len()) {
+                    steering_vec[i] = 0.7 * steering_vec[i] + 0.3 * region_eval.steering_vec[i];
+                }
+                let n = steering_vec.iter().map(|&v| v * v).sum::<f32>().sqrt();
+                if n > 1e-6 {
+                    for v in &mut steering_vec {
+                        *v /= n;
+                    }
+                }
+            }
+        }
+
+        PortolanContextFrame {
+            woken_input_portolans,
+            context_coords_4d: ingested.input_pos_4d,
+            context_radius_4d: radius_4d,
+            context_steering_vec: steering_vec,
+            void_penalty,
+        }
+    }
+
+    /// Stage 3 of the separated pipeline: unwinds output tokens from the ingested state
+    /// while dynamically waking Output Portolans hit during generation (every 4 tokens + final)
+    /// and validating the final trajectory against the prompt's Context Region.
+    #[allow(clippy::too_many_arguments)]
+    pub fn unwind_with_live_portolan_waking(
+        &mut self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        ingested: &IngestedPromptGele,
+        frame: &PortolanContextFrame,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        constraints: GenerationConstraints<'_>,
+        min_context_cos: f32,
+    ) -> UnwindPipelineResult {
+        let _ = self.restore_state(&ingested.prefilled_state);
+        let d = self.checkpoint.d_ssm as usize;
+        let mut cur_pos_4d = ingested.input_pos_4d;
+        let mut woken_output_portolans: Vec<WokenPortolan> = Vec::new();
+        let mut seen_out: Vec<u64> = frame.woken_input_portolans.iter().map(|w| w.portolan_id).collect();
+        let mut generated = Vec::with_capacity(max_new_tokens);
+        let mut gen_lat_sum = vec![0.0_f32; d];
+        let mut max_void = frame.void_penalty;
+        let mut halted = false;
+        let mut prob_sum = 0.0_f32;
+        let repeat_pen = if constraints.repeat_penalty > 1.0 {
+            constraints.repeat_penalty
+        } else {
+            1.0
+        };
+
+        // Produce first output logits from last prompt token state
+        let mut last_logits = {
+            let lm_head = &self.checkpoint.lm_head;
+            let v = self.checkpoint.vocab_size as usize;
+            let y = &self.last_latent_y;
+            let mut l = vec![0.0_f32; v];
+            for (tok, slot) in l.iter_mut().enumerate() {
+                let row = &lm_head[tok * d..(tok + 1) * d];
+                let mut acc = 0.0_f32;
+                for i in 0..d {
+                    acc += y[i] * row[i];
+                }
+                *slot = acc;
+            }
+            l
+        };
+
+        for step in 0..max_new_tokens {
+            if let Some(mask) = constraints.forbidden_token_mask {
+                for (i, &banned) in mask.iter().enumerate() {
+                    if banned && i < last_logits.len() {
+                        last_logits[i] = f32::NEG_INFINITY;
+                    }
+                }
+            }
+            if repeat_pen > 1.0 {
+                let start = generated.len().saturating_sub(32);
+                for &prev in &generated[start..] {
+                    let idx = prev as usize;
+                    if idx < last_logits.len() && last_logits[idx].is_finite() {
+                        if last_logits[idx] > 0.0 {
+                            last_logits[idx] /= repeat_pen;
+                        } else {
+                            last_logits[idx] *= repeat_pen;
+                        }
+                    }
+                }
+            }
+            if constraints.cfg_guidance_scale > 0.0 {
+                let mut sum_l = 0.0_f64;
+                let mut cnt_l = 0usize;
+                for &v in &last_logits {
+                    if v.is_finite() {
+                        sum_l += v as f64;
+                        cnt_l += 1;
+                    }
+                }
+                if cnt_l > 0 {
+                    let mean_l = (sum_l / (cnt_l as f64)) as f32;
+                    let g = constraints.cfg_guidance_scale.clamp(0.0, 1.0);
+                    for v in &mut last_logits {
+                        if v.is_finite() {
+                            *v += g * (*v - mean_l);
+                        }
+                    }
+                }
+            }
+            let next_tok = self.sample_token(&last_logits, temperature, top_k);
+            // Track sampled token probability for energy scoring
+            {
+                let mut max_l = f32::NEG_INFINITY;
+                for &v in &last_logits {
+                    if v.is_finite() && v > max_l {
+                        max_l = v;
+                    }
+                }
+                if max_l.is_finite() {
+                    let mut denom = 0.0_f32;
+                    for &v in &last_logits {
+                        if v.is_finite() {
+                            denom += (v - max_l).exp();
+                        }
+                    }
+                    let chosen = last_logits.get(next_tok as usize).copied().unwrap_or(max_l);
+                    if denom > 1e-8 && chosen.is_finite() {
+                        prob_sum += ((chosen - max_l).exp() / denom).clamp(0.0, 1.0);
+                    }
+                }
+            }
+            generated.push(next_tok);
+
+            let out = self.step_token(next_tok, atlas, cur_pos_4d, viewer_scope, 0.0);
+            if constraints.steering_gain > 0.0 && !frame.context_steering_vec.is_empty() {
+                let g = constraints.steering_gain.clamp(0.0, 0.35);
+                for i in 0..d.min(frame.context_steering_vec.len()) {
+                    self.last_latent_y[i] = (1.0 - g) * self.last_latent_y[i] + g * frame.context_steering_vec[i];
+                }
+            }
+            for i in 0..d {
+                gen_lat_sum[i] += self.last_latent_y[i];
+            }
+            if out.void_penalty > max_void {
+                max_void = out.void_penalty;
+            }
+
+            // Dynamically wake Output Portolans hit every 4 tokens (and on final token)
+            if let Some(a) = atlas {
+                if (step + 1) % 4 == 0 || step + 1 == max_new_tokens {
+                    let win_start = generated.len().saturating_sub(8);
+                    let win_pos = crate::atlas_loader::estimate_query_pos_from_tokens(
+                        a,
+                        &generated[win_start..],
+                        viewer_scope,
+                    );
+                    for k in 0..4 {
+                        cur_pos_4d[k] = 0.5 * cur_pos_4d[k] + 0.5 * win_pos[k];
+                    }
+                    for (pid, name, dist) in crate::atlas_loader::retrieve_top_anchors(a, cur_pos_4d, viewer_scope, 2) {
+                        if !seen_out.contains(&pid) {
+                            seen_out.push(pid);
+                            woken_output_portolans.push(WokenPortolan {
+                                portolan_id: pid,
+                                name,
+                                distance: dist as f32,
+                                hit_step: step + 1,
+                                role: "output",
+                            });
+                        }
+                    }
+                }
+            }
+
+            if out.standing_wave_halted {
+                halted = true;
+                break;
+            }
+            last_logits = out.logits;
+        }
+
+        if !generated.is_empty() {
+            let inv = 1.0 / (generated.len() as f32);
+            for v in &mut gen_lat_sum {
+                *v *= inv;
+            }
+        }
+        let context_eval = t13_grace_memory::evaluate_ephemeral_context_region(
+            frame.context_coords_4d,
+            frame.context_radius_4d,
+            &frame.context_steering_vec,
+            min_context_cos,
+            cur_pos_4d,
+            &gen_lat_sum,
+        );
+        let mean_token_prob = if !generated.is_empty() {
+            prob_sum / (generated.len() as f32)
+        } else {
+            0.0
+        };
+        let repeat_ratio = if generated.len() >= 3 {
+            let mut seen = std::collections::HashSet::new();
+            let total = generated.len() - 2;
+            for w in generated.windows(3) {
+                seen.insert((w[0], w[1], w[2]));
+            }
+            1.0 - (seen.len() as f32 / total as f32)
+        } else {
+            0.0
+        };
+        let text = tokenizer.decode(&generated);
+        UnwindPipelineResult {
+            text,
+            generation: GenerationResult {
+                tokens: generated,
+                halted_by_nodens: halted,
+                max_void_penalty: max_void,
+            },
+            gen_latent_sig: gen_lat_sum,
+            final_pos_4d: cur_pos_4d,
+            woken_output_portolans,
+            context_eval,
+            mean_token_prob,
+            repeat_ratio,
+        }
     }
 }
 

@@ -35,7 +35,7 @@ pub use facet_jepa::{
 pub use checkpoint::{
     GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_V3_MAGIC, CKPT_V3_VERSION,
     CKPT_V4_MAGIC, CKPT_V4_VERSION, CKPT_V5_MAGIC, CKPT_V5_VERSION, CKPT_V6_MAGIC, CKPT_V6_VERSION,
-    CKPT_VERSION,
+    CKPT_V7_MAGIC, CKPT_V7_VERSION, CKPT_VERSION, MICRO_EXPERT_MAGIC,
 };
 pub use jepa::{
     CliffordJepaPredictor, EmbodiedActionCandidate, EmbodiedSensorFrame, JepaCandidateOption,
@@ -46,4 +46,7 @@ pub use offload::{
     ComputeNodeRole, OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor,
     PeerTrustLedger, PeerTrustRecord, VerificationVerdict,
 };
-pub use unwinder::{GenerationResult, GraceInferenceEngine, StepOutput};
+pub use unwinder::{
+    composite_manifold_energy, GenerationConstraints, GenerationResult, GraceInferenceEngine,
+    IngestedPromptGele, PortolanContextFrame, StepOutput, UnwindPipelineResult, WokenPortolan,
+};
