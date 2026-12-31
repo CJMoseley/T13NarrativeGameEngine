@@ -59,7 +59,7 @@ const PLASTIC_TAIL_DIM: usize = 64;
 const CONV_K: usize = 3;
 const TOP_K_PRIORS: usize = 16;
 const CKPT_MAGIC: &[u8; 8] = b"T13V09RS";
-const CKPT_VERSION: u32 = 4;
+const CKPT_VERSION: u32 = 5;
 
 // Active Portolan count is dynamically determined per sequence from the streamer's
 // memory-bounded resident set; cold Atlas storage has no compile-time limit.
@@ -3513,7 +3513,7 @@ fn save_ab_checkpoint(
     let tmp_path = run_dir.join(format!("{fname}.tmp"));
     let final_path = run_dir.join(fname);
     let params = model.flatten_params();
-    let mut buf = Vec::with_capacity(40 + params.len() * 4);
+    let mut buf = Vec::with_capacity(44 + model.nano_experts.len() * 24 + params.len() * 4);
     buf.extend_from_slice(CKPT_MAGIC);
     buf.extend_from_slice(&CKPT_VERSION.to_le_bytes());
     buf.extend_from_slice(&(step as u64).to_le_bytes());
@@ -3521,6 +3521,27 @@ fn save_ab_checkpoint(
     buf.extend_from_slice(&(model.d_model as u32).to_le_bytes());
     buf.extend_from_slice(&(model.num_layers as u32).to_le_bytes());
     buf.extend_from_slice(&val_loss.to_le_bytes());
+    buf.extend_from_slice(&(model.nano_experts.len() as u32).to_le_bytes());
+    for e in &model.nano_experts {
+        buf.extend_from_slice(&e.expert_id.to_le_bytes());
+        buf.extend_from_slice(&e.niche_id.to_le_bytes());
+        buf.extend_from_slice(&(e.shape.depth_layers as u16).to_le_bytes());
+        buf.extend_from_slice(&e.shape.width_dim.to_le_bytes());
+        buf.extend_from_slice(&(e.shape.seam_stride as u16).to_le_bytes());
+        buf.extend_from_slice(&(e.shape.heads as u16).to_le_bytes());
+        let pl_u8: u8 = match e.shape.placement {
+            ComputePlacement::GpuVramResident => 0,
+            ComputePlacement::CpuRamLane => 1,
+            ComputePlacement::HybridStreamed => 2,
+        };
+        let pr_u8: u8 = match e.shape.precision {
+            WeightPrecision::Bf16 => 0,
+            WeightPrecision::Ternary2Bit => 2,
+            WeightPrecision::Fp32 => 3,
+        };
+        buf.push(pl_u8);
+        buf.push(pr_u8);
+    }
     for p in params {
         buf.extend_from_slice(&p.to_le_bytes());
     }
@@ -3555,15 +3576,63 @@ fn load_checkpoint(path: &Path) -> Result<(usize, PureRustGraceV09Model), String
         return Err("checkpoint CRC-32 mismatch".into());
     }
     let ver = u32::from_le_bytes(payload[8..12].try_into().unwrap());
-    if ver != CKPT_VERSION {
-        return Err(format!("checkpoint version mismatch: got {ver}, expected {CKPT_VERSION}"));
+    if ver != CKPT_VERSION && ver != 4 {
+        return Err(format!("checkpoint version mismatch: got {ver}, expected {CKPT_VERSION} (or legacy 4)"));
     }
     let step = u64::from_le_bytes(payload[12..20].try_into().unwrap()) as usize;
     let vocab_size = u32::from_le_bytes(payload[20..24].try_into().unwrap()) as usize;
     let d_model = u32::from_le_bytes(payload[24..28].try_into().unwrap()) as usize;
     let num_layers = u32::from_le_bytes(payload[28..32].try_into().unwrap()) as usize;
     let mut model = PureRustGraceV09Model::new(vocab_size, d_model, num_layers, 13);
-    let data: Vec<f32> = payload[36..]
+    let mut offset = 36usize;
+    if ver == 5 {
+        if payload.len() < offset + 4 {
+            return Err("truncated v5 checkpoint expert count".into());
+        }
+        let n_exp = u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4;
+        let rec_sz = 24usize;
+        if payload.len() < offset + n_exp * rec_sz {
+            return Err("truncated v5 checkpoint expert shape table".into());
+        }
+        let mut rng = Rng::new(13);
+        let mut exps = Vec::with_capacity(n_exp);
+        for _ in 0..n_exp {
+            let eid = u64::from_le_bytes(payload[offset..offset + 8].try_into().unwrap());
+            let niche = u32::from_le_bytes(payload[offset + 8..offset + 12].try_into().unwrap());
+            let depth = u16::from_le_bytes(payload[offset + 12..offset + 14].try_into().unwrap());
+            let width = u32::from_le_bytes(payload[offset + 14..offset + 18].try_into().unwrap());
+            let seam = u16::from_le_bytes(payload[offset + 18..offset + 20].try_into().unwrap());
+            let heads = u16::from_le_bytes(payload[offset + 20..offset + 22].try_into().unwrap());
+            let placement = match payload[offset + 22] {
+                1 => ComputePlacement::CpuRamLane,
+                2 => ComputePlacement::HybridStreamed,
+                _ => ComputePlacement::GpuVramResident,
+            };
+            let precision = match payload[offset + 23] {
+                2 => WeightPrecision::Ternary2Bit,
+                3 => WeightPrecision::Fp32,
+                _ => WeightPrecision::Bf16,
+            };
+            offset += rec_sz;
+            exps.push(LiveNanoExpert::new(
+                eid,
+                niche,
+                d_model,
+                ExpertShapeSpec {
+                    depth_layers: depth as u32,
+                    width_dim: width,
+                    seam_stride: seam as u8,
+                    heads: heads as u8,
+                    placement,
+                    precision,
+                },
+                &mut rng,
+            ));
+        }
+        model.nano_experts = exps;
+    }
+    let data: Vec<f32> = payload[offset..]
         .chunks_exact(4)
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
@@ -3804,22 +3873,11 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             const GB_U64: f64 = 1024.0 * 1024.0 * 1024.0;
             cached_ram_total = (hmem.total_phys_gb * GB_U64) as u64;
             cached_ram_used = ((hmem.total_phys_gb - hmem.avail_phys_gb).max(0.0) * GB_U64) as u64;
-            if let Ok(out) = std::process::Command::new("nvidia-smi")
-                .args(["--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"])
-                .output()
-            {
-                if out.status.success() {
-                    let s = String::from_utf8_lossy(&out.stdout);
-                    if let Some(line) = s.lines().next() {
-                        let mut parts = line.split(',').map(|p| p.trim().parse::<u64>().unwrap_or(0));
-                        let used_mib = parts.next().unwrap_or(0);
-                        let total_mib = parts.next().unwrap_or(0);
-                        if total_mib > 0 {
-                            cached_vram_used = used_mib * 1024 * 1024;
-                            cached_vram_total = total_mib * 1024 * 1024;
-                        }
-                    }
-                }
+            // In-process VRAM query (zero nvidia-smi.exe subprocess spawning / WDDM lock spikes).
+            let (vu, vt) = backend.query_vram_bytes();
+            if vt > 0 {
+                cached_vram_used = vu;
+                cached_vram_total = vt;
             }
             let vram_safe_cap = cached_vram_total.saturating_sub(1536 * 1024 * 1024).max(1);
             let vram_pct = if cached_vram_total > 0 {
@@ -4035,9 +4093,21 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             cfg.lr * 0.5 * (1.0 + (std::f32::consts::PI * p).cos())
         };
         let mut flat_p = model.flatten_params();
-        let flat_g = grads.flatten_params();
-        opt.update(&mut flat_p, &flat_g, lr, 0.01);
-        model.unflatten_params(&flat_p)?;
+        let mut flat_g = grads.flatten_params();
+        let g_norm_sq: f64 = flat_g.iter().map(|&v| (v as f64) * (v as f64)).sum();
+        let g_norm = g_norm_sq.sqrt();
+        if !g_norm.is_finite() {
+            eprintln!("WARN_NONFINITE_GRAD | step={} | skipping optimizer update", step + 1);
+        } else {
+            if g_norm > 1.0 {
+                let scale = (1.0 / g_norm) as f32;
+                for v in &mut flat_g {
+                    *v *= scale;
+                }
+            }
+            opt.update(&mut flat_p, &flat_g, lr, 0.01);
+            model.unflatten_params(&flat_p)?;
+        }
 
         let inv_a = if active_items > 0 { 1.0 / active_items as f32 } else { 0.0 };
         let mean_ce = step_ce * inv_a;
@@ -4178,55 +4248,55 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             );
         }
 
-        // Push live telemetry snapshot to kinetic viewer & telemetry_live.json
-        if let Ok(mut snap) = shared_snap.lock() {
-            snap.phase = phase_override.unwrap_or("TRAINING").to_string();
-            phase_override = None;
-            snap.vram_used_bytes = cached_vram_used;
-            snap.vram_total_bytes = cached_vram_total;
-            snap.ram_used_bytes = cached_ram_used;
-            snap.ram_total_bytes = cached_ram_total;
-            snap.sleep_pressure_pct = cached_sleep_pressure;
-            snap.micro_sleep_count = micro_sleep_count;
-            snap.step = step + 1;
-            snap.ms_per_step = ms;
-            snap.eta_seconds = (cfg.steps.saturating_sub(step + 1)) as f64 * (ms / 1000.0);
-            snap.ce_loss = mean_ce;
-            snap.val_ce = last_val_ce;
-            snap.audit_loss = mean_aud;
-            snap.tag_loss = mean_tag;
-            snap.simctg = mean_sim;
-            snap.lr = lr;
-            snap.current_content_tag = last_tag_str;
-            snap.total_portolans = streamer.total_portolan_count();
-            snap.total_splat_count = streamer.total_splat_count();
-            let max_pid = last_active_portolans.iter().copied().max().unwrap_or(0) as usize;
-            let heat_len = snap.total_portolans.max(max_pid);
-            if snap.portolan_heat.len() < heat_len {
-                snap.portolan_heat.resize(heat_len, 0.0);
-            }
-            for h in &mut snap.portolan_heat {
-                *h *= 0.94;
-            }
-            for &pid in &last_active_portolans {
-                let idx = (pid as usize).saturating_sub(1);
-                if idx < snap.portolan_heat.len() {
-                    snap.portolan_heat[idx] = (snap.portolan_heat[idx] + 0.35).min(1.0);
+        // Throttle live viewer snapshot sync to reduce mutex contention & overhead.
+        if do_save || step == start_step || (step + 1) % 5 == 0 || phase_override.is_some() {
+            if let Ok(mut snap) = shared_snap.lock() {
+                snap.phase = phase_override.unwrap_or("TRAINING").to_string();
+                phase_override = None;
+                snap.vram_used_bytes = cached_vram_used;
+                snap.vram_total_bytes = cached_vram_total;
+                snap.ram_used_bytes = cached_ram_used;
+                snap.ram_total_bytes = cached_ram_total;
+                snap.sleep_pressure_pct = cached_sleep_pressure;
+                snap.micro_sleep_count = micro_sleep_count;
+                snap.step = step + 1;
+                snap.ms_per_step = ms;
+                snap.eta_seconds = (cfg.steps.saturating_sub(step + 1)) as f64 * (ms / 1000.0);
+                snap.ce_loss = mean_ce;
+                snap.val_ce = last_val_ce;
+                snap.audit_loss = mean_aud;
+                snap.tag_loss = mean_tag;
+                snap.simctg = mean_sim;
+                snap.lr = lr;
+                snap.current_content_tag = last_tag_str;
+                snap.total_portolans = streamer.total_portolan_count();
+                snap.total_splat_count = streamer.total_splat_count();
+                let max_pid = last_active_portolans.iter().copied().max().unwrap_or(0) as usize;
+                let heat_len = snap.total_portolans.max(max_pid);
+                if snap.portolan_heat.len() < heat_len {
+                    snap.portolan_heat.resize(heat_len, 0.0);
                 }
-            }
-            snap.active_portolan_ids = last_active_portolans;
-            snap.resident_portolans = streamer.stats().resident_portolans;
-            snap.active_splat_count = last_active_splats;
-            snap.meta_attn = last_meta;
-            snap.vertical_mm_5 = last_mm;
-            for h in 0..N_TEMP_HEADS {
-                snap.temp_decay_4[h] = softplus(model.ssm.temp_log_decay[h]);
-                snap.temp_phase_4[h] = model.ssm.temp_phase_gain[h];
-            }
-            snap.archived_expert_count = cold_archive_experts.len();
-            snap.pareto_replacements = pareto_total_replacements;
-            sync_ecology_snapshot(&model, &train_pressure, &mut snap, false);
-            if do_save || step == start_step || (step + 1) % 5 == 0 {
+                for h in &mut snap.portolan_heat {
+                    *h *= 0.94;
+                }
+                for &pid in &last_active_portolans {
+                    let idx = (pid as usize).saturating_sub(1);
+                    if idx < snap.portolan_heat.len() {
+                        snap.portolan_heat[idx] = (snap.portolan_heat[idx] + 0.35).min(1.0);
+                    }
+                }
+                snap.active_portolan_ids = last_active_portolans;
+                snap.resident_portolans = streamer.stats().resident_portolans;
+                snap.active_splat_count = last_active_splats;
+                snap.meta_attn = last_meta;
+                snap.vertical_mm_5 = last_mm;
+                for h in 0..N_TEMP_HEADS {
+                    snap.temp_decay_4[h] = softplus(model.ssm.temp_log_decay[h]);
+                    snap.temp_phase_4[h] = model.ssm.temp_phase_gain[h];
+                }
+                snap.archived_expert_count = cold_archive_experts.len();
+                snap.pareto_replacements = pareto_total_replacements;
+                sync_ecology_snapshot(&model, &train_pressure, &mut snap, false);
                 snap.history.push((step + 1, mean_ce, last_val_ce, mean_aud, mean_tag));
                 if snap.history.len() > 200 {
                     snap.history.remove(0);
@@ -4234,6 +4304,8 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 snap.write_atomic(&telemetry_path);
             }
         }
+        // DWM / host scheduler breathing yield between steps.
+        std::thread::sleep(std::time::Duration::from_millis(4));
     }
 
     if cfg.sleep_cycles > 0 {

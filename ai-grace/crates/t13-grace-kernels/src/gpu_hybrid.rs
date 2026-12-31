@@ -512,6 +512,8 @@ impl CudaDriver {
                 Self::load_sym(lib, "cuDeviceGet\0")?;
             let cu_device_get_name: unsafe extern "system" fn(*mut c_char, i32, CuDevice) -> CuResult =
                 Self::load_sym(lib, "cuDeviceGetName\0")?;
+            let cu_device_primary_ctx_set_flags: Option<unsafe extern "system" fn(CuDevice, u32) -> CuResult> =
+                Self::load_sym(lib, "cuDevicePrimaryCtxSetFlags\0");
             let cu_device_primary_ctx_retain: unsafe extern "system" fn(*mut CuContext, CuDevice) -> CuResult =
                 Self::load_sym(lib, "cuDevicePrimaryCtxRetain\0")?;
             let cu_ctx_set_current: unsafe extern "system" fn(CuContext) -> CuResult =
@@ -551,6 +553,10 @@ impl CudaDriver {
                 "CUDA Device 0".to_string()
             };
 
+            // CU_CTX_SCHED_BLOCKING_SYNC (0x04): yield CPU instead of busy-spinning on WDDM.
+            if let Some(set_flags) = cu_device_primary_ctx_set_flags {
+                let _ = set_flags(dev, 0x04);
+            }
             let mut ctx: CuContext = std::ptr::null_mut();
             if cu_device_primary_ctx_retain(&mut ctx, dev) != CUDA_SUCCESS {
                 return None;
@@ -776,6 +782,7 @@ impl Drop for CudaDriver {
 pub struct HybridComputeBackend {
     pub max_arena_bytes: usize,
     cuda: Option<CudaDriver>,
+    cuda_faulted: bool,
 }
 
 impl HybridComputeBackend {
@@ -785,11 +792,37 @@ impl HybridComputeBackend {
         Self {
             max_arena_bytes: capped,
             cuda,
+            cuda_faulted: false,
         }
     }
 
     pub fn is_gpu_active(&self) -> bool {
-        self.cuda.is_some()
+        self.cuda.is_some() && !self.cuda_faulted
+    }
+
+    /// Queries live GPU VRAM `(used_bytes, total_bytes)` directly in-process via `cuMemGetInfo_v2`
+    /// without spawning `nvidia-smi.exe`.
+    pub fn query_vram_bytes(&self) -> (u64, u64) {
+        if self.cuda_faulted {
+            return (0, 0);
+        }
+        let Some(driver) = self.cuda.as_ref() else {
+            return (0, 0);
+        };
+        let mut free_vram = 0usize;
+        let mut total_vram = 0usize;
+        unsafe {
+            if (driver.cu_ctx_set_current)(driver.ctx) != CUDA_SUCCESS {
+                return (0, 0);
+            }
+            if (driver.cu_mem_get_info)(&mut free_vram, &mut total_vram) != CUDA_SUCCESS {
+                return (0, 0);
+            }
+        }
+        (
+            total_vram.saturating_sub(free_vram) as u64,
+            total_vram as u64,
+        )
     }
 
     pub fn device_summary(&self) -> String {
@@ -812,12 +845,14 @@ impl HybridComputeBackend {
         if k == 0 {
             return vec![0.0_f32; m * n];
         }
-        if m.saturating_mul(n).saturating_mul(k) >= GPU_MIN_FLOPS_WORK {
+        if !self.cuda_faulted && m.saturating_mul(n).saturating_mul(k) >= GPU_MIN_FLOPS_WORK {
             if let Some(driver) = self.cuda.as_mut() {
                 let kernel = driver.fn_gemm_nt;
                 if let Some(out) = driver.run_gemm(kernel, a, b, m, n, k, self.max_arena_bytes) {
                     return out;
                 }
+                eprintln!("CUDA_FALLBACK_CPU | matmul_nt faulted; switching cleanly to CPU fallback");
+                self.cuda_faulted = true;
             }
         }
         Self::cpu_matmul_nt(a, b, m, n, k)
@@ -831,12 +866,14 @@ impl HybridComputeBackend {
         if k == 0 {
             return vec![0.0_f32; m * n];
         }
-        if m.saturating_mul(n).saturating_mul(k) >= GPU_MIN_FLOPS_WORK {
+        if !self.cuda_faulted && m.saturating_mul(n).saturating_mul(k) >= GPU_MIN_FLOPS_WORK {
             if let Some(driver) = self.cuda.as_mut() {
                 let kernel = driver.fn_gemm_nn;
                 if let Some(out) = driver.run_gemm(kernel, a, b, m, n, k, self.max_arena_bytes) {
                     return out;
                 }
+                eprintln!("CUDA_FALLBACK_CPU | matmul_nn faulted; switching cleanly to CPU fallback");
+                self.cuda_faulted = true;
             }
         }
         Self::cpu_matmul_nn(a, b, m, n, k)
@@ -845,10 +882,9 @@ impl HybridComputeBackend {
     /// Multithreaded CPU fallback for `C[M,N] = A[M,K] * B[N,K]^T`.
     pub fn cpu_matmul_nt(a: &[f32], b: &[f32], m: usize, n: usize, k: usize) -> Vec<f32> {
         let mut c = vec![0.0_f32; m * n];
-        let threads = std::thread::available_parallelism()
-            .map(|p| p.get())
-            .unwrap_or(1)
-            .min(m.max(1));
+        let avail = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
+        let max_threads = avail.saturating_sub(2).min((avail * 3) / 4).max(1);
+        let threads = max_threads.min(m.max(1));
         if threads <= 1 || m * n * k < GPU_MIN_FLOPS_WORK {
             matmul_nt_rows(a, b, &mut c, 0, m, n, k);
             return c;
@@ -870,10 +906,9 @@ impl HybridComputeBackend {
     /// Multithreaded CPU fallback for `C[M,N] = A[M,K] * B[K,N]`.
     pub fn cpu_matmul_nn(a: &[f32], b: &[f32], m: usize, n: usize, k: usize) -> Vec<f32> {
         let mut c = vec![0.0_f32; m * n];
-        let threads = std::thread::available_parallelism()
-            .map(|p| p.get())
-            .unwrap_or(1)
-            .min(m.max(1));
+        let avail = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
+        let max_threads = avail.saturating_sub(2).min((avail * 3) / 4).max(1);
+        let threads = max_threads.min(m.max(1));
         if threads <= 1 || m * n * k < GPU_MIN_FLOPS_WORK {
             matmul_nn_rows(a, b, &mut c, m, n, k);
             return c;
@@ -952,6 +987,13 @@ mod tests {
         assert!(mem.total_commit_gb > 0.0, "total_commit_gb should be positive");
         assert!(mem.avail_commit_gb > 0.0, "avail_commit_gb should be positive");
         assert!(assert_host_memory_safe(0.1, 0.1).is_ok());
+    }
+
+    #[test]
+    fn vram_query_is_consistent() {
+        let backend = HybridComputeBackend::init(64 * 1024 * 1024);
+        let (used, total) = backend.query_vram_bytes();
+        assert!(total >= used, "VRAM used {used} exceeded total {total}");
     }
 
     #[test]

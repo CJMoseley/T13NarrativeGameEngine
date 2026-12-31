@@ -449,6 +449,8 @@ pub fn start_live_viewer_server(
     let handle = thread::spawn(move || {
         for incoming in listener.incoming() {
             let Ok(mut stream) = incoming else { continue };
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(250)));
+            let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(500)));
             let mut buf = [0u8; 2048];
             let n = stream.read(&mut buf).unwrap_or(0);
             if n == 0 {
@@ -563,6 +565,7 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     <div class="meta" id="metaLine">Connecting to 127.0.0.1...</div>
   </div>
   <div style="display:flex;align-items:center;gap:10px;">
+    <button id="pauseBtn" onclick="togglePause()" style="background:#13253b;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">Pause</button>
     <span class="meta" id="tagPill">tag: -</span>
     <span class="pill" id="phasePill">IDLE</span>
   </div>
@@ -693,11 +696,27 @@ function fmtEta(sec) {
 async function loadAtlas() {
   try { const r = await fetch('/api/atlas'); atlas = await r.json(); } catch {}
 }
+let paused = false;
+function togglePause() {
+  paused = !paused;
+  const b = document.getElementById('pauseBtn');
+  if (b) b.textContent = paused ? 'Resume' : 'Pause';
+  if (!paused) poll();
+}
+function redrawAll() {
+  drawAtlas();
+  drawExperts();
+  drawMeta();
+  drawLoss();
+}
 async function poll() {
+  if (paused) return;
   try {
     const r = await fetch('/api/telemetry');
     tele = await r.json();
+    tick++;
     updateDom();
+    redrawAll();
   } catch {}
 }
 
@@ -961,16 +980,8 @@ function drawLoss() {
   drawSeries(4, '#a78bfa');
 }
 
-function loop() {
-  tick++;
-  drawAtlas();
-  drawExperts();
-  drawMeta();
-  drawLoss();
-  requestAnimationFrame(loop);
-}
-
-loadAtlas().then(() => { poll(); loadPortolan(1); setInterval(poll, 1000); loop(); });
+loadAtlas().then(() => { poll(); loadPortolan(1); setInterval(poll, 2000); });
+window.addEventListener('resize', () => { if (tele) redrawAll(); });
 document.getElementById('cAtlas').addEventListener('click', (ev) => {
   const rect = ev.target.getBoundingClientRect();
   const mx = ev.clientX - rect.left;
