@@ -7,6 +7,7 @@ pub mod record;
 pub mod shape_gen;
 pub mod spatial_gen;
 pub mod text_extract;
+pub mod voice_filler;
 
 use std::collections::BTreeMap;
 use std::fs;

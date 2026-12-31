@@ -30,7 +30,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-curriculum-v0a3 <out_dir> [--text-roots <dir1;dir2>] [--per-tier N] [--tiers A-B] [--seed S]\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill\n  t13-grace-distill --selftest-v09-rust\n  t13-grace-distill --train-v09-rust <ai_grace_dir> <run_dir> [--steps N] [--batch-size B] [--seq-len S] [--d-model D] [--rotor-blocks RB] [--markov-cap F] [--save-every K] [--sleep-cycles C] [--auto-resume]\n  t13-grace-distill --eval-v09-rust <ai_grace_dir> <run_dir> [--tokens N]"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-curriculum-v0a3 <out_dir> [--text-roots <dir1;dir2>] [--per-tier N] [--tiers A-B] [--seed S]\n  t13-grace-distill --fill-voice-v0a3 <curriculum_dir> [--limit N] [--single-voice] [--rate R] [--dry-run]\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill\n  t13-grace-distill --selftest-v09-rust\n  t13-grace-distill --train-v09-rust <ai_grace_dir> <run_dir> [--steps N] [--batch-size B] [--seq-len S] [--d-model D] [--rotor-blocks RB] [--markov-cap F] [--save-every K] [--sleep-cycles C] [--auto-resume]\n  t13-grace-distill --eval-v09-rust <ai_grace_dir> <run_dir> [--tokens N]"
     );
     std::process::exit(1);
 }
@@ -1101,6 +1101,56 @@ fn main() {
                 }
                 Err(e) => {
                     eprintln!("V0A3_CURRICULUM_FAILED: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "--fill-voice-v0a3" => {
+            let Some(curriculum_dir) = args.get(2) else { usage() };
+            let mut cfg = t13_grace_distill::curriculum_v0a3::voice_filler::VoiceFillConfig {
+                curriculum_dir: Path::new(curriculum_dir).to_path_buf(),
+                all_voices: true,
+                max_items: None,
+                rate: 0,
+                dry_run: false,
+            };
+            let mut i = 3;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--limit" => {
+                        if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
+                            cfg.max_items = Some(v);
+                        }
+                        i += 2;
+                    }
+                    "--single-voice" => {
+                        cfg.all_voices = false;
+                        i += 1;
+                    }
+                    "--rate" => {
+                        if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<i32>().ok()) {
+                            cfg.rate = v.clamp(-5, 5);
+                        }
+                        i += 2;
+                    }
+                    "--dry-run" => {
+                        cfg.dry_run = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            match t13_grace_distill::curriculum_v0a3::voice_filler::fill_voice_pending_sapi(&cfg) {
+                Ok(rep) => {
+                    println!(
+                        "V0A3_VOICE_FILL | voices={} | jobs={} | wavs_written={}",
+                        rep.voices_detected.join(","),
+                        rep.jobs_found,
+                        rep.wavs_written
+                    );
+                }
+                Err(e) => {
+                    eprintln!("V0A3_VOICE_FILL_FAILED: {e}");
                     std::process::exit(2);
                 }
             }

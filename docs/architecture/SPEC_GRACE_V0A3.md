@@ -26,7 +26,7 @@ Records that express the same concept share a `group_id` string (e.g. `num_1` ..
 - **Language:** `"Here is a picture of three balls."` (`voice_pending: Here is a picture of three balls.`)
 - **Math:** `"1 + 2 = 3 (one plus two is three)"`
 - **Vision:** `assets/images/t1_count_3.png` (3 filled balls on clean dark background)
-- **Audio:** `assets/audio/t1_beeps_3.wav` (3 clean mono 16-bit PCM beeps)
+- **Audio:** `assets/audio/t1_beeps_3.wav` (3 clean mono 16-bit PCM beeps) + `assets/voice/<id>_v<idx>.wav` (multi-speaker 16 kHz mono PCM16 speech synthesized offline by `--fill-voice-v0a3` via Windows SAPI5 `System.Speech`, writing grounded records to `tier_<k>/voice.jsonl`). Future offline teachers (`llama-tts` / OuteTTS, local user-owned MP3 conversations, mic/webcam recordings) plug into the same `assets/voice/` + `voice.jsonl` contract once the active `v0.a.2` training run completes.
 - **Spatial:** `assets/scenes/t1_spatial_3.json` + top-down PNG showing 3 entities
 
 ## 4. Dual-Pass Ingestion
