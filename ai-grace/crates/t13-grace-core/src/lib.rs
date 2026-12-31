@@ -9,9 +9,9 @@ pub mod scopes;
 pub mod utid;
 
 pub use content_tag::{
-    audit_output_against_tag, ContentTagAuditVerdict, SplatContentTag, SplatEncoding,
-    SplatFileType, SplatLanguage, CONTENT_TAG_FEATURE_DIM, NUM_ENCODINGS, NUM_FILE_TYPES,
-    NUM_LANGUAGES,
+    audit_output_against_tag, decode_html_xml_entities, strip_to_basic_plain_text,
+    ContentTagAuditVerdict, SplatContentTag, SplatEncoding, SplatFileType, SplatLanguage,
+    CONTENT_TAG_FEATURE_DIM, NUM_ENCODINGS, NUM_FILE_TYPES, NUM_LANGUAGES,
 };
 pub use dnge::{stdp_delta, ExecutionMode, HomeostaticGovernor, PrecisionTier, SliceCrossoverMeta};
 pub use fibre::{

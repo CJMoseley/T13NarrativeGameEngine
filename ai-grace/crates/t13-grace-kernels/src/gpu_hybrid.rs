@@ -7,8 +7,8 @@ use std::ffi::{c_char, c_void, CStr};
 
 /// Minimum free VRAM reserved for Windows DWM / host graphics (1.5 GiB).
 const MIN_FREE_VRAM_BYTES: usize = 1_610_612_736; // 1.5 * 1024^3
-/// Hard ceiling for the reusable CUDA device arena (256 MiB).
-const MAX_ARENA_CAP_BYTES: usize = 256 * 1024 * 1024;
+/// Hard ceiling for the reusable CUDA device arena (512 MiB; still reserves >= 1.5 GiB for DWM).
+const MAX_ARENA_CAP_BYTES: usize = 512 * 1024 * 1024;
 /// Operations below this M*N*K threshold run on the multithreaded CPU path.
 const GPU_MIN_FLOPS_WORK: usize = 64_000;
 /// CUDA tile dimension matching the compiled PTX kernels.

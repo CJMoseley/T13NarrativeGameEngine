@@ -561,6 +561,168 @@ pub fn audit_output_against_tag(expected: SplatContentTag, text: &str) -> Conten
     }
 }
 
+/// Decodes common HTML/XML named entities and decimal/hex numeric character references.
+pub fn decode_html_xml_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        if let Some(semi) = after.find(';') {
+            if semi <= 12 {
+                let ent = &after[..semi];
+                let decoded: Option<char> = match ent {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some(' '),
+                    "mdash" => Some('—'),
+                    "ndash" => Some('–'),
+                    "rsquo" => Some('\''),
+                    "lsquo" => Some('\''),
+                    "rdquo" => Some('"'),
+                    "ldquo" => Some('"'),
+                    "hellip" => Some('…'),
+                    _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                        u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                    }
+                    _ if ent.starts_with('#') => {
+                        ent[1..].parse::<u32>().ok().and_then(char::from_u32)
+                    }
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push(ch);
+                    rest = &after[semi + 1..];
+                    continue;
+                }
+            }
+        }
+        out.push('&');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn strip_tag_block(input: &str, open_pat: &str, close_pat: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let Some(s) = lower.find(open_pat) else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..s]);
+        let after_open = &lower[s..];
+        if let Some(e) = after_open.find(close_pat) {
+            rest = &rest[s + e + close_pat.len()..];
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// Converts HTML, XHTML, XML, Markdown, or entity-encoded text into clean basic
+/// UTF-8 plain text for dual-pass ingestion (original encoding + plain text).
+pub fn strip_to_basic_plain_text(tag: SplatContentTag, text: &str) -> Option<String> {
+    let raw = if tag.file_type.is_markup() {
+        let no_script = strip_tag_block(text, "<script", "</script>");
+        let no_style = strip_tag_block(&no_script, "<style", "</style>");
+        let mut stripped = String::with_capacity(no_style.len());
+        let mut in_tag = false;
+        let mut tag_buf = String::new();
+        for ch in no_style.chars() {
+            if in_tag {
+                if ch == '>' {
+                    in_tag = false;
+                    let tl = tag_buf.to_ascii_lowercase();
+                    if tl.starts_with("/p")
+                        || tl.starts_with("/div")
+                        || tl.starts_with("br")
+                        || tl.starts_with("/h")
+                        || tl.starts_with("/li")
+                        || tl.starts_with("/tr")
+                    {
+                        stripped.push('\n');
+                    } else {
+                        stripped.push(' ');
+                    }
+                    tag_buf.clear();
+                } else if tag_buf.len() < 16 {
+                    tag_buf.push(ch);
+                }
+            } else if ch == '<' {
+                in_tag = true;
+            } else {
+                stripped.push(ch);
+            }
+        }
+        decode_html_xml_entities(&stripped)
+    } else if tag.file_type == SplatFileType::Markdown {
+        let mut md = String::with_capacity(text.len());
+        for line in text.lines() {
+            let t = line.trim_start();
+            if t.starts_with("```") || (t.starts_with('|') && t.contains("---")) {
+                continue;
+            }
+            let t = t.trim_start_matches('#').trim_start();
+            let t = t.strip_prefix("> ").unwrap_or(t);
+            md.push_str(t);
+            md.push('\n');
+        }
+        // Replace `[label](url)` with `label` and strip inline `**`, `__`, `` ` ``.
+        let mut cleaned = String::with_capacity(md.len());
+        let mut rest = md.as_str();
+        while let Some(lb) = rest.find('[') {
+            cleaned.push_str(&rest[..lb]);
+            let after_lb = &rest[lb + 1..];
+            if let Some(rb) = after_lb.find("](") {
+                let label = &after_lb[..rb];
+                let after_url = &after_lb[rb + 2..];
+                if let Some(rp) = after_url.find(')') {
+                    cleaned.push_str(label);
+                    rest = &after_url[rp + 1..];
+                    continue;
+                }
+            }
+            cleaned.push('[');
+            rest = after_lb;
+        }
+        cleaned.push_str(rest);
+        let no_fmt = cleaned
+            .replace("**", "")
+            .replace("__", "")
+            .replace('`', "");
+        decode_html_xml_entities(&no_fmt)
+    } else if matches!(tag.encoding, SplatEncoding::HtmlEntities | SplatEncoding::XmlEntities) {
+        decode_html_xml_entities(text)
+    } else {
+        return None;
+    };
+
+    // Collapse redundant whitespace / blank lines.
+    let mut norm = String::with_capacity(raw.len());
+    for line in raw.lines() {
+        let compact: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !compact.is_empty() {
+            if !norm.is_empty() {
+                norm.push('\n');
+            }
+            norm.push_str(&compact);
+        }
+    }
+    if norm.len() >= 32 && norm != text.trim() {
+        Some(norm)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

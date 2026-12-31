@@ -21,6 +21,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use t13_grace_algebra::{
@@ -29,8 +30,9 @@ use t13_grace_algebra::{
 };
 use t13_grace_coda::bpe::GraceBpeTokenizer;
 use t13_grace_core::{
-    audit_output_against_tag, ScopeLevel, SplatContentTag, SplatEncoding, SplatFileType,
-    SplatLanguage, CONTENT_TAG_FEATURE_DIM, NUM_ENCODINGS, NUM_FILE_TYPES, NUM_LANGUAGES,
+    audit_output_against_tag, strip_to_basic_plain_text, ScopeLevel, SplatContentTag,
+    SplatEncoding, SplatFileType, SplatLanguage, CONTENT_TAG_FEATURE_DIM, NUM_ENCODINGS,
+    NUM_FILE_TYPES, NUM_LANGUAGES,
 };
 use t13_grace_kernels::{
     apply_rust_host_safety, assert_host_memory_safe, silu, HybridComputeBackend,
@@ -39,7 +41,15 @@ use t13_grace_memory::{
     DemandPagedSplatStreamer, DocumentEdgeMiner, PortolanSplatAtlas, StreamedSplatTile,
     ACTIVE_SPLAT_VEC_DIM, DEFAULT_MARKOV_CAP, MAX_ACTIVE_PORTOLANS, PORTOLAN_SLOT_VEC_DIM,
 };
+use t13_grace_shadow::{
+    pack_coresident_pods, ComputePlacement, EcologicalPressure, EcologyRegime,
+    EfficiencyEcologyArena, ExpertShapeSpec, WeightPrecision,
+};
 use t13_grace_store::crc32_ieee;
+
+use crate::telemetry_viewer::{
+    start_live_viewer_server, ExpertVisualRecord, LiveTelemetrySnapshot,
+};
 
 pub const IGNORE_TARGET: u32 = u32::MAX;
 const BYTE_VOCAB: usize = 264;
@@ -49,7 +59,7 @@ const PLASTIC_TAIL_DIM: usize = 64;
 const CONV_K: usize = 3;
 const TOP_K_PRIORS: usize = 16;
 const CKPT_MAGIC: &[u8; 8] = b"T13V09RS";
-const CKPT_VERSION: u32 = 3;
+const CKPT_VERSION: u32 = 4;
 
 const P_ACTIVE: usize = MAX_ACTIVE_PORTOLANS; // 7
 const D_SLOT: usize = 32;
@@ -61,7 +71,7 @@ const SEGMENT_STRIDE: usize = 16;
 const TAG_CLS_WEIGHT: f32 = 0.15;
 const AUDIT_LOSS_WEIGHT: f32 = 0.35;
 
-/// Configuration for the pure-Rust v0.9 trainer.
+/// Configuration for the pure-Rust `v0.a` trainer.
 #[derive(Clone, Debug)]
 pub struct V09RustTrainConfig {
     pub ai_grace_dir: PathBuf,
@@ -72,6 +82,8 @@ pub struct V09RustTrainConfig {
     pub d_model: usize,
     pub rotor_blocks: usize,
     pub block_depth: usize,
+    pub seam_stride: usize,
+    pub viewer_port: u16,
     pub markov_cap: f32,
     pub lr: f32,
     pub hebbian_lr: f32,
@@ -88,9 +100,11 @@ impl V09RustTrainConfig {
             steps: 8000,
             batch_size: 4,
             seq_len: 128,
-            d_model: 256,
+            d_model: 512,
             rotor_blocks: 3,
-            block_depth: 6,
+            block_depth: 4,
+            seam_stride: 4,
+            viewer_port: 13137,
             markov_cap: DEFAULT_MARKOV_CAP,
             lr: 3e-4,
             hebbian_lr: 1e-4,
@@ -645,6 +659,8 @@ fn load_or_cache_stage2_tagged(
     };
     let mut out = Vec::new();
     let v = vocab_size.max(1) as u32;
+    // Dual-pass: Pass 1 keeps original encoding/markup, Pass 2 adds stripped plain text.
+    let mut plain_pass_windows = 0usize;
     let normalized = raw.replace("\r\n", "\n");
     for block in normalized.split("// FILE: ") {
         let block = block.trim_start();
@@ -670,6 +686,31 @@ fn load_or_cache_stage2_tagged(
             });
             i += seq_len;
         }
+        if let Some(plain) = strip_to_basic_plain_text(tag, body) {
+            let p_tag = SplatContentTag::new(
+                SplatFileType::PlainText,
+                if rel_path.contains("docs/") || rel_path.contains("rules/") {
+                    SplatLanguage::T13LoreProse
+                } else {
+                    SplatLanguage::EnglishProse
+                },
+                SplatEncoding::Utf8,
+            );
+            let pids: Vec<u32> = tok.encode(&plain).into_iter().map(|t| t % v).collect();
+            let mut j = 0usize;
+            while j + stride <= pids.len() {
+                out.push(IsolatedSample {
+                    input_ids: pids[j..j + seq_len].to_vec(),
+                    target_ids: pids[j + 1..j + seq_len + 1].to_vec(),
+                    content_tag: p_tag,
+                });
+                plain_pass_windows += 1;
+                j += seq_len;
+            }
+        }
+    }
+    if plain_pass_windows > 0 {
+        println!("V0A_DUAL_PASS_PLAIN | added_stage2_plain_windows={plain_pass_windows}");
     }
 
     // Persist CRC-32 cache
@@ -895,7 +936,7 @@ pub fn load_v09_corpus(
     // Stage 2: prefer clean per-file tagged splitting from `stage2_code_t13.txt`!
     let mut s2 = load_or_cache_stage2_tagged(
         &local_corpus_dir.join("stage2_code_t13.txt"),
-        &local_corpus_dir.join("stage2_tagged_v2.cache"),
+        &local_corpus_dir.join("stage2_tagged_v3.cache"),
         tok,
         seq_len,
         vocab_size,
@@ -2536,12 +2577,196 @@ impl MetaMetaAttention {
 // Complete Pure-Rust v0.9 Hierarchical Model (`T13V09RS` v3)
 // ---------------------------------------------------------------------------
 
+// Grace `v0.a` Live Heterogeneous Nano-Expert Ecology (`Depth x Width x Device`)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct LiveNanoExpert {
+    pub expert_id: u64,
+    pub niche_id: u32,
+    pub shape: ExpertShapeSpec,
+    pub w_in: Vec<f32>,         // [width * d_bus]
+    pub layers_w: Vec<Vec<f32>>, // depth x [width * width]
+    pub w_out: Vec<f32>,        // [d_bus * width] (zero-init for zero-shock insertion)
+    pub ema_loss: f32,
+    pub ema_audit: f32,
+}
+
+pub struct ExpertCache {
+    h_pre: Vec<Vec<f32>>,
+    h_act: Vec<Vec<f32>>,
+}
+
+impl LiveNanoExpert {
+    fn new(expert_id: u64, niche_id: u32, d_bus: usize, shape: ExpertShapeSpec, rng: &mut Rng) -> Self {
+        let w = shape.width_dim as usize;
+        let d = shape.depth_layers as usize;
+        let s_in = 0.15 / (d_bus.max(1) as f32).sqrt();
+        let s_mid = 0.15 / (w.max(1) as f32).sqrt();
+        Self {
+            expert_id,
+            niche_id,
+            shape,
+            w_in: rng.init_vec(w * d_bus, s_in),
+            layers_w: (0..d).map(|_| rng.init_vec(w * w, s_mid)).collect(),
+            w_out: vec![0.0; d_bus * w],
+            ema_loss: 5.0,
+            ema_audit: 0.0,
+        }
+    }
+
+    fn zero_like(&self) -> Self {
+        Self {
+            expert_id: self.expert_id,
+            niche_id: self.niche_id,
+            shape: self.shape,
+            w_in: vec![0.0; self.w_in.len()],
+            layers_w: self.layers_w.iter().map(|v| vec![0.0; v.len()]).collect(),
+            w_out: vec![0.0; self.w_out.len()],
+            ema_loss: 0.0,
+            ema_audit: 0.0,
+        }
+    }
+
+    fn param_count(&self) -> usize {
+        self.w_in.len() + self.layers_w.iter().map(|v| v.len()).sum::<usize>() + self.w_out.len()
+    }
+
+    fn for_each(&self, mut f: impl FnMut(&[f32])) {
+        f(&self.w_in);
+        for v in &self.layers_w {
+            f(v);
+        }
+        f(&self.w_out);
+    }
+
+    fn for_each_mut(&mut self, mut f: impl FnMut(&mut Vec<f32>)) {
+        f(&mut self.w_in);
+        for v in &mut self.layers_w {
+            f(v);
+        }
+        f(&mut self.w_out);
+    }
+
+    fn forward_cached(
+        &self,
+        x_bus: &[f32],
+        seq_len: usize,
+        d_bus: usize,
+        backend: &mut HybridComputeBackend,
+    ) -> (Vec<f32>, ExpertCache) {
+        let w = self.shape.width_dim as usize;
+        let z0 = backend.matmul_nt(x_bus, &self.w_in, seq_len, w, d_bus);
+        let mut h_pre = Vec::with_capacity(self.layers_w.len() + 1);
+        let mut h_act = Vec::with_capacity(self.layers_w.len() + 1);
+        let mut a0 = vec![0.0_f32; z0.len()];
+        for i in 0..z0.len() {
+            a0[i] = silu(z0[i]);
+        }
+        h_pre.push(z0);
+        h_act.push(a0);
+        for lw in &self.layers_w {
+            let prev = h_act.last().unwrap();
+            let z = backend.matmul_nt(prev, lw, seq_len, w, w);
+            let mut a = vec![0.0_f32; z.len()];
+            for i in 0..z.len() {
+                a[i] = prev[i] + silu(z[i]);
+            }
+            h_pre.push(z);
+            h_act.push(a);
+        }
+        let last = h_act.last().unwrap();
+        let out = backend.matmul_nt(last, &self.w_out, seq_len, d_bus, w);
+        (out, ExpertCache { h_pre, h_act })
+    }
+
+    fn backward(
+        &self,
+        x_bus: &[f32],
+        cache: &ExpertCache,
+        dout: &[f32],
+        seq_len: usize,
+        d_bus: usize,
+        grad: &mut LiveNanoExpert,
+        backend: &mut HybridComputeBackend,
+    ) -> Vec<f32> {
+        let w = self.shape.width_dim as usize;
+        let last_act = cache.h_act.last().unwrap();
+        let dout_t = transpose_f32(dout, seq_len, d_bus);
+        let dw_out = backend.matmul_nn(&dout_t, last_act, d_bus, w, seq_len);
+        for i in 0..grad.w_out.len() {
+            grad.w_out[i] += dw_out[i];
+        }
+        let mut da = backend.matmul_nn(dout, &self.w_out, seq_len, w, d_bus);
+        for li in (0..self.layers_w.len()).rev() {
+            let z = &cache.h_pre[li + 1];
+            let prev = &cache.h_act[li];
+            let mut dz = vec![0.0_f32; z.len()];
+            for i in 0..z.len() {
+                let sig = sigmoid(z[i]);
+                dz[i] = da[i] * sig * (1.0 + z[i] * (1.0 - sig));
+            }
+            let dz_t = transpose_f32(&dz, seq_len, w);
+            let dw = backend.matmul_nn(&dz_t, prev, w, w, seq_len);
+            for i in 0..grad.layers_w[li].len() {
+                grad.layers_w[li][i] += dw[i];
+            }
+            let d_prev = backend.matmul_nn(&dz, &self.layers_w[li], seq_len, w, w);
+            for i in 0..da.len() {
+                da[i] += d_prev[i];
+            }
+        }
+        let z0 = &cache.h_pre[0];
+        let mut dz0 = vec![0.0_f32; z0.len()];
+        for i in 0..z0.len() {
+            let sig = sigmoid(z0[i]);
+            dz0[i] = da[i] * sig * (1.0 + z0[i] * (1.0 - sig));
+        }
+        let dz0_t = transpose_f32(&dz0, seq_len, w);
+        let dw_in = backend.matmul_nn(&dz0_t, x_bus, w, d_bus, seq_len);
+        for i in 0..grad.w_in.len() {
+            grad.w_in[i] += dw_in[i];
+        }
+        backend.matmul_nn(&dz0, &self.w_in, seq_len, d_bus, w)
+    }
+}
+
+fn default_competing_experts(d_bus: usize, rng: &mut Rng) -> Vec<LiveNanoExpert> {
+    let specs: [(u64, u32, ExpertShapeSpec); 4] = [
+        // Tall-Thin Serial Chain (logic/parsing)
+        (1, 0, ExpertShapeSpec {
+            depth_layers: 4, width_dim: 64, seam_stride: 4, heads: 4,
+            placement: ComputePlacement::GpuVramResident, precision: WeightPrecision::Bf16,
+        }),
+        // Balanced Geometric (prose/rules/physics)
+        (2, 0, ExpertShapeSpec {
+            depth_layers: 2, width_dim: 128, seam_stride: 4, heads: 4,
+            placement: ComputePlacement::GpuVramResident, precision: WeightPrecision::Bf16,
+        }),
+        // Short-Wide Associative (min serial hops)
+        (3, 0, ExpertShapeSpec {
+            depth_layers: 1, width_dim: 256, seam_stride: 2, heads: 4,
+            placement: ComputePlacement::GpuVramResident, precision: WeightPrecision::Bf16,
+        }),
+        // Lean Slimmer Parasite (CPU lane + 2-bit ternary)
+        (4, 0, ExpertShapeSpec {
+            depth_layers: 1, width_dim: 32, seam_stride: 2, heads: 2,
+            placement: ComputePlacement::CpuRamLane, precision: WeightPrecision::Ternary2Bit,
+        }),
+    ];
+    specs
+        .into_iter()
+        .map(|(id, niche, sh)| LiveNanoExpert::new(id, niche, d_bus, sh, rng))
+        .collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct PureRustGraceV09Model {
     pub vocab_size: usize,
     pub d_model: usize,
     pub half: usize,
     pub num_layers: usize,
+    pub seam_stride: usize,
     pub tok_emb: Vec<f32>,       // [V * D]
     pub byte_emb: Vec<f32>,      // [BYTE_VOCAB * D]
     pub spectral_proj: Vec<f32>, // [SPECTRAL_DIM * D]
@@ -2550,6 +2775,7 @@ pub struct PureRustGraceV09Model {
     pub ssm: ActiveSplatSpatioTemporalSsm,
     pub layers: Vec<RevAttnSplatRotorLayer>,
     pub meta_meta: MetaMetaAttention,
+    pub nano_experts: Vec<LiveNanoExpert>,
     pub tag_cls_head: Vec<f32>,  // [CONTENT_TAG_FEATURE_DIM * D]
     pub lm_head: Vec<f32>,       // [V * D]
 }
@@ -2557,13 +2783,16 @@ pub struct PureRustGraceV09Model {
 pub struct ModelForwardOut {
     pub y1_final: Vec<f32>,
     pub y2_final: Vec<f32>,
+    pub seam_anchors: Vec<(usize, Vec<f32>, Vec<f32>)>,
     pub b1: Vec<f32>,
     pub b2: Vec<f32>,
     pub b3: Vec<f32>,
+    pub h_mm: Vec<f32>,
     pub h_final: Vec<f32>,
     pub g_seq: Vec<f32>,
     pub ssm_cache: SpatioTemporalCache,
     pub mm_cache: MetaMetaCache,
+    pub expert_caches: Vec<ExpertCache>,
 }
 
 fn concat_halves(y1: &[f32], y2: &[f32], seq_len: usize, half: usize) -> Vec<f32> {
@@ -2597,6 +2826,7 @@ impl PureRustGraceV09Model {
             d_model,
             half,
             num_layers,
+            seam_stride: 4,
             tok_emb: rng.init_vec(vocab_size * d_model, emb_scale),
             byte_emb: rng.init_vec(BYTE_VOCAB * d_model, emb_scale),
             spectral_proj: rng.init_vec(SPECTRAL_DIM * d_model, emb_scale),
@@ -2607,6 +2837,7 @@ impl PureRustGraceV09Model {
                 .map(|_| RevAttnSplatRotorLayer::new(half, &mut rng))
                 .collect(),
             meta_meta: MetaMetaAttention::new(d_model, half, &mut rng),
+            nano_experts: default_competing_experts(d_model, &mut rng),
             tag_cls_head: rng.init_vec(CONTENT_TAG_FEATURE_DIM * d_model, emb_scale),
             lm_head: rng.init_vec(vocab_size * d_model, emb_scale),
         }
@@ -2618,6 +2849,7 @@ impl PureRustGraceV09Model {
             d_model: self.d_model,
             half: self.half,
             num_layers: self.num_layers,
+            seam_stride: self.seam_stride,
             tok_emb: vec![0.0; self.tok_emb.len()],
             byte_emb: vec![0.0; self.byte_emb.len()],
             spectral_proj: vec![0.0; self.spectral_proj.len()],
@@ -2626,6 +2858,7 @@ impl PureRustGraceV09Model {
             ssm: self.ssm.zero_like(),
             layers: self.layers.iter().map(|l| l.zero_like()).collect(),
             meta_meta: self.meta_meta.zero_like(),
+            nano_experts: self.nano_experts.iter().map(|e| e.zero_like()).collect(),
             tag_cls_head: vec![0.0; self.tag_cls_head.len()],
             lm_head: vec![0.0; self.lm_head.len()],
         }
@@ -2640,6 +2873,7 @@ impl PureRustGraceV09Model {
             + self.ssm.param_count()
             + self.layers.iter().map(|l| l.param_count()).sum::<usize>()
             + self.meta_meta.param_count()
+            + self.nano_experts.iter().map(|e| e.param_count()).sum::<usize>()
             + self.tag_cls_head.len()
             + self.lm_head.len()
     }
@@ -2656,6 +2890,9 @@ impl PureRustGraceV09Model {
             l.for_each(|v| out.extend_from_slice(v));
         }
         self.meta_meta.for_each(|v| out.extend_from_slice(v));
+        for e in &self.nano_experts {
+            e.for_each(|v| out.extend_from_slice(v));
+        }
         out.extend_from_slice(&self.tag_cls_head);
         out.extend_from_slice(&self.lm_head);
         out
@@ -2684,6 +2921,9 @@ impl PureRustGraceV09Model {
             l.for_each_mut(|v| copy(v));
         }
         self.meta_meta.for_each_mut(|v| copy(v));
+        for e in &mut self.nano_experts {
+            e.for_each_mut(|v| copy(v));
+        }
         copy(&mut self.tag_cls_head);
         copy(&mut self.lm_head);
         Ok(())
@@ -2758,6 +2998,8 @@ impl PureRustGraceV09Model {
 
         let (mut y1, mut y2) = split_halves(&e_seq, s, self.half);
         let l_total = self.layers.len();
+        let stride = self.seam_stride.max(1);
+        let mut seam_anchors: Vec<(usize, Vec<f32>, Vec<f32>)> = Vec::new();
         let b1_idx = (l_total / 3).saturating_sub(1);
         let b2_idx = (2 * l_total / 3).saturating_sub(1);
         let mut b1 = Vec::new();
@@ -2771,6 +3013,9 @@ impl PureRustGraceV09Model {
             let g_out = layer.g.forward_seq(&y1, &g_seq, s, self.half, backend);
             for i in 0..y2.len() {
                 y2[i] += g_out[i];
+            }
+            if (li + 1) % stride == 0 {
+                seam_anchors.push((li, y1.clone(), y2.clone()));
             }
             if li == b1_idx {
                 b1 = concat_halves(&y1, &y2, s, self.half);
@@ -2786,7 +3031,7 @@ impl PureRustGraceV09Model {
         if b2.is_empty() {
             b2 = b3.clone();
         }
-        let (h_final, mm_cache) = self.meta_meta.forward_cached(
+        let (h_mm, mm_cache) = self.meta_meta.forward_cached(
             &g_raw,
             &temp_delta,
             &b1,
@@ -2797,16 +3042,31 @@ impl PureRustGraceV09Model {
             self.half,
             backend,
         );
+        let mut h_final = h_mm.clone();
+        let mut expert_caches = Vec::with_capacity(self.nano_experts.len());
+        if !self.nano_experts.is_empty() {
+            let inv_e = 1.0 / self.nano_experts.len() as f32;
+            for exp in &self.nano_experts {
+                let (e_out, e_cache) = exp.forward_cached(&h_mm, s, self.d_model, backend);
+                for i in 0..h_final.len() {
+                    h_final[i] += inv_e * e_out[i];
+                }
+                expert_caches.push(e_cache);
+            }
+        }
         ModelForwardOut {
             y1_final: y1,
             y2_final: y2,
+            seam_anchors,
             b1,
             b2,
             b3,
+            h_mm,
             h_final,
             g_seq,
             ssm_cache,
             mm_cache,
+            expert_caches,
         }
     }
 
@@ -2914,8 +3174,27 @@ impl PureRustGraceV09Model {
     ) {
         let s = input_ids.len();
         let half = self.half;
+        let mut d_h_mm = d_h_final.to_vec();
+        if !self.nano_experts.is_empty() && fwd.expert_caches.len() == self.nano_experts.len() {
+            let inv_e = 1.0 / self.nano_experts.len() as f32;
+            let d_scaled: Vec<f32> = d_h_final.iter().map(|v| v * inv_e).collect();
+            for (ei, exp) in self.nano_experts.iter().enumerate() {
+                let dx = exp.backward(
+                    &fwd.h_mm,
+                    &fwd.expert_caches[ei],
+                    &d_scaled,
+                    s,
+                    self.d_model,
+                    &mut grads.nano_experts[ei],
+                    backend,
+                );
+                for i in 0..d_h_mm.len() {
+                    d_h_mm[i] += dx[i];
+                }
+            }
+        }
         let (mut dg_raw, d_temp_delta, db1, db2, db3) =
-            self.meta_meta.backward(&fwd.mm_cache, d_h_final, &mut grads.meta_meta, backend);
+            self.meta_meta.backward(&fwd.mm_cache, &d_h_mm, &mut grads.meta_meta, backend);
 
         let mut dg_seq = vec![0.0_f32; s * half];
         let (mut dy1, mut dy2) = split_halves(&db3, s, half);
@@ -2925,6 +3204,11 @@ impl PureRustGraceV09Model {
         let b2_idx = (2 * l_total / 3).saturating_sub(1);
 
         for li in (0..l_total).rev() {
+            // Reset f32 inversion drift at every reversible seam anchor!
+            if let Some((_, ay1, ay2)) = fwd.seam_anchors.iter().find(|(idx, _, _)| *idx == li) {
+                y1.copy_from_slice(ay1);
+                y2.copy_from_slice(ay2);
+            }
             if li == b2_idx && b2_idx != l_total - 1 {
                 let (d1, d2) = split_halves(&db2, s, half);
                 for i in 0..dy1.len() {
@@ -3301,12 +3585,66 @@ fn eval_val_ce(
     if n > 0 { total / n as f32 } else { 0.0 }
 }
 
+fn sync_ecology_snapshot(
+    model: &PureRustGraceV09Model,
+    pressure: &EcologicalPressure,
+    snap: &mut LiveTelemetrySnapshot,
+    run_tournament: bool,
+) {
+    let mut arena = EfficiencyEcologyArena::new(model.d_model as u32, 128);
+    for e in &model.nano_experts {
+        arena.add_expert(e.niche_id, e.shape, e.ema_loss, e.ema_audit, None);
+    }
+    if run_tournament {
+        let rep = arena.run_tournament_step(pressure);
+        snap.pareto_replacements += rep.replaced_by_pareto;
+        snap.archived_expert_count += rep.archived_count;
+    }
+    let pods = pack_coresident_pods(&arena.active_pool, model.d_model as u32, 128);
+    snap.active_fibre_pods = pods.len();
+    snap.active_core_quanta = arena.active_pool.iter().map(|e| e.cost.core_units).sum();
+    let mut vram = 0u64;
+    let mut ram = 0u64;
+    snap.experts.clear();
+    for e in &arena.active_pool {
+        match e.shape.placement {
+            ComputePlacement::GpuVramResident => vram += e.cost.memory_bytes,
+            ComputePlacement::HybridStreamed => {
+                vram += e.cost.memory_bytes / 2;
+                ram += e.cost.memory_bytes / 2;
+            }
+            ComputePlacement::CpuRamLane => ram += e.cost.memory_bytes,
+        }
+        let pod_index = pods
+            .iter()
+            .position(|p| p.expert_ids.contains(&e.expert_id))
+            .unwrap_or(0);
+        snap.experts.push(ExpertVisualRecord {
+            id: e.expert_id,
+            niche_id: e.niche_id,
+            depth: e.shape.depth_layers,
+            width: e.shape.width_dim,
+            placement: format!("{:?}", e.shape.placement),
+            precision: format!("{:?}", e.shape.precision),
+            active: e.active,
+            val_loss: e.val_loss,
+            audit_penalty: e.audit_penalty,
+            mem_bytes: e.cost.memory_bytes,
+            core_quanta: e.cost.core_units,
+            cycle_cost: e.cost.cycle_cost,
+            pod_index,
+        });
+    }
+    snap.active_vram_bytes = vram;
+    snap.active_ram_bytes = ram;
+}
+
 pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     apply_rust_host_safety();
     evict_ollama_models();
     fs::create_dir_all(&cfg.run_dir).map_err(|e| e.to_string())?;
 
-    let mut backend = HybridComputeBackend::init(256 * 1024 * 1024);
+    let mut backend = HybridComputeBackend::init(512 * 1024 * 1024);
     let tok_path = cfg
         .ai_grace_dir
         .join("distill_out")
@@ -3323,8 +3661,35 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut streamer = open_or_fallback_streamer(&cfg.ai_grace_dir);
 
     let mut model = PureRustGraceV09Model::new(vocab_size, cfg.d_model, cfg.num_layers(), 1337);
+    model.seam_stride = cfg.seam_stride.max(1);
+
+    let shared_snap = Arc::new(Mutex::new(LiveTelemetrySnapshot {
+        phase: "TRAINING".to_string(),
+        total_steps: cfg.steps,
+        d_bus: cfg.d_model,
+        num_layers: cfg.num_layers(),
+        seam_stride: model.seam_stride,
+        param_count: model.param_count(),
+        backend_summary: backend.device_summary(),
+        ..LiveTelemetrySnapshot::default()
+    }));
+    let atlas_idx_path = cfg
+        .ai_grace_dir
+        .join("distill_out")
+        .join("v09_statistical_atlas")
+        .join("atlas_index.json");
+    if let Some((actual_port, _vh)) = start_live_viewer_server(
+        cfg.viewer_port,
+        atlas_idx_path,
+        Arc::clone(&shared_snap),
+        cfg.run_dir.clone(),
+        false,
+    ) {
+        println!("GRACE_VIEWER_URL | http://127.0.0.1:{actual_port}/");
+    }
+
     println!(
-        "V09_RUST_V3_INIT | backend={} | params={} | steps={} | B={} S={} D={} layers={} ({}x{}) | ssm_horizons=4 | temp_heads={N_TEMP_HEADS} | mm_strata={K_STRATA}",
+        "V0A_RUST_V4_INIT | backend={} | params={} | steps={} | B={} S={} d_bus={} layers={} ({}x{}, seam={}) | experts={} | ssm_horizons=4 | temp_heads={N_TEMP_HEADS} | mm_strata={K_STRATA}",
         backend.device_summary(),
         model.param_count(),
         cfg.steps,
@@ -3333,7 +3698,9 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         cfg.d_model,
         cfg.num_layers(),
         cfg.rotor_blocks,
-        cfg.block_depth
+        cfg.block_depth,
+        model.seam_stride,
+        model.nano_experts.len()
     );
 
     let mut start_step = 0usize;
@@ -3354,8 +3721,12 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut opt = AdamWState::new(model.param_count());
     let mut slot_a = true;
     let journal_path = cfg.run_dir.join("step_journal.jsonl");
+    let telemetry_path = cfg.run_dir.join("telemetry_live.json");
     let stop_file = cfg.run_dir.join("STOP_REQUESTED");
     let warmup = (cfg.steps / 20).max(1);
+    let train_pressure = EcologicalPressure::for_regime(EcologyRegime::TrainingHighWaterSaturation);
+    let sleep_pressure = EcologicalPressure::for_regime(EcologyRegime::MetisSleepConsolidation);
+    let mut last_val_ce = 0.0_f32;
 
     for step in start_step..cfg.steps {
         if stop_file.exists() {
@@ -3378,6 +3749,11 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mut step_aud = 0.0_f32;
         let mut step_tag = 0.0_f32;
         let mut active_items = 0usize;
+        let mut last_active_portolans = Vec::new();
+        let mut last_active_splats = 0usize;
+        let mut last_tag_str = String::new();
+        let mut last_meta = [[0.0_f32; 7]; 7];
+        let mut last_mm = [0.2_f32; 5];
 
         for bi in 0..cfg.batch_size {
             let sample = &corpus.train[(step * cfg.batch_size + bi) % corpus.train.len()];
@@ -3388,7 +3764,36 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 ScopeLevel::Player,
                 0.0,
             );
+            if bi == 0 {
+                if let Some(t0_tile) = tiles.first() {
+                    last_active_portolans = t0_tile.active_portolan_ids.clone();
+                    last_active_splats = t0_tile.active_splat_vectors.len();
+                }
+                last_tag_str = format!(
+                    "{}/{}/{}",
+                    sample.content_tag.file_type.as_str(),
+                    sample.content_tag.language.as_str(),
+                    sample.content_tag.encoding.as_str()
+                );
+            }
             let fwd = model.forward_full(&sample.input_ids, &tiles, sample.content_tag, &mut backend);
+            if bi == 0 {
+                for r in 0..P_ACTIVE {
+                    for c in 0..P_ACTIVE {
+                        last_meta[r][c] = fwd.ssm_cache.m_attn[r * P_ACTIVE + c];
+                    }
+                }
+                let mut mm_acc = [0.0_f32; K_STRATA];
+                let cnt_mm = (s * N_MM_HEADS).max(1) as f32;
+                for th in 0..(s * N_MM_HEADS) {
+                    for k in 0..K_STRATA {
+                        mm_acc[k] += fwd.mm_cache.attn[th * K_STRATA + k];
+                    }
+                }
+                for k in 0..K_STRATA {
+                    last_mm[k] = mm_acc[k] / cnt_mm;
+                }
+            }
             let mut logits = model.lm_head_forward(&fwd.h_final, s, &mut backend);
             for t in 0..s {
                 priors.apply_bias(
@@ -3459,6 +3864,10 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mean_aud = step_aud * inv_a;
         let mean_tag = step_tag * inv_a;
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        for e in &mut model.nano_experts {
+            e.ema_loss = 0.9 * e.ema_loss + 0.1 * mean_ce;
+            e.ema_audit = 0.9 * e.ema_audit + 0.1 * mean_aud;
+        }
 
         if let Ok(mut jf) = OpenOptions::new().create(true).append(true).open(&journal_path) {
             let _ = writeln!(
@@ -3474,9 +3883,10 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             );
         }
 
-        if (step + 1) % cfg.save_every == 0 || step + 1 == cfg.steps {
-            let val_ce = eval_val_ce(&model, &corpus.val, &priors, &corpus.guard, cfg.markov_cap, &mut streamer, &mut backend);
-            let _ = save_ab_checkpoint(&cfg.run_dir, slot_a, step + 1, val_ce, &model)?;
+        let do_save = (step + 1) % cfg.save_every == 0 || step + 1 == cfg.steps;
+        if do_save {
+            last_val_ce = eval_val_ce(&model, &corpus.val, &priors, &corpus.guard, cfg.markov_cap, &mut streamer, &mut backend);
+            let _ = save_ab_checkpoint(&cfg.run_dir, slot_a, step + 1, last_val_ce, &model)?;
             slot_a = !slot_a;
             println!(
                 "STEP {} | ce={:.4} | audit={:.4} | tag={:.4} | val_ce={:.4} | lr={:.2e} | ms={:.1}",
@@ -3484,14 +3894,61 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 mean_ce,
                 mean_aud,
                 mean_tag,
-                val_ce,
+                last_val_ce,
                 lr,
                 ms
             );
         }
+
+        // Push live telemetry snapshot to kinetic viewer & telemetry_live.json
+        if let Ok(mut snap) = shared_snap.lock() {
+            snap.phase = "TRAINING".to_string();
+            snap.step = step + 1;
+            snap.ms_per_step = ms;
+            snap.eta_seconds = (cfg.steps.saturating_sub(step + 1)) as f64 * (ms / 1000.0);
+            snap.ce_loss = mean_ce;
+            snap.val_ce = last_val_ce;
+            snap.audit_loss = mean_aud;
+            snap.tag_loss = mean_tag;
+            snap.simctg = mean_sim;
+            snap.lr = lr;
+            snap.current_content_tag = last_tag_str;
+            for h in &mut snap.portolan_heat {
+                *h *= 0.94;
+            }
+            for &pid in &last_active_portolans {
+                if pid >= 1 && pid <= 63 {
+                    let idx = (pid - 1) as usize;
+                    snap.portolan_heat[idx] = (snap.portolan_heat[idx] + 0.35).min(1.0);
+                }
+            }
+            snap.active_portolan_ids = last_active_portolans;
+            snap.resident_portolans = streamer.stats().resident_portolans;
+            snap.active_splat_count = last_active_splats;
+            snap.meta_attn_7x7 = last_meta;
+            snap.vertical_mm_5 = last_mm;
+            for h in 0..N_TEMP_HEADS {
+                snap.temp_decay_4[h] = softplus(model.ssm.temp_log_decay[h]);
+                snap.temp_phase_4[h] = model.ssm.temp_phase_gain[h];
+            }
+            sync_ecology_snapshot(&model, &train_pressure, &mut snap, do_save);
+            if do_save || step == start_step || (step + 1) % 5 == 0 {
+                snap.history.push((step + 1, mean_ce, last_val_ce, mean_aud, mean_tag));
+                if snap.history.len() > 200 {
+                    snap.history.remove(0);
+                }
+                snap.write_atomic(&telemetry_path);
+            }
+        }
     }
 
     if cfg.sleep_cycles > 0 {
+        if let Ok(mut snap) = shared_snap.lock() {
+            snap.phase = "DREAMING_SLEEP".to_string();
+            sync_ecology_snapshot(&model, &sleep_pressure, &mut snap, true);
+            snap.recent_eval_line = "METIS Bicameral Sleep consolidation & ecology slimming...".to_string();
+            snap.write_atomic(&telemetry_path);
+        }
         let pre_val = eval_val_ce(&model, &corpus.val, &priors, &corpus.guard, cfg.markov_cap, &mut streamer, &mut backend);
         let backup = model.flatten_params();
         let mut p = backup.clone();
@@ -3640,29 +4097,34 @@ pub fn run_v09_rust_selftest() -> Result<(), String> {
     );
     let tiles = vec![StreamedSplatTile::empty()];
 
-    // (1) 18-layer reversible exact inverse
-    let m18 = PureRustGraceV09Model::new(128, 32, 18, 42);
+    // (1) 16-layer (4x4, seam_stride=4) reversible exact inverse
+    let mut m16 = PureRustGraceV09Model::new(128, 32, 16, 42);
+    m16.seam_stride = 4;
     let inp = vec![1u32, 5, 12, 3, 9, 21, 4, 7];
-    let fwd18 = m18.forward_full(&inp, &tiles, tag, &mut backend);
-    let e_orig = m18.embed_sequence(&inp, &[0.0; SPLAT_COND_DIM], tag);
-    let (mut y1, mut y2) = (fwd18.y1_final.clone(), fwd18.y2_final.clone());
-    for l in m18.layers.iter().rev() {
+    let fwd16 = m16.forward_full(&inp, &tiles, tag, &mut backend);
+    let e_orig = m16.embed_sequence(&inp, &[0.0; SPLAT_COND_DIM], tag);
+    let (mut y1, mut y2) = (fwd16.y1_final.clone(), fwd16.y2_final.clone());
+    for li in (0..m16.layers.len()).rev() {
+        if let Some((_, ay1, ay2)) = fwd16.seam_anchors.iter().find(|(idx, _, _)| *idx == li) {
+            y1.copy_from_slice(ay1);
+            y2.copy_from_slice(ay2);
+        }
         let (x1, x2) =
-            PureRustGraceV09Model::inverse_layer(l, &y1, &y2, &fwd18.g_seq, inp.len(), m18.half, &mut backend);
+            PureRustGraceV09Model::inverse_layer(&m16.layers[li], &y1, &y2, &fwd16.g_seq, inp.len(), m16.half, &mut backend);
         y1 = x1;
         y2 = x2;
     }
-    let rec = concat_halves(&y1, &y2, inp.len(), m18.half);
+    let rec = concat_halves(&y1, &y2, inp.len(), m16.half);
     let max_inv_err = e_orig
         .iter()
         .zip(rec.iter())
         .map(|(a, b)| (a - b).abs())
         .fold(0.0_f32, f32::max);
     if max_inv_err >= 1e-2 {
-        return Err(format!("18-layer inverse error too large: {max_inv_err:.3e}"));
+        return Err(format!("16-layer seam-anchored inverse error too large: {max_inv_err:.3e}"));
     }
 
-    // (2) Central FD gradient check on all 5 subsystems
+    // (2) Central FD gradient check on all 6 subsystems
     let m = PureRustGraceV09Model::new(32, 16, 3, 7);
     let inp2 = vec![2u32, 4, 6, 8];
     let fwd = m.forward_full(&inp2, &tiles, tag, &mut backend);
@@ -3693,6 +4155,7 @@ pub fn run_v09_rust_selftest() -> Result<(), String> {
     let e_temp = check_fd("Tier2b_TemporalAttn_w_o", g.ssm.w_temp_o[0], &|mm, d| mm.ssm.w_temp_o[0] += d)?;
     let e_tdec = check_fd("Tier2b_TemporalAttn_decay", g.ssm.temp_log_decay[0], &|mm, d| mm.ssm.temp_log_decay[0] += d)?;
     let e_mm = check_fd("Tier3_MetaMetaAttn_wo", g.meta_meta.wo[0], &|mm, d| mm.meta_meta.wo[0] += d)?;
+    let e_exp = check_fd("v0a_LiveNanoExpert_w_out", g.nano_experts[0].w_out[0], &|mm, d| mm.nano_experts[0].w_out[0] += d)?;
 
     // (3) Output failure-mode auditor sanity check
     if !audit_output_against_tag(tag, "The ship threads the corridor cleanly.").passed {
@@ -3703,7 +4166,7 @@ pub fn run_v09_rust_selftest() -> Result<(), String> {
     }
 
     println!(
-        "V09_RUST_V3_SELFTEST_OK | inv_err={max_inv_err:.2e} | fd_attn={e_attn:.2e} | fd_ssm={e_ssm:.2e} | fd_temp={e_temp:.2e} | fd_tdec={e_tdec:.2e} | fd_mm={e_mm:.2e} | backend={}",
+        "V0A_RUST_V4_SELFTEST_OK | inv_err={max_inv_err:.2e} | fd_attn={e_attn:.2e} | fd_ssm={e_ssm:.2e} | fd_temp={e_temp:.2e} | fd_tdec={e_tdec:.2e} | fd_mm={e_mm:.2e} | fd_exp={e_exp:.2e} | backend={}",
         backend.device_summary()
     );
     Ok(())

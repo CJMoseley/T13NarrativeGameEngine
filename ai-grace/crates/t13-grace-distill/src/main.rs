@@ -10,8 +10,9 @@ use t13_grace_core::{GelePacket, ScopeLevel, SplatContentTag};
 use t13_grace_distill::{
     build_full_portolan_atlas, build_t13_curriculum, discover_ollama_models,
     evaluate_pure_rust_v09_generation, resolve_gemma4_model, run_llamacpp_teacher_cache,
-    run_stage1_warmstart, run_stage2a_pipeline, run_v09_rust_selftest, train_pure_rust_v09,
-    GgufHeader, MockGemmaTeacher, SafetensorsHeader, SsmDistillStudent, V09RustTrainConfig,
+    run_stage1_warmstart, run_stage2a_pipeline, run_v09_rust_selftest, start_live_viewer_server,
+    train_pure_rust_v09, GgufHeader, LiveTelemetrySnapshot, MockGemmaTeacher, SafetensorsHeader,
+    SsmDistillStudent, V09RustTrainConfig,
 };
 use t13_grace_memory::{
     CascadingReferentPyramid, LocalTieredStore, PortolanChainAddress, PortolanFrameNode,
@@ -1083,6 +1084,14 @@ fn main() {
                         cfg.rotor_blocks = args[i + 1].parse().unwrap_or(cfg.rotor_blocks).max(1);
                         i += 2;
                     }
+                    "--block-depth" if i + 1 < args.len() => {
+                        cfg.block_depth = args[i + 1].parse().unwrap_or(cfg.block_depth).max(1);
+                        i += 2;
+                    }
+                    "--viewer-port" if i + 1 < args.len() => {
+                        cfg.viewer_port = args[i + 1].parse().unwrap_or(cfg.viewer_port);
+                        i += 2;
+                    }
                     "--markov-cap" if i + 1 < args.len() => {
                         cfg.markov_cap = args[i + 1].parse().unwrap_or(cfg.markov_cap);
                         i += 2;
@@ -1127,6 +1136,39 @@ fn main() {
                 max_new_tokens,
             ) {
                 eprintln!("V09_RUST_EVAL_FAILED: {e}");
+                std::process::exit(2);
+            }
+        }
+        "--serve-viewer" => {
+            let (Some(ai_grace_dir), Some(run_dir)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut port = 13137u16;
+            let mut i = 4;
+            while i < args.len() {
+                if args[i] == "--port" && i + 1 < args.len() {
+                    port = args[i + 1].parse().unwrap_or(13137);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            let atlas_idx = Path::new(ai_grace_dir)
+                .join("distill_out")
+                .join("v09_statistical_atlas")
+                .join("atlas_index.json");
+            let state = std::sync::Arc::new(std::sync::Mutex::new(LiveTelemetrySnapshot::default()));
+            if let Some((actual, handle)) = start_live_viewer_server(
+                port,
+                atlas_idx,
+                state,
+                Path::new(run_dir).to_path_buf(),
+                true,
+            ) {
+                println!("GRACE_VIEWER_URL | http://127.0.0.1:{actual}/ (standalone)");
+                let _ = handle.join();
+            } else {
+                eprintln!("Failed to bind viewer server on ports {port}..={}", port + 2);
                 std::process::exit(2);
             }
         }
