@@ -35,7 +35,7 @@ use t13_grace_core::{
     NUM_FILE_TYPES, NUM_LANGUAGES,
 };
 use t13_grace_kernels::{
-    apply_rust_host_safety, assert_host_memory_safe, silu, HybridComputeBackend,
+    apply_rust_host_safety, assert_host_memory_safe, query_host_memory_gb, silu, HybridComputeBackend,
 };
 use t13_grace_memory::{
     DemandPagedSplatStreamer, DocumentEdgeMiner, PortolanSplatAtlas, StreamedSplatTile,
@@ -3779,6 +3779,14 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut pareto_total_replacements = 0usize;
     let mut eco_rng = Rng::new(0xE0C0_2026_u64);
     let mut prev_20_ce = f32::INFINITY;
+    let mut steps_since_sleep: usize = 0;
+    let mut micro_sleep_count: usize = 0;
+    let mut cached_vram_used: u64 = 0;
+    let mut cached_vram_total: u64 = 0;
+    let mut cached_ram_used: u64 = 0;
+    let mut cached_ram_total: u64 = 0;
+    let mut cached_sleep_pressure: f32 = 0.0;
+    let mut phase_override: Option<&'static str> = None;
     for e in &mut model.nano_experts {
         let aid = eco_arena.add_expert(e.niche_id, e.shape, e.ema_loss, e.ema_audit, None);
         e.expert_id = aid;
@@ -3790,6 +3798,120 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             let _ = save_ab_checkpoint(&cfg.run_dir, slot_a, step, val_ce, &model);
             println!("V09_RUST_STOP_REQUESTED | saved step={step} val_ce={val_ce:.4}");
             return Ok(());
+        }
+        if step == start_step || step % 10 == 0 {
+            let hmem = query_host_memory_gb();
+            const GB_U64: f64 = 1024.0 * 1024.0 * 1024.0;
+            cached_ram_total = (hmem.total_phys_gb * GB_U64) as u64;
+            cached_ram_used = ((hmem.total_phys_gb - hmem.avail_phys_gb).max(0.0) * GB_U64) as u64;
+            if let Ok(out) = std::process::Command::new("nvidia-smi")
+                .args(["--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"])
+                .output()
+            {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout);
+                    if let Some(line) = s.lines().next() {
+                        let mut parts = line.split(',').map(|p| p.trim().parse::<u64>().unwrap_or(0));
+                        let used_mib = parts.next().unwrap_or(0);
+                        let total_mib = parts.next().unwrap_or(0);
+                        if total_mib > 0 {
+                            cached_vram_used = used_mib * 1024 * 1024;
+                            cached_vram_total = total_mib * 1024 * 1024;
+                        }
+                    }
+                }
+            }
+            let vram_safe_cap = cached_vram_total.saturating_sub(1536 * 1024 * 1024).max(1);
+            let vram_pct = if cached_vram_total > 0 {
+                (cached_vram_used as f32 / vram_safe_cap as f32 * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            let ram_pct = if cached_ram_total > 0 {
+                (cached_ram_used as f32 / cached_ram_total as f32 * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            let eco_pct = (model.nano_experts.len() as f32 / 12.0 * 100.0).clamp(0.0, 100.0);
+            cached_sleep_pressure = vram_pct.max(ram_pct).max(eco_pct * 0.75);
+        }
+        steps_since_sleep += 1;
+        if cached_sleep_pressure >= 80.0 && steps_since_sleep >= 50 {
+            phase_override = Some("DREAMING_SLEEP");
+            micro_sleep_count += 1;
+            steps_since_sleep = 0;
+            let mut protected_ids: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            for e in &model.nano_experts {
+                if e.age_steps < 20 {
+                    protected_ids.insert(e.expert_id);
+                }
+                if let Some(ae) = eco_arena.active_pool.iter_mut().find(|x| x.expert_id == e.expert_id) {
+                    ae.val_loss = e.ema_loss;
+                    ae.audit_penalty = e.ema_audit;
+                }
+            }
+            let mut sleep_roster_changed = false;
+            if model.nano_experts.len() > 4 {
+                let rep = eco_arena.run_tournament_step(&sleep_pressure);
+                let mut kept_niche_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+                for ae in &eco_arena.active_pool {
+                    *kept_niche_counts.entry(ae.niche_id).or_insert(0) += 1;
+                }
+                let mut restored = Vec::new();
+                let mut kept_arch = Vec::new();
+                for mut ae in eco_arena.cold_archive.drain(..) {
+                    let is_young = protected_ids.contains(&ae.expert_id);
+                    let last_in_niche = kept_niche_counts.get(&ae.niche_id).copied().unwrap_or(0) == 0;
+                    let below_floor = eco_arena.active_pool.len() < 4;
+                    if (is_young || last_in_niche || below_floor)
+                        && model.nano_experts.iter().any(|x| x.expert_id == ae.expert_id)
+                    {
+                        ae.active = true;
+                        *kept_niche_counts.entry(ae.niche_id).or_insert(0) += 1;
+                        restored.push(ae);
+                    } else {
+                        kept_arch.push(ae);
+                    }
+                }
+                eco_arena.cold_archive = kept_arch;
+                let restored_cnt = restored.len();
+                eco_arena.active_pool.extend(restored);
+                let eff_rep = rep.replaced_by_pareto.saturating_sub(restored_cnt);
+                if eff_rep > 0 {
+                    pareto_total_replacements += eff_rep;
+                    let active_ids: std::collections::HashSet<u64> =
+                        eco_arena.active_pool.iter().map(|e| e.expert_id).collect();
+                    let mut kept = Vec::with_capacity(model.nano_experts.len());
+                    for ex in model.nano_experts.drain(..) {
+                        if active_ids.contains(&ex.expert_id) {
+                            kept.push(ex);
+                        } else {
+                            cold_archive_experts.push(ex);
+                            sleep_roster_changed = true;
+                        }
+                    }
+                    model.nano_experts = kept;
+                }
+            }
+            // Temporarily trim hot resident Portolans by 25% to release stale splat RAM
+            let orig_cap = streamer.stats().max_resident_portolans;
+            let trimmed_cap = (streamer.stats().resident_portolans * 3 / 4).max(8);
+            streamer.set_max_resident_portolans(trimmed_cap);
+            streamer.set_max_resident_portolans(orig_cap);
+            if sleep_roster_changed {
+                opt = AdamWState::new(model.param_count());
+            }
+            println!(
+                "V0A_MICRO_SLEEP | step={} | pressure={:.1}% | vram={:.2}/{:.2} GiB | ram={:.2}/{:.2} GiB | experts={} | archived={}",
+                step + 1,
+                cached_sleep_pressure,
+                cached_vram_used as f64 / (1024.0 * 1024.0 * 1024.0),
+                cached_vram_total as f64 / (1024.0 * 1024.0 * 1024.0),
+                cached_ram_used as f64 / (1024.0 * 1024.0 * 1024.0),
+                cached_ram_total as f64 / (1024.0 * 1024.0 * 1024.0),
+                model.nano_experts.len(),
+                cold_archive_experts.len()
+            );
         }
         if step % 10 == 0 && assert_host_memory_safe(5.5, 3.5).is_err() {
             let val_ce = eval_val_ce(&model, &corpus.val, &priors, &corpus.guard, cfg.markov_cap, &mut streamer, &mut backend);
@@ -4058,7 +4180,14 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
 
         // Push live telemetry snapshot to kinetic viewer & telemetry_live.json
         if let Ok(mut snap) = shared_snap.lock() {
-            snap.phase = "TRAINING".to_string();
+            snap.phase = phase_override.unwrap_or("TRAINING").to_string();
+            phase_override = None;
+            snap.vram_used_bytes = cached_vram_used;
+            snap.vram_total_bytes = cached_vram_total;
+            snap.ram_used_bytes = cached_ram_used;
+            snap.ram_total_bytes = cached_ram_total;
+            snap.sleep_pressure_pct = cached_sleep_pressure;
+            snap.micro_sleep_count = micro_sleep_count;
             snap.step = step + 1;
             snap.ms_per_step = ms;
             snap.eta_seconds = (cfg.steps.saturating_sub(step + 1)) as f64 * (ms / 1000.0);

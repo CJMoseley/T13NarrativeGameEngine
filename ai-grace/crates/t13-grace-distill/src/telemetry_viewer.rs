@@ -69,6 +69,12 @@ pub struct LiveTelemetrySnapshot {
     pub active_core_quanta: u32,
     pub active_vram_bytes: u64,
     pub active_ram_bytes: u64,
+    pub vram_used_bytes: u64,
+    pub vram_total_bytes: u64,
+    pub ram_used_bytes: u64,
+    pub ram_total_bytes: u64,
+    pub sleep_pressure_pct: f32,
+    pub micro_sleep_count: usize,
     pub experts: Vec<ExpertVisualRecord>,
     pub archived_expert_count: usize,
     pub pareto_replacements: usize,
@@ -110,6 +116,12 @@ impl Default for LiveTelemetrySnapshot {
             active_core_quanta: 0,
             active_vram_bytes: 0,
             active_ram_bytes: 0,
+            vram_used_bytes: 0,
+            vram_total_bytes: 0,
+            ram_used_bytes: 0,
+            ram_total_bytes: 0,
+            sleep_pressure_pct: 0.0,
+            micro_sleep_count: 0,
             experts: Vec::new(),
             archived_expert_count: 0,
             pareto_replacements: 0,
@@ -151,7 +163,7 @@ impl LiveTelemetrySnapshot {
         let mut s = String::with_capacity(4096);
         let _ = write!(
             s,
-            "{{\"phase\":\"{}\",\"step\":{},\"total_steps\":{},\"ms_per_step\":{:.2},\"eta_seconds\":{:.1},\"d_bus\":{},\"num_layers\":{},\"seam_stride\":{},\"param_count\":{},\"ce_loss\":{:.5},\"val_ce\":{:.5},\"audit_loss\":{:.5},\"tag_loss\":{:.5},\"simctg\":{:.5},\"lr\":{:.8},\"current_content_tag\":\"{}\",\"resident_portolans\":{},\"total_portolans\":{},\"active_splat_count\":{},\"total_splat_count\":{},\"active_fibre_pods\":{},\"active_core_quanta\":{},\"active_vram_bytes\":{},\"active_ram_bytes\":{},\"archived_expert_count\":{},\"pareto_replacements\":{},\"backend_summary\":\"{}\",\"recent_eval_line\":\"{}\",",
+            "{{\"phase\":\"{}\",\"step\":{},\"total_steps\":{},\"ms_per_step\":{:.2},\"eta_seconds\":{:.1},\"d_bus\":{},\"num_layers\":{},\"seam_stride\":{},\"param_count\":{},\"ce_loss\":{:.5},\"val_ce\":{:.5},\"audit_loss\":{:.5},\"tag_loss\":{:.5},\"simctg\":{:.5},\"lr\":{:.8},\"current_content_tag\":\"{}\",\"resident_portolans\":{},\"total_portolans\":{},\"active_splat_count\":{},\"total_splat_count\":{},\"active_fibre_pods\":{},\"active_core_quanta\":{},\"active_vram_bytes\":{},\"active_ram_bytes\":{},\"vram_used_bytes\":{},\"vram_total_bytes\":{},\"ram_used_bytes\":{},\"ram_total_bytes\":{},\"sleep_pressure_pct\":{:.2},\"micro_sleep_count\":{},\"archived_expert_count\":{},\"pareto_replacements\":{},\"backend_summary\":\"{}\",\"recent_eval_line\":\"{}\",",
             json_escape(&self.phase),
             self.step,
             self.total_steps,
@@ -176,6 +188,12 @@ impl LiveTelemetrySnapshot {
             self.active_core_quanta,
             self.active_vram_bytes,
             self.active_ram_bytes,
+            self.vram_used_bytes,
+            self.vram_total_bytes,
+            self.ram_used_bytes,
+            self.ram_total_bytes,
+            f32_clean(self.sleep_pressure_pct),
+            self.micro_sleep_count,
             self.archived_expert_count,
             self.pareto_replacements,
             json_escape(&self.backend_summary),
@@ -557,6 +575,15 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   <div class="kpi"><div class="lbl">Active Splats</div><div class="val" id="kSplats">0 / 25851</div><div class="sub" id="kBus">d_bus: - | layers: -</div></div>
   <div class="kpi"><div class="lbl">Fibre Pods &amp; Quanta</div><div class="val" id="kPods">0 pods</div><div class="sub" id="kCores">quanta: 0 (16-lane)</div></div>
   <div class="kpi"><div class="lbl">Nano-Expert Ecology</div><div class="val" id="kExp">0 active</div><div class="sub" id="kArch">archived: 0 | pareto: 0</div></div>
+  <div class="kpi">
+    <div class="lbl">Memory &amp; Tiredness</div>
+    <div class="val" id="kSleep">0% · 0 sleeps</div>
+    <div style="position:relative;height:8px;background:#141f31;border-radius:4px;overflow:hidden;margin:4px 0;">
+      <div id="sleepBarFill" style="height:100%;width:0%;background:var(--cyan);transition:width 0.3s;"></div>
+      <div title="80% micro-sleep trigger" style="position:absolute;left:80%;top:0;bottom:0;width:2px;background:rgba(251,113,133,0.9);"></div>
+    </div>
+    <div class="sub" id="kMemTotals">VRAM - · RAM -</div>
+  </div>
 </section>
 
 <div class="grid">
@@ -695,6 +722,17 @@ function updateDom() {
   const act = (tele.experts || []).filter(e => e.active).length;
   document.getElementById('kExp').textContent = `${act} active`;
   document.getElementById('kArch').textContent = `archived: ${tele.archived_expert_count} | pareto: ${tele.pareto_replacements}`;
+  const sp = Math.max(0, Math.min(100, tele.sleep_pressure_pct || 0));
+  const slCount = tele.micro_sleep_count || 0;
+  const kSl = document.getElementById('kSleep'); if (kSl) kSl.textContent = `${sp.toFixed(0)}% · ${slCount} sleeps`;
+  const sb = document.getElementById('sleepBarFill');
+  if (sb) { sb.style.width = `${sp.toFixed(1)}%`; sb.style.background = sp >= 80 ? 'var(--rose)' : (sp >= 60 ? 'var(--amber)' : 'var(--cyan)'); }
+  const vU = tele.vram_used_bytes || 0, vT = tele.vram_total_bytes || 0;
+  const rU = tele.ram_used_bytes || 0, rT = tele.ram_total_bytes || 0;
+  const vPct = vT > 0 ? Math.round((vU / vT) * 100) : 0;
+  const rPct = rT > 0 ? Math.round((rU / rT) * 100) : 0;
+  const km = document.getElementById('kMemTotals');
+  if (km) km.textContent = `VRAM ${fmtBytes(vU)}/${fmtBytes(vT)} (${vPct}%) · RAM ${fmtBytes(rU)}/${fmtBytes(rT)} (${rPct}%)`;
   if (tele.recent_eval_line) document.getElementById('feedBox').textContent = tele.recent_eval_line;
 
   const sNames = ['SpatialSSM', 'TemporalAttn', 'Block 1', 'Block 2', 'Block 3'];
