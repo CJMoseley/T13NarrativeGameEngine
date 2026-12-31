@@ -73,12 +73,13 @@ impl ExpertShapeSpec {
 
         let memory_bytes = weight_bytes + seam_bytes;
 
-        // Parallel occupancy cost (GPU warps/SMs or CPU thread lanes).
-        let base_cores = ((w + 63) / 64).max(1) as u32;
+        // Sub-core occupancy in 16-lane Cl(4,0) algebraic quanta
+        // (4 quanta = 1 64-lane CPU tile, 8 quanta = 1 128-lane GPU SM tile).
+        let lane_quanta = ((w + 15) / 16).max(1) as u32;
         let core_units = match self.placement {
-            ComputePlacement::GpuVramResident => base_cores * 2,
-            ComputePlacement::HybridStreamed => base_cores * 2 + 1,
-            ComputePlacement::CpuRamLane => base_cores,
+            ComputePlacement::GpuVramResident => lane_quanta,
+            ComputePlacement::HybridStreamed => lane_quanta + 1,
+            ComputePlacement::CpuRamLane => lane_quanta,
         };
 
         // Arithmetic MAC cycles + critical-path serial hop latency.
@@ -553,6 +554,63 @@ impl EfficiencyEcologyArena {
     }
 }
 
+/// Packed group of compatible thin micro-experts co-inhabiting the same
+/// GPU SM warp tile (`128` lanes) or CPU core L1D SIMD tile (`64` lanes)
+/// so `x_bus` is loaded once and broadcast across all co-tenants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoResidentPod {
+    pub expert_ids: Vec<u64>,
+    pub placement: ComputePlacement,
+    pub depth_layers: u32,
+    pub total_width_lanes: u32,
+    pub packed_core_tiles: u32,
+    pub amortized_cycle_cost: u64,
+}
+
+/// Packs active experts of matching `(placement, depth_layers)` into shared
+/// core/SM tiles, amortizing `2 * seq_len * bus_dim` bus-read/write cycles once per pod.
+pub fn pack_coresident_pods(
+    experts: &[CompetingExpertEntry],
+    bus_dim: u32,
+    seq_len: u32,
+) -> Vec<CoResidentPod> {
+    let mut pods: Vec<CoResidentPod> = Vec::new();
+    let bus_io = 2u64 * (seq_len.max(1) as u64) * (bus_dim.max(1) as u64);
+
+    for e in experts.iter().filter(|e| e.active) {
+        let tile_cap = match e.shape.placement {
+            ComputePlacement::GpuVramResident | ComputePlacement::HybridStreamed => 128u32,
+            ComputePlacement::CpuRamLane => 64u32,
+        };
+        let mut placed = false;
+        for pod in &mut pods {
+            if pod.placement == e.shape.placement
+                && pod.depth_layers == e.shape.depth_layers
+                && pod.total_width_lanes + e.shape.width_dim <= tile_cap
+            {
+                pod.expert_ids.push(e.expert_id);
+                pod.total_width_lanes += e.shape.width_dim;
+                let inner = e.cost.cycle_cost.saturating_sub(bus_io);
+                pod.amortized_cycle_cost = pod.amortized_cycle_cost.saturating_add(inner);
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            let tiles = ((e.shape.width_dim + tile_cap - 1) / tile_cap).max(1);
+            pods.push(CoResidentPod {
+                expert_ids: vec![e.expert_id],
+                placement: e.shape.placement,
+                depth_layers: e.shape.depth_layers,
+                total_width_lanes: e.shape.width_dim,
+                packed_core_tiles: tiles,
+                amortized_cycle_cost: e.cost.cycle_cost.max(bus_io),
+            });
+        }
+    }
+    pods
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,5 +752,28 @@ mod tests {
             assert!(next < prev);
         }
         assert_eq!(arena.bus_dim, MIN_ALGEBRAIC_DIM);
+    }
+
+    #[test]
+    fn thin_microexperts_coinhabit_same_core_tile_and_amortize_bus_cycles() {
+        let mut arena = EfficiencyEcologyArena::new(768, 128);
+        let thin_cpu = ExpertShapeSpec {
+            depth_layers: 2,
+            width_dim: 16,
+            seam_stride: 2,
+            heads: 2,
+            placement: ComputePlacement::CpuRamLane,
+            precision: WeightPrecision::Ternary2Bit,
+        };
+        for i in 0..4 {
+            arena.add_expert(i, thin_cpu, 3.0, 0.0, None);
+        }
+        let unpacked_cycles: u64 = arena.active_pool.iter().map(|e| e.cost.cycle_cost).sum();
+        let pods = pack_coresident_pods(&arena.active_pool, 768, 128);
+        assert_eq!(pods.len(), 1);
+        assert_eq!(pods[0].expert_ids.len(), 4);
+        assert_eq!(pods[0].total_width_lanes, 64);
+        assert_eq!(pods[0].packed_core_tiles, 1);
+        assert!(pods[0].amortized_cycle_cost < unpacked_cycles);
     }
 }

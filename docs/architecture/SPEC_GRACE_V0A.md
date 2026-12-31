@@ -61,6 +61,12 @@ so fidelity is maximized (`loss` minimized) with **at least double** the weight 
 - **Scale-Up Pioneers** spawn (`2× width` or `+4 depth`) only when a niche's loss stalls.
 - **Scale-Down Slimmers** continuously self-distill from winning incumbents (`0.5× width`, `0.5× depth/cycles`, or `Ternary2Bit` / `CpuRamLane`) and replace them the moment fidelity matches within $\varepsilon$.
 
+### 4.1 Intra-Core / Intra-SM Symbiotic Co-Residency (`CoResidentPod`)
+Thin micro-experts aligned to 16-lane $\mathrm{Cl}(4,0)$ algebraic quanta (`w = 16, 32, ...`) do **not** each require a dedicated core or SM:
+- **GPU SM Packing (`128`-lane warp tile):** Up to `8 × w=16` compatible micro-experts pack side-by-side into a single grouped block-diagonal tile inside one SM's shared memory (`x_bus` loaded once and broadcast across all co-tenants).
+- **CPU Core Packing (`64`-lane L1D / AVX2 tile):** Up to `4 × w=16` compatible micro-experts execute inside one CPU core's L1D cache pass.
+- **Accounting:** `core_units` are measured in **16-lane sub-core quanta** (`1` quantum = `16` dims), and `pack_coresident_pods` amortizes `2 * seq_len * d_bus` bus-read/write bandwidth cycles once per pod instead of once per micro-expert.
+
 ---
 
 ## 5. Four Environmental Pressure Regimes (Saturate Safely to Train → Thin Down to Work)
