@@ -517,19 +517,22 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   .pill { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; background: #13253b; color: var(--cyan); border: 1px solid var(--cyan); }
   .pill.DREAMING_SLEEP { color: var(--violet); border-color: var(--violet); background: #1f1636; }
   .pill.INFERRING { color: var(--emerald); border-color: var(--emerald); background: #0f2922; }
-  .meta { color: var(--muted); font-size: 12px; }
+  .meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 12px; }
-  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; overflow: hidden; }
   .kpi .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; }
   .kpi .val { font-size: 18px; font-weight: 700; margin-top: 3px; }
-  .kpi .sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .kpi .sub { color: var(--muted); font-size: 11px; margin-top: 2px; overflow-wrap: anywhere; }
   .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; margin-bottom: 12px; }
   @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
-  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .attn-grid { display: grid; grid-template-columns: minmax(140px, 180px) minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (max-width: 620px) { .attn-grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; overflow: hidden; }
   .panel h2 { font-size: 12px; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; letter-spacing: 0.6px; }
   canvas { width: 100%; display: block; background: #060a10; border: 1px solid #162235; border-radius: 8px; }
-  .bar-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 11px; }
-  .bar-lbl { width: 115px; color: var(--muted); }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 11px; min-width: 0; }
+  .bar-lbl { width: 115px; flex-shrink: 0; color: var(--muted); }
+  .bar-val { min-width: 44px; text-align: right; flex-shrink: 0; }
   .bar-bg { flex: 1; height: 10px; background: #141f31; border-radius: 4px; overflow: hidden; }
   .bar-fill { height: 100%; background: var(--cyan); }
   .feed { background: #060a10; border: 1px solid #162235; border-radius: 8px; padding: 10px; color: var(--emerald); min-height: 44px; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
@@ -564,16 +567,18 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   </div>
   <div class="panel">
     <h2>Nano-Expert Shapes &amp; Co-Resident Pods (Width ∝ W, Height ∝ L)</h2>
-    <canvas id="cExperts" width="540" height="362"></canvas>
+    <div id="expertsWrap" style="max-height:380px;overflow-y:auto;overflow-x:hidden;">
+      <canvas id="cExperts" width="540" height="362"></canvas>
+    </div>
   </div>
 </div>
 
 <div class="grid">
   <div class="panel">
-    <h2>4-Axis Attention: 7×7 Spatial Meta-Attention &amp; Vertical Strata</h2>
-    <div style="display:grid;grid-template-columns:190px 1fr;gap:12px;align-items:start;">
-      <canvas id="cMeta" width="180" height="180"></canvas>
-      <div>
+    <h2>4-Axis Attention: Spatial Meta-Attention (<span id="metaDim">K×K</span>) &amp; Vertical Strata</h2>
+    <div class="attn-grid">
+      <div style="min-width:0;"><canvas id="cMeta" width="180" height="180"></canvas></div>
+      <div style="min-width:0;">
         <div style="color:var(--muted);font-size:11px;margin-bottom:4px;">Tier 3 Vertical Meta-Meta-Attention (5 Strata)</div>
         <div id="mmBars"></div>
         <div style="color:var(--muted);font-size:11px;margin:10px 0 4px;">Tier 2b TemporalAttentionHead Horizons (Decay / Phase)</div>
@@ -695,33 +700,59 @@ function updateDom() {
   const mm = tele.vertical_mm_5 || [];
   document.getElementById('mmBars').innerHTML = sNames.map((n, i) => {
     const v = Math.max(0, Math.min(1, mm[i] || 0));
-    return `<div class="bar-row"><span class="bar-lbl">${n}</span><div class="bar-bg"><div class="bar-fill" style="width:${(v*100).toFixed(1)}%;background:${i===1?'var(--amber)':'var(--cyan)'}"></div></div><span>${(v*100).toFixed(1)}%</span></div>`;
+    return `<div class="bar-row"><span class="bar-lbl">${n}</span><div class="bar-bg"><div class="bar-fill" style="width:${(v*100).toFixed(1)}%;background:${i===1?'var(--amber)':'var(--cyan)'}"></div></div><span class="bar-val">${(v*100).toFixed(1)}%</span></div>`;
   }).join('');
 
   const td = tele.temp_decay_4 || [], tp = tele.temp_phase_4 || [];
   document.getElementById('tempBars').innerHTML = [0,1,2,3].map(i => {
     const d = Math.max(0, Math.min(1, (td[i] || 0) / 1.5));
-    return `<div class="bar-row"><span class="bar-lbl">H${i} (γ=${(td[i]||0).toFixed(2)})</span><div class="bar-bg"><div class="bar-fill" style="width:${(d*100).toFixed(1)}%;background:var(--violet)"></div></div><span>φ=${(tp[i]||0).toFixed(2)}</span></div>`;
+    return `<div class="bar-row"><span class="bar-lbl">H${i} (γ=${(td[i]||0).toFixed(2)})</span><div class="bar-bg"><div class="bar-fill" style="width:${(d*100).toFixed(1)}%;background:var(--violet)"></div></div><span class="bar-val">φ=${(tp[i]||0).toFixed(2)}</span></div>`;
   }).join('');
 }
 
+function fitCanvas(c, cssH) {
+  const cssW = Math.max(120, Math.floor(c.parentElement ? c.parentElement.clientWidth : c.clientWidth || 300));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const tw = Math.round(cssW * dpr), th = Math.round(cssH * dpr);
+  if (c.width !== tw || c.height !== th) { c.width = tw; c.height = th; }
+  c.style.width = cssW + 'px';
+  c.style.height = cssH + 'px';
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w: cssW, h: cssH };
+}
+
 function drawAtlas() {
-  const c = document.getElementById('cAtlas'), ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
+  const c = document.getElementById('cAtlas');
+  const { ctx, w, h } = fitCanvas(c, 300);
+  ctx.clearRect(0, 0, w, h);
   if (!tele) return;
   const activeSet = new Set(tele.active_portolan_ids || []);
   const heat = tele.portolan_heat || [];
-  const pts = [];
   const lms = (atlas.landmarks && atlas.landmarks.length) ? atlas.landmarks : Array.from({length: 63}, (_, i) => ({id: i+1, stratum: Math.floor(i/16), coords: [Math.cos(i*0.6)*6, Math.sin(i*0.7)*6, 0, (i%4)*2], name: 'P'+(i+1)}));
+  const angle = tick * 0.008;
+  const rawPts = [];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < lms.length; i++) {
     const lm = lms[i];
-    const angle = tick * 0.008;
     const rx = lm.coords[0] * Math.cos(angle) - lm.coords[1] * Math.sin(angle);
     const ry = lm.coords[0] * Math.sin(angle) + lm.coords[1] * Math.cos(angle);
-    const x = 60 + ((rx + 12) / 24) * (c.width - 120);
-    const y = 38 + ((lm.stratum * 0.9 + (ry + 12) / 24 * 0.7) / 3.4) * (c.height - 76);
-    pts.push({ id: lm.id, x, y, stratum: lm.stratum, h: heat[lm.id - 1] || 0, active: activeSet.has(lm.id), name: lm.name });
+    const py = lm.stratum * 0.9 + (ry / 24) * 0.7;
+    if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+    if (py < minY) minY = py; if (py > maxY) maxY = py;
+    rawPts.push({ lm, rx, py });
   }
+  const spanX = Math.max(1e-3, maxX - minX), spanY = Math.max(1e-3, maxY - minY);
+  const padX = 34, padY = 24;
+  const pts = rawPts.map(({ lm, rx, py }) => ({
+    id: lm.id,
+    x: padX + ((rx - minX) / spanX) * (w - padX * 2),
+    y: padY + ((py - minY) / spanY) * (h - padY * 2),
+    stratum: lm.stratum,
+    h: heat[lm.id - 1] || 0,
+    active: activeSet.has(lm.id),
+    name: lm.name
+  }));
   lastPts = pts;
   const actPts = pts.filter(p => p.active);
   for (let i = 0; i < actPts.length; i++) {
@@ -745,72 +776,119 @@ function drawAtlas() {
     if (p.active) {
       ctx.fillStyle = '#e4ecfa';
       ctx.font = '10px ui-monospace, monospace';
-      ctx.fillText(`P${p.id}`, p.x + 10, p.y + 3);
+      const lbl = `P${p.id}`;
+      const lx = p.x > w - 42 ? p.x - 24 : p.x + 10;
+      ctx.fillText(lbl, lx, p.y + 3);
     }
   }
   // 63-cell heatmap strip
-  const hc = document.getElementById('cHeat'), hx = hc.getContext('2d');
-  hx.clearRect(0, 0, hc.width, hc.height);
-  const cw = hc.width / 63;
+  const hc = document.getElementById('cHeat');
+  const { ctx: hx, w: hw, h: hh } = fitCanvas(hc, 44);
+  hx.clearRect(0, 0, hw, hh);
+  const cw = hw / 63;
   for (let i = 0; i < 63; i++) {
     const v = Math.max(0, Math.min(1, heat[i] || 0));
     hx.fillStyle = `rgb(${Math.floor(15 + v*240)}, ${Math.floor(25 + v*160)}, ${Math.floor(45 + (1-v)*140)})`;
-    hx.fillRect(i * cw, 4, cw - 1, hc.height - 14);
+    hx.fillRect(i * cw, 4, Math.max(1, cw - 1), hh - 10);
     if (activeSet.has(i + 1)) {
       hx.strokeStyle = '#fff';
-      hx.strokeRect(i * cw + 0.5, 4.5, cw - 2, hc.height - 15);
+      hx.strokeRect(i * cw + 0.5, 4.5, Math.max(1, cw - 2), hh - 11);
     }
   }
 }
 
 function drawExperts() {
-  const c = document.getElementById('cExperts'), ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
-  if (!tele || !tele.experts) return;
+  const c = document.getElementById('cExperts');
+  const wrapEl = document.getElementById('expertsWrap');
+  const wrapW = Math.max(200, Math.floor((wrapEl ? wrapEl.clientWidth : c.clientWidth || 300) - 4));
+  const availW = Math.max(140, wrapW - 28);
+  if (!tele || !tele.experts || !tele.experts.length) {
+    const { ctx, w, h } = fitCanvas(c, 220);
+    ctx.clearRect(0, 0, w, h);
+    return;
+  }
+  const maxW = Math.max(64, ...tele.experts.map(e => e.width));
+  const maxD = Math.max(2, ...tele.experts.map(e => e.depth));
   const pods = new Map();
   for (const e of tele.experts) {
     if (!pods.has(e.pod_index)) pods.set(e.pod_index, []);
     pods.get(e.pod_index).push(e);
   }
-  let py = 14;
+  const gap = 8;
+  const maxBoxW = Math.min(200, availW);
+  const layout = [];
+  let py = 10;
   for (const [pid, list] of pods.entries()) {
-    let px = 14;
-    let maxH = 60;
+    const rows = [];
+    let row = [], rx = 0, rowH = 0;
     for (const e of list) {
-      const w = Math.max(54, Math.min(240, e.width * 0.9));
-      const h = Math.max(36, Math.min(120, e.depth * 24));
-      maxH = Math.max(maxH, h);
-      const col = e.placement === 'CpuRamLane' ? '#a78bfa' : (e.placement === 'HybridStreamed' ? '#fbbf24' : '#38bdf8');
-      ctx.fillStyle = e.placement === 'CpuRamLane' ? 'rgba(167,139,250,0.18)' : 'rgba(56,189,248,0.18)';
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash(e.precision === 'Ternary2Bit' ? [4, 3] : []);
-      ctx.fillRect(px, py + 18, w, h);
-      ctx.strokeRect(px, py + 18, w, h);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#e4ecfa';
-      ctx.font = 'bold 11px ui-monospace, monospace';
-      ctx.fillText(`E${e.id} ${e.depth}×${e.width}`, px + 6, py + 34);
-      ctx.fillStyle = '#8aa0c2';
-      ctx.font = '10px ui-monospace, monospace';
-      ctx.fillText(`${e.precision}`, px + 6, py + 48);
-      px += w + 10;
+      const ew = Math.min(availW, Math.max(96, Math.round(96 + (e.width / maxW) * Math.max(0, maxBoxW - 96))));
+      const eh = Math.max(42, Math.min(92, Math.round(42 + (e.depth / maxD) * 50)));
+      if (row.length > 0 && rx + ew > availW) {
+        rows.push({ items: row, rowH });
+        row = []; rx = 0; rowH = 0;
+      }
+      row.push({ e, x: rx, w: ew, h: eh });
+      rx += ew + gap;
+      rowH = Math.max(rowH, eh);
     }
+    if (row.length > 0) rows.push({ items: row, rowH });
+    const innerH = rows.reduce((acc, r) => acc + r.rowH, 0) + Math.max(0, rows.length - 1) * gap;
+    const podH = 22 + innerH + 10;
+    layout.push({ pid, count: list.length, y: py, h: podH, rows });
+    py += podH + 10;
+  }
+  const totalH = Math.max(220, py + 4);
+  const { ctx, w, h } = fitCanvas(c, totalH);
+  ctx.clearRect(0, 0, w, h);
+  for (const pod of layout) {
     ctx.strokeStyle = 'rgba(52,211,153,0.45)';
-    ctx.strokeRect(8, py, c.width - 16, maxH + 26);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(6, pod.y, w - 12, pod.h);
     ctx.fillStyle = '#34d399';
     ctx.font = '10px ui-monospace, monospace';
-    ctx.fillText(`Pod #${pid} (${list.length} co-resident)`, 14, py + 12);
-    py += maxH + 36;
+    ctx.fillText(`Pod #${pod.pid} (${pod.count} co-resident)`, 14, pod.y + 14);
+    let ry = pod.y + 22;
+    for (const r of pod.rows) {
+      for (const item of r.items) {
+        const e = item.e;
+        const bx = 14 + item.x;
+        const by = ry;
+        const col = e.placement === 'CpuRamLane' ? '#a78bfa' : (e.placement === 'HybridStreamed' ? '#fbbf24' : '#38bdf8');
+        ctx.fillStyle = e.placement === 'CpuRamLane' ? 'rgba(167,139,250,0.18)' : 'rgba(56,189,248,0.18)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash(e.precision === 'Ternary2Bit' ? [4, 3] : []);
+        ctx.fillRect(bx, by, item.w, item.h);
+        ctx.strokeRect(bx, by, item.w, item.h);
+        ctx.setLineDash([]);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bx + 2, by + 2, Math.max(0, item.w - 4), Math.max(0, item.h - 4));
+        ctx.clip();
+        ctx.fillStyle = '#e4ecfa';
+        ctx.font = 'bold 11px ui-monospace, monospace';
+        ctx.fillText(`E${e.id} ${e.depth}×${e.width}`, bx + 6, by + 16);
+        ctx.fillStyle = '#8aa0c2';
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.fillText(`${e.precision}`, bx + 6, by + 30);
+        ctx.restore();
+      }
+      ry += r.rowH + gap;
+    }
   }
 }
 
 function drawMeta() {
-  const c = document.getElementById('cMeta'), ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
+  const c = document.getElementById('cMeta');
+  const side = Math.min(180, Math.max(120, Math.floor((c.parentElement ? c.parentElement.clientWidth : 180))));
+  const { ctx, w, h } = fitCanvas(c, side);
+  ctx.clearRect(0, 0, w, h);
   if (!tele || !tele.meta_attn_7x7 || !tele.meta_attn_7x7.length) return;
   const n = tele.meta_attn_7x7.length;
-  const s = c.width / n;
+  const md = document.getElementById('metaDim');
+  if (md) md.textContent = `${n}×${n}`;
+  const s = side / n;
   for (let r = 0; r < n; r++) {
     for (let k = 0; k < (tele.meta_attn_7x7[r] || []).length; k++) {
       const v = Math.max(0, Math.min(1, tele.meta_attn_7x7[r][k] * (n * 0.35)));
@@ -821,17 +899,18 @@ function drawMeta() {
 }
 
 function drawLoss() {
-  const c = document.getElementById('cLoss'), ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
+  const c = document.getElementById('cLoss');
+  const { ctx, w, h } = fitCanvas(c, 180);
+  ctx.clearRect(0, 0, w, h);
   if (!tele || !tele.history || tele.history.length < 2) return;
   const hist = tele.history;
   let maxV = 1.0;
-  for (const h of hist) maxV = Math.max(maxV, h[1], h[2]);
+  for (const pt of hist) maxV = Math.max(maxV, pt[1], pt[2]);
   const drawSeries = (idx, color) => {
     ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.beginPath();
     for (let i = 0; i < hist.length; i++) {
-      const x = (i / (hist.length - 1)) * (c.width - 16) + 8;
-      const y = c.height - 12 - (Math.min(maxV, hist[i][idx]) / maxV) * (c.height - 24);
+      const x = (i / (hist.length - 1)) * (w - 16) + 8;
+      const y = h - 12 - (Math.min(maxV, hist[i][idx]) / maxV) * (h - 24);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
@@ -854,8 +933,8 @@ function loop() {
 loadAtlas().then(() => { poll(); loadPortolan(1); setInterval(poll, 1000); loop(); });
 document.getElementById('cAtlas').addEventListener('click', (ev) => {
   const rect = ev.target.getBoundingClientRect();
-  const mx = (ev.clientX - rect.left) * (ev.target.width / rect.width);
-  const my = (ev.clientY - rect.top) * (ev.target.height / rect.height);
+  const mx = ev.clientX - rect.left;
+  const my = ev.clientY - rect.top;
   let best = null, bestD = 22;
   for (const p of lastPts) { const d = Math.hypot(p.x - mx, p.y - my); if (d < bestD) { bestD = d; best = p; } }
   if (best) loadPortolan(best.id);

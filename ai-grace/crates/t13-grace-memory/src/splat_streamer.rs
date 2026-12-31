@@ -19,7 +19,7 @@ use crate::splats::{
 };
 
 const MAX_EDGE_LOG_PRIORS: usize = 16;
-pub const MAX_ACTIVE_PORTOLANS: usize = 16;
+pub const MAX_ACTIVE_PORTOLANS: usize = 64;
 pub const PORTOLAN_SLOT_VEC_DIM: usize = 24;
 pub const MAX_STREAMED_SPLATS: usize = 1024;
 pub const ACTIVE_SPLAT_VEC_DIM: usize = 24;
@@ -575,26 +575,18 @@ impl DemandPagedSplatStreamer {
             return vec![primary_id];
         };
         let tok_set: HashSet<u32> = tokens.iter().copied().collect();
-        let tok_buckets: HashSet<u32> = tokens.iter().map(|&t| t % 64).collect();
-        // More diverse prompts lower the threshold slightly so complex topics wake more Portolans.
-        let diversity = (tok_set.len() as f32 / 12.0).clamp(0.0, 1.0);
-        let threshold = 0.50 - 0.14 * diversity;
 
-        let mut scored: Vec<(f32, u64)> = Vec::new();
+        let mut non_primary: Vec<(f32, u64)> = Vec::new();
         for (&id, node) in &self.cold_portolans {
-            if !self.is_portolan_visible(id, viewer_scope) {
-                continue;
-            }
-            if id == primary_id {
-                scored.push((2.0, id));
+            if !self.is_portolan_visible(id, viewer_scope) || id == primary_id {
                 continue;
             }
             let mut score = 0.0_f32;
             if primary_node.neighbor_rings.contains(&id) {
-                score += 0.45;
+                score += 0.25;
             }
             let dist = euclidean_dist_sq_4d(primary_node.coords, node.coords).sqrt() as f32;
-            score += 0.35 / (1.0 + dist * 0.25);
+            score += 0.20 / (1.0 + dist * 0.5);
             if !tok_set.is_empty() {
                 if let Some(list) = self.cold_splats.get(&id) {
                     let mut hits = 0usize;
@@ -605,7 +597,7 @@ impl DemandPagedSplatStreamer {
                         }
                         match &sp.kind {
                             StructuralSplatKind::Semantic { utid, .. }
-                                if tok_buckets.contains(&(utid.0 % 64)) =>
+                                if tok_set.contains(&utid.0) =>
                             {
                                 hits += 1;
                             }
@@ -617,11 +609,22 @@ impl DemandPagedSplatStreamer {
                             _ => {}
                         }
                     }
-                    score += (hits as f32 / sample_cap.max(1) as f32).min(0.60);
+                    score += ((hits as f32 * 4.0) / sample_cap.max(1) as f32).min(0.85);
                 }
             }
-            if score >= threshold {
-                scored.push((score, id));
+            non_primary.push((score, id));
+        }
+
+        let mut scored: Vec<(f32, u64)> = vec![(2.0, primary_id)];
+        if !non_primary.is_empty() {
+            let n = non_primary.len() as f32;
+            let mean = non_primary.iter().map(|(s, _)| *s).sum::<f32>() / n;
+            let var = non_primary.iter().map(|(s, _)| (s - mean) * (s - mean)).sum::<f32>() / n;
+            let threshold = (mean + 0.55 * var.sqrt()).clamp(0.22, 0.75);
+            for (s, id) in non_primary {
+                if s >= threshold {
+                    scored.push((s, id));
+                }
             }
         }
         scored.sort_by(|a, b| {

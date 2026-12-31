@@ -2602,11 +2602,14 @@ pub struct LiveNanoExpert {
     pub w_out: Vec<f32>,        // [d_bus * width] (zero-init for zero-shock insertion)
     pub ema_loss: f32,
     pub ema_audit: f32,
+    pub age_steps: usize,
+    pub last_marginal_delta: f32,
 }
 
 pub struct ExpertCache {
     h_pre: Vec<Vec<f32>>,
     h_act: Vec<Vec<f32>>,
+    out: Vec<f32>,
 }
 
 impl LiveNanoExpert {
@@ -2624,6 +2627,8 @@ impl LiveNanoExpert {
             w_out: vec![0.0; d_bus * w],
             ema_loss: 5.0,
             ema_audit: 0.0,
+            age_steps: 0,
+            last_marginal_delta: 0.0,
         }
     }
 
@@ -2637,6 +2642,8 @@ impl LiveNanoExpert {
             w_out: vec![0.0; self.w_out.len()],
             ema_loss: 0.0,
             ema_audit: 0.0,
+            age_steps: 0,
+            last_marginal_delta: 0.0,
         }
     }
 
@@ -2689,7 +2696,7 @@ impl LiveNanoExpert {
         }
         let last = h_act.last().unwrap();
         let out = backend.matmul_nt(last, &self.w_out, seq_len, d_bus, w);
-        (out, ExpertCache { h_pre, h_act })
+        (out.clone(), ExpertCache { h_pre, h_act, out })
     }
 
     fn backward(
@@ -2703,6 +2710,12 @@ impl LiveNanoExpert {
         backend: &mut HybridComputeBackend,
     ) -> Vec<f32> {
         let w = self.shape.width_dim as usize;
+        let denom = ((seq_len * d_bus) as f32).max(1.0);
+        let mut dot_m = 0.0_f32;
+        for i in 0..cache.out.len().min(dout.len()) {
+            dot_m += dout[i] * cache.out[i];
+        }
+        grad.last_marginal_delta += dot_m / denom;
         let last_act = cache.h_act.last().unwrap();
         let dout_t = transpose_f32(dout, seq_len, d_bus);
         let dw_out = backend.matmul_nn(&dout_t, last_act, d_bus, w, seq_len);
@@ -2745,23 +2758,23 @@ impl LiveNanoExpert {
 
 fn default_competing_experts(d_bus: usize, rng: &mut Rng) -> Vec<LiveNanoExpert> {
     let specs: [(u64, u32, ExpertShapeSpec); 4] = [
-        // Tall-Thin Serial Chain (logic/parsing)
+        // Tall-Thin Serial Chain (logic/parsing) — niche 0
         (1, 0, ExpertShapeSpec {
             depth_layers: 4, width_dim: 64, seam_stride: 4, heads: 4,
             placement: ComputePlacement::GpuVramResident, precision: WeightPrecision::Bf16,
         }),
-        // Balanced Geometric (prose/rules/physics)
-        (2, 0, ExpertShapeSpec {
+        // Balanced Geometric (prose/rules/physics) — niche 1
+        (2, 1, ExpertShapeSpec {
             depth_layers: 2, width_dim: 128, seam_stride: 4, heads: 4,
             placement: ComputePlacement::GpuVramResident, precision: WeightPrecision::Bf16,
         }),
-        // Short-Wide Associative (min serial hops)
-        (3, 0, ExpertShapeSpec {
+        // Short-Wide Associative (min serial hops) — niche 2
+        (3, 2, ExpertShapeSpec {
             depth_layers: 1, width_dim: 256, seam_stride: 2, heads: 4,
             placement: ComputePlacement::GpuVramResident, precision: WeightPrecision::Bf16,
         }),
-        // Lean Slimmer Parasite (CPU lane + 2-bit ternary)
-        (4, 0, ExpertShapeSpec {
+        // Lean Slimmer Parasite (CPU lane + 2-bit ternary) — niche 3
+        (4, 3, ExpertShapeSpec {
             depth_layers: 1, width_dim: 32, seam_stride: 2, heads: 2,
             placement: ComputePlacement::CpuRamLane, precision: WeightPrecision::Ternary2Bit,
         }),
@@ -3887,13 +3900,22 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mean_aud = step_aud * inv_a;
         let mean_tag = step_tag * inv_a;
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        for e in &mut model.nano_experts {
-            e.ema_loss = 0.9 * e.ema_loss + 0.1 * mean_ce;
+        for (ei, e) in model.nano_experts.iter_mut().enumerate() {
+            e.age_steps += 1;
+            let md = grads.nano_experts.get(ei).map(|g| g.last_marginal_delta * inv_a).unwrap_or(0.0);
+            let eff_ce = (mean_ce + md.clamp(-0.4, 0.4) * 5.0).max(0.05);
+            e.ema_loss = 0.9 * e.ema_loss + 0.1 * eff_ce;
             e.ema_audit = 0.9 * e.ema_audit + 0.1 * mean_aud;
         }
         // Live bidirectional Nano-Expert growth, multiplication & Pareto replacement every 20 steps.
         if (step + 1) % 20 == 0 {
+            let mut protected_ids: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            let mut niche_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
             for e in &model.nano_experts {
+                *niche_counts.entry(e.niche_id).or_insert(0) += 1;
+                if e.age_steps < 20 {
+                    protected_ids.insert(e.expert_id);
+                }
                 if let Some(ae) = eco_arena.active_pool.iter_mut().find(|x| x.expert_id == e.expert_id) {
                     ae.val_loss = e.ema_loss;
                     ae.audit_penalty = e.ema_audit;
@@ -3901,9 +3923,56 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
             let stalled = mean_ce >= prev_20_ce - 0.01 || step < 400;
             prev_20_ce = mean_ce;
+            let mut roster_changed = false;
+
+            // 1) Run tournament FIRST, protecting young challengers and last-in-niche survivors.
+            if model.nano_experts.len() > 4 {
+                let rep = eco_arena.run_tournament_step(&train_pressure);
+                let mut restored_archived = Vec::new();
+                let mut kept_archive = Vec::new();
+                let mut kept_niche_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+                for ae in &eco_arena.active_pool {
+                    *kept_niche_counts.entry(ae.niche_id).or_insert(0) += 1;
+                }
+                for mut ae in eco_arena.cold_archive.drain(..) {
+                    let is_young = protected_ids.contains(&ae.expert_id);
+                    let last_in_niche = kept_niche_counts.get(&ae.niche_id).copied().unwrap_or(0) == 0;
+                    let below_floor = eco_arena.active_pool.len() < 4;
+                    if (is_young || last_in_niche || below_floor)
+                        && model.nano_experts.iter().any(|x| x.expert_id == ae.expert_id)
+                    {
+                        ae.active = true;
+                        *kept_niche_counts.entry(ae.niche_id).or_insert(0) += 1;
+                        restored_archived.push(ae);
+                    } else {
+                        kept_archive.push(ae);
+                    }
+                }
+                eco_arena.cold_archive = kept_archive;
+                let restored_cnt = restored_archived.len();
+                eco_arena.active_pool.extend(restored_archived);
+                let effective_replaced = rep.replaced_by_pareto.saturating_sub(restored_cnt);
+                if effective_replaced > 0 {
+                    pareto_total_replacements += effective_replaced;
+                    let active_ids: std::collections::HashSet<u64> =
+                        eco_arena.active_pool.iter().map(|e| e.expert_id).collect();
+                    let mut kept = Vec::with_capacity(model.nano_experts.len());
+                    for ex in model.nano_experts.drain(..) {
+                        if active_ids.contains(&ex.expert_id) {
+                            kept.push(ex);
+                        } else {
+                            cold_archive_experts.push(ex);
+                            roster_changed = true;
+                        }
+                    }
+                    model.nano_experts = kept;
+                }
+            }
+
+            // 2) THEN spawn new challengers rotating across niches 0..4 with age_steps = 0.
             if model.nano_experts.len() < 12 {
-                let spawned_ids = eco_arena.spawn_bidirectional_challengers(0, stalled, &train_pressure);
-                let mut roster_changed = false;
+                let target_niche = (((step + 1) / 20) as u32) % 4;
+                let spawned_ids = eco_arena.spawn_bidirectional_challengers(target_niche, stalled, &train_pressure);
                 for sid in spawned_ids {
                     if model.nano_experts.len() >= 12 {
                         break;
@@ -3919,29 +3988,17 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                         roster_changed = true;
                     }
                 }
-                if roster_changed {
-                    let rep = eco_arena.run_tournament_step(&train_pressure);
-                    pareto_total_replacements += rep.replaced_by_pareto;
-                    let active_ids: std::collections::HashSet<u64> =
-                        eco_arena.active_pool.iter().map(|e| e.expert_id).collect();
-                    let mut kept = Vec::with_capacity(model.nano_experts.len());
-                    for ex in model.nano_experts.drain(..) {
-                        if active_ids.contains(&ex.expert_id) {
-                            kept.push(ex);
-                        } else {
-                            cold_archive_experts.push(ex);
-                        }
-                    }
-                    model.nano_experts = kept;
-                    opt = AdamWState::new(model.param_count());
-                    println!(
-                        "V0A_ECOLOGY_STEP {} | active_experts={} | archived={} | pareto_replaced={}",
-                        step + 1,
-                        model.nano_experts.len(),
-                        cold_archive_experts.len(),
-                        pareto_total_replacements
-                    );
-                }
+            }
+
+            if roster_changed {
+                opt = AdamWState::new(model.param_count());
+                println!(
+                    "V0A_ECOLOGY_STEP {} | active_experts={} | archived={} | pareto_replaced={}",
+                    step + 1,
+                    model.nano_experts.len(),
+                    cold_archive_experts.len(),
+                    pareto_total_replacements
+                );
             }
         }
 
