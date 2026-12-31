@@ -61,7 +61,8 @@ const TOP_K_PRIORS: usize = 16;
 const CKPT_MAGIC: &[u8; 8] = b"T13V09RS";
 const CKPT_VERSION: u32 = 4;
 
-const P_ACTIVE: usize = MAX_ACTIVE_PORTOLANS; // 7
+// Active Portolan count is dynamically determined per sequence from the streamer's
+// memory-bounded resident set; cold Atlas storage has no compile-time limit.
 const D_SLOT: usize = 32;
 const N_META_HEADS: usize = 4; // D_SLOT / 4 = 8
 const N_TEMP_HEADS: usize = 4;
@@ -1128,7 +1129,7 @@ pub struct ActiveSplatSpatioTemporalSsm {
     // Coordinate-keyed routing & per-Portolan Selective SSM (7 slots)
     pub route_q_w: Vec<f32>,         // [D_SLOT * D]
     pub port_k_w: Vec<f32>,          // [D_SLOT * PORTOLAN_SLOT_VEC_DIM]
-    pub port_logit_a: Vec<f32>,      // [P_ACTIVE]
+    pub port_logit_a: Vec<f32>,      // [1] permutation-equivariant decay gate
     pub port_in_w: Vec<f32>,         // [D_SLOT * PORTOLAN_SLOT_VEC_DIM]
     pub port_u_w: Vec<f32>,          // [D_SLOT * D]
     // Tier 2a: Spatial Portolan Meta-Attention (4 heads x 8 dims, 7x7 + tree_bias)
@@ -1152,19 +1153,20 @@ pub struct ActiveSplatSpatioTemporalSsm {
 
 pub struct SpatioTemporalCache {
     seq_len: usize,
+    p_active: usize,
     d_model: usize,
     half: usize,
     e_seq: Vec<f32>,
     splat_pools: Vec<[f32; ACTIVE_SPLAT_VEC_DIM]>,
-    slot_vecs: Vec<[[f32; PORTOLAN_SLOT_VEC_DIM]; P_ACTIVE]>,
-    alpha: Vec<f32>,        // [S * P_ACTIVE]
-    s_states: Vec<f32>,     // [S * P_ACTIVE * D_SLOT]
-    s_pre_tanh: Vec<f32>,   // [S * P_ACTIVE * D_SLOT]
-    mq: Vec<f32>,           // [S * P_ACTIVE * D_SLOT]
-    mk: Vec<f32>,           // [S * P_ACTIVE * D_SLOT]
-    mv: Vec<f32>,           // [S * P_ACTIVE * D_SLOT]
-    m_attn: Vec<f32>,       // [S * N_META_HEADS * P_ACTIVE * P_ACTIVE]
-    m_ctx: Vec<f32>,        // [S * P_ACTIVE * D_SLOT]
+    slot_vecs: Vec<Vec<[f32; PORTOLAN_SLOT_VEC_DIM]>>,
+    alpha: Vec<f32>,        // [S * p_active]
+    s_states: Vec<f32>,     // [S * p_active * D_SLOT]
+    s_pre_tanh: Vec<f32>,   // [S * p_active * D_SLOT]
+    mq: Vec<f32>,           // [S * p_active * D_SLOT]
+    mk: Vec<f32>,           // [S * p_active * D_SLOT]
+    mv: Vec<f32>,           // [S * p_active * D_SLOT]
+    m_attn: Vec<f32>,       // [S * N_META_HEADS * p_active * p_active]
+    m_ctx: Vec<f32>,        // [S * p_active * D_SLOT]
     c_meta: Vec<f32>,       // [S * D_SLOT]
     g_raw: Vec<f32>,        // [S * half]
     g_pre_tanh: Vec<f32>,   // [S * half]
@@ -1190,7 +1192,7 @@ impl ActiveSplatSpatioTemporalSsm {
         Self {
             route_q_w: rng.init_vec(D_SLOT * d_model, sd),
             port_k_w: rng.init_vec(D_SLOT * PORTOLAN_SLOT_VEC_DIM, 0.1),
-            port_logit_a: vec![1.0; P_ACTIVE],
+            port_logit_a: vec![1.0; 1],
             port_in_w: rng.init_vec(D_SLOT * PORTOLAN_SLOT_VEC_DIM, 0.1),
             port_u_w: rng.init_vec(D_SLOT * d_model, sd),
             meta_q_w: rng.init_vec(D_SLOT * D_SLOT, ss),
@@ -1293,25 +1295,43 @@ impl ActiveSplatSpatioTemporalSsm {
         half: usize,
         backend: &mut HybridComputeBackend,
     ) -> (Vec<f32>, Vec<f32>, SpatioTemporalCache) {
+        let p_active = seq_tiles
+            .iter()
+            .map(|t| t.portolan_slot_vectors.len())
+            .max()
+            .unwrap_or(1)
+            .max(1);
         let mut splat_pools = Vec::with_capacity(seq_len);
-        let mut slot_vecs = Vec::with_capacity(seq_len);
-        let mut tree_biases = Vec::with_capacity(seq_len);
+        let mut slot_vecs: Vec<Vec<[f32; PORTOLAN_SLOT_VEC_DIM]>> = Vec::with_capacity(seq_len);
+        let mut tree_biases: Vec<Vec<Vec<f32>>> = Vec::with_capacity(seq_len);
         for t in 0..seq_len {
             let ti = (t / SEGMENT_STRIDE).min(seq_tiles.len().saturating_sub(1));
             let tile = &seq_tiles[ti];
             splat_pools.push(pool_active_splat_vectors(tile));
-            slot_vecs.push(tile.portolan_slot_vectors);
-            tree_biases.push(tile.portolan_tree_bias);
+            let mut sv = vec![[0.0_f32; PORTOLAN_SLOT_VEC_DIM]; p_active];
+            let k = tile.portolan_slot_vectors.len().min(p_active);
+            for i in 0..k {
+                sv[i] = tile.portolan_slot_vectors[i];
+            }
+            let mut tb = vec![vec![-1e4_f32; p_active]; p_active];
+            for i in 0..k {
+                let row = &tile.portolan_tree_bias[i];
+                for j in 0..k.min(row.len()) {
+                    tb[i][j] = row[j];
+                }
+            }
+            slot_vecs.push(sv);
+            tree_biases.push(tb);
         }
 
-        let mut alpha = vec![0.0_f32; seq_len * P_ACTIVE];
-        let mut s_states = vec![0.0_f32; seq_len * P_ACTIVE * D_SLOT];
-        let mut s_pre_tanh = vec![0.0_f32; seq_len * P_ACTIVE * D_SLOT];
-        let mut mq = vec![0.0_f32; seq_len * P_ACTIVE * D_SLOT];
-        let mut mk = vec![0.0_f32; seq_len * P_ACTIVE * D_SLOT];
-        let mut mv = vec![0.0_f32; seq_len * P_ACTIVE * D_SLOT];
-        let mut m_attn = vec![0.0_f32; seq_len * N_META_HEADS * P_ACTIVE * P_ACTIVE];
-        let mut m_ctx = vec![0.0_f32; seq_len * P_ACTIVE * D_SLOT];
+        let mut alpha = vec![0.0_f32; seq_len * p_active];
+        let mut s_states = vec![0.0_f32; seq_len * p_active * D_SLOT];
+        let mut s_pre_tanh = vec![0.0_f32; seq_len * p_active * D_SLOT];
+        let mut mq = vec![0.0_f32; seq_len * p_active * D_SLOT];
+        let mut mk = vec![0.0_f32; seq_len * p_active * D_SLOT];
+        let mut mv = vec![0.0_f32; seq_len * p_active * D_SLOT];
+        let mut m_attn = vec![0.0_f32; seq_len * N_META_HEADS * p_active * p_active];
+        let mut m_ctx = vec![0.0_f32; seq_len * p_active * D_SLOT];
         let mut c_meta = vec![0.0_f32; seq_len * D_SLOT];
         let mut g_raw = vec![0.0_f32; seq_len * half];
         let mut g_pre_tanh = vec![0.0_f32; seq_len * half];
@@ -1320,7 +1340,7 @@ impl ActiveSplatSpatioTemporalSsm {
         let inv_sqrt_mhd = 1.0 / (meta_hd as f32).sqrt();
         let inv_sqrt_sd = 1.0 / (D_SLOT as f32).sqrt();
 
-        let mut s_prev = vec![0.0_f32; P_ACTIVE * D_SLOT];
+        let mut s_prev = vec![0.0_f32; p_active * D_SLOT];
         let mut g_prev = vec![0.0_f32; half];
 
         for t in 0..seq_len {
@@ -1332,7 +1352,7 @@ impl ActiveSplatSpatioTemporalSsm {
                 rq[j] = row.iter().zip(e_t).map(|(a, b)| a * b).sum();
             }
             let mut max_r = f32::NEG_INFINITY;
-            for p in 0..P_ACTIVE {
+            for p in 0..p_active {
                 let sv = &slot_vecs[t][p];
                 let mut dot = 0.0_f32;
                 for j in 0..D_SLOT {
@@ -1341,30 +1361,30 @@ impl ActiveSplatSpatioTemporalSsm {
                     dot += rq[j] * pk;
                 }
                 let sc = dot * inv_sqrt_sd;
-                alpha[t * P_ACTIVE + p] = sc;
+                alpha[t * p_active + p] = sc;
                 if sc > max_r {
                     max_r = sc;
                 }
             }
             let mut sum_a = 0.0_f32;
-            for p in 0..P_ACTIVE {
-                let v = (alpha[t * P_ACTIVE + p] - max_r).exp();
-                alpha[t * P_ACTIVE + p] = v;
+            for p in 0..p_active {
+                let v = (alpha[t * p_active + p] - max_r).exp();
+                alpha[t * p_active + p] = v;
                 sum_a += v;
             }
-            for p in 0..P_ACTIVE {
-                alpha[t * P_ACTIVE + p] /= sum_a.max(1e-8);
+            for p in 0..p_active {
+                alpha[t * p_active + p] /= sum_a.max(1e-8);
             }
 
-            // Per-Portolan Selective SSM update
+            // Per-Portolan Selective SSM update (permutation-equivariant decay gate)
             let mut u_tok = [0.0_f32; D_SLOT];
             for j in 0..D_SLOT {
                 let row = &self.port_u_w[j * d_model..(j + 1) * d_model];
                 u_tok[j] = row.iter().zip(e_t).map(|(a, b)| a * b).sum();
             }
-            let t_sbase = t * P_ACTIVE * D_SLOT;
-            for p in 0..P_ACTIVE {
-                let a_p = sigmoid(self.port_logit_a[p]);
+            let t_sbase = t * p_active * D_SLOT;
+            let a_p = sigmoid(self.port_logit_a[0]);
+            for p in 0..p_active {
                 let sv = &slot_vecs[t][p];
                 for j in 0..D_SLOT {
                     let row = &self.port_in_w[j * PORTOLAN_SLOT_VEC_DIM..(j + 1) * PORTOLAN_SLOT_VEC_DIM];
@@ -1378,9 +1398,9 @@ impl ActiveSplatSpatioTemporalSsm {
                 }
             }
 
-            // Tier 2a: Spatial Portolan Meta-Attention (4 heads, 7x7 + tree_bias)
-            let s_cur = &s_states[t_sbase..t_sbase + P_ACTIVE * D_SLOT];
-            for p in 0..P_ACTIVE {
+            // Tier 2a: Spatial Portolan Meta-Attention (4 heads, dynamic K x K + tree_bias)
+            let s_cur = &s_states[t_sbase..t_sbase + p_active * D_SLOT];
+            for p in 0..p_active {
                 let sp = &s_cur[p * D_SLOT..(p + 1) * D_SLOT];
                 let off = t_sbase + p * D_SLOT;
                 for j in 0..D_SLOT {
@@ -1394,10 +1414,10 @@ impl ActiveSplatSpatioTemporalSsm {
             }
             for h in 0..N_META_HEADS {
                 let hd_off = h * meta_hd;
-                for p in 0..P_ACTIVE {
+                for p in 0..p_active {
                     let mut max_m = f32::NEG_INFINITY;
-                    let m_off = ((t * N_META_HEADS + h) * P_ACTIVE + p) * P_ACTIVE;
-                    for q in 0..P_ACTIVE {
+                    let m_off = ((t * N_META_HEADS + h) * p_active + p) * p_active;
+                    for q in 0..p_active {
                         let mut dot = 0.0_f32;
                         for j in 0..meta_hd {
                             dot += mq[t_sbase + p * D_SLOT + hd_off + j]
@@ -1410,17 +1430,17 @@ impl ActiveSplatSpatioTemporalSsm {
                         }
                     }
                     let mut sum_m = 0.0_f32;
-                    for q in 0..P_ACTIVE {
+                    for q in 0..p_active {
                         let e = (m_attn[m_off + q] - max_m).exp();
                         m_attn[m_off + q] = e;
                         sum_m += e;
                     }
-                    for q in 0..P_ACTIVE {
+                    for q in 0..p_active {
                         m_attn[m_off + q] /= sum_m.max(1e-8);
                     }
                     for j in 0..meta_hd {
                         let mut acc = 0.0_f32;
-                        for q in 0..P_ACTIVE {
+                        for q in 0..p_active {
                             acc += m_attn[m_off + q] * mv[t_sbase + q * D_SLOT + hd_off + j];
                         }
                         m_ctx[t_sbase + p * D_SLOT + hd_off + j] = acc;
@@ -1428,8 +1448,8 @@ impl ActiveSplatSpatioTemporalSsm {
                 }
             }
             let c_off = t * D_SLOT;
-            for p in 0..P_ACTIVE {
-                let ap = alpha[t * P_ACTIVE + p];
+            for p in 0..p_active {
+                let ap = alpha[t * p_active + p];
                 let cp = &m_ctx[t_sbase + p * D_SLOT..t_sbase + (p + 1) * D_SLOT];
                 for j in 0..D_SLOT {
                     let ro = &self.meta_o_w[j * D_SLOT..(j + 1) * D_SLOT];
@@ -1508,6 +1528,7 @@ impl ActiveSplatSpatioTemporalSsm {
 
         let cache = SpatioTemporalCache {
             seq_len,
+            p_active,
             d_model,
             half,
             e_seq: e_seq.to_vec(),
@@ -1614,7 +1635,8 @@ impl ActiveSplatSpatioTemporalSsm {
         // and Per-Portolan Selective SSM slots.
         let mut de_seq = vec![0.0_f32; s * d_model];
         let mut dg_carry = vec![0.0_f32; half];
-        let mut ds_carry = vec![0.0_f32; P_ACTIVE * D_SLOT];
+        let p_active = cache.p_active;
+        let mut ds_carry = vec![0.0_f32; p_active * D_SLOT];
         let meta_hd = D_SLOT / N_META_HEADS;
         let inv_sqrt_mhd = 1.0 / (meta_hd as f32).sqrt();
         let inv_sqrt_sd = 1.0 / (D_SLOT as f32).sqrt();
@@ -1648,11 +1670,11 @@ impl ActiveSplatSpatioTemporalSsm {
             }
 
             // Backprop c_meta = sum_p alpha_p * (m_ctx_p @ meta_o_w^T)
-            let t_sbase = t * P_ACTIVE * D_SLOT;
-            let mut dm_ctx = [0.0_f32; P_ACTIVE * D_SLOT];
-            let mut d_alpha = [0.0_f32; P_ACTIVE];
-            for p in 0..P_ACTIVE {
-                let ap = cache.alpha[t * P_ACTIVE + p];
+            let t_sbase = t * p_active * D_SLOT;
+            let mut dm_ctx = vec![0.0_f32; p_active * D_SLOT];
+            let mut d_alpha = vec![0.0_f32; p_active];
+            for p in 0..p_active {
+                let ap = cache.alpha[t * p_active + p];
                 let cp = &cache.m_ctx[t_sbase + p * D_SLOT..t_sbase + (p + 1) * D_SLOT];
                 let mut proj_dot = 0.0_f32;
                 for j in 0..D_SLOT {
@@ -1669,16 +1691,16 @@ impl ActiveSplatSpatioTemporalSsm {
             }
 
             // Backprop Tier 2a: Spatial Portolan Meta-Attention
-            let mut dmq = [0.0_f32; P_ACTIVE * D_SLOT];
-            let mut dmk = [0.0_f32; P_ACTIVE * D_SLOT];
-            let mut dmv = [0.0_f32; P_ACTIVE * D_SLOT];
+            let mut dmq = vec![0.0_f32; p_active * D_SLOT];
+            let mut dmk = vec![0.0_f32; p_active * D_SLOT];
+            let mut dmv = vec![0.0_f32; p_active * D_SLOT];
             for h in 0..N_META_HEADS {
                 let hd_off = h * meta_hd;
-                for p in 0..P_ACTIVE {
-                    let m_off = ((t * N_META_HEADS + h) * P_ACTIVE + p) * P_ACTIVE;
-                    let mut dp = [0.0_f32; P_ACTIVE];
+                for p in 0..p_active {
+                    let m_off = ((t * N_META_HEADS + h) * p_active + p) * p_active;
+                    let mut dp = vec![0.0_f32; p_active];
                     let mut dot_sp = 0.0_f32;
-                    for q in 0..P_ACTIVE {
+                    for q in 0..p_active {
                         let w = cache.m_attn[m_off + q];
                         let mut acc = 0.0_f32;
                         for j in 0..meta_hd {
@@ -1689,7 +1711,7 @@ impl ActiveSplatSpatioTemporalSsm {
                         dp[q] = acc;
                         dot_sp += w * acc;
                     }
-                    for q in 0..P_ACTIVE {
+                    for q in 0..p_active {
                         let w = cache.m_attn[m_off + q];
                         let ds = w * (dp[q] - dot_sp) * inv_sqrt_mhd;
                         for j in 0..meta_hd {
@@ -1702,7 +1724,7 @@ impl ActiveSplatSpatioTemporalSsm {
                 }
             }
             let mut ds_t = ds_carry.clone();
-            for p in 0..P_ACTIVE {
+            for p in 0..p_active {
                 let sp = &cache.s_states[t_sbase + p * D_SLOT..t_sbase + (p + 1) * D_SLOT];
                 for j in 0..D_SLOT {
                     let qj = dmq[p * D_SLOT + j];
@@ -1719,21 +1741,21 @@ impl ActiveSplatSpatioTemporalSsm {
                 }
             }
 
-            // Backprop Per-Portolan Selective SSM slots
+            // Backprop Per-Portolan Selective SSM slots (permutation-equivariant decay gate)
             let mut du_tok = [0.0_f32; D_SLOT];
-            for p in 0..P_ACTIVE {
-                let a_p = sigmoid(self.port_logit_a[p]);
+            let a_p = sigmoid(self.port_logit_a[0]);
+            for p in 0..p_active {
                 let sv = &cache.slot_vecs[t][p];
                 for j in 0..D_SLOT {
                     let idx = t_sbase + p * D_SLOT + j;
                     let ds_val = ds_t[p * D_SLOT + j];
                     let th = cache.s_pre_tanh[idx].tanh();
                     let s_prev = if t > 0 {
-                        cache.s_states[(t - 1) * P_ACTIVE * D_SLOT + p * D_SLOT + j]
+                        cache.s_states[(t - 1) * p_active * D_SLOT + p * D_SLOT + j]
                     } else {
                         0.0
                     };
-                    grads.port_logit_a[p] += ds_val * (s_prev - th) * a_p * (1.0 - a_p);
+                    grads.port_logit_a[0] += ds_val * (s_prev - th) * a_p * (1.0 - a_p);
                     ds_carry[p * D_SLOT + j] = ds_val * a_p;
                     let du = ds_val * (1.0 - a_p) * (1.0 - th * th);
                     du_tok[j] += du;
@@ -1750,8 +1772,8 @@ impl ActiveSplatSpatioTemporalSsm {
             }
 
             // Backprop coordinate-keyed routing softmax
-            let dot_a: f32 = (0..P_ACTIVE)
-                .map(|p| cache.alpha[t * P_ACTIVE + p] * d_alpha[p])
+            let dot_a: f32 = (0..p_active)
+                .map(|p| cache.alpha[t * p_active + p] * d_alpha[p])
                 .sum();
             let mut rq = [0.0_f32; D_SLOT];
             for j in 0..D_SLOT {
@@ -1759,8 +1781,8 @@ impl ActiveSplatSpatioTemporalSsm {
                 rq[j] = row.iter().zip(e_t).map(|(a, b)| a * b).sum();
             }
             let mut drq = [0.0_f32; D_SLOT];
-            for p in 0..P_ACTIVE {
-                let ap = cache.alpha[t * P_ACTIVE + p];
+            for p in 0..p_active {
+                let ap = cache.alpha[t * p_active + p];
                 let dsc = ap * (d_alpha[p] - dot_a) * inv_sqrt_sd;
                 let sv = &cache.slot_vecs[t][p];
                 for j in 0..D_SLOT {
@@ -3812,11 +3834,12 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
             let fwd = model.forward_full(&sample.input_ids, &tiles, sample.content_tag, &mut backend);
             if bi == 0 {
-                let k_act = last_active_portolans.len().max(1).min(P_ACTIVE);
+                let p_act = fwd.ssm_cache.p_active.max(1);
+                let k_act = last_active_portolans.len().max(1).min(p_act);
                 last_meta = vec![vec![0.0_f32; k_act]; k_act];
                 for r in 0..k_act {
                     for c in 0..k_act {
-                        last_meta[r][c] = fwd.ssm_cache.m_attn[r * P_ACTIVE + c];
+                        last_meta[r][c] = fwd.ssm_cache.m_attn[r * p_act + c];
                     }
                 }
                 let mut mm_acc = [0.0_f32; K_STRATA];
@@ -4046,12 +4069,19 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             snap.simctg = mean_sim;
             snap.lr = lr;
             snap.current_content_tag = last_tag_str;
+            snap.total_portolans = streamer.total_portolan_count();
+            snap.total_splat_count = streamer.total_splat_count();
+            let max_pid = last_active_portolans.iter().copied().max().unwrap_or(0) as usize;
+            let heat_len = snap.total_portolans.max(max_pid);
+            if snap.portolan_heat.len() < heat_len {
+                snap.portolan_heat.resize(heat_len, 0.0);
+            }
             for h in &mut snap.portolan_heat {
                 *h *= 0.94;
             }
             for &pid in &last_active_portolans {
-                if pid >= 1 && pid <= 63 {
-                    let idx = (pid - 1) as usize;
+                let idx = (pid as usize).saturating_sub(1);
+                if idx < snap.portolan_heat.len() {
                     snap.portolan_heat[idx] = (snap.portolan_heat[idx] + 0.35).min(1.0);
                 }
             }

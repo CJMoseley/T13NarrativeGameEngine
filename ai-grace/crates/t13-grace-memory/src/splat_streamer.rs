@@ -34,8 +34,8 @@ pub struct StreamedSplatTile {
     pub edge_log_priors: Vec<(u32, f32)>,
     pub context_basis_4d: Vec<[f64; 4]>,
     pub dominant_content_tag: SplatContentTag,
-    pub portolan_slot_vectors: [[f32; PORTOLAN_SLOT_VEC_DIM]; MAX_ACTIVE_PORTOLANS],
-    pub portolan_tree_bias: [[f32; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
+    pub portolan_slot_vectors: Vec<[f32; PORTOLAN_SLOT_VEC_DIM]>,
+    pub portolan_tree_bias: Vec<Vec<f32>>,
     pub active_splat_vectors: Vec<[f32; ACTIVE_SPLAT_VEC_DIM]>,
 }
 
@@ -50,8 +50,8 @@ impl StreamedSplatTile {
             edge_log_priors: Vec::new(),
             context_basis_4d: Vec::new(),
             dominant_content_tag: SplatContentTag::default(),
-            portolan_slot_vectors: [[0.0; PORTOLAN_SLOT_VEC_DIM]; MAX_ACTIVE_PORTOLANS],
-            portolan_tree_bias: [[-1e4; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
+            portolan_slot_vectors: Vec::new(),
+            portolan_tree_bias: Vec::new(),
             active_splat_vectors: Vec::new(),
         }
     }
@@ -307,8 +307,8 @@ fn resolve_tile_from_slices(
         edge_log_priors,
         context_basis_4d,
         dominant_content_tag: dominant_tag,
-        portolan_slot_vectors: [[0.0; PORTOLAN_SLOT_VEC_DIM]; MAX_ACTIVE_PORTOLANS],
-        portolan_tree_bias: [[-1e4; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
+        portolan_slot_vectors: Vec::new(),
+        portolan_tree_bias: Vec::new(),
         active_splat_vectors,
     }
 }
@@ -632,8 +632,40 @@ impl DemandPagedSplatStreamer {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.1.cmp(&b.1))
         });
-        scored.truncate(self.max_resident_portolans.min(MAX_ACTIVE_PORTOLANS));
+        scored.truncate(self.max_resident_portolans);
         scored.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Dynamically adjust the memory-bounded active/resident Portolan cap at runtime.
+    pub fn set_max_resident_portolans(&mut self, cap: usize) {
+        self.max_resident_portolans = cap.max(1);
+        while self.hot_order.len() > self.max_resident_portolans {
+            if let Some(oldest) = self.hot_order.pop_front() {
+                self.hot_splats.remove(&oldest);
+                self.evictions += 1;
+            }
+        }
+    }
+
+    /// Register a new inactive/cold Portolan and its splats for new domain data.
+    /// Cold Atlas storage is unbounded; only simultaneously active/resident Portolans
+    /// are capped by `max_resident_portolans`.
+    pub fn register_dynamic_portolan(
+        &mut self,
+        node: PortolanFrameNode,
+        splats: Vec<StructuralSplat>,
+    ) {
+        let pid = node.portolan_id;
+        self.cold_portolans.insert(pid, node);
+        self.cold_splats.insert(pid, splats);
+    }
+
+    pub fn total_portolan_count(&self) -> usize {
+        self.cold_portolans.len()
+    }
+
+    pub fn total_splat_count(&self) -> usize {
+        self.cold_splats.values().map(|v| v.len()).sum()
     }
 
     fn touch_lru(&mut self, portolan_id: u64) {
@@ -667,7 +699,9 @@ impl DemandPagedSplatStreamer {
         tile: &mut StreamedSplatTile,
         viewer_scope: ScopeLevel,
     ) {
-        let count = tile.active_portolan_ids.len().min(MAX_ACTIVE_PORTOLANS);
+        let count = tile.active_portolan_ids.len();
+        tile.portolan_slot_vectors = vec![[0.0; PORTOLAN_SLOT_VEC_DIM]; count];
+        tile.portolan_tree_bias = vec![vec![-1e4; count]; count];
         for i in 0..count {
             let pid = tile.active_portolan_ids[i];
             let Some(node) = self.cold_portolans.get(&pid) else {

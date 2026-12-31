@@ -60,7 +60,7 @@ pub struct LiveTelemetrySnapshot {
     pub total_portolans: usize,
     pub active_splat_count: usize,
     pub total_splat_count: usize,
-    pub portolan_heat: [f32; 63],
+    pub portolan_heat: Vec<f32>,
     pub meta_attn: Vec<Vec<f32>>,
     pub temp_decay_4: [f32; 4],
     pub temp_phase_4: [f32; 4],
@@ -101,7 +101,7 @@ impl Default for LiveTelemetrySnapshot {
             total_portolans: 63,
             active_splat_count: 0,
             total_splat_count: 25_851,
-            portolan_heat: [0.0; 63],
+            portolan_heat: Vec::new(),
             meta_attn: Vec::new(),
             temp_decay_4: [0.0; 4],
             temp_phase_4: [0.0; 4],
@@ -561,7 +561,7 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 
 <div class="grid">
   <div class="panel">
-    <h2>63-Portolan Constellation &amp; Live Heat Map (Ring 0–2 Flux)</h2>
+    <h2><span id="portTotalHdr">63</span>-Portolan Constellation &amp; Live Heat Map (Ring 0–2 Flux)</h2>
     <canvas id="cAtlas" width="680" height="310"></canvas>
     <canvas id="cHeat" width="680" height="44" style="margin-top:8px;"></canvas>
   </div>
@@ -686,6 +686,7 @@ function updateDom() {
   document.getElementById('kLoss').textContent = `${tele.ce_loss.toFixed(3)} / ${tele.val_ce.toFixed(3)}`;
   document.getElementById('kAux').textContent = `audit: ${tele.audit_loss.toFixed(3)} | tag: ${tele.tag_loss.toFixed(3)}`;
   document.getElementById('kPort').textContent = `${tele.resident_portolans} / ${tele.total_portolans}`;
+  const ph = document.getElementById('portTotalHdr'); if (ph) ph.textContent = `${tele.total_portolans}`;
   document.getElementById('kPortIds').textContent = `active: [${(tele.active_portolan_ids || []).join(',')}]`;
   document.getElementById('kSplats').textContent = `${tele.active_splat_count} / ${tele.total_splat_count}`;
   document.getElementById('kBus').textContent = `d_bus: ${tele.d_bus} | ${tele.num_layers}L (seam=${tele.seam_stride})`;
@@ -729,7 +730,8 @@ function drawAtlas() {
   if (!tele) return;
   const activeSet = new Set(tele.active_portolan_ids || []);
   const heat = tele.portolan_heat || [];
-  const lms = (atlas.landmarks && atlas.landmarks.length) ? atlas.landmarks : Array.from({length: 63}, (_, i) => ({id: i+1, stratum: Math.floor(i/16), coords: [Math.cos(i*0.6)*6, Math.sin(i*0.7)*6, 0, (i%4)*2], name: 'P'+(i+1)}));
+  const totalP = Math.max(1, (tele && tele.total_portolans) || heat.length || (atlas.landmarks ? atlas.landmarks.length : 63));
+  const lms = (atlas.landmarks && atlas.landmarks.length) ? atlas.landmarks : Array.from({length: totalP}, (_, i) => ({id: i+1, stratum: Math.floor(i/16), coords: [Math.cos(i*0.6)*6, Math.sin(i*0.7)*6, 0, (i%4)*2], name: 'P'+(i+1)}));
   const angle = tick * 0.008;
   const rawPts = [];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -781,12 +783,12 @@ function drawAtlas() {
       ctx.fillText(lbl, lx, p.y + 3);
     }
   }
-  // 63-cell heatmap strip
+  // Dynamic-cell heatmap strip (scales with total_portolans)
   const hc = document.getElementById('cHeat');
   const { ctx: hx, w: hw, h: hh } = fitCanvas(hc, 44);
   hx.clearRect(0, 0, hw, hh);
-  const cw = hw / 63;
-  for (let i = 0; i < 63; i++) {
+  const cw = hw / totalP;
+  for (let i = 0; i < totalP; i++) {
     const v = Math.max(0, Math.min(1, heat[i] || 0));
     hx.fillStyle = `rgb(${Math.floor(15 + v*240)}, ${Math.floor(25 + v*160)}, ${Math.floor(45 + (1-v)*140)})`;
     hx.fillRect(i * cw, 4, Math.max(1, cw - 1), hh - 10);
@@ -942,7 +944,8 @@ document.getElementById('cAtlas').addEventListener('click', (ev) => {
 document.getElementById('cHeat').addEventListener('click', (ev) => {
   const rect = ev.target.getBoundingClientRect();
   const mx = (ev.clientX - rect.left) / rect.width;
-  const pid = Math.max(1, Math.min(63, Math.floor(mx * 63) + 1));
+  const totalP = Math.max(1, (tele && tele.total_portolans) || (atlas.landmarks ? atlas.landmarks.length : 63));
+  const pid = Math.max(1, Math.min(totalP, Math.floor(mx * totalP) + 1));
   loadPortolan(pid);
 });
 </script>
