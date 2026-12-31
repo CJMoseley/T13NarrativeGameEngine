@@ -11,7 +11,7 @@ pub use bicameral::{BicameralDecision, BicameralSleepGate, NightmareStallCoord};
 pub use ecology_v0a::{
     pareto_efficiency_dominates, CompetingExpertEntry, ComputePlacement, EcologicalPressure,
     EcologyRegime, EcologyTournamentReport, EfficiencyEcologyArena, ExpertShapeSpec,
-    ResourceCostVector, ShapeArchetype, WeightPrecision,
+    ResourceCostVector, ShapeArchetype, WeightPrecision, DEFAULT_BUS_DIM, MIN_ALGEBRAIC_DIM,
 };
 pub use firewall::{
     AnchorTestCase, AnchorValidationFirewall, BivectorDeltaPack, FirewallVerdict,

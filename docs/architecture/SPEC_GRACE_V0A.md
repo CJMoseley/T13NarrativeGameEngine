@@ -12,7 +12,7 @@
 Grace `v0.a` retains **everything** verified in `v0.9` (`Tri-Stream MOSS`, typed 4-byte `SplatContentTag` covering `file_type`, `language` including `html`/`xhtml`/`xml` & polyglot game-engine code, and `encoding`; `audit_output_against_tag`; `DemandPagedSplatStreamer` Ring 0–2; `ActiveSplatSpatioTemporalSsm` with 7 Portolan slots, Tier 2a Spatial Portolan Meta-Attention, 4-horizon Unified Global Active-Splat SSM, and Tier 2b Dedicated `TemporalAttentionHead`; Tier 3 5-stratum Vertical `MetaMetaAttention`; Grassmann $\mathrm{Gr}(k,d)$ & Contrastive boosters; and the 6 Brain Lobes).
 
 What `v0.a` replaces is the fixed, narrow, homogeneous `3 × 6, d_model = 256` trunk:
-- **Widened VRAM-Resident Shared Bus:** Default `d_bus = 768` on 8 GB GPUs (scalable `512..1536`), preventing rank bottlenecks on `16,384+` tokens, raw bytes, 28D MOSS spectral signatures, and `48`-dim `SplatContentTag` conditioning.
+- **Widened VRAM-Resident Shared Bus (`d_bus = 768` Default Only — Uncapped, Hardware-Bounded):** `d_bus = 768` is strictly a starting default on 8 GB GPUs, **neither a minimum nor a maximum**. It scales down to a single 16-blade $\mathrm{Cl}(4,0)$ multivector (`16` dims) for ultra-lean edge deployments and scales up with **zero hardcoded numeric cap** (bounded solely by the host's live `EcologicalPressure` RAM/VRAM/core safety envelope), preventing rank bottlenecks on `16,384+` tokens, raw bytes, 28D MOSS spectral signatures, and `48`-dim `SplatContentTag` conditioning.
 - **Heterogeneous Bidirectional `(Depth × Width × Precision × Device)` Internal Efficiency Ecology:** Instead of uniform rectangles, competing expert shapes evolve both **upward** (breaking plateaus) and **downward** (replacing heavier incumbents whenever a leaner, lower-core, or lower-cycle shape matches fidelity).
 
 ---
@@ -21,7 +21,7 @@ What `v0.a` replaces is the fixed, narrow, homogeneous `3 × 6, d_model = 256` t
 
 `6`-layer blocks originated from $\mathrm{Cl}(4,0)$'s 6 bivector planes, not from numerical or GPU optimality. In `v0.a`:
 - **Base Reversible Seam Stride (`seam_stride = 4`):** Saving one `[S, d_bus]` anchor every `4` layers (`128–384 KiB` per seam) resets `f32` inversion rounding drift (`inv_err < 1e-5`), decoupling stability from total depth (`6 → 12 → 24 → 48 → 96+` layers).
-- **Variable Block/Expert Depth:** Individual experts/blocks choose $L_e \in \{1, 2, 3, 4, 6, 8, 12\}$ and width $W_e \in [64, 2048]$, attaching to `d_bus` via zero-initialized output projections (`proj_out = 0` → exact mathematical identity insertion with zero loss spike).
+- **Variable Block/Expert Depth & Width (No Hard Numeric Cap):** Individual experts/blocks scale freely with `depth_layers >= 1` and `width_dim >= 16` (bounded only by available host memory/cores/cycles), attaching to `d_bus` via zero-initialized output projections (`proj_out = 0` → exact mathematical identity insertion with zero loss spike).
 
 ---
 

@@ -7,6 +7,11 @@
 
 use std::collections::BTreeSet;
 
+/// Starting default shared-bus dimension on 8 GB GPUs (neither a min nor a max).
+pub const DEFAULT_BUS_DIM: u32 = 768;
+/// Algebraic lower floor: one 16-blade `Cl(4,0)` multivector.
+pub const MIN_ALGEBRAIC_DIM: u32 = 16;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ComputePlacement {
     GpuVramResident,
@@ -42,8 +47,8 @@ pub enum ShapeArchetype {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct ExpertShapeSpec {
-    pub depth_layers: u16,
-    pub width_dim: u16,
+    pub depth_layers: u32,
+    pub width_dim: u32,
     pub seam_stride: u8,
     pub heads: u8,
     pub placement: ComputePlacement,
@@ -51,7 +56,7 @@ pub struct ExpertShapeSpec {
 }
 
 impl ExpertShapeSpec {
-    pub fn estimate_resources(&self, bus_dim: u16, seq_len: u16) -> ResourceCostVector {
+    pub fn estimate_resources(&self, bus_dim: u32, seq_len: u32) -> ResourceCostVector {
         let l = self.depth_layers.max(1) as u64;
         let w = self.width_dim.max(1) as u64;
         let b = bus_dim.max(1) as u64;
@@ -95,7 +100,7 @@ pub struct ResourceCostVector {
     pub memory_bytes: u64,
     pub core_units: u32,
     pub cycle_cost: u64,
-    pub serial_hops: u16,
+    pub serial_hops: u32,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -237,22 +242,53 @@ pub struct EcologyTournamentReport {
 }
 
 pub struct EfficiencyEcologyArena {
-    pub bus_dim: u16,
-    pub seq_len: u16,
+    pub bus_dim: u32,
+    pub seq_len: u32,
     pub active_pool: Vec<CompetingExpertEntry>,
     pub cold_archive: Vec<CompetingExpertEntry>,
     next_id: u64,
 }
 
 impl EfficiencyEcologyArena {
-    pub fn new(bus_dim: u16, seq_len: u16) -> Self {
+    pub fn new(bus_dim: u32, seq_len: u32) -> Self {
         Self {
-            bus_dim,
-            seq_len,
+            bus_dim: bus_dim.max(MIN_ALGEBRAIC_DIM),
+            seq_len: seq_len.max(1),
             active_pool: Vec::new(),
             cold_archive: Vec::new(),
             next_id: 1,
         }
+    }
+
+    /// Adapt `d_bus` bidirectionally with zero hardcoded upper cap: scales down to
+    /// `MIN_ALGEBRAIC_DIM` (16) when `can_slim_bus` is true, or scales up freely when
+    /// `stalled` and the widened bus still fits inside `pressure`'s memory envelope.
+    pub fn adapt_bus_dim(
+        &mut self,
+        stalled: bool,
+        can_slim_bus: bool,
+        pressure: &EcologicalPressure,
+    ) -> u32 {
+        let mut new_bus = self.bus_dim;
+        if can_slim_bus && self.bus_dim > MIN_ALGEBRAIC_DIM {
+            new_bus = (self.bus_dim / 2).max(MIN_ALGEBRAIC_DIM);
+        } else if stalled {
+            let candidate = self.bus_dim.saturating_mul(2);
+            let probe_bytes = (candidate as u64)
+                .saturating_mul(self.seq_len as u64)
+                .saturating_mul(4);
+            let budget = pressure.max_vram_bytes.max(pressure.max_ram_bytes);
+            if probe_bytes <= budget / 4 {
+                new_bus = candidate;
+            }
+        }
+        if new_bus != self.bus_dim {
+            self.bus_dim = new_bus;
+            for e in &mut self.active_pool {
+                e.cost = e.shape.estimate_resources(self.bus_dim, self.seq_len);
+            }
+        }
+        self.bus_dim
     }
 
     pub fn add_expert(
@@ -325,8 +361,13 @@ impl EfficiencyEcologyArena {
     }
 
     /// Spawns Scale-Down Slimmer challengers against the niche's best incumbent,
-    /// and optionally spawns Scale-Up Pioneers when `stalled == true`.
-    pub fn spawn_bidirectional_challengers(&mut self, niche_id: u32, stalled: bool) -> Vec<u64> {
+    /// and optionally spawns uncapped hardware-bounded Scale-Up Pioneers when `stalled == true`.
+    pub fn spawn_bidirectional_challengers(
+        &mut self,
+        niche_id: u32,
+        stalled: bool,
+        pressure: &EcologicalPressure,
+    ) -> Vec<u64> {
         let Some(best) = self
             .active_pool
             .iter()
@@ -341,25 +382,44 @@ impl EfficiencyEcologyArena {
             return Vec::new();
         };
 
+        let bus_dim = self.bus_dim;
+        let seq_len = self.seq_len;
+        let fits = |sh: &ExpertShapeSpec| -> bool {
+            let cost = sh.estimate_resources(bus_dim, seq_len);
+            let budget = match sh.placement {
+                ComputePlacement::GpuVramResident => pressure.max_vram_bytes,
+                ComputePlacement::HybridStreamed => {
+                    pressure.max_vram_bytes.saturating_add(pressure.max_ram_bytes)
+                }
+                ComputePlacement::CpuRamLane => pressure.max_ram_bytes,
+            };
+            cost.memory_bytes <= budget
+        };
+
         let mut spawned = Vec::new();
         let sh = best.shape;
         if stalled {
             let wider = ExpertShapeSpec {
-                width_dim: (sh.width_dim.saturating_mul(2)).min(2048),
+                width_dim: sh.width_dim.saturating_mul(2),
                 ..sh
             };
-            spawned.push(self.add_expert(niche_id, wider, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            if fits(&wider) {
+                spawned.push(self.add_expert(niche_id, wider, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            }
             let deeper = ExpertShapeSpec {
-                depth_layers: sh.depth_layers.saturating_add(4).min(24),
+                depth_layers: sh.depth_layers.saturating_add(4),
                 seam_stride: 4,
                 ..sh
             };
-            spawned.push(self.add_expert(niche_id, deeper, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            if fits(&deeper) {
+                spawned.push(self.add_expert(niche_id, deeper, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            }
         }
 
-        // Half-width slimmer (Memory & Core saver).
+        // Half-width slimmer (Memory & Core saver, down to MIN_ALGEBRAIC_DIM = 16).
+        let min_w = MIN_ALGEBRAIC_DIM.max(sh.heads as u32 * 2);
         let half_w = ExpertShapeSpec {
-            width_dim: (sh.width_dim / 2).max(64),
+            width_dim: (sh.width_dim / 2).max(min_w),
             ..sh
         };
         if half_w.width_dim < sh.width_dim {
@@ -545,7 +605,7 @@ mod tests {
         assert!(r_train.active_count >= 1);
 
         let game_p = EcologicalPressure::for_regime(EcologyRegime::LiveGameplayReflexive);
-        let _ = arena.spawn_bidirectional_challengers(0, false);
+        let _ = arena.spawn_bidirectional_challengers(0, false, &game_p);
         let r_game = arena.run_tournament_step(&game_p);
         assert!(r_game.active_vram_bytes <= game_p.max_vram_bytes);
         assert!(r_game.active_core_units <= game_p.max_core_units);
@@ -614,5 +674,25 @@ mod tests {
             active: true,
         };
         assert!(accurate.metabolic_score(&p_low) < tiny_dumb.metabolic_score(&p_low));
+    }
+
+    #[test]
+    fn bus_and_expert_dims_scale_freely_below_and_above_768_default() {
+        let train_p = EcologicalPressure::for_regime(EcologyRegime::TrainingHighWaterSaturation);
+        let mut arena = EfficiencyEcologyArena::new(DEFAULT_BUS_DIM, 128);
+        assert_eq!(arena.bus_dim, 768);
+
+        // Scales UP past 2048 with zero hardcoded numeric cap.
+        assert_eq!(arena.adapt_bus_dim(true, false, &train_p), 1536);
+        assert_eq!(arena.adapt_bus_dim(true, false, &train_p), 3072);
+        assert_eq!(arena.adapt_bus_dim(true, false, &train_p), 6144);
+
+        // Scales DOWN all the way to MIN_ALGEBRAIC_DIM (16) for ultra-lean deployments.
+        while arena.bus_dim > MIN_ALGEBRAIC_DIM {
+            let prev = arena.bus_dim;
+            let next = arena.adapt_bus_dim(false, true, &train_p);
+            assert!(next < prev);
+        }
+        assert_eq!(arena.bus_dim, MIN_ALGEBRAIC_DIM);
     }
 }
