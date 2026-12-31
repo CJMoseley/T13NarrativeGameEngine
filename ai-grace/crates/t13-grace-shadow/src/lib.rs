@@ -3,10 +3,16 @@
 //! and deterministic `Xoshiro256**` Counterfactual Sleep Dreaming.
 
 pub mod bicameral;
+pub mod ecology_v0a;
 pub mod firewall;
 pub mod shadow;
 
 pub use bicameral::{BicameralDecision, BicameralSleepGate, NightmareStallCoord};
+pub use ecology_v0a::{
+    pareto_efficiency_dominates, CompetingExpertEntry, ComputePlacement, EcologicalPressure,
+    EcologyRegime, EcologyTournamentReport, EfficiencyEcologyArena, ExpertShapeSpec,
+    ResourceCostVector, ShapeArchetype, WeightPrecision,
+};
 pub use firewall::{
     AnchorTestCase, AnchorValidationFirewall, BivectorDeltaPack, FirewallVerdict,
     ShadowUpdatePayload,

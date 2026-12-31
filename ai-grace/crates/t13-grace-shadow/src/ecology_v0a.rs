@@ -1,0 +1,542 @@
+//! Grace `v0.a` Internal Efficiency Ecology (`Fidelity x Memory x Cores x Cycles`).
+//!
+//! Enables bidirectional morphogenesis (`Depth x Width x Precision x Device`) with
+//! 3-axis Pareto dominance replacement, `Archive-Never-Delete` cold storage, and
+//! regime-driven pressure presets (`TrainingHighWaterSaturation` -> `MetisSleepConsolidation`
+//! -> `LiveGameplayReflexive` / `LowMemoryEdge`).
+
+use std::collections::BTreeSet;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ComputePlacement {
+    GpuVramResident,
+    HybridStreamed,
+    CpuRamLane,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum WeightPrecision {
+    Fp32,
+    Bf16,
+    Ternary2Bit,
+}
+
+impl WeightPrecision {
+    #[inline]
+    pub fn bytes_per_param(self) -> f32 {
+        match self {
+            Self::Fp32 => 4.0,
+            Self::Bf16 => 2.0,
+            Self::Ternary2Bit => 0.3125, // 2-bit ternary + block scale overhead
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ShapeArchetype {
+    TallThinChain,
+    BalancedGeometric,
+    ShortWideAssociative,
+    LeanSlimmerParasite,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ExpertShapeSpec {
+    pub depth_layers: u16,
+    pub width_dim: u16,
+    pub seam_stride: u8,
+    pub heads: u8,
+    pub placement: ComputePlacement,
+    pub precision: WeightPrecision,
+}
+
+impl ExpertShapeSpec {
+    pub fn estimate_resources(&self, bus_dim: u16, seq_len: u16) -> ResourceCostVector {
+        let l = self.depth_layers.max(1) as u64;
+        let w = self.width_dim.max(1) as u64;
+        let b = bus_dim.max(1) as u64;
+        let s = seq_len.max(1) as u64;
+
+        // Adapter projections (in/out to shared bus) + per-layer internal weights.
+        let params = (2 * b * w) + l * (4 * w * w);
+        let weight_bytes = (params as f64 * self.precision.bytes_per_param() as f64) as u64;
+
+        // Reversible seam anchors every `seam_stride` layers (default 4).
+        let stride = self.seam_stride.max(1) as u64;
+        let seams = (l + stride - 1) / stride;
+        let seam_bytes = seams * s * b * 4;
+
+        let memory_bytes = weight_bytes + seam_bytes;
+
+        // Parallel occupancy cost (GPU warps/SMs or CPU thread lanes).
+        let base_cores = ((w + 63) / 64).max(1) as u32;
+        let core_units = match self.placement {
+            ComputePlacement::GpuVramResident => base_cores * 2,
+            ComputePlacement::HybridStreamed => base_cores * 2 + 1,
+            ComputePlacement::CpuRamLane => base_cores,
+        };
+
+        // Arithmetic MAC cycles + critical-path serial hop latency.
+        let mac_cycles = s * l * (w * w + 2 * b * w) / (core_units.max(1) as u64);
+        let hop_penalty = l * 256;
+        let cycle_cost = mac_cycles + hop_penalty;
+
+        ResourceCostVector {
+            memory_bytes,
+            core_units,
+            cycle_cost,
+            serial_hops: self.depth_layers.max(1),
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ResourceCostVector {
+    pub memory_bytes: u64,
+    pub core_units: u32,
+    pub cycle_cost: u64,
+    pub serial_hops: u16,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EcologyRegime {
+    TrainingHighWaterSaturation,
+    MetisSleepConsolidation,
+    LiveGameplayReflexive,
+    LowMemoryEdge,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct EcologicalPressure {
+    pub mem_weight: f32,
+    pub core_weight: f32,
+    pub cycle_weight: f32,
+    pub loss_tolerance_eps: f32,
+    pub max_vram_bytes: u64,
+    pub max_ram_bytes: u64,
+    pub max_core_units: u32,
+}
+
+impl EcologicalPressure {
+    pub fn for_regime(regime: EcologyRegime) -> Self {
+        const MIB: u64 = 1024 * 1024;
+        const GIB: u64 = 1024 * MIB;
+        match regime {
+            // Safe saturation on 8 GB RTX 4060 (>= 2.0 GiB reserved for DWM) + 32 GB RAM.
+            EcologyRegime::TrainingHighWaterSaturation => Self {
+                mem_weight: 0.05,
+                core_weight: 0.05,
+                cycle_weight: 0.05,
+                loss_tolerance_eps: 0.02,
+                max_vram_bytes: 4 * GIB + 200 * MIB,
+                max_ram_bytes: 16 * GIB,
+                max_core_units: 256,
+            },
+            EcologyRegime::MetisSleepConsolidation => Self {
+                mem_weight: 0.25,
+                core_weight: 0.20,
+                cycle_weight: 0.20,
+                loss_tolerance_eps: 0.015,
+                max_vram_bytes: 2 * GIB,
+                max_ram_bytes: 8 * GIB,
+                max_core_units: 128,
+            },
+            EcologyRegime::LiveGameplayReflexive => Self {
+                mem_weight: 0.30,
+                core_weight: 0.60,
+                cycle_weight: 0.80,
+                loss_tolerance_eps: 0.03,
+                max_vram_bytes: 320 * MIB,
+                max_ram_bytes: 2 * GIB,
+                max_core_units: 32,
+            },
+            EcologyRegime::LowMemoryEdge => Self {
+                mem_weight: 0.85,
+                core_weight: 0.35,
+                cycle_weight: 0.45,
+                loss_tolerance_eps: 0.04,
+                max_vram_bytes: 128 * MIB,
+                max_ram_bytes: 512 * MIB,
+                max_core_units: 16,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CompetingExpertEntry {
+    pub expert_id: u64,
+    pub niche_id: u32,
+    pub shape: ExpertShapeSpec,
+    pub cost: ResourceCostVector,
+    pub val_loss: f32,
+    pub audit_penalty: f32,
+    pub parent_id: Option<u64>,
+    pub active: bool,
+}
+
+impl CompetingExpertEntry {
+    #[inline]
+    pub fn effective_loss(&self) -> f32 {
+        self.val_loss + self.audit_penalty
+    }
+
+    pub fn metabolic_score(&self, pressure: &EcologicalPressure) -> f32 {
+        let mem_cap = (pressure.max_vram_bytes.max(1) + pressure.max_ram_bytes.max(1)) as f32;
+        let core_cap = pressure.max_core_units.max(1) as f32;
+        let cycle_cap = 50_000_000.0_f32;
+        self.effective_loss()
+            + pressure.mem_weight * (self.cost.memory_bytes as f32 / mem_cap)
+            + pressure.core_weight * (self.cost.core_units as f32 / core_cap)
+            + pressure.cycle_weight * (self.cost.cycle_cost as f32 / cycle_cap)
+    }
+}
+
+/// Returns `true` iff `challenger` matches/beats `incumbent` within `loss_eps`,
+/// uses no more resources on `(memory_bytes, core_units, cycle_cost)`, and is
+/// strictly smaller on at least one of those three axes.
+pub fn pareto_efficiency_dominates(
+    challenger: &CompetingExpertEntry,
+    incumbent: &CompetingExpertEntry,
+    loss_eps: f32,
+) -> bool {
+    if challenger.effective_loss() > incumbent.effective_loss() + loss_eps {
+        return false;
+    }
+    let mem_ok = challenger.cost.memory_bytes <= incumbent.cost.memory_bytes;
+    let core_ok = challenger.cost.core_units <= incumbent.cost.core_units;
+    let cyc_ok = challenger.cost.cycle_cost <= incumbent.cost.cycle_cost;
+    let strictly_better = challenger.cost.memory_bytes < incumbent.cost.memory_bytes
+        || challenger.cost.core_units < incumbent.cost.core_units
+        || challenger.cost.cycle_cost < incumbent.cost.cycle_cost;
+    mem_ok && core_ok && cyc_ok && strictly_better
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EcologyTournamentReport {
+    pub replaced_by_pareto: usize,
+    pub hibernated_by_budget: usize,
+    pub active_count: usize,
+    pub archived_count: usize,
+    pub active_vram_bytes: u64,
+    pub active_ram_bytes: u64,
+    pub active_core_units: u32,
+}
+
+pub struct EfficiencyEcologyArena {
+    pub bus_dim: u16,
+    pub seq_len: u16,
+    pub active_pool: Vec<CompetingExpertEntry>,
+    pub cold_archive: Vec<CompetingExpertEntry>,
+    next_id: u64,
+}
+
+impl EfficiencyEcologyArena {
+    pub fn new(bus_dim: u16, seq_len: u16) -> Self {
+        Self {
+            bus_dim,
+            seq_len,
+            active_pool: Vec::new(),
+            cold_archive: Vec::new(),
+            next_id: 1,
+        }
+    }
+
+    pub fn add_expert(
+        &mut self,
+        niche_id: u32,
+        shape: ExpertShapeSpec,
+        val_loss: f32,
+        audit_penalty: f32,
+        parent_id: Option<u64>,
+    ) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let cost = shape.estimate_resources(self.bus_dim, self.seq_len);
+        self.active_pool.push(CompetingExpertEntry {
+            expert_id: id,
+            niche_id,
+            shape,
+            cost,
+            val_loss,
+            audit_penalty,
+            parent_id,
+            active: true,
+        });
+        id
+    }
+
+    pub fn seed_competing_archetypes(&mut self, niche_id: u32) -> Vec<u64> {
+        let shapes = [
+            // Tall-Thin Serial Chain (logic/parsing)
+            ExpertShapeSpec {
+                depth_layers: 8,
+                width_dim: 192,
+                seam_stride: 4,
+                heads: 4,
+                placement: ComputePlacement::GpuVramResident,
+                precision: WeightPrecision::Bf16,
+            },
+            // Balanced Geometric (prose/rules/physics)
+            ExpertShapeSpec {
+                depth_layers: 4,
+                width_dim: 512,
+                seam_stride: 4,
+                heads: 8,
+                placement: ComputePlacement::GpuVramResident,
+                precision: WeightPrecision::Bf16,
+            },
+            // Short-Wide Associative (min serial hops)
+            ExpertShapeSpec {
+                depth_layers: 2,
+                width_dim: 1024,
+                seam_stride: 2,
+                heads: 8,
+                placement: ComputePlacement::GpuVramResident,
+                precision: WeightPrecision::Bf16,
+            },
+            // Ultra-Lean Slimmer Parasite
+            ExpertShapeSpec {
+                depth_layers: 2,
+                width_dim: 192,
+                seam_stride: 2,
+                heads: 4,
+                placement: ComputePlacement::CpuRamLane,
+                precision: WeightPrecision::Ternary2Bit,
+            },
+        ];
+        shapes
+            .into_iter()
+            .map(|sh| self.add_expert(niche_id, sh, 5.0, 0.0, None))
+            .collect()
+    }
+
+    /// Spawns Scale-Down Slimmer challengers against the niche's best incumbent,
+    /// and optionally spawns Scale-Up Pioneers when `stalled == true`.
+    pub fn spawn_bidirectional_challengers(&mut self, niche_id: u32, stalled: bool) -> Vec<u64> {
+        let Some(best) = self
+            .active_pool
+            .iter()
+            .filter(|e| e.niche_id == niche_id && e.active)
+            .min_by(|a, b| {
+                a.effective_loss()
+                    .partial_cmp(&b.effective_loss())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .cloned()
+        else {
+            return Vec::new();
+        };
+
+        let mut spawned = Vec::new();
+        let sh = best.shape;
+        if stalled {
+            let wider = ExpertShapeSpec {
+                width_dim: (sh.width_dim.saturating_mul(2)).min(2048),
+                ..sh
+            };
+            spawned.push(self.add_expert(niche_id, wider, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            let deeper = ExpertShapeSpec {
+                depth_layers: sh.depth_layers.saturating_add(4).min(24),
+                seam_stride: 4,
+                ..sh
+            };
+            spawned.push(self.add_expert(niche_id, deeper, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+        }
+
+        // Half-width slimmer (Memory & Core saver).
+        let half_w = ExpertShapeSpec {
+            width_dim: (sh.width_dim / 2).max(64),
+            ..sh
+        };
+        if half_w.width_dim < sh.width_dim {
+            spawned.push(self.add_expert(niche_id, half_w, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+        }
+
+        // Half-depth slimmer (Cycle & serial-hop saver).
+        let half_d = ExpertShapeSpec {
+            depth_layers: (sh.depth_layers / 2).max(1),
+            ..sh
+        };
+        if half_d.depth_layers < sh.depth_layers {
+            spawned.push(self.add_expert(niche_id, half_d, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+        }
+
+        // Precision / CPU-lane slimmer (VRAM & GPU-SM saver).
+        let next_prec = match sh.precision {
+            WeightPrecision::Fp32 => WeightPrecision::Bf16,
+            WeightPrecision::Bf16 | WeightPrecision::Ternary2Bit => WeightPrecision::Ternary2Bit,
+        };
+        let next_place = match sh.placement {
+            ComputePlacement::GpuVramResident => ComputePlacement::CpuRamLane,
+            other => other,
+        };
+        if next_prec != sh.precision || next_place != sh.placement {
+            let lean = ExpertShapeSpec {
+                precision: next_prec,
+                placement: next_place,
+                ..sh
+            };
+            spawned.push(self.add_expert(niche_id, lean, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+        }
+        spawned
+    }
+
+    /// Runs 3-axis Pareto replacement within each niche and enforces global
+    /// `(max_vram_bytes, max_ram_bytes, max_core_units)` budgets by moving
+    /// dominated/excess experts to `cold_archive` (never deleting!).
+    pub fn run_tournament_step(&mut self, pressure: &EcologicalPressure) -> EcologyTournamentReport {
+        let mut report = EcologyTournamentReport::default();
+        let niches: BTreeSet<u32> = self.active_pool.iter().map(|e| e.niche_id).collect();
+        let mut to_archive: BTreeSet<u64> = BTreeSet::new();
+
+        for niche in niches {
+            let group: Vec<CompetingExpertEntry> = self
+                .active_pool
+                .iter()
+                .filter(|e| e.niche_id == niche)
+                .cloned()
+                .collect();
+            for inc in &group {
+                if group.iter().any(|ch| {
+                    ch.expert_id != inc.expert_id
+                        && pareto_efficiency_dominates(ch, inc, pressure.loss_tolerance_eps)
+                }) {
+                    if to_archive.insert(inc.expert_id) {
+                        report.replaced_by_pareto += 1;
+                    }
+                }
+            }
+        }
+
+        if !to_archive.is_empty() {
+            let mut keep = Vec::with_capacity(self.active_pool.len());
+            for mut e in self.active_pool.drain(..) {
+                if to_archive.contains(&e.expert_id) {
+                    e.active = false;
+                    self.cold_archive.push(e);
+                } else {
+                    keep.push(e);
+                }
+            }
+            self.active_pool = keep;
+        }
+
+        // Enforce global VRAM, RAM, and Core budgets by hibernating worst metabolic_score first.
+        loop {
+            let (vram, ram, cores) = self.usage_totals();
+            if vram <= pressure.max_vram_bytes
+                && ram <= pressure.max_ram_bytes
+                && cores <= pressure.max_core_units
+            {
+                break;
+            }
+            if self.active_pool.len() <= 1 {
+                break;
+            }
+            let Some((worst_idx, _)) = self
+                .active_pool
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| {
+                    a.metabolic_score(pressure)
+                        .partial_cmp(&b.metabolic_score(pressure))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            else {
+                break;
+            };
+            let mut evicted = self.active_pool.remove(worst_idx);
+            evicted.active = false;
+            self.cold_archive.push(evicted);
+            report.hibernated_by_budget += 1;
+        }
+
+        let (vram, ram, cores) = self.usage_totals();
+        report.active_count = self.active_pool.len();
+        report.archived_count = self.cold_archive.len();
+        report.active_vram_bytes = vram;
+        report.active_ram_bytes = ram;
+        report.active_core_units = cores;
+        report
+    }
+
+    fn usage_totals(&self) -> (u64, u64, u32) {
+        let mut vram = 0u64;
+        let mut ram = 0u64;
+        let mut cores = 0u32;
+        for e in &self.active_pool {
+            match e.shape.placement {
+                ComputePlacement::GpuVramResident => vram += e.cost.memory_bytes,
+                ComputePlacement::HybridStreamed => {
+                    vram += e.cost.memory_bytes / 2;
+                    ram += e.cost.memory_bytes / 2;
+                }
+                ComputePlacement::CpuRamLane => ram += e.cost.memory_bytes,
+            }
+            cores += e.cost.core_units;
+        }
+        (vram, ram, cores)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pareto_replacement_triggers_on_less_memory_or_fewer_cores_or_fewer_cycles() {
+        let base_cost = ResourceCostVector {
+            memory_bytes: 10_000,
+            core_units: 8,
+            cycle_cost: 5_000,
+            serial_hops: 4,
+        };
+        let shape = ExpertShapeSpec {
+            depth_layers: 4,
+            width_dim: 256,
+            seam_stride: 4,
+            heads: 4,
+            placement: ComputePlacement::GpuVramResident,
+            precision: WeightPrecision::Bf16,
+        };
+        let mk = |id, cost, loss| CompetingExpertEntry {
+            expert_id: id,
+            niche_id: 1,
+            shape,
+            cost,
+            val_loss: loss,
+            audit_penalty: 0.0,
+            parent_id: None,
+            active: true,
+        };
+
+        let inc = mk(1, base_cost, 3.00);
+        let less_mem = mk(2, ResourceCostVector { memory_bytes: 5_000, ..base_cost }, 3.01);
+        let less_cores = mk(3, ResourceCostVector { core_units: 4, ..base_cost }, 3.01);
+        let less_cycles = mk(4, ResourceCostVector { cycle_cost: 2_000, ..base_cost }, 3.01);
+        let bad_loss = mk(5, ResourceCostVector { memory_bytes: 1_000, ..base_cost }, 3.50);
+
+        assert!(pareto_efficiency_dominates(&less_mem, &inc, 0.02));
+        assert!(pareto_efficiency_dominates(&less_cores, &inc, 0.02));
+        assert!(pareto_efficiency_dominates(&less_cycles, &inc, 0.02));
+        assert!(!pareto_efficiency_dominates(&bad_loss, &inc, 0.02));
+    }
+
+    #[test]
+    fn saturate_in_training_then_thin_down_for_live_gameplay() {
+        let mut arena = EfficiencyEcologyArena::new(768, 128);
+        arena.seed_competing_archetypes(0);
+        let train_p = EcologicalPressure::for_regime(EcologyRegime::TrainingHighWaterSaturation);
+        let r_train = arena.run_tournament_step(&train_p);
+        assert!(r_train.active_count >= 1);
+
+        let game_p = EcologicalPressure::for_regime(EcologyRegime::LiveGameplayReflexive);
+        let _ = arena.spawn_bidirectional_challengers(0, false);
+        let r_game = arena.run_tournament_step(&game_p);
+        assert!(r_game.active_vram_bytes <= game_p.max_vram_bytes);
+        assert!(r_game.active_core_units <= game_p.max_core_units);
+        // Archive-Never-Delete invariant
+        assert!(r_game.archived_count > 0);
+    }
+}
