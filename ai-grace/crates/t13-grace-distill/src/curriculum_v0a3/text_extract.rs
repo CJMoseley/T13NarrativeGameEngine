@@ -1,0 +1,468 @@
+//! Sentence splitting, HTML/XML/Markdown stripping, and pure-Rust JSON leaf extraction.
+
+use std::fs;
+use std::path::Path;
+use t13_grace_core::content_tag::{decode_html_xml_entities, strip_to_basic_plain_text, SplatContentTag};
+
+use super::record::CurriculumRecord;
+
+const ABBREVS: &[&str] = &["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "etc", "e.g", "i.e", "st"];
+
+pub fn split_paragraphs(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            let s = cur.trim().to_string();
+            if !s.is_empty() {
+                out.push(s);
+            }
+            cur.clear();
+        } else {
+            if !cur.is_empty() {
+                cur.push(' ');
+            }
+            cur.push_str(line.trim());
+        }
+    }
+    let s = cur.trim().to_string();
+    if !s.is_empty() {
+        out.push(s);
+    }
+    out
+}
+
+pub fn split_sentences(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        let ch = chars[i];
+        if ch == '.' || ch == '!' || ch == '?' {
+            // Skip ellipses "..."
+            if ch == '.' && i + 1 < n && chars[i + 1] == '.' {
+                while i + 1 < n && chars[i + 1] == '.' {
+                    i += 1;
+                }
+                i += 1;
+                continue;
+            }
+            // Skip decimals like 3.14
+            if ch == '.'
+                && i > 0
+                && i + 1 < n
+                && chars[i - 1].is_ascii_digit()
+                && chars[i + 1].is_ascii_digit()
+            {
+                i += 1;
+                continue;
+            }
+            // Skip common abbreviations
+            if ch == '.' {
+                let mut ws = i;
+                while ws > start && (chars[ws - 1].is_ascii_alphabetic() || chars[ws - 1] == '.') {
+                    ws -= 1;
+                }
+                let word: String = chars[ws..i].iter().collect::<String>().to_ascii_lowercase();
+                if ABBREVS.contains(&word.as_str()) {
+                    i += 1;
+                    continue;
+                }
+            }
+            let mut end = i + 1;
+            while end < n && matches!(chars[end], '"' | '\'' | ')' | ']' | '\u{201D}' | '\u{2019}') {
+                end += 1;
+            }
+            if end == n || chars[end].is_whitespace() {
+                let seg: String = chars[start..end].iter().collect();
+                let trimmed = seg.trim().to_string();
+                if !trimmed.is_empty() {
+                    out.push(trimmed);
+                }
+                start = end;
+                while start < n && chars[start].is_whitespace() {
+                    start += 1;
+                }
+                i = start;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if start < n {
+        let seg: String = chars[start..].iter().collect();
+        let trimmed = seg.trim().to_string();
+        if !trimmed.is_empty() {
+            out.push(trimmed);
+        }
+    }
+    out
+}
+
+pub fn extract_plain_text(path_hint: Option<&str>, raw: &str) -> (SplatContentTag, String) {
+    let tag = SplatContentTag::detect(path_hint, raw);
+    let plain = strip_to_basic_plain_text(tag, raw).unwrap_or_else(|| {
+        if tag.file_type.is_markup() {
+            let mut out = String::with_capacity(raw.len());
+            let mut in_tag = false;
+            for ch in raw.chars() {
+                match ch {
+                    '<' => in_tag = true,
+                    '>' => in_tag = false,
+                    c if !in_tag => out.push(c),
+                    _ => {}
+                }
+            }
+            out
+        } else {
+            raw.to_string()
+        }
+    });
+    (tag, decode_html_xml_entities(&plain))
+}
+
+/// Minimal tolerant pure-Rust JSON walker returning `(json_path, leaf_string)` pairs.
+pub fn json_string_leaves(input: &str) -> Vec<(String, String)> {
+    let mut p = JsonWalker {
+        bytes: input.as_bytes(),
+        pos: 0,
+        leaves: Vec::new(),
+    };
+    p.skip_ws();
+    p.parse_value("$");
+    p.leaves
+}
+
+struct JsonWalker<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    leaves: Vec<(String, String)>,
+}
+
+impl<'a> JsonWalker<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn parse_string(&mut self) -> Option<String> {
+        self.skip_ws();
+        if self.peek()? != b'"' {
+            return None;
+        }
+        self.pos += 1;
+        let mut out = String::new();
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            self.pos += 1;
+            if b == b'"' {
+                return Some(out);
+            }
+            if b == b'\\' && self.pos < self.bytes.len() {
+                let esc = self.bytes[self.pos];
+                self.pos += 1;
+                match esc {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'b' => out.push('\u{0008}'),
+                    b'f' => out.push('\u{000C}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' if self.pos + 4 <= self.bytes.len() => {
+                        let hex = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4]).ok()?;
+                        if let Ok(cp) = u32::from_str_radix(hex, 16) {
+                            if let Some(c) = char::from_u32(cp) {
+                                out.push(c);
+                            }
+                        }
+                        self.pos += 4;
+                    }
+                    other => out.push(other as char),
+                }
+            } else if b < 0x80 {
+                out.push(b as char);
+            } else {
+                // Multi-byte UTF-8 sequence
+                let start = self.pos - 1;
+                let width = if b & 0xE0 == 0xC0 {
+                    2
+                } else if b & 0xF0 == 0xE0 {
+                    3
+                } else if b & 0xF8 == 0xF0 {
+                    4
+                } else {
+                    1
+                };
+                let end = (start + width).min(self.bytes.len());
+                if let Ok(s) = std::str::from_utf8(&self.bytes[start..end]) {
+                    out.push_str(s);
+                }
+                self.pos = end;
+            }
+        }
+        Some(out)
+    }
+
+    fn parse_value(&mut self, path: &str) {
+        self.skip_ws();
+        match self.peek() {
+            Some(b'"') => {
+                if let Some(s) = self.parse_string() {
+                    if !s.trim().is_empty() {
+                        self.leaves.push((path.to_string(), s));
+                    }
+                }
+            }
+            Some(b'{') => {
+                self.pos += 1;
+                self.skip_ws();
+                while self.pos < self.bytes.len() && self.peek() != Some(b'}') {
+                    let Some(k) = self.parse_string() else { break };
+                    self.skip_ws();
+                    if self.peek() == Some(b':') {
+                        self.pos += 1;
+                    }
+                    let child = format!("{path}.{k}");
+                    self.parse_value(&child);
+                    self.skip_ws();
+                    if self.peek() == Some(b',') {
+                        self.pos += 1;
+                        self.skip_ws();
+                    } else {
+                        break;
+                    }
+                }
+                if self.peek() == Some(b'}') {
+                    self.pos += 1;
+                }
+            }
+            Some(b'[') => {
+                self.pos += 1;
+                self.skip_ws();
+                let mut idx = 0usize;
+                while self.pos < self.bytes.len() && self.peek() != Some(b']') {
+                    let child = format!("{path}[{idx}]");
+                    self.parse_value(&child);
+                    idx += 1;
+                    self.skip_ws();
+                    if self.peek() == Some(b',') {
+                        self.pos += 1;
+                        self.skip_ws();
+                    } else {
+                        break;
+                    }
+                }
+                if self.peek() == Some(b']') {
+                    self.pos += 1;
+                }
+            }
+            Some(_) => {
+                // Number, bool, null: consume until delimiter
+                while self.pos < self.bytes.len()
+                    && !matches!(self.bytes[self.pos], b',' | b'}' | b']' | b' ' | b'\n' | b'\r' | b'\t')
+                {
+                    self.pos += 1;
+                }
+            }
+            None => {}
+        }
+    }
+}
+
+pub fn ingest_text_roots(roots: &[std::path::PathBuf], per_tier: usize) -> Vec<CurriculumRecord> {
+    let mut files = Vec::new();
+    for root in roots {
+        collect_files(root, &mut files);
+    }
+    let mut recs = Vec::new();
+    let mut c_t1 = 0usize;
+    let mut c_t2 = 0usize;
+    let mut c_t3 = 0usize;
+    for path in files {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext == "epub" {
+            // TODO: native pure-Rust zip/EPUB chapter extraction in a later milestone.
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else { continue };
+        let src = path.display().to_string();
+        if ext == "json" {
+            for (jpath, leaf) in json_string_leaves(&raw) {
+                let words = leaf.split_whitespace().count();
+                if words <= 20 && c_t1 < per_tier {
+                    recs.push(CurriculumRecord {
+                        id: format!("lang_t1_{c_t1}"),
+                        tier: 1,
+                        domain: "language".to_string(),
+                        modality: "text".to_string(),
+                        group_id: None,
+                        text: leaf,
+                        asset: None,
+                        content_tag: "plain_text/json_leaf/utf8".to_string(),
+                        source: format!("{src}#{jpath}"),
+                    });
+                    c_t1 += 1;
+                } else if words > 20 && c_t2 < per_tier {
+                    recs.push(CurriculumRecord {
+                        id: format!("lang_t2_{c_t2}"),
+                        tier: 2,
+                        domain: "language".to_string(),
+                        modality: "text".to_string(),
+                        group_id: None,
+                        text: leaf,
+                        asset: None,
+                        content_tag: "plain_text/json_leaf/utf8".to_string(),
+                        source: format!("{src}#{jpath}"),
+                    });
+                    c_t2 += 1;
+                }
+            }
+            if c_t3 < per_tier {
+                let snippet: String = raw.chars().take(1200).collect();
+                recs.push(CurriculumRecord {
+                    id: format!("lang_t3_{c_t3}"),
+                    tier: 3,
+                    domain: "language".to_string(),
+                    modality: "text".to_string(),
+                    group_id: None,
+                    text: snippet,
+                    asset: None,
+                    content_tag: "json/structured/utf8".to_string(),
+                    source: src,
+                });
+                c_t3 += 1;
+            }
+            continue;
+        }
+        let (tag, plain) = extract_plain_text(Some(&src), &raw);
+        let dom_tag = if src.to_ascii_lowercase().contains("book") || src.to_ascii_lowercase().contains("novel") {
+            "plain_text/literature_prose/utf8".to_string()
+        } else {
+            format!("plain_text/{}/utf8", tag.language.as_str())
+        };
+        for sent in split_sentences(&plain) {
+            if c_t1 >= per_tier {
+                break;
+            }
+            let wc = sent.split_whitespace().count();
+            if wc >= 3 && wc <= 20 {
+                recs.push(CurriculumRecord {
+                    id: format!("lang_t1_{c_t1}"),
+                    tier: 1,
+                    domain: "language".to_string(),
+                    modality: "text".to_string(),
+                    group_id: None,
+                    text: sent,
+                    asset: None,
+                    content_tag: dom_tag.clone(),
+                    source: src.clone(),
+                });
+                c_t1 += 1;
+            }
+        }
+        for para in split_paragraphs(&plain) {
+            if c_t2 >= per_tier {
+                break;
+            }
+            if para.split_whitespace().count() >= 12 {
+                recs.push(CurriculumRecord {
+                    id: format!("lang_t2_{c_t2}"),
+                    tier: 2,
+                    domain: "language".to_string(),
+                    modality: "text".to_string(),
+                    group_id: None,
+                    text: para.chars().take(600).collect(),
+                    asset: None,
+                    content_tag: dom_tag.clone(),
+                    source: src.clone(),
+                });
+                c_t2 += 1;
+            }
+        }
+        if c_t3 < per_tier {
+            let doc: String = raw.chars().take(1200).collect();
+            recs.push(CurriculumRecord {
+                id: format!("lang_t3_{c_t3}"),
+                tier: 3,
+                domain: "language".to_string(),
+                modality: "text".to_string(),
+                group_id: None,
+                text: doc,
+                asset: None,
+                content_tag: format!(
+                    "{}/{}/{}",
+                    tag.file_type.as_str(),
+                    tag.language.as_str(),
+                    tag.encoding.as_str()
+                ),
+                source: src,
+            });
+            c_t3 += 1;
+        }
+        if c_t1 >= per_tier && c_t2 >= per_tier && c_t3 >= per_tier {
+            break;
+        }
+    }
+    recs
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_files(&p, out);
+        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            if matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "txt" | "md" | "html" | "htm" | "xhtml" | "xml" | "json" | "epub"
+            ) {
+                out.push(p);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sentence_splitter_handles_abbrevs_and_decimals() {
+        let s = split_sentences("Dr. Smith measured 3.14 units. Wait... did it work? Yes!");
+        assert_eq!(s.len(), 3);
+        assert!(s[0].starts_with("Dr. Smith"));
+        assert!(s[2] == "Yes!");
+    }
+
+    #[test]
+    fn json_leaves_nested_and_escaped() {
+        let j = r#"{"a": "hello \"world\"", "b": [1, {"c": "three balls"}]}"#;
+        let leaves = json_string_leaves(j);
+        assert_eq!(leaves.len(), 2);
+        assert_eq!(leaves[0].0, "$.a");
+        assert_eq!(leaves[0].1, "hello \"world\"");
+        assert_eq!(leaves[1].0, "$.b[1].c");
+        assert_eq!(leaves[1].1, "three balls");
+    }
+
+    #[test]
+    fn html_entities_stripped_to_plain_text() {
+        let (_, plain) = extract_plain_text(Some("a.html"), "<p>Tom &amp; Jerry &lt;3</p>");
+        assert!(plain.contains("Tom & Jerry <3"));
+        assert!(!plain.contains("<p>"));
+    }
+}

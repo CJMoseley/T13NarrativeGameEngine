@@ -5,6 +5,7 @@
 
 pub mod atlas_builder;
 pub mod curriculum;
+pub mod curriculum_v0a3;
 pub mod distill;
 pub mod gguf;
 pub mod llamacpp_teacher;

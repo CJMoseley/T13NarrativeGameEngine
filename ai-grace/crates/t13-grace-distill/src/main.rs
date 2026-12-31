@@ -30,7 +30,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill\n  t13-grace-distill --selftest-v09-rust\n  t13-grace-distill --train-v09-rust <ai_grace_dir> <run_dir> [--steps N] [--batch-size B] [--seq-len S] [--d-model D] [--rotor-blocks RB] [--markov-cap F] [--save-every K] [--sleep-cycles C] [--auto-resume]\n  t13-grace-distill --eval-v09-rust <ai_grace_dir> <run_dir> [--tokens N]"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-curriculum-v0a3 <out_dir> [--text-roots <dir1;dir2>] [--per-tier N] [--tiers A-B] [--seed S]\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill\n  t13-grace-distill --selftest-v09-rust\n  t13-grace-distill --train-v09-rust <ai_grace_dir> <run_dir> [--steps N] [--batch-size B] [--seq-len S] [--d-model D] [--rotor-blocks RB] [--markov-cap F] [--save-every K] [--sleep-cycles C] [--auto-resume]\n  t13-grace-distill --eval-v09-rust <ai_grace_dir> <run_dir> [--tokens N]"
     );
     std::process::exit(1);
 }
@@ -1046,6 +1046,64 @@ fn main() {
                 "Stage 2a dry-run distillation | initial_kl={:.6} | final_kl={:.6} | steps={} | stage2b_unlocked={}",
                 report.initial_kl, report.final_kl, report.steps_run, report.stage2b_unlocked
             );
+        }
+        "--build-curriculum-v0a3" => {
+            let Some(out_dir) = args.get(2) else { usage() };
+            let mut cfg = t13_grace_distill::curriculum_v0a3::V0a3Config {
+                out_dir: Path::new(out_dir).to_path_buf(),
+                text_roots: Vec::new(),
+                per_tier: 20,
+                tiers: 1..=4,
+                seed: 13,
+            };
+            let mut i = 3;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--text-roots" => {
+                        if let Some(v) = args.get(i + 1) {
+                            cfg.text_roots = v
+                                .split(';')
+                                .filter(|s| !s.trim().is_empty())
+                                .map(|s| Path::new(s.trim()).to_path_buf())
+                                .collect();
+                        }
+                        i += 2;
+                    }
+                    "--per-tier" => {
+                        if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
+                            cfg.per_tier = v.max(1);
+                        }
+                        i += 2;
+                    }
+                    "--tiers" => {
+                        if let Some(v) = args.get(i + 1) {
+                            let mut parts = v.split('-').filter_map(|p| p.parse::<u8>().ok());
+                            if let (Some(a), Some(b)) = (parts.next(), parts.next()) {
+                                cfg.tiers = a.min(b)..=a.max(b);
+                            }
+                        }
+                        i += 2;
+                    }
+                    "--seed" => {
+                        if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<u64>().ok()) {
+                            cfg.seed = v;
+                        }
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+            match t13_grace_distill::curriculum_v0a3::build_v0a3_curriculum(&cfg) {
+                Ok(summary) => {
+                    for ((tier, domain), count) in summary.counts {
+                        println!("V0A3_CURRICULUM | tier={tier} domain={domain} count={count}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("V0A3_CURRICULUM_FAILED: {e}");
+                    std::process::exit(2);
+                }
+            }
         }
         "--selftest-v09-rust" => {
             if let Err(e) = run_v09_rust_selftest() {
