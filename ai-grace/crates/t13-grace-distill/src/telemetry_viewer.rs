@@ -83,6 +83,7 @@ pub struct LiveTelemetrySnapshot {
     pub shadow_splats: usize,
     pub preanchor_splats: usize,
     pub gele_thoughts: usize,
+    pub dynamic_splats: Vec<(u64, u64, String, String, String)>,
     pub experts: Vec<ExpertVisualRecord>,
     pub archived_expert_count: usize,
     pub pareto_replacements: usize,
@@ -138,6 +139,7 @@ impl Default for LiveTelemetrySnapshot {
             shadow_splats: 0,
             preanchor_splats: 0,
             gele_thoughts: 0,
+            dynamic_splats: Vec::new(),
             experts: Vec::new(),
             archived_expert_count: 0,
             pareto_replacements: 0,
@@ -341,7 +343,12 @@ fn splat_type_name(t: BundleSplatType) -> &'static str {
     }
 }
 
-fn portolan_json(bundle: &ManifoldBundle, pid: u64, type_filter: Option<&str>) -> String {
+fn portolan_json(
+    bundle: &ManifoldBundle,
+    pid: u64,
+    type_filter: Option<&str>,
+    dyn_splats: &[(u64, u64, String, String, String)],
+) -> String {
     let Some(p) = bundle.portolans.iter().find(|p| p.portolan_id == pid) else {
         return "{\"error\":\"portolan_not_found\"}".to_string();
     };
@@ -358,6 +365,25 @@ fn portolan_json(bundle: &ManifoldBundle, pid: u64, type_filter: Option<&str>) -
     let mut total_splats = 0usize;
     let mut shown = 0usize;
     let mut items = String::new();
+    for (sid, opid, kind_lbl, tag_str, _prev) in dyn_splats.iter().rev().filter(|d| d.1 == pid) {
+        total_splats += 1;
+        if let Some(tf) = type_filter {
+            if tf != "All" && !tf.is_empty() && tf != kind_lbl {
+                continue;
+            }
+        }
+        if shown >= 50 {
+            continue;
+        }
+        if shown > 0 { items.push(','); }
+        let _ = write!(
+            items,
+            "{{\"splat_id\":{sid},\"splat_type\":\"{}\",\"scope\":0,\"content_tag\":\"{}\",\"creator\":\"grace_v0a3_live\"}}",
+            json_escape(kind_lbl),
+            json_escape(tag_str),
+        );
+        shown += 1;
+    }
     for sp in bundle.splats.iter().filter(|sp| sp.owner_portolan_id == pid) {
         total_splats += 1;
         let tname = splat_type_name(sp.splat_type);
@@ -391,7 +417,19 @@ fn portolan_json(bundle: &ManifoldBundle, pid: u64, type_filter: Option<&str>) -
     s
 }
 
-fn splat_detail_json(bundle: &ManifoldBundle, sid: u64) -> String {
+fn splat_detail_json(
+    bundle: &ManifoldBundle,
+    sid: u64,
+    dyn_splats: &[(u64, u64, String, String, String)],
+) -> String {
+    if let Some((id, opid, kind_lbl, tag_str, preview)) = dyn_splats.iter().find(|d| d.0 == sid) {
+        return format!(
+            "{{\"splat_id\":{id},\"owner_portolan_id\":{opid},\"splat_type\":\"{}\",\"revision_id\":1,\"scope\":0,\"creator\":\"grace_v0a3_live\",\"content_tag\":\"{}\",\"decoded\":\"{}\"}}",
+            json_escape(kind_lbl),
+            json_escape(tag_str),
+            json_escape(preview),
+        );
+    }
     let Some(sp) = bundle.splats.iter().find(|sp| sp.splat_id == sid) else {
         return "{\"error\":\"splat_not_found\"}".to_string();
     };
@@ -510,18 +548,26 @@ pub fn start_live_viewer_server(
                     );
                 }
                 "/api/portolan" => {
+                    let dyn_s = shared_state
+                        .lock()
+                        .map(|s| s.dynamic_splats.clone())
+                        .unwrap_or_default();
                     let body = match (&bundle, query_param(path, "id").and_then(|v| v.parse::<u64>().ok())) {
                         (Some(b), Some(pid)) => {
                             let tf = query_param(path, "type");
-                            portolan_json(b, pid, tf.as_deref())
+                            portolan_json(b, pid, tf.as_deref(), &dyn_s)
                         }
                         _ => "{\"error\":\"atlas_bundle_unavailable\"}".to_string(),
                     };
                     write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
                 }
                 "/api/splat" => {
+                    let dyn_s = shared_state
+                        .lock()
+                        .map(|s| s.dynamic_splats.clone())
+                        .unwrap_or_default();
                     let body = match (&bundle, query_param(path, "id").and_then(|v| v.parse::<u64>().ok())) {
-                        (Some(b), Some(sid)) => splat_detail_json(b, sid),
+                        (Some(b), Some(sid)) => splat_detail_json(b, sid, &dyn_s),
                         _ => "{\"error\":\"atlas_bundle_unavailable\"}".to_string(),
                     };
                     write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
@@ -658,6 +704,8 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     <button onclick="setFilter('PureMetric')" style="background:#13253b;color:var(--violet);border:1px solid var(--border);border-radius:6px;padding:3px 8px;cursor:pointer;">PureMetric</button>
     <button onclick="setFilter('Anchor')" style="background:#13253b;color:var(--amber);border:1px solid var(--border);border-radius:6px;padding:3px 8px;cursor:pointer;">Anchor</button>
     <button onclick="setFilter('Void')" style="background:#13253b;color:var(--rose);border:1px solid var(--border);border-radius:6px;padding:3px 8px;cursor:pointer;">Void</button>
+    <button onclick="setFilter('Shadow')" style="background:#13253b;color:var(--violet);border:1px solid var(--border);border-radius:6px;padding:3px 8px;cursor:pointer;">Shadow</button>
+    <button onclick="setFilter('GELE')" style="background:#13253b;color:var(--emerald);border:1px solid var(--border);border-radius:6px;padding:3px 8px;cursor:pointer;">GELE</button>
   </div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
     <div id="splatList" style="max-height:175px;overflow-y:auto;background:#060a10;border:1px solid #162235;border-radius:8px;padding:6px;font-size:11px;"></div>

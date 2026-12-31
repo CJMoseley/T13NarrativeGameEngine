@@ -59,7 +59,8 @@ const PLASTIC_TAIL_DIM: usize = 64;
 const CONV_K: usize = 3;
 const TOP_K_PRIORS: usize = 16;
 const CKPT_MAGIC: &[u8; 8] = b"T13V09RS";
-const CKPT_VERSION: u32 = 5;
+const CKPT_VERSION: u32 = 6;
+const D_LOBE: usize = 32;
 
 // Active Portolan count is dynamically determined per sequence from the streamer's
 // memory-bounded resident set; cold Atlas storage has no compile-time limit.
@@ -2808,6 +2809,236 @@ fn default_competing_experts(d_bus: usize, rng: &mut Rng) -> Vec<LiveNanoExpert>
 }
 
 #[derive(Clone, Debug)]
+pub struct LiveExpertLobe {
+    pub lobe_id: u64,
+    pub niche_id: u32,
+    pub anchor_portolan_id: u64,
+    pub w_in: Vec<f32>,    // [D_LOBE * d_bus]
+    pub logit_a: Vec<f32>, // [D_LOBE]
+    pub wq: Vec<f32>,      // [D_LOBE * D_LOBE]
+    pub wk: Vec<f32>,      // [D_LOBE * D_LOBE]
+    pub wv: Vec<f32>,      // [D_LOBE * D_LOBE]
+    pub w_out: Vec<f32>,   // [d_bus * D_LOBE] (zero-init for zero-shock birth)
+}
+
+pub struct LobeCache {
+    u_pre: Vec<f32>,
+    u: Vec<f32>,
+    s: Vec<f32>,
+    q: Vec<f32>,
+    k: Vec<f32>,
+    v: Vec<f32>,
+    attn: Vec<f32>, // [seq_len * seq_len]
+    ctx: Vec<f32>,
+}
+
+impl LiveExpertLobe {
+    pub fn new(lobe_id: u64, niche_id: u32, anchor_portolan_id: u64, d_bus: usize, rng: &mut Rng) -> Self {
+        let s_in = 0.12 / (d_bus.max(1) as f32).sqrt();
+        let s_qkv = 0.12 / (D_LOBE as f32).sqrt();
+        Self {
+            lobe_id,
+            niche_id,
+            anchor_portolan_id,
+            w_in: rng.init_vec(D_LOBE * d_bus, s_in),
+            logit_a: vec![0.5; D_LOBE],
+            wq: rng.init_vec(D_LOBE * D_LOBE, s_qkv),
+            wk: rng.init_vec(D_LOBE * D_LOBE, s_qkv),
+            wv: rng.init_vec(D_LOBE * D_LOBE, s_qkv),
+            w_out: vec![0.0; d_bus * D_LOBE],
+        }
+    }
+
+    pub fn zero_like(&self) -> Self {
+        Self {
+            lobe_id: self.lobe_id,
+            niche_id: self.niche_id,
+            anchor_portolan_id: self.anchor_portolan_id,
+            w_in: vec![0.0; self.w_in.len()],
+            logit_a: vec![0.0; self.logit_a.len()],
+            wq: vec![0.0; self.wq.len()],
+            wk: vec![0.0; self.wk.len()],
+            wv: vec![0.0; self.wv.len()],
+            w_out: vec![0.0; self.w_out.len()],
+        }
+    }
+
+    pub fn param_count(&self) -> usize {
+        self.w_in.len() + self.logit_a.len() + self.wq.len() + self.wk.len() + self.wv.len() + self.w_out.len()
+    }
+
+    pub fn for_each(&self, mut f: impl FnMut(&[f32])) {
+        f(&self.w_in);
+        f(&self.logit_a);
+        f(&self.wq);
+        f(&self.wk);
+        f(&self.wv);
+        f(&self.w_out);
+    }
+
+    pub fn for_each_mut(&mut self, mut f: impl FnMut(&mut Vec<f32>)) {
+        f(&mut self.w_in);
+        f(&mut self.logit_a);
+        f(&mut self.wq);
+        f(&mut self.wk);
+        f(&mut self.wv);
+        f(&mut self.w_out);
+    }
+
+    pub fn forward_cached(
+        &self,
+        x_bus: &[f32],
+        seq_len: usize,
+        d_bus: usize,
+        backend: &mut HybridComputeBackend,
+    ) -> (Vec<f32>, LobeCache) {
+        let u_pre = backend.matmul_nt(x_bus, &self.w_in, seq_len, D_LOBE, d_bus);
+        let mut u = vec![0.0_f32; u_pre.len()];
+        for i in 0..u_pre.len() {
+            u[i] = silu(u_pre[i]);
+        }
+        let mut s = vec![0.0_f32; seq_len * D_LOBE];
+        for d in 0..D_LOBE {
+            let a = sigmoid(self.logit_a[d]);
+            let mut prev = 0.0_f32;
+            for t in 0..seq_len {
+                let ut = u[t * D_LOBE + d].tanh();
+                let st = a * prev + (1.0 - a) * ut;
+                s[t * D_LOBE + d] = st;
+                prev = st;
+            }
+        }
+        let q = backend.matmul_nt(&s, &self.wq, seq_len, D_LOBE, D_LOBE);
+        let k = backend.matmul_nt(&s, &self.wk, seq_len, D_LOBE, D_LOBE);
+        let v = backend.matmul_nt(&s, &self.wv, seq_len, D_LOBE, D_LOBE);
+        let scale = 1.0 / (D_LOBE as f32).sqrt();
+        let mut attn = vec![0.0_f32; seq_len * seq_len];
+        let mut ctx = vec![0.0_f32; seq_len * D_LOBE];
+        for t in 0..seq_len {
+            let mut max_s = f32::NEG_INFINITY;
+            for tau in 0..=t {
+                let mut dot = 0.0_f32;
+                for d in 0..D_LOBE {
+                    dot += q[t * D_LOBE + d] * k[tau * D_LOBE + d];
+                }
+                let sc = dot * scale;
+                attn[t * seq_len + tau] = sc;
+                if sc > max_s {
+                    max_s = sc;
+                }
+            }
+            let mut sum_e = 0.0_f32;
+            for tau in 0..=t {
+                let e = (attn[t * seq_len + tau] - max_s).exp();
+                attn[t * seq_len + tau] = e;
+                sum_e += e;
+            }
+            for tau in 0..=t {
+                attn[t * seq_len + tau] /= sum_e.max(1e-8);
+            }
+            for d in 0..D_LOBE {
+                let mut acc = 0.0_f32;
+                for tau in 0..=t {
+                    acc += attn[t * seq_len + tau] * v[tau * D_LOBE + d];
+                }
+                ctx[t * D_LOBE + d] = acc;
+            }
+        }
+        let out = backend.matmul_nt(&ctx, &self.w_out, seq_len, d_bus, D_LOBE);
+        (out, LobeCache { u_pre, u, s, q, k, v, attn, ctx })
+    }
+
+    pub fn backward(
+        &self,
+        x_bus: &[f32],
+        cache: &LobeCache,
+        dout: &[f32],
+        seq_len: usize,
+        d_bus: usize,
+        grad: &mut LiveExpertLobe,
+        backend: &mut HybridComputeBackend,
+    ) -> Vec<f32> {
+        let dout_t = transpose_f32(dout, seq_len, d_bus);
+        let dw_out = backend.matmul_nn(&dout_t, &cache.ctx, d_bus, D_LOBE, seq_len);
+        for i in 0..grad.w_out.len() {
+            grad.w_out[i] += dw_out[i];
+        }
+        let dctx = backend.matmul_nn(dout, &self.w_out, seq_len, D_LOBE, d_bus);
+        let scale = 1.0 / (D_LOBE as f32).sqrt();
+        let mut dq = vec![0.0_f32; seq_len * D_LOBE];
+        let mut dk = vec![0.0_f32; seq_len * D_LOBE];
+        let mut dv = vec![0.0_f32; seq_len * D_LOBE];
+        for t in 0..seq_len {
+            let mut dp = vec![0.0_f32; t + 1];
+            let mut dot_sp = 0.0_f32;
+            for tau in 0..=t {
+                let w = cache.attn[t * seq_len + tau];
+                let mut acc = 0.0_f32;
+                for d in 0..D_LOBE {
+                    let dc = dctx[t * D_LOBE + d];
+                    acc += dc * cache.v[tau * D_LOBE + d];
+                    dv[tau * D_LOBE + d] += w * dc;
+                }
+                dp[tau] = acc;
+                dot_sp += w * acc;
+            }
+            for tau in 0..=t {
+                let w = cache.attn[t * seq_len + tau];
+                let ds = w * (dp[tau] - dot_sp) * scale;
+                for d in 0..D_LOBE {
+                    dq[t * D_LOBE + d] += ds * cache.k[tau * D_LOBE + d];
+                    dk[tau * D_LOBE + d] += ds * cache.q[t * D_LOBE + d];
+                }
+            }
+        }
+        let dq_t = transpose_f32(&dq, seq_len, D_LOBE);
+        let dk_t = transpose_f32(&dk, seq_len, D_LOBE);
+        let dv_t = transpose_f32(&dv, seq_len, D_LOBE);
+        let dwq = backend.matmul_nn(&dq_t, &cache.s, D_LOBE, D_LOBE, seq_len);
+        let dwk = backend.matmul_nn(&dk_t, &cache.s, D_LOBE, D_LOBE, seq_len);
+        let dwv = backend.matmul_nn(&dv_t, &cache.s, D_LOBE, D_LOBE, seq_len);
+        for i in 0..D_LOBE * D_LOBE {
+            grad.wq[i] += dwq[i];
+            grad.wk[i] += dwk[i];
+            grad.wv[i] += dwv[i];
+        }
+        let ds_q = backend.matmul_nn(&dq, &self.wq, seq_len, D_LOBE, D_LOBE);
+        let ds_k = backend.matmul_nn(&dk, &self.wk, seq_len, D_LOBE, D_LOBE);
+        let ds_v = backend.matmul_nn(&dv, &self.wv, seq_len, D_LOBE, D_LOBE);
+        let mut ds = vec![0.0_f32; seq_len * D_LOBE];
+        for i in 0..ds.len() {
+            ds[i] = ds_q[i] + ds_k[i] + ds_v[i];
+        }
+        let mut du = vec![0.0_f32; seq_len * D_LOBE];
+        for d in 0..D_LOBE {
+            let a = sigmoid(self.logit_a[d]);
+            let mut carry = 0.0_f32;
+            for t in (0..seq_len).rev() {
+                let idx = t * D_LOBE + d;
+                let ds_t = ds[idx] + carry;
+                let s_prev = if t > 0 { cache.s[(t - 1) * D_LOBE + d] } else { 0.0 };
+                let th = cache.u[idx].tanh();
+                grad.logit_a[d] += ds_t * (s_prev - th) * a * (1.0 - a);
+                du[idx] = ds_t * (1.0 - a) * (1.0 - th * th);
+                carry = ds_t * a;
+            }
+        }
+        let mut du_pre = vec![0.0_f32; seq_len * D_LOBE];
+        for i in 0..du.len() {
+            let x = cache.u_pre[i];
+            let sig = sigmoid(x);
+            du_pre[i] = du[i] * sig * (1.0 + x * (1.0 - sig));
+        }
+        let du_t = transpose_f32(&du_pre, seq_len, D_LOBE);
+        let dw_in = backend.matmul_nn(&du_t, x_bus, D_LOBE, d_bus, seq_len);
+        for i in 0..grad.w_in.len() {
+            grad.w_in[i] += dw_in[i];
+        }
+        backend.matmul_nn(&du_pre, &self.w_in, seq_len, d_bus, D_LOBE)
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct PureRustGraceV09Model {
     pub vocab_size: usize,
     pub d_model: usize,
@@ -2823,6 +3054,7 @@ pub struct PureRustGraceV09Model {
     pub layers: Vec<RevAttnSplatRotorLayer>,
     pub meta_meta: MetaMetaAttention,
     pub nano_experts: Vec<LiveNanoExpert>,
+    pub lobes: Vec<LiveExpertLobe>,
     pub tag_cls_head: Vec<f32>,  // [CONTENT_TAG_FEATURE_DIM * D]
     pub lm_head: Vec<f32>,       // [V * D]
 }
@@ -2840,6 +3072,7 @@ pub struct ModelForwardOut {
     pub ssm_cache: SpatioTemporalCache,
     pub mm_cache: MetaMetaCache,
     pub expert_caches: Vec<ExpertCache>,
+    pub lobe_caches: Vec<LobeCache>,
 }
 
 fn concat_halves(y1: &[f32], y2: &[f32], seq_len: usize, half: usize) -> Vec<f32> {
@@ -2885,6 +3118,7 @@ impl PureRustGraceV09Model {
                 .collect(),
             meta_meta: MetaMetaAttention::new(d_model, half, &mut rng),
             nano_experts: default_competing_experts(d_model, &mut rng),
+            lobes: Vec::new(),
             tag_cls_head: rng.init_vec(CONTENT_TAG_FEATURE_DIM * d_model, emb_scale),
             lm_head: rng.init_vec(vocab_size * d_model, emb_scale),
         }
@@ -2906,6 +3140,7 @@ impl PureRustGraceV09Model {
             layers: self.layers.iter().map(|l| l.zero_like()).collect(),
             meta_meta: self.meta_meta.zero_like(),
             nano_experts: self.nano_experts.iter().map(|e| e.zero_like()).collect(),
+            lobes: self.lobes.iter().map(|l| l.zero_like()).collect(),
             tag_cls_head: vec![0.0; self.tag_cls_head.len()],
             lm_head: vec![0.0; self.lm_head.len()],
         }
@@ -2921,6 +3156,7 @@ impl PureRustGraceV09Model {
             + self.layers.iter().map(|l| l.param_count()).sum::<usize>()
             + self.meta_meta.param_count()
             + self.nano_experts.iter().map(|e| e.param_count()).sum::<usize>()
+            + self.lobes.iter().map(|l| l.param_count()).sum::<usize>()
             + self.tag_cls_head.len()
             + self.lm_head.len()
     }
@@ -2939,6 +3175,9 @@ impl PureRustGraceV09Model {
         self.meta_meta.for_each(|v| out.extend_from_slice(v));
         for e in &self.nano_experts {
             e.for_each(|v| out.extend_from_slice(v));
+        }
+        for l in &self.lobes {
+            l.for_each(|v| out.extend_from_slice(v));
         }
         out.extend_from_slice(&self.tag_cls_head);
         out.extend_from_slice(&self.lm_head);
@@ -2970,6 +3209,9 @@ impl PureRustGraceV09Model {
         self.meta_meta.for_each_mut(|v| copy(v));
         for e in &mut self.nano_experts {
             e.for_each_mut(|v| copy(v));
+        }
+        for l in &mut self.lobes {
+            l.for_each_mut(|v| copy(v));
         }
         copy(&mut self.tag_cls_head);
         copy(&mut self.lm_head);
@@ -3101,6 +3343,16 @@ impl PureRustGraceV09Model {
                 expert_caches.push(e_cache);
             }
         }
+        let mut lobe_caches = Vec::with_capacity(self.lobes.len());
+        if !self.lobes.is_empty() {
+            for lobe in &self.lobes {
+                let (l_out, l_cache) = lobe.forward_cached(&h_mm, s, self.d_model, backend);
+                for i in 0..h_final.len() {
+                    h_final[i] += l_out[i];
+                }
+                lobe_caches.push(l_cache);
+            }
+        }
         ModelForwardOut {
             y1_final: y1,
             y2_final: y2,
@@ -3114,6 +3366,7 @@ impl PureRustGraceV09Model {
             ssm_cache,
             mm_cache,
             expert_caches,
+            lobe_caches,
         }
     }
 
@@ -3233,6 +3486,22 @@ impl PureRustGraceV09Model {
                     s,
                     self.d_model,
                     &mut grads.nano_experts[ei],
+                    backend,
+                );
+                for i in 0..d_h_mm.len() {
+                    d_h_mm[i] += dx[i];
+                }
+            }
+        }
+        if !self.lobes.is_empty() && fwd.lobe_caches.len() == self.lobes.len() {
+            for (li, lobe) in self.lobes.iter().enumerate() {
+                let dx = lobe.backward(
+                    &fwd.h_mm,
+                    &fwd.lobe_caches[li],
+                    d_h_final,
+                    s,
+                    self.d_model,
+                    &mut grads.lobes[li],
                     backend,
                 );
                 for i in 0..d_h_mm.len() {
@@ -3542,6 +3811,12 @@ fn save_ab_checkpoint(
         buf.push(pl_u8);
         buf.push(pr_u8);
     }
+    buf.extend_from_slice(&(model.lobes.len() as u32).to_le_bytes());
+    for l in &model.lobes {
+        buf.extend_from_slice(&l.lobe_id.to_le_bytes());
+        buf.extend_from_slice(&l.niche_id.to_le_bytes());
+        buf.extend_from_slice(&l.anchor_portolan_id.to_le_bytes());
+    }
     for p in params {
         buf.extend_from_slice(&p.to_le_bytes());
     }
@@ -3576,8 +3851,8 @@ fn load_checkpoint(path: &Path) -> Result<(usize, PureRustGraceV09Model), String
         return Err("checkpoint CRC-32 mismatch".into());
     }
     let ver = u32::from_le_bytes(payload[8..12].try_into().unwrap());
-    if ver != CKPT_VERSION && ver != 4 {
-        return Err(format!("checkpoint version mismatch: got {ver}, expected {CKPT_VERSION} (or legacy 4)"));
+    if ver != CKPT_VERSION && ver != 5 && ver != 4 {
+        return Err(format!("checkpoint version mismatch: got {ver}, expected {CKPT_VERSION} (or legacy 4/5)"));
     }
     let step = u64::from_le_bytes(payload[12..20].try_into().unwrap()) as usize;
     let vocab_size = u32::from_le_bytes(payload[20..24].try_into().unwrap()) as usize;
@@ -3585,7 +3860,7 @@ fn load_checkpoint(path: &Path) -> Result<(usize, PureRustGraceV09Model), String
     let num_layers = u32::from_le_bytes(payload[28..32].try_into().unwrap()) as usize;
     let mut model = PureRustGraceV09Model::new(vocab_size, d_model, num_layers, 13);
     let mut offset = 36usize;
-    if ver == 5 {
+    if ver >= 5 {
         if payload.len() < offset + 4 {
             return Err("truncated v5 checkpoint expert count".into());
         }
@@ -3631,6 +3906,27 @@ fn load_checkpoint(path: &Path) -> Result<(usize, PureRustGraceV09Model), String
             ));
         }
         model.nano_experts = exps;
+    }
+    if ver == 6 {
+        if payload.len() < offset + 4 {
+            return Err("truncated v6 checkpoint lobe count".into());
+        }
+        let n_lobes = u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4;
+        let lrec_sz = 20usize;
+        if payload.len() < offset + n_lobes * lrec_sz {
+            return Err("truncated v6 checkpoint lobe table".into());
+        }
+        let mut rng = Rng::new(77);
+        let mut lobes = Vec::with_capacity(n_lobes);
+        for _ in 0..n_lobes {
+            let lid = u64::from_le_bytes(payload[offset..offset + 8].try_into().unwrap());
+            let niche = u32::from_le_bytes(payload[offset + 8..offset + 12].try_into().unwrap());
+            let apid = u64::from_le_bytes(payload[offset + 12..offset + 20].try_into().unwrap());
+            offset += lrec_sz;
+            lobes.push(LiveExpertLobe::new(lid, niche, apid, d_model, &mut rng));
+        }
+        model.lobes = lobes;
     }
     let data: Vec<f32> = payload[offset..]
         .chunks_exact(4)
@@ -3853,6 +4149,8 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut last_delta_theta: f32 = 0.0;
     let mut last_feed_line = String::new();
     let gele_path = cfg.run_dir.join("gele_cold_archive.jsonl");
+    let mut coact_counts: std::collections::HashMap<(u32, u64), usize> = std::collections::HashMap::new();
+    let mut next_lobe_id: u64 = 1;
     let mut prev_20_ce = f32::INFINITY;
     let mut steps_since_sleep: usize = 0;
     let mut micro_sleep_count: usize = 0;
@@ -4330,6 +4628,30 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 );
             }
         }
+        // Self-organizing Lobe promotion: co-activating niche experts form a local Attention-SSM Lobe.
+        if model.lobes.len() < 4 {
+            let mut niche_freq: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+            for e in &model.nano_experts {
+                *niche_freq.entry(e.niche_id).or_insert(0) += 1;
+            }
+            for (niche, cnt) in niche_freq {
+                if cnt >= 2 && !model.lobes.iter().any(|l| l.niche_id == niche && l.anchor_portolan_id == last_primary_pid) {
+                    let c = coact_counts.entry((niche, last_primary_pid)).or_insert(0);
+                    *c += 1;
+                    if *c >= 15 {
+                        let lid = next_lobe_id;
+                        next_lobe_id += 1;
+                        model.lobes.push(LiveExpertLobe::new(lid, niche, last_primary_pid, cfg.d_model, &mut eco_rng));
+                        opt = AdamWState::new(model.param_count());
+                        println!(
+                            "V0A3_LOBE_FORMED | lobe_id={lid} | niche={niche} | portolan={last_primary_pid} | total_lobes={}",
+                            model.lobes.len()
+                        );
+                        break;
+                    }
+                }
+            }
+        }
 
         if let Ok(mut jf) = OpenOptions::new().create(true).append(true).open(&journal_path) {
             let _ = writeln!(
@@ -4405,7 +4727,12 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 snap.active_tier = active_tier;
                 snap.active_domain = active_domain.clone();
                 snap.exit_delta_theta = last_delta_theta;
-                snap.active_lobes = 0;
+                snap.active_lobes = model.lobes.len();
+                snap.dynamic_splats = streamer
+                    .recent_dynamic_summaries()
+                    .into_iter()
+                    .map(|d| (d.splat_id, d.owner_portolan_id, d.kind_label, d.content_tag, d.preview))
+                    .collect();
                 let (m_sem, m_shd, m_pre, m_gele) = streamer.memory_formation_counts();
                 snap.minted_semantic_splats = m_sem;
                 snap.shadow_splats = m_shd;
@@ -4649,6 +4976,36 @@ pub fn run_v09_rust_selftest() -> Result<(), String> {
     let e_mm = check_fd("Tier3_MetaMetaAttn_wo", g.meta_meta.wo[0], &|mm, d| mm.meta_meta.wo[0] += d)?;
     let e_exp = check_fd("v0a_LiveNanoExpert_w_out", g.nano_experts[0].w_out[0], &|mm, d| mm.nano_experts[0].w_out[0] += d)?;
 
+    // (2b) Central FD gradient check on LiveExpertLobe (local Attention-SSM)
+    let mut ml = m.clone();
+    let mut lrng = Rng::new(99);
+    let mut lobe = LiveExpertLobe::new(1, 0, 1, ml.d_model, &mut lrng);
+    for v in &mut lobe.w_out {
+        *v = 0.08;
+    }
+    ml.lobes.push(lobe);
+    let fl = ml.forward_full(&inp2, &tiles, tag, &mut backend);
+    let mut gl = ml.zero_grads();
+    ml.analytic_backward(&inp2, &tiles, tag, &fl, &dh, &mut gl, &mut backend);
+    let check_lobe_fd = |analytic: f32, mutate: &dyn Fn(&mut PureRustGraceV09Model, f32)| -> Result<f32, String> {
+        let eps = 1e-3_f32;
+        let mut mp = ml.clone();
+        mutate(&mut mp, eps);
+        let fp = mp.forward_full(&inp2, &tiles, tag, &mut HybridComputeBackend::init(16 * 1024 * 1024));
+        let lp: f32 = fp.h_final.iter().zip(&dh).map(|(a, b)| a * b).sum();
+        let mut mm = ml.clone();
+        mutate(&mut mm, -eps);
+        let fm = mm.forward_full(&inp2, &tiles, tag, &mut HybridComputeBackend::init(16 * 1024 * 1024));
+        let lm: f32 = fm.h_final.iter().zip(&dh).map(|(a, b)| a * b).sum();
+        let fd = (lp - lm) / (2.0 * eps);
+        let err = (analytic - fd).abs();
+        if err >= 1e-2 {
+            return Err(format!("v0a3_LiveExpertLobe FD mismatch: analytic={analytic:.6} fd={fd:.6} err={err:.3e}"));
+        }
+        Ok(err)
+    };
+    let e_lobe = check_lobe_fd(gl.lobes[0].logit_a[0], &|mm, d| mm.lobes[0].logit_a[0] += d)?;
+
     // (3) Output failure-mode auditor sanity check
     if !audit_output_against_tag(tag, "The ship threads the corridor cleanly.").passed {
         return Err("auditor rejected clean prose".into());
@@ -4658,7 +5015,7 @@ pub fn run_v09_rust_selftest() -> Result<(), String> {
     }
 
     println!(
-        "V0A_RUST_V4_SELFTEST_OK | inv_err={max_inv_err:.2e} | fd_attn={e_attn:.2e} | fd_ssm={e_ssm:.2e} | fd_temp={e_temp:.2e} | fd_tdec={e_tdec:.2e} | fd_mm={e_mm:.2e} | fd_exp={e_exp:.2e} | backend={}",
+        "V0A3_RUST_V6_SELFTEST_OK | inv_err={max_inv_err:.2e} | fd_attn={e_attn:.2e} | fd_ssm={e_ssm:.2e} | fd_temp={e_temp:.2e} | fd_tdec={e_tdec:.2e} | fd_mm={e_mm:.2e} | fd_exp={e_exp:.2e} | fd_lobe={e_lobe:.2e} | backend={}",
         backend.device_summary()
     );
     Ok(())
