@@ -3,11 +3,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use t13_grace_algebra::Multivector4D;
-use t13_grace_core::{ScopeLevel, Utid};
+use t13_grace_algebra::{Multivector4D, Rotor4D};
+use t13_grace_core::{ScopeLevel, SplatContentTag, Utid};
 use t13_grace_memory::{
-    minkowski_distance_4d, CascadingReferentPyramid, PortolanChainAddress, PortolanFrameNode,
-    PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+    minkowski_distance_4d, CascadingReferentPyramid, EdgeRelationKind, EdgeThresholdMode,
+    PortolanChainAddress, PortolanFrameNode, PortolanSplatAtlas, SplatProvenance, StructuralSplat,
+    StructuralSplatKind,
 };
 use t13_grace_store::{import_paged_manifold_bundle, BundleSplatType};
 
@@ -124,6 +125,103 @@ pub fn load_portolan_atlas_from_bundle_dir(dir: &Path) -> Result<PortolanSplatAt
                 influence_range: 1.0,
                 decay: 0.9,
             },
+            BundleSplatType::ContextRegion => {
+                let label = String::from_utf8_lossy(&rec.payload).into_owned();
+                evidence_summary = label.clone();
+                StructuralSplatKind::ContextRegion {
+                    label,
+                    coords: owner_coords,
+                    radius_4d: 2.5,
+                    direction_sig: Vec::new(),
+                    min_cosine: 0.25,
+                    steering_gain: 0.15,
+                    hard_reject: false,
+                }
+            }
+            BundleSplatType::Edge => {
+                if rec.payload.len() >= 80 {
+                    let p = &rec.payload;
+                    let u64_at = |o: usize| u64::from_le_bytes(p[o..o + 8].try_into().unwrap());
+                    let u32_at = |o: usize| u32::from_le_bytes(p[o..o + 4].try_into().unwrap());
+                    let f32_at = |o: usize| f32::from_le_bytes(p[o..o + 4].try_into().unwrap());
+                    let from_portolan_id = u64_at(0);
+                    let from_splat_id = u64_at(8);
+                    let to_portolan_id = u64_at(16);
+                    let to_splat_id = u64_at(24);
+                    let relation = match p[32] {
+                        0 => EdgeRelationKind::Contains,
+                        1 => EdgeRelationKind::PartOf,
+                        2 => EdgeRelationKind::Next,
+                        3 => EdgeRelationKind::Associates,
+                        4 => EdgeRelationKind::Depicts,
+                        5 => EdgeRelationKind::StochasticTransition,
+                        6 => EdgeRelationKind::Metaphor,
+                        7 => EdgeRelationKind::Contradicts,
+                        _ => EdgeRelationKind::Associates,
+                    };
+                    let allow_cross_stratum = p[34] != 0;
+                    let has_target_token = p[35] != 0;
+                    let threshold_param = f32_at(36);
+                    let threshold = match p[33] {
+                        0 => EdgeThresholdMode::Structural,
+                        1 => EdgeThresholdMode::Gated {
+                            min_activation: threshold_param,
+                        },
+                        2 => EdgeThresholdMode::Stochastic {
+                            temperature: threshold_param,
+                        },
+                        3 => EdgeThresholdMode::Metaphorical {
+                            min_analogy_resonance: threshold_param,
+                            allow_cross_stratum,
+                        },
+                        4 => EdgeThresholdMode::Inhibitory {
+                            trigger_activation: threshold_param,
+                        },
+                        _ => EdgeThresholdMode::Structural,
+                    };
+                    let transition_prob = f32_at(40);
+                    let target_token_id = if has_target_token {
+                        Some(u32_at(44))
+                    } else {
+                        None
+                    };
+                    let rotor = Rotor4D {
+                        scalar: f32_at(48),
+                        bivectors: [
+                            f32_at(52),
+                            f32_at(56),
+                            f32_at(60),
+                            f32_at(64),
+                            f32_at(68),
+                            f32_at(72),
+                        ],
+                        pseudoscalar: f32_at(76),
+                    };
+                    StructuralSplatKind::Edge {
+                        from_portolan_id,
+                        from_splat_id,
+                        to_portolan_id,
+                        to_splat_id,
+                        relation,
+                        threshold,
+                        transition_prob,
+                        rotor,
+                        target_token_id,
+                    }
+                } else {
+                    StructuralSplatKind::Edge {
+                        from_portolan_id: rec.owner_portolan_id,
+                        from_splat_id: rec.splat_id,
+                        to_portolan_id: rec.owner_portolan_id,
+                        to_splat_id: rec.splat_id,
+                        relation: EdgeRelationKind::Associates,
+                        threshold: EdgeThresholdMode::Structural,
+                        transition_prob: 0.0,
+                        rotor: Rotor4D::IDENTITY,
+                        target_token_id: None,
+                    }
+                }
+            }
         };
 
         atlas.promote_canonical_splat(
@@ -140,6 +238,7 @@ pub fn load_portolan_atlas_from_bundle_dir(dir: &Path) -> Result<PortolanSplatAt
                     evidence_summary,
                     verified_independently: true,
                     scope,
+                    content_tag: SplatContentTag::from_bytes(rec.content_tag),
                 },
             },
             None,

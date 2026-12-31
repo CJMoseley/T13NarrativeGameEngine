@@ -29,6 +29,7 @@ import {
 } from '../../src/t13ne/modules/characters/T13CharacterCreator.js';
 import AIService from '../../src/t13ne/modules/ai/AIService.js';
 import T13PatternRegistry from '../../src/t13ne/core/T13PatternRegistry.js';
+import { buildModePrompt, formatChronicleOutput } from '../../src/t13ne/modules/narrative/T13ChronicleFormatter.js';
 
 const LOOM_PAIRS_BY_RANK = {
     Scene: 0,
@@ -1064,6 +1065,30 @@ if (typeof document !== 'undefined') {
         });
     }
 
+    const graceEffortEl = document.getElementById('grace-thinking-effort');
+    const gracePatternEl = document.getElementById('grace-thought-pattern');
+    const graceTempEl = document.getElementById('grace-temperature');
+    const graceTempValEl = document.getElementById('grace-temperature-val');
+    const graceMarkovEl = document.getElementById('grace-markov-cap');
+    const graceMarkovValEl = document.getElementById('grace-markov-cap-val');
+    const graceMisfireEl = document.getElementById('grace-misfire-prob');
+    const graceMisfireValEl = document.getElementById('grace-misfire-prob-val');
+    if (graceTempEl && graceTempValEl) {
+        graceTempEl.addEventListener('input', () => {
+            graceTempValEl.textContent = Number(graceTempEl.value).toFixed(2);
+        });
+    }
+    if (graceMarkovEl && graceMarkovValEl) {
+        graceMarkovEl.addEventListener('input', () => {
+            graceMarkovValEl.textContent = `${graceMarkovEl.value}%`;
+        });
+    }
+    if (graceMisfireEl && graceMisfireValEl) {
+        graceMisfireEl.addEventListener('input', () => {
+            graceMisfireValEl.textContent = `${(Number(graceMisfireEl.value) * 0.0001).toFixed(4)}%`;
+        });
+    }
+
     if (aiNarrateBtn) {
         aiNarrateBtn.addEventListener('click', async () => {
             let savedAi = {};
@@ -1080,6 +1105,13 @@ if (typeof document !== 'undefined') {
                 return;
             }
             const story = demo.getStory();
+            const outputModeEl = document.getElementById('chronicle-output-mode');
+            const outputMode = outputModeEl?.value || 'novelization';
+            const graceTemperature = Number(graceTempEl?.value ?? 0.45);
+            const graceThinkingEffort = graceEffortEl?.value || 'medium';
+            const graceThoughtPattern = gracePatternEl?.value || 'linear';
+            const graceMarkovCap = Number(graceMarkovEl?.value ?? 50) / 100;
+            const graceMisfireProb = Number(graceMisfireEl?.value ?? 1) * 1e-6;
             const isGrace = effectiveProvider === 'grace';
             if (aiStatusEl) {
                 aiStatusEl.textContent = isGrace
@@ -1131,31 +1163,43 @@ if (typeof document !== 'undefined') {
                             // Optional NPC packet packing
                         }
                     }
-                    const sections = [];
+                    const sceneTexts = [];
                     for (let i = 0; i < story.scenes.length; i++) {
                         const s = story.scenes[i];
                         const leadChar = story.characters[i % Math.max(1, story.characters.length)];
                         const leadPattern = leadChar ? characterPatterns.get(leadChar.name) : null;
-                        const beatPrompt = `${story.title} — ${s.title}: ${s.summary}`;
+                        const beatPrompt = buildModePrompt(outputMode, story, s, {
+                            narratorName: leadChar?.name
+                        });
                         const out = leadPattern
                             ? await patternRegistry.hotswapSpeak(leadPattern.t13ngeId, beatPrompt, {
                                 maxTokens: 56,
-                                temperature: 0.45,
+                                temperature: graceTemperature,
+                                thinkingEffort: graceThinkingEffort,
+                                thoughtPattern: graceThoughtPattern,
+                                markovCap: graceMarkovCap,
+                                misfireProb: graceMisfireProb,
                                 timeout: 30000,
                                 profileId,
                                 persistTurn: true
                             })
                             : await AIService.generateGraceFull(beatPrompt, {
                                 maxTokens: 56,
-                                temperature: 0.45,
+                                temperature: graceTemperature,
+                                thinkingEffort: graceThinkingEffort,
+                                thoughtPattern: graceThoughtPattern,
+                                markovCap: graceMarkovCap,
+                                misfireProb: graceMisfireProb,
                                 retries: 0,
                                 timeout: 30000,
                                 profileId,
                                 persistTurn: true
                             });
-                        sections.push(`## [${s.act}] Scene ${i + 1}: ${s.title}\n${out?.text || ''}`);
+                        sceneTexts.push(out?.text || '');
                     }
-                    prose = sections.join('\n\n');
+                    prose = formatChronicleOutput(outputMode, story, sceneTexts, {
+                        narratorName: story.characters?.[0]?.name
+                    });
                 } else {
                     const prompt = [
                         `Write a vivid ${story.scenes.length}-scene ${story.subtitle} story titled "${story.title}". Do not mention cards, rules, or game mechanics.`,

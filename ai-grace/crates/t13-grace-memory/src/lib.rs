@@ -8,7 +8,10 @@ pub mod familiarizer;
 pub mod manifold;
 pub mod persistence;
 pub mod portolan_atlas;
+pub mod scouts;
+pub mod splat_streamer;
 pub mod splats;
+pub mod statistical_edges;
 pub mod verisimilitude;
 
 pub use familiarizer::{EngramRecord, FamiliarizerIndex};
@@ -20,10 +23,19 @@ pub use portolan_atlas::{
     compute_gravitational_centre, minkowski_distance_4d, CascadingReferentPyramid,
     PendingAnchorLifecycle, PendingAnchorSplat, PortolanChainAddress, PortolanFrameNode,
 };
-pub use splats::{
-    cosine_similarity_f32, evaluate_ephemeral_context_region, ContextRegionEval,
-    PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+pub use scouts::{
+    apply_coherence_ltd, LingeringScout, LingeringScoutPool, PlasticHebbianSlot,
 };
+pub use splat_streamer::{
+    DemandPagedSplatStreamer, StreamedSplatTile, StreamerStats, ACTIVE_SPLAT_VEC_DIM,
+    MAX_ACTIVE_PORTOLANS, MAX_STREAMED_SPLATS, PORTOLAN_SLOT_VEC_DIM,
+};
+pub use splats::{
+    cosine_similarity_f32, decode_edge_splat_payload, encode_edge_splat_payload,
+    evaluate_ephemeral_context_region, ClusterGranularity, ContextRegionEval, EdgeRelationKind,
+    EdgeThresholdMode, PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+};
+pub use statistical_edges::{DocumentEdgeMiner, MinedEdgeSplat, DEFAULT_MARKOV_CAP, MAX_MARKOV_CAP};
 pub use verisimilitude::{
     AuthorityAtlas, FirstOccurrenceLedger, FirstOccurrenceRecord, GhostSplat, SourceTrustTier,
     VerisimilitudeMatrix,

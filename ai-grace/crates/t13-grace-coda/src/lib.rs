@@ -13,10 +13,13 @@ pub mod checkpoint;
 pub mod engram_cache;
 pub mod facet_jepa;
 pub mod gele_file;
+pub mod hybrid_executor;
 pub mod jepa;
+pub mod lobes;
 pub mod mini_json;
 pub mod offload;
 pub mod unwinder;
+pub mod v09_runtime;
 
 pub use atlas_loader::{
     estimate_query_pos_from_tokens, load_portolan_atlas_from_bundle_dir, retrieve_top_anchors,
@@ -24,9 +27,11 @@ pub use atlas_loader::{
 pub use bpe::GraceBpeTokenizer;
 pub use engram_cache::{
     gele_from_bytes, gele_from_hex, gele_to_bytes, gele_to_hex, pack_state_to_gele, CachedSsmState,
-    EngramCacheKey, GraceProfileMode, GraceStateProfile, SsmEngramCache, STATE_MAGIC,
+    EngramCacheKey, GraceProfileMode, GraceStateProfile, HyperGelePacket, SsmEngramCache,
+    HYPER_GELE_MAGIC, HYPER_GELE_VERSION, STATE_MAGIC,
 };
 pub use gele_file::{GeleFile, GELE_FILE_MAGIC, GELE_FILE_VERSION};
+pub use hybrid_executor::HybridCpuGpuInferenceExecutor;
 pub use facet_jepa::{
     encode_hashed_text, AnnexKnotAssessment, FacetAssessment, FacetJepaAssessor,
     DEFAULT_ANTI_FACETS, FACET_IS_YANG, FACET_NAMES, FJEP_MAGIC, FJEP_VERSION, ROLE_NAMES,
@@ -41,13 +46,23 @@ pub use jepa::{
     CliffordJepaPredictor, EmbodiedActionCandidate, EmbodiedSensorFrame, JepaCandidateOption,
     JepaDecisionGoal, JepaScoredOption, NpcActionDomain, SensorComputeTier,
 };
+pub use lobes::{BrainLobeRegistry, GraceLobeKind, LobeDescriptor, LobeMessage};
 pub use offload::{
     execute_offload_job_on_worker, hash_ssm_state, verify_offload_receipt_with_spotcheck,
     ComputeNodeRole, OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor,
     PeerTrustLedger, PeerTrustRecord, VerificationVerdict,
 };
 pub use unwinder::{
-    composite_manifold_energy, BranchCombineMode, GenerationConstraints, GenerationResult,
-    GraceInferenceEngine, IngestedPromptGele, ParallelBranchSummary, PortolanContextFrame,
-    StepOutput, UnwindPipelineResult, WokenPortolan,
+    composite_manifold_energy, sparse_hd_upthink_expand, upthink_ssm_bank_step, AdaptiveLoopConfig,
+    AdaptiveLoopPolicy, BranchCombineMode, ExpertPoolState, GenerationConstraints,
+    GenerationResult, GraceInferenceEngine, IngestedPromptGele, MicroExpertGenome,
+    NeverDeleteExpertPool, ParallelBranchSummary, ParallelPipelineOutcome, PortolanContextFrame,
+    StepOutput, ThinkingEffort, ThoughtPattern, UnwindPipelineResult, UpthinkBracket,
+    UpthinkDensity, WokenPortolan,
+};
+pub use v09_runtime::{
+    apply_deterministic_anchor_mask, compute_expert_fingerprint_64d, rollback_and_perturb,
+    should_bypass_deep_upthink, should_spawn_on_uncertainty, token_entropy_nats,
+    trophic_resonance_softmax, DeterministicAnchorKind, ExpertGenomeSpec, MtmRollbackCheckpoint,
+    NucleotideGene,
 };

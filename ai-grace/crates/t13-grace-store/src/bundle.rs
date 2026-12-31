@@ -23,6 +23,8 @@ pub enum BundleSplatType {
     Velocity = 0x04,
     PureMetric = 0x91,
     Semantic = 0xA1,
+    ContextRegion = 0xB1,
+    Edge = 0xC1,
 }
 
 impl BundleSplatType {
@@ -34,6 +36,8 @@ impl BundleSplatType {
             0x04 => Ok(Self::Velocity),
             0x91 => Ok(Self::PureMetric),
             0xA1 => Ok(Self::Semantic),
+            0xB1 => Ok(Self::ContextRegion),
+            0xC1 => Ok(Self::Edge),
             other => Err(format!("Unknown BundleSplatType 0x{other:02X}")),
         }
     }
@@ -57,6 +61,8 @@ pub struct BundleSplatRecord {
     pub revision_id: u32,
     pub parent_revision_id: u32,
     pub scope: u8,
+    /// Packed `SplatContentTag` (`[file_type, language, encoding, flags]`), persisted in v2+.
+    pub content_tag: [u8; 4],
     pub creator: String,
     /// Exact 48-byte (6 x u64) 6-ring cascading referent pyramid payload.
     pub cascading_rings: [u64; 6],
@@ -133,6 +139,9 @@ pub fn encode_manifold_bundle_bytes(bundle: &ManifoldBundle) -> Result<Vec<u8>, 
         buf.extend_from_slice(&s.revision_id.to_le_bytes());
         buf.extend_from_slice(&s.parent_revision_id.to_le_bytes());
         buf.push(s.scope);
+        if bundle.format_version >= 3 {
+            buf.extend_from_slice(&s.content_tag);
+        }
         let cbytes = s.creator.as_bytes();
         buf.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
         buf.extend_from_slice(cbytes);
@@ -265,6 +274,16 @@ pub fn decode_manifold_bundle_bytes(raw: &[u8]) -> Result<ManifoldBundle, String
         let revision_id = read_u32(&mut pos)?;
         let parent_revision_id = read_u32(&mut pos)?;
         let scope = read_u8(&mut pos)?;
+        let content_tag = if format_version >= 3 {
+            [
+                read_u8(&mut pos)?,
+                read_u8(&mut pos)?,
+                read_u8(&mut pos)?,
+                read_u8(&mut pos)?,
+            ]
+        } else {
+            [0, 0, 0, 0]
+        };
         let clen = read_u32(&mut pos)? as usize;
         if pos + clen > data_len {
             return Err("Truncated creator string".into());
@@ -289,6 +308,7 @@ pub fn decode_manifold_bundle_bytes(raw: &[u8]) -> Result<ManifoldBundle, String
             revision_id,
             parent_revision_id,
             scope,
+            content_tag,
             creator,
             cascading_rings,
             payload,
@@ -315,7 +335,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("t13_bundle_{nonce}.t13bndl"));
 
         let bundle = ManifoldBundle {
-            format_version: 1,
+            format_version: 3,
             portolans: vec![
                 BundlePortolanRecord {
                     shard_id: 0,
@@ -341,6 +361,7 @@ mod tests {
                 revision_id: 1,
                 parent_revision_id: 0,
                 scope: 2,
+                content_tag: [2, 3, 2, 0],
                 creator: "t13-grace-distill".into(),
                 cascading_rings: [1, 2, 3, 4, 5, 6],
                 payload: vec![0u8; 64],
@@ -350,6 +371,13 @@ mod tests {
         export_manifold_bundle(&path, &bundle).unwrap();
         let restored = import_manifold_bundle(&path).unwrap();
         assert_eq!(restored, bundle);
+
+        // Legacy v1 bundles remain backward-compatible with content_tag defaulting to [0; 4].
+        let mut v1 = bundle.clone();
+        v1.format_version = 1;
+        export_manifold_bundle(&path, &v1).unwrap();
+        let restored_v1 = import_manifold_bundle(&path).unwrap();
+        assert_eq!(restored_v1.splats[0].content_tag, [0, 0, 0, 0]);
 
         // Dangling reference must be rejected before write.
         let mut bad = bundle.clone();

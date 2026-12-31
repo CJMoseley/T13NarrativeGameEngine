@@ -290,6 +290,17 @@
                 <label for="plot-seed">Seed</label>
                 <input id="plot-seed" type="text" value="chronicle-1" />
             </div>
+            <div class="field">
+                <label for="chronicle-output-mode">Output Mode</label>
+                <select id="chronicle-output-mode">
+                    <option value="novelization">Novelization</option>
+                    <option value="script">Game Script</option>
+                    <option value="screenplay">Screenplay</option>
+                    <option value="diegetic">Diegetic (In-Character)</option>
+                    <option value="summary">Plot Summary</option>
+                    <option value="newsstory">News Story</option>
+                </select>
+            </div>
         </div>
 
         <div class="actions">
@@ -297,6 +308,44 @@
             <button id="ai-narrate-btn" type="button">Narrate with Local AI</button>
             <span id="ai-narrate-status" class="status-text" role="status" aria-live="polite"></span>
         </div>
+
+        <details id="grace-controls-panel" class="creator-panel">
+            <summary>Grace Cognitive Controls (Thinking Effort, Thought Pattern, Markov Cap &amp; Misfire)</summary>
+            <div class="controls" style="margin-top:0;">
+                <div class="field">
+                    <label for="grace-thinking-effort">Thinking Effort</label>
+                    <select id="grace-thinking-effort">
+                        <option value="minimal">Minimal (0 Upthink)</option>
+                        <option value="low">Low (2 Upthink)</option>
+                        <option value="medium" selected>Medium (4 Upthink, 2 Branches)</option>
+                        <option value="high">High (6 Upthink, 4 Branches)</option>
+                        <option value="xhigh">XHigh (8 Upthink, 6 Branches)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="grace-thought-pattern">Thought Pattern</label>
+                    <select id="grace-thought-pattern">
+                        <option value="linear" selected>Linear (Chain)</option>
+                        <option value="parallel">Parallel (Consensus)</option>
+                        <option value="divergent">Divergent (Fan-Out)</option>
+                        <option value="cyclical">Cyclical (Orbit)</option>
+                        <option value="intuitive">Intuitive (Leap)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="grace-temperature">Temperature: <span id="grace-temperature-val">0.45</span></label>
+                    <input id="grace-temperature" type="range" min="0" max="2" step="0.05" value="0.45" />
+                </div>
+                <div class="field">
+                    <label for="grace-markov-cap">Markov Edge Cap: <span id="grace-markov-cap-val">50%</span></label>
+                    <input id="grace-markov-cap" type="range" min="0" max="95" step="5" value="50" />
+                </div>
+                <div class="field">
+                    <label for="grace-misfire-prob">Synaptic Misfire: <span id="grace-misfire-prob-val">0.0001%</span></label>
+                    <input id="grace-misfire-prob" type="range" min="0" max="100" step="1" value="1" />
+                </div>
+            </div>
+        </details>
 
         <details id="character-creator-panel" class="creator-panel">
             <summary>Character Creator &amp; Cast Setup (Random / Guided / Specified Spinner)</summary>

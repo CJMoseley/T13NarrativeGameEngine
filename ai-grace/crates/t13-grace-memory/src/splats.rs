@@ -9,8 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use t13_grace_algebra::{Bivector4D, LieAlgebraRotorMap, Multivector4D, Rotor4D};
-use t13_grace_core::{ScopeLevel, Utid};
+use t13_grace_algebra::{
+    extract_moss_spectral_signature, Bivector4D, LieAlgebraRotorMap, MossSpectralSignature,
+    Multivector4D, Rotor4D,
+};
+use t13_grace_core::{ScopeLevel, SplatContentTag, Utid};
 use t13_grace_store::{key_portolan, key_splat, GraceColumnFamily, GraceStorageEngine};
 
 use crate::portolan_atlas::{CascadingReferentPyramid, PortolanFrameNode};
@@ -34,6 +37,67 @@ pub struct SplatProvenance {
     pub evidence_summary: String,
     pub verified_independently: bool,
     pub scope: ScopeLevel,
+    pub content_tag: SplatContentTag,
+}
+
+/// Granularity tier inside a hierarchical nested semantic splat cluster
+/// (`Book -> Story -> Chapter -> Paragraph -> Sentence -> Phrase -> TokenChain`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ClusterGranularity {
+    Book,
+    Story,
+    Chapter,
+    Paragraph,
+    Sentence,
+    Phrase,
+    TokenChain,
+}
+
+/// Typed relation carried by a Cross-Portolan `Edge` splat (`0xC1`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EdgeRelationKind {
+    Contains,
+    PartOf,
+    Next,
+    Associates,
+    Depicts,
+    StochasticTransition,
+    Metaphor,
+    Contradicts,
+}
+
+/// Threshold/gating behavior governing when an `Edge` splat may fire.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum EdgeThresholdMode {
+    /// Structural container/hierarchy edge (always traversable within scope).
+    Structural,
+    /// Requires active node excitation `>= min_activation`.
+    Gated { min_activation: f32 },
+    /// Sampled continuation edge (always subject to the `λ_max <= 0.85` Markov cap).
+    Stochastic { temperature: f32 },
+    /// Analogical / cross-stratum leap allowed only in creative/divergent/intuitive modes.
+    Metaphorical {
+        min_analogy_resonance: f32,
+        allow_cross_stratum: bool,
+    },
+    /// Suppresses downstream continuation once `activation >= trigger_activation`.
+    Inhibitory { trigger_activation: f32 },
+}
+
+impl EdgeThresholdMode {
+    #[inline]
+    pub fn allows_traversal(self, activation: f32, allow_metaphorical: bool) -> bool {
+        match self {
+            Self::Structural => true,
+            Self::Gated { min_activation } => activation >= min_activation,
+            Self::Stochastic { .. } => true,
+            Self::Metaphorical {
+                min_analogy_resonance,
+                ..
+            } => allow_metaphorical && activation >= min_analogy_resonance,
+            Self::Inhibitory { trigger_activation } => activation < trigger_activation,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -89,6 +153,185 @@ pub enum StructuralSplatKind {
         steering_gain: f32,
         hard_reject: bool,
     },
+    /// Cross-Portolan `Edge` Splat (`0xC1`): typed directional link connecting any two
+    /// splats (intra- or cross-Portolan) with a threshold gating policy.
+    Edge {
+        from_portolan_id: u64,
+        from_splat_id: u64,
+        to_portolan_id: u64,
+        to_splat_id: u64,
+        relation: EdgeRelationKind,
+        threshold: EdgeThresholdMode,
+        transition_prob: f32,
+        rotor: Rotor4D,
+        target_token_id: Option<u32>,
+    },
+    /// Multi-Image `VisualFeature` Interference Splat (`0xD1`): stores a compact low-rank
+    /// feature basis extracted from CLIP / SigLIP / Gemma 4 vision encoders.
+    VisualFeature {
+        label: String,
+        coords: [f64; 4],
+        encoder_id: String,
+        basis_dim: u16,
+        basis_modes: Vec<Vec<f32>>,
+        mode_weights: Vec<f32>,
+        source_image_count: u32,
+    },
+    /// Deep Pre-Ingestion Signal Splat (`0xE1`): FFT, Haar Wavelets, Real Cepstrum,
+    /// LZ77 compressibility, entropy, and statistical moments attached to a Portolan/splat.
+    SignalEnvelope {
+        coords: [f64; 4],
+        source_splat_id: u64,
+        raw_bytes_preview: Vec<u8>,
+        signature: MossSpectralSignature,
+    },
+}
+
+/// Encodes a `StructuralSplatKind::Edge` into the canonical 80-byte little-endian
+/// `BundleSplatType::Edge (0xC1)` payload layout.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_edge_splat_payload(
+    from_portolan_id: u64,
+    from_splat_id: u64,
+    to_portolan_id: u64,
+    to_splat_id: u64,
+    relation: EdgeRelationKind,
+    threshold: EdgeThresholdMode,
+    transition_prob: f32,
+    rotor: &Rotor4D,
+    target_token_id: Option<u32>,
+) -> [u8; 80] {
+    let mut out = [0u8; 80];
+    out[0..8].copy_from_slice(&from_portolan_id.to_le_bytes());
+    out[8..16].copy_from_slice(&from_splat_id.to_le_bytes());
+    out[16..24].copy_from_slice(&to_portolan_id.to_le_bytes());
+    out[24..32].copy_from_slice(&to_splat_id.to_le_bytes());
+
+    let relation_tag: u8 = match relation {
+        EdgeRelationKind::Contains => 0,
+        EdgeRelationKind::PartOf => 1,
+        EdgeRelationKind::Next => 2,
+        EdgeRelationKind::Associates => 3,
+        EdgeRelationKind::Depicts => 4,
+        EdgeRelationKind::StochasticTransition => 5,
+        EdgeRelationKind::Metaphor => 6,
+        EdgeRelationKind::Contradicts => 7,
+    };
+    let (threshold_tag, allow_cross_stratum, threshold_param): (u8, u8, f32) = match threshold {
+        EdgeThresholdMode::Structural => (0, 0, 0.0),
+        EdgeThresholdMode::Gated { min_activation } => (1, 0, min_activation),
+        EdgeThresholdMode::Stochastic { temperature } => (2, 0, temperature),
+        EdgeThresholdMode::Metaphorical {
+            min_analogy_resonance,
+            allow_cross_stratum,
+        } => (3, u8::from(allow_cross_stratum), min_analogy_resonance),
+        EdgeThresholdMode::Inhibitory { trigger_activation } => (4, 0, trigger_activation),
+    };
+    let (has_target_token, target_tok): (u8, u32) = match target_token_id {
+        Some(id) => (1, id),
+        None => (0, 0),
+    };
+
+    out[32] = relation_tag;
+    out[33] = threshold_tag;
+    out[34] = allow_cross_stratum;
+    out[35] = has_target_token;
+    out[36..40].copy_from_slice(&threshold_param.to_le_bytes());
+    out[40..44].copy_from_slice(&transition_prob.to_le_bytes());
+    out[44..48].copy_from_slice(&target_tok.to_le_bytes());
+
+    out[48..52].copy_from_slice(&(rotor.scalar as f32).to_le_bytes());
+    for i in 0..6 {
+        let start = 52 + i * 4;
+        out[start..start + 4].copy_from_slice(&(rotor.bivectors[i] as f32).to_le_bytes());
+    }
+    out[76..80].copy_from_slice(&(rotor.pseudoscalar as f32).to_le_bytes());
+    out
+}
+
+/// Decodes the canonical 80-byte little-endian `BundleSplatType::Edge (0xC1)` payload
+/// back into a `StructuralSplatKind::Edge`.
+pub fn decode_edge_splat_payload(p: &[u8]) -> Option<StructuralSplatKind> {
+    if p.len() < 80 {
+        return None;
+    }
+    let read_u64 = |off: usize| -> u64 {
+        u64::from_le_bytes(p[off..off + 8].try_into().unwrap())
+    };
+    let read_u32 = |off: usize| -> u32 {
+        u32::from_le_bytes(p[off..off + 4].try_into().unwrap())
+    };
+    let read_f32 = |off: usize| -> f32 {
+        f32::from_le_bytes(p[off..off + 4].try_into().unwrap())
+    };
+
+    let from_portolan_id = read_u64(0);
+    let from_splat_id = read_u64(8);
+    let to_portolan_id = read_u64(16);
+    let to_splat_id = read_u64(24);
+
+    let relation = match p[32] {
+        0 => EdgeRelationKind::Contains,
+        1 => EdgeRelationKind::PartOf,
+        2 => EdgeRelationKind::Next,
+        3 => EdgeRelationKind::Associates,
+        4 => EdgeRelationKind::Depicts,
+        5 => EdgeRelationKind::StochasticTransition,
+        6 => EdgeRelationKind::Metaphor,
+        7 => EdgeRelationKind::Contradicts,
+        _ => return None,
+    };
+
+    let allow_cross_stratum = p[34] != 0;
+    let target_token_id = if p[35] != 0 {
+        Some(read_u32(44))
+    } else {
+        None
+    };
+    let threshold_param = read_f32(36);
+    let threshold = match p[33] {
+        0 => EdgeThresholdMode::Structural,
+        1 => EdgeThresholdMode::Gated {
+            min_activation: threshold_param,
+        },
+        2 => EdgeThresholdMode::Stochastic {
+            temperature: threshold_param,
+        },
+        3 => EdgeThresholdMode::Metaphorical {
+            min_analogy_resonance: threshold_param,
+            allow_cross_stratum,
+        },
+        4 => EdgeThresholdMode::Inhibitory {
+            trigger_activation: threshold_param,
+        },
+        _ => return None,
+    };
+
+    let transition_prob = read_f32(40);
+    let rotor = Rotor4D {
+        scalar: read_f32(48),
+        bivectors: [
+            read_f32(52),
+            read_f32(56),
+            read_f32(60),
+            read_f32(64),
+            read_f32(68),
+            read_f32(72),
+        ],
+        pseudoscalar: read_f32(76),
+    };
+
+    Some(StructuralSplatKind::Edge {
+        from_portolan_id,
+        from_splat_id,
+        to_portolan_id,
+        to_splat_id,
+        relation,
+        threshold,
+        transition_prob,
+        rotor,
+        target_token_id,
+    })
 }
 
 /// Evaluation result returned by `PortolanSplatAtlas::evaluate_context_region`
@@ -178,11 +421,57 @@ pub struct StructuralSplat {
 pub struct PortolanSplatAtlas {
     pub portolans: BTreeMap<u64, PortolanFrameNode>,
     pub splats: BTreeMap<u64, StructuralSplat>,
+    pub signal_attachments: BTreeMap<u64, MossSpectralSignature>,
 }
 
 impl PortolanSplatAtlas {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Extracts a 28D MOSS deep signal signature from `raw_bytes` and attaches it to `splat_id`.
+    pub fn attach_signal_to_splat(&mut self, splat_id: u64, raw_bytes: &[u8]) -> MossSpectralSignature {
+        let sig = extract_moss_spectral_signature(raw_bytes);
+        self.signal_attachments.insert(splat_id, sig.clone());
+        sig
+    }
+
+    /// Retrieves any attached deep signal signature for `splat_id`.
+    pub fn splat_signal(&self, splat_id: u64) -> Option<&MossSpectralSignature> {
+        self.signal_attachments.get(&splat_id)
+    }
+
+    /// Averages the 28D deep signal vectors across all `SignalEnvelope` splats and
+    /// `signal_attachments` owned by `portolan_id`.
+    pub fn aggregate_portolan_signal_vec28(&self, portolan_id: u64) -> Option<[f32; 28]> {
+        let mut acc = [0.0_f32; 28];
+        let mut count = 0usize;
+        for (&sid, splat) in &self.splats {
+            if splat.owner_portolan_id != portolan_id {
+                continue;
+            }
+            if let StructuralSplatKind::SignalEnvelope { signature, .. } = &splat.kind {
+                let v = signature.to_feature_vec_28();
+                for i in 0..28 {
+                    acc[i] += v[i];
+                }
+                count += 1;
+            } else if let Some(sig) = self.signal_attachments.get(&sid) {
+                let v = sig.to_feature_vec_28();
+                for i in 0..28 {
+                    acc[i] += v[i];
+                }
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return None;
+        }
+        let inv = 1.0 / count as f32;
+        for x in &mut acc {
+            *x *= inv;
+        }
+        Some(acc)
     }
 
     pub fn insert_portolan(
@@ -249,6 +538,31 @@ impl PortolanSplatAtlas {
                     for r in pyramid.to_raw_rings() {
                         val.extend_from_slice(&r.to_le_bytes());
                     }
+                }
+                StructuralSplatKind::Edge {
+                    from_portolan_id,
+                    from_splat_id,
+                    to_portolan_id,
+                    to_splat_id,
+                    relation,
+                    threshold,
+                    transition_prob,
+                    rotor,
+                    target_token_id,
+                } => {
+                    val.push(0xC1);
+                    let enc = encode_edge_splat_payload(
+                        *from_portolan_id,
+                        *from_splat_id,
+                        *to_portolan_id,
+                        *to_splat_id,
+                        *relation,
+                        *threshold,
+                        *transition_prob,
+                        rotor,
+                        *target_token_id,
+                    );
+                    val.extend_from_slice(&enc);
                 }
                 _ => {
                     val.push(0x01);
@@ -439,6 +753,142 @@ impl PortolanSplatAtlas {
             steering_vec: steer_accum,
         }
     }
+
+    /// Returns all outgoing `Edge` splats originating from `from_splat_id` visible to `viewer_scope`.
+    pub fn outgoing_edges(
+        &self,
+        from_splat_id: u64,
+        viewer_scope: ScopeLevel,
+    ) -> Vec<&StructuralSplat> {
+        self.splats
+            .values()
+            .filter(|s| {
+                s.provenance.scope <= viewer_scope
+                    && matches!(
+                        s.kind,
+                        StructuralSplatKind::Edge { from_splat_id: f, .. } if f == from_splat_id
+                    )
+            })
+            .collect()
+    }
+
+    /// Returns outgoing `Edge` splats from `from_splat_id` whose `EdgeThresholdMode` permits traversal.
+    pub fn traversable_edges(
+        &self,
+        from_splat_id: u64,
+        viewer_scope: ScopeLevel,
+        activation: f32,
+        allow_metaphorical: bool,
+    ) -> Vec<&StructuralSplat> {
+        self.splats
+            .values()
+            .filter(|s| {
+                s.provenance.scope <= viewer_scope
+                    && match s.kind {
+                        StructuralSplatKind::Edge {
+                            from_splat_id: f,
+                            threshold,
+                            ..
+                        } => {
+                            f == from_splat_id
+                                && threshold.allows_traversal(activation, allow_metaphorical)
+                        }
+                        _ => false,
+                    }
+            })
+            .collect()
+    }
+
+    /// Returns all `Edge` splats connecting `portolan_id` to a different Portolan.
+    pub fn cross_portolan_edges(
+        &self,
+        portolan_id: u64,
+        viewer_scope: ScopeLevel,
+    ) -> Vec<&StructuralSplat> {
+        self.splats
+            .values()
+            .filter(|s| {
+                s.provenance.scope <= viewer_scope
+                    && matches!(
+                        s.kind,
+                        StructuralSplatKind::Edge {
+                            from_portolan_id,
+                            to_portolan_id,
+                            ..
+                        } if from_portolan_id != to_portolan_id
+                            && (from_portolan_id == portolan_id || to_portolan_id == portolan_id)
+                    )
+            })
+            .collect()
+    }
+
+    /// Returns child splat IDs connected via `EdgeRelationKind::Contains`.
+    pub fn cluster_children(&self, parent_splat_id: u64, viewer_scope: ScopeLevel) -> Vec<u64> {
+        self.splats
+            .values()
+            .filter_map(|s| {
+                if s.provenance.scope > viewer_scope {
+                    return None;
+                }
+                match s.kind {
+                    StructuralSplatKind::Edge {
+                        from_splat_id,
+                        to_splat_id,
+                        relation: EdgeRelationKind::Contains,
+                        ..
+                    } if from_splat_id == parent_splat_id => Some(to_splat_id),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// Returns `(normalized_token_probs, clamped_markov_weight, synaptic_misfire)`.
+    /// Clamps Markov weight to `0.0..=0.95` (leaving `>= 5%` live neural composition; recommended default `0.50`)
+    /// and triggers a PageRank-style random teleportation misfire when `rng_u01 < misfire_prob`.
+    pub fn stochastic_edge_prior(
+        &self,
+        from_splat_id: u64,
+        viewer_scope: ScopeLevel,
+        activation: f32,
+        max_markov_weight: f32,
+        misfire_prob: f32,
+        rng_u01: f32,
+    ) -> (Vec<(u32, f32)>, f32, bool) {
+        let cap = max_markov_weight.clamp(0.0, 0.95);
+        let misfire = misfire_prob > 0.0 && rng_u01 >= 0.0 && rng_u01 < misfire_prob;
+        let mut raw: Vec<(u32, f32)> = Vec::new();
+        let mut total = 0.0_f32;
+        for s in self.splats.values() {
+            if s.provenance.scope > viewer_scope {
+                continue;
+            }
+            if let StructuralSplatKind::Edge {
+                from_splat_id: f,
+                threshold,
+                transition_prob,
+                target_token_id: Some(tok),
+                ..
+            } = s.kind
+            {
+                if f == from_splat_id
+                    && transition_prob > 0.0
+                    && threshold.allows_traversal(activation, misfire)
+                {
+                    raw.push((tok, transition_prob));
+                    total += transition_prob;
+                }
+            }
+        }
+        if total > 1e-8 {
+            let inv = 1.0 / total;
+            for (_, p) in &mut raw {
+                *p *= inv;
+            }
+        }
+        let weight = if raw.is_empty() { 0.0 } else { cap };
+        (raw, weight, misfire)
+    }
 }
 
 #[cfg(test)]
@@ -498,6 +948,7 @@ mod tests {
                 evidence_summary: "self-agreement only".into(),
                 verified_independently: false,
                 scope: ScopeLevel::Player,
+                content_tag: SplatContentTag::default(),
             },
         };
         assert!(atlas.promote_canonical_splat(unverified.clone(), Some(&mut db)).is_err());
@@ -533,6 +984,7 @@ mod tests {
                         evidence_summary: "forbidden HP/XP zone".into(),
                         verified_independently: true,
                         scope: ScopeLevel::Public,
+                        content_tag: SplatContentTag::default(),
                     },
                 },
                 Some(&mut db),
@@ -591,6 +1043,7 @@ mod tests {
                         evidence_summary: "verified context cone".into(),
                         verified_independently: true,
                         scope: ScopeLevel::Player,
+                        content_tag: SplatContentTag::default(),
                     },
                 },
                 None,
@@ -608,5 +1061,171 @@ mod tests {
             atlas.evaluate_context_region([1.2, 0.0, 0.0, 0.0], &[0.0, 1.0, 0.0, 0.0], ScopeLevel::Player);
         assert!(!fail_eval.in_region);
         assert!(fail_eval.max_cosine.abs() < 1e-5);
+    }
+
+    #[test]
+    fn threshold_edge_types_nested_clusters_and_markov_cap() {
+        let mut atlas = PortolanSplatAtlas::new();
+        for pid in [1u64, 2u64, 3u64] {
+            atlas
+                .insert_portolan(
+                    PortolanFrameNode {
+                        portolan_id: pid,
+                        shard_id: 0,
+                        coords: [pid as f64, 0.0, 0.0, 0.0],
+                        stacking_axis: 0,
+                        shared_dim_id: 0,
+                        chain_addr: PortolanChainAddress::default(),
+                        neighbor_rings: vec![pid],
+                        pheromone_density: 1.0,
+                        standing_wave_energy: 1.0,
+                    },
+                    None,
+                )
+                .unwrap();
+        }
+        let prov = |scope: ScopeLevel| SplatProvenance {
+            creator: "test".into(),
+            policy_version: 1,
+            revision_id: 1,
+            parent_revision_id: 0,
+            evidence_summary: "v0.8 edge test".into(),
+            verified_independently: true,
+            scope,
+            content_tag: SplatContentTag::default(),
+        };
+        let add_edge = |atlas: &mut PortolanSplatAtlas,
+                        id: u64,
+                        fp: u64,
+                        fs: u64,
+                        tp: u64,
+                        ts: u64,
+                        rel: EdgeRelationKind,
+                        thr: EdgeThresholdMode,
+                        prob: f32,
+                        tok: Option<u32>| {
+            atlas
+                .promote_canonical_splat(
+                    StructuralSplat {
+                        splat_id: id,
+                        shard_id: 0,
+                        owner_portolan_id: fp,
+                        kind: StructuralSplatKind::Edge {
+                            from_portolan_id: fp,
+                            from_splat_id: fs,
+                            to_portolan_id: tp,
+                            to_splat_id: ts,
+                            relation: rel,
+                            threshold: thr,
+                            transition_prob: prob,
+                            rotor: Rotor4D::IDENTITY,
+                            target_token_id: tok,
+                        },
+                        provenance: prov(ScopeLevel::Player),
+                    },
+                    None,
+                )
+                .unwrap();
+        };
+
+        // VisualFeature splat for "A Maid's Tale"
+        atlas
+            .promote_canonical_splat(
+                StructuralSplat {
+                    splat_id: 201,
+                    shard_id: 0,
+                    owner_portolan_id: 2,
+                    kind: StructuralSplatKind::VisualFeature {
+                        label: "ironmaster_item_010".into(),
+                        coords: [1.0, 0.0, 0.0, 0.0],
+                        encoder_id: "clip_local".into(),
+                        basis_dim: 4,
+                        basis_modes: vec![vec![1.0, 0.0, 0.0, 0.0]],
+                        mode_weights: vec![1.0],
+                        source_image_count: 33,
+                    },
+                    provenance: prov(ScopeLevel::Player),
+                },
+                None,
+            )
+            .unwrap();
+
+        // Book (100) -> Story (101) -> Depicts VisualFeature (201) across Portolans
+        add_edge(&mut atlas, 1, 1, 100, 1, 101, EdgeRelationKind::Contains, EdgeThresholdMode::Structural, 1.0, None);
+        add_edge(&mut atlas, 2, 1, 101, 2, 201, EdgeRelationKind::Depicts, EdgeThresholdMode::Gated { min_activation: 0.6 }, 1.0, None);
+        add_edge(&mut atlas, 3, 1, 101, 3, 301, EdgeRelationKind::Metaphor, EdgeThresholdMode::Metaphorical { min_analogy_resonance: 0.5, allow_cross_stratum: true }, 0.8, None);
+        add_edge(&mut atlas, 4, 1, 101, 1, 102, EdgeRelationKind::StochasticTransition, EdgeThresholdMode::Stochastic { temperature: 1.0 }, 0.7, Some(42));
+        add_edge(&mut atlas, 5, 1, 101, 1, 103, EdgeRelationKind::Contradicts, EdgeThresholdMode::Inhibitory { trigger_activation: 0.8 }, 0.5, Some(99));
+
+        assert_eq!(atlas.cluster_children(100, ScopeLevel::Player), vec![101]);
+        assert_eq!(atlas.cross_portolan_edges(1, ScopeLevel::Player).len(), 2);
+
+        // Low activation (0.3) without metaphor: Stochastic + Inhibitory (0.3 < 0.8) pass; Gated (0.6) & Metaphor blocked
+        assert_eq!(atlas.traversable_edges(101, ScopeLevel::Player, 0.3, false).len(), 2);
+        // High activation (0.9) with metaphor: Gated + Metaphor + Stochastic pass; Inhibitory (0.9 >= 0.8) blocked
+        assert_eq!(atlas.traversable_edges(101, ScopeLevel::Player, 0.9, true).len(), 3);
+
+        // Configurable Markov cap: 0.50 default preserved, 0.99 clamped to 0.95 ceiling
+        let (_, w50, _) = atlas.stochastic_edge_prior(101, ScopeLevel::Player, 0.9, 0.50, 0.0, 0.5);
+        assert!((w50 - 0.50).abs() < 1e-6);
+        let (probs, w, misfire) = atlas.stochastic_edge_prior(101, ScopeLevel::Player, 0.9, 0.99, 1e-4, 5e-5);
+        assert!((w - 0.95).abs() < 1e-6);
+        assert!(misfire);
+        assert_eq!(probs.len(), 1);
+        assert_eq!(probs[0].0, 42);
+    }
+
+    #[test]
+    fn signal_envelope_and_attachment_aggregate_to_vec28() {
+        let mut atlas = PortolanSplatAtlas::new();
+        atlas
+            .insert_portolan(
+                PortolanFrameNode {
+                    portolan_id: 7,
+                    shard_id: 0,
+                    coords: [0.0, 0.0, 0.0, 0.0],
+                    stacking_axis: 0,
+                    shared_dim_id: 0,
+                    chain_addr: crate::portolan_atlas::PortolanChainAddress::default(),
+                    neighbor_rings: Vec::new(),
+                    pheromone_density: 0.0,
+                    standing_wave_energy: 0.0,
+                },
+                None,
+            )
+            .unwrap();
+        let sample = b"Detective Fiona Talbot inspects the alchemical iron grate.";
+        let sig = extract_moss_spectral_signature(sample);
+        atlas
+            .promote_canonical_splat(
+                StructuralSplat {
+                    splat_id: 700,
+                    shard_id: 0,
+                    owner_portolan_id: 7,
+                    kind: StructuralSplatKind::SignalEnvelope {
+                        coords: [0.1, 0.2, 0.3, 0.4],
+                        source_splat_id: 0,
+                        raw_bytes_preview: sample.to_vec(),
+                        signature: sig,
+                    },
+                    provenance: SplatProvenance {
+                        creator: "test".into(),
+                        policy_version: 1,
+                        revision_id: 1,
+                        parent_revision_id: 0,
+                        evidence_summary: "signal test".into(),
+                        verified_independently: true,
+                        scope: ScopeLevel::Player,
+                        content_tag: SplatContentTag::default(),
+                    },
+                },
+                None,
+            )
+            .unwrap();
+        atlas.attach_signal_to_splat(700, sample);
+        assert!(atlas.splat_signal(700).is_some());
+        let agg = atlas.aggregate_portolan_signal_vec28(7).unwrap();
+        assert!(agg.iter().all(|v| v.is_finite()));
+        assert!(agg.iter().any(|&v| v.abs() > 1e-4));
     }
 }

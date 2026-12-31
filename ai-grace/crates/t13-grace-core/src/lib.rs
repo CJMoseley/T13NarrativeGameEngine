@@ -2,11 +2,17 @@
 //! `PCodeHeader`, DNGE Dual-Mode latency governor, `UTID` Universal Tokenizer
 //! mapping, and canonical T13 `scopes.json` / terminology guards.
 
+pub mod content_tag;
 pub mod dnge;
 pub mod fibre;
 pub mod scopes;
 pub mod utid;
 
+pub use content_tag::{
+    audit_output_against_tag, ContentTagAuditVerdict, SplatContentTag, SplatEncoding,
+    SplatFileType, SplatLanguage, CONTENT_TAG_FEATURE_DIM, NUM_ENCODINGS, NUM_FILE_TYPES,
+    NUM_LANGUAGES,
+};
 pub use dnge::{stdp_delta, ExecutionMode, HomeostaticGovernor, PrecisionTier, SliceCrossoverMeta};
 pub use fibre::{
     FibreExecutionLifecycle, FibrePage, FibreStateMachine, GelePacket, ModalState,

@@ -18,11 +18,14 @@ use std::path::{Path, PathBuf};
 
 use t13_grace_algebra::Multivector4D;
 use t13_grace_coda::GraceCheckpoint;
-use t13_grace_core::{ScopeLevel, Utid};
+use t13_grace_core::{
+    ScopeLevel, SplatContentTag, SplatEncoding, SplatFileType, SplatLanguage, Utid,
+};
 use t13_grace_kernels::CanonicalPortolanProjector;
 use t13_grace_memory::{
-    minkowski_distance_4d, CascadingReferentPyramid, PortolanChainAddress, PortolanFrameNode,
-    PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+    encode_edge_splat_payload, minkowski_distance_4d, CascadingReferentPyramid, DocumentEdgeMiner,
+    PortolanChainAddress, PortolanFrameNode, PortolanSplatAtlas, SplatProvenance, StructuralSplat,
+    StructuralSplatKind, DEFAULT_MARKOV_CAP,
 };
 use t13_grace_store::{
     export_paged_manifold_bundle, import_paged_manifold_bundle, key_engram, BundlePortolanRecord,
@@ -118,6 +121,7 @@ pub struct AtlasBuildSummary {
     pub metric_splats: usize,
     pub void_splats: usize,
     pub semantic_splats: usize,
+    pub edge_splats: usize,
     pub total_splats: usize,
     pub bundle_pages: usize,
     pub bundle_total_bytes: usize,
@@ -271,6 +275,9 @@ pub fn build_full_portolan_atlas(
     let mut metric_count = 0usize;
     let mut void_count = 0usize;
     let mut semantic_count = 0usize;
+    let mut edge_count = 0usize;
+    let mut edge_miner = DocumentEdgeMiner::new();
+    let mut semantic_docs: Vec<(u64, u64, [f64; 4], u32, Vec<u32>)> = Vec::new();
 
     // 2. Seed 63 Anchor Splats + 63 PureMetric (0x91) curvature splats from Pass 2 checkpoint
     for i in 0..63 {
@@ -303,10 +310,20 @@ pub fn build_full_portolan_atlas(
                     evidence_summary: format!("canonical_landmark:{}", lm.name),
                     verified_independently: true,
                     scope,
+                    content_tag: if lm.stratum == 1 {
+                        SplatContentTag::new(SplatFileType::SourceCode, SplatLanguage::Rust, SplatEncoding::Utf8)
+                    } else {
+                        SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::T13LoreProse, SplatEncoding::Utf8)
+                    },
                 },
             },
             Some(&mut lsm),
         )?;
+        let lm_tag = if lm.stratum == 1 {
+            SplatContentTag::new(SplatFileType::SourceCode, SplatLanguage::Rust, SplatEncoding::Utf8)
+        } else {
+            SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::T13LoreProse, SplatEncoding::Utf8)
+        };
         bundle_splats.push(BundleSplatRecord {
             splat_id: aid,
             owner_portolan_id: lm.id,
@@ -314,6 +331,7 @@ pub fn build_full_portolan_atlas(
             revision_id: 1,
             parent_revision_id: 0,
             scope: scope as u8,
+            content_tag: lm_tag.to_bytes(),
             creator: "t13-atlas-builder".into(),
             cascading_rings: pyr.to_raw_rings(),
             payload: lm.name.as_bytes().to_vec(),
@@ -351,6 +369,7 @@ pub fn build_full_portolan_atlas(
                     evidence_summary: format!("learned_metric:{}", lm.name),
                     verified_independently: true,
                     scope,
+                    content_tag: lm_tag,
                 },
             },
             Some(&mut lsm),
@@ -366,6 +385,7 @@ pub fn build_full_portolan_atlas(
             revision_id: 1,
             parent_revision_id: 0,
             scope: scope as u8,
+            content_tag: lm_tag.to_bytes(),
             creator: "t13-grace-pass2".into(),
             cascading_rings: pyr.to_raw_rings(),
             payload: mv_bytes,
@@ -403,6 +423,7 @@ pub fn build_full_portolan_atlas(
                     evidence_summary: format!("void_guard:{}", lm.name),
                     verified_independently: true,
                     scope: ScopeLevel::Public,
+                    content_tag: SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::T13LoreProse, SplatEncoding::Utf8),
                 },
             },
             Some(&mut lsm),
@@ -414,6 +435,7 @@ pub fn build_full_portolan_atlas(
             revision_id: 1,
             parent_revision_id: 0,
             scope: ScopeLevel::Public as u8,
+            content_tag: SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::T13LoreProse, SplatEncoding::Utf8).to_bytes(),
             creator: "t13-firewall".into(),
             cascading_rings: pyr.to_raw_rings(),
             payload: lm.name.as_bytes().to_vec(),
@@ -489,6 +511,12 @@ pub fn build_full_portolan_atlas(
             projected_coords[3],
         ];
 
+        let mut sem_tag = SplatContentTag::detect(Some(&src), &text);
+        if domain == "rules"
+            && matches!(sem_tag.file_type, SplatFileType::PlainText | SplatFileType::Markdown)
+        {
+            sem_tag.language = SplatLanguage::T13LoreProse;
+        }
         atlas.promote_canonical_splat(
             StructuralSplat {
                 splat_id: sid,
@@ -509,6 +537,7 @@ pub fn build_full_portolan_atlas(
                     evidence_summary: src.clone(),
                     verified_independently: true,
                     scope,
+                    content_tag: sem_tag,
                 },
             },
             Some(&mut lsm),
@@ -530,12 +559,94 @@ pub fn build_full_portolan_atlas(
             revision_id: 1,
             parent_revision_id: 0,
             scope: scope as u8,
+            content_tag: sem_tag.to_bytes(),
             creator: domain,
             cascading_rings: pyramid.to_raw_rings(),
             payload,
         });
         semantic_count += 1;
         *per_portolan_splats.entry(owner.id).or_default() += 1;
+
+        let doc_tokens: Vec<u32> = text
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .filter(|w| w.len() >= 2)
+            .map(|w| (fnv1a_bytes(w.as_bytes()) as u32) % ckpt.vocab_size.max(1))
+            .collect();
+        edge_miner.add_document(&doc_tokens);
+        semantic_docs.push((owner.id, sid, projected_coords, utid.0, doc_tokens));
+    }
+
+    // 4b. Mine Cross-Portolan & Intra-Portolan Edge (0xC1) splats
+    let mined_edges = edge_miner.mine_splat_edges(&semantic_docs, 16, 0.2, 4, DEFAULT_MARKOV_CAP);
+    for edge in mined_edges {
+        let eid = next_splat_id;
+        next_splat_id += 1;
+        let owner_idx = (edge.from_portolan_id.saturating_sub(1) as usize).min(62);
+        let owner = &CANONICAL_LANDMARKS[owner_idx];
+        let payload = encode_edge_splat_payload(
+            edge.from_portolan_id,
+            edge.from_splat_id,
+            edge.to_portolan_id,
+            edge.to_splat_id,
+            edge.relation,
+            edge.threshold,
+            edge.transition_prob,
+            &edge.rotor,
+            edge.target_token_id,
+        );
+        atlas.promote_canonical_splat(
+            StructuralSplat {
+                splat_id: eid,
+                shard_id: owner.stratum,
+                owner_portolan_id: edge.from_portolan_id,
+                kind: StructuralSplatKind::Edge {
+                    from_portolan_id: edge.from_portolan_id,
+                    from_splat_id: edge.from_splat_id,
+                    to_portolan_id: edge.to_portolan_id,
+                    to_splat_id: edge.to_splat_id,
+                    relation: edge.relation,
+                    threshold: edge.threshold,
+                    transition_prob: edge.transition_prob,
+                    rotor: edge.rotor,
+                    target_token_id: edge.target_token_id,
+                },
+                provenance: SplatProvenance {
+                    creator: "t13-edge-miner".into(),
+                    policy_version: 2,
+                    revision_id: 1,
+                    parent_revision_id: 0,
+                    evidence_summary: format!("edge:{:?}", edge.relation),
+                    verified_independently: true,
+                    scope: ScopeLevel::Public,
+                    content_tag: if owner.stratum == 1 {
+                        SplatContentTag::new(SplatFileType::SourceCode, SplatLanguage::Rust, SplatEncoding::Utf8)
+                    } else {
+                        SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::T13LoreProse, SplatEncoding::Utf8)
+                    },
+                },
+            },
+            Some(&mut lsm),
+        )?;
+        let edge_tag = if owner.stratum == 1 {
+            SplatContentTag::new(SplatFileType::SourceCode, SplatLanguage::Rust, SplatEncoding::Utf8)
+        } else {
+            SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::T13LoreProse, SplatEncoding::Utf8)
+        };
+        bundle_splats.push(BundleSplatRecord {
+            splat_id: eid,
+            owner_portolan_id: edge.from_portolan_id,
+            splat_type: BundleSplatType::Edge,
+            revision_id: 1,
+            parent_revision_id: 0,
+            scope: ScopeLevel::Public as u8,
+            content_tag: edge_tag.to_bytes(),
+            creator: "t13-edge-miner".into(),
+            cascading_rings: [0u64; 6],
+            payload: payload.to_vec(),
+        });
+        edge_count += 1;
+        *per_portolan_splats.entry(edge.from_portolan_id).or_default() += 1;
     }
 
     // Flush & reopen LsmStore to verify durable WAL + SSTable persistence
@@ -547,7 +658,7 @@ pub fn build_full_portolan_atlas(
 
     // 5. Export GitHub-safe paged T13BNDL1 manifold bundle & verify round-trip closure
     let bundle = ManifoldBundle {
-        format_version: 2,
+        format_version: 3,
         portolans: bundle_portolans,
         splats: bundle_splats,
     };
@@ -566,6 +677,7 @@ pub fn build_full_portolan_atlas(
     index_json.push_str(&format!("  \"metric_splats\": {metric_count},\n"));
     index_json.push_str(&format!("  \"void_splats\": {void_count},\n"));
     index_json.push_str(&format!("  \"semantic_splats\": {semantic_count},\n"));
+    index_json.push_str(&format!("  \"edge_splats\": {edge_count},\n"));
     index_json.push_str(&format!("  \"total_splats\": {},\n", bundle.splats.len()));
     index_json.push_str("  \"landmarks\": [\n");
     for (i, lm) in CANONICAL_LANDMARKS.iter().enumerate() {
@@ -580,6 +692,7 @@ pub fn build_full_portolan_atlas(
     index_json.push_str("  ]\n}\n");
     fs::write(paged_bundle_dir.join("atlas_index.json"), index_json)
         .map_err(|e| format!("write atlas_index.json failed: {e}"))?;
+    let _ = edge_miner.export_token_priors_json(&paged_bundle_dir.join("atlas_edge_priors.json"), 8)?;
 
     Ok(AtlasBuildSummary {
         portolans: 63,
@@ -587,6 +700,7 @@ pub fn build_full_portolan_atlas(
         metric_splats: metric_count,
         void_splats: void_count,
         semantic_splats: semantic_count,
+        edge_splats: edge_count,
         total_splats: bundle.splats.len(),
         bundle_pages: manifest.page_count,
         bundle_total_bytes: manifest.total_bytes,
@@ -631,7 +745,9 @@ mod tests {
         assert_eq!(summary.metric_splats, 63);
         assert_eq!(summary.void_splats, 5);
         assert_eq!(summary.semantic_splats, 3);
+        assert!(summary.edge_splats > 0);
         assert!(paged_dir.join("atlas_index.json").is_file());
+        assert!(paged_dir.join("atlas_edge_priors.json").is_file());
         assert!(paged_dir.join("manifest.t13bndl.json").is_file());
 
         let _ = fs::remove_dir_all(&root);

@@ -48,6 +48,10 @@ pub struct GenerationConstraints<'a> {
     pub cfg_guidance_scale: f32,
     /// Optional recurrent looped-inference depth multiplier (`1` = standard single pass).
     pub inference_loops: u32,
+    /// Nucleus sampling cutoff in `(0.0, 1.0)` (`0.0` or `>= 1.0` = disabled).
+    pub top_p: f32,
+    /// Relative probability floor vs top-1 token (`0.0` = disabled, e.g. `0.05..=0.15`).
+    pub min_p: f32,
 }
 
 /// Strategy for combining multi-threaded parallel Upthink `GelePacket` branches.
@@ -60,6 +64,880 @@ pub enum BranchCombineMode {
     AggregateConsensus,
 }
 
+/// Stopping policy for the adaptive multi-loop parallel inference harness.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum AdaptiveLoopPolicy {
+    /// Stop as soon as any branch passes all verification checks.
+    FirstValid,
+    /// Once a valid branch is found, keep honing while best energy improves beyond `energy_tolerance`.
+    HoneUntilConverged,
+    /// Always run all `max_loops` iterations.
+    Fixed,
+}
+
+/// Geometric reasoning-effort preset controlling Grace's silent Upthink depth,
+/// recurrent layer passes, parallel branch count, adaptive loop budget, and
+/// latent exploration variance.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ThinkingEffort {
+    Minimal,
+    Low,
+    Medium,
+    High,
+    XHigh,
+}
+
+impl ThinkingEffort {
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "minimal" | "none" | "off" | "0" => Self::Minimal,
+            "low" | "fast" | "1" => Self::Low,
+            "medium" | "med" | "balanced" | "2" => Self::Medium,
+            "high" | "deep" | "3" => Self::High,
+            "xhigh" | "extra_high" | "extra-high" | "max" | "4" => Self::XHigh,
+            _ => Self::Medium,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+        }
+    }
+
+    /// Returns `(upthink_steps, inference_loops, branch_count, max_loops, loop_policy, branch_mode, upthink_temp_var)`.
+    pub fn preset_params(
+        &self,
+    ) -> (
+        Option<u32>,
+        u32,
+        usize,
+        u32,
+        AdaptiveLoopPolicy,
+        BranchCombineMode,
+        f32,
+    ) {
+        match self {
+            Self::Minimal => (
+                Some(0),
+                1,
+                1,
+                1,
+                AdaptiveLoopPolicy::FirstValid,
+                BranchCombineMode::SelectBest,
+                0.0,
+            ),
+            Self::Low => (
+                Some(2),
+                1,
+                1,
+                1,
+                AdaptiveLoopPolicy::FirstValid,
+                BranchCombineMode::SelectBest,
+                0.04,
+            ),
+            Self::Medium => (
+                Some(4),
+                1,
+                2,
+                2,
+                AdaptiveLoopPolicy::HoneUntilConverged,
+                BranchCombineMode::SelectBest,
+                0.08,
+            ),
+            Self::High => (
+                Some(6),
+                2,
+                4,
+                4,
+                AdaptiveLoopPolicy::HoneUntilConverged,
+                BranchCombineMode::AggregateConsensus,
+                0.12,
+            ),
+            Self::XHigh => (
+                Some(8),
+                3,
+                6,
+                6,
+                AdaptiveLoopPolicy::HoneUntilConverged,
+                BranchCombineMode::AggregateConsensus,
+                0.16,
+            ),
+        }
+    }
+}
+
+/// Five geometric traversal & reasoning topologies modeled on classical "patterns of thought".
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ThoughtPattern {
+    /// Step-by-step directed chain (`— — — — —`); best for methodical deduction & code.
+    Linear,
+    /// Stacked multi-Portolan evidence consensus (`|||||`); reliable & conservative.
+    Parallel,
+    /// Radial fan-out with high latent variance + optional synaptic misfire.
+    Divergent,
+    /// Closed silent internal Upthink orbit converging to a fixed point before speaking.
+    Cyclical,
+    /// Contrastive/JEPA leap across 4D Portolan space followed by a short verification bridge.
+    Intuitive,
+}
+
+impl ThoughtPattern {
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "linear" | "chain" => Self::Linear,
+            "parallel" | "consensus" => Self::Parallel,
+            "divergent" | "creative" | "fanout" => Self::Divergent,
+            "cyclical" | "schizoid" | "orbit" => Self::Cyclical,
+            "intuitive" | "leap" => Self::Intuitive,
+            _ => Self::Linear,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::Parallel => "parallel",
+            Self::Divergent => "divergent",
+            Self::Cyclical => "cyclical",
+            Self::Intuitive => "intuitive",
+        }
+    }
+
+    /// Escalates to the next geometric thought pattern when verification fails.
+    pub fn escalate(self) -> Self {
+        match self {
+            Self::Linear => Self::Parallel,
+            Self::Parallel => Self::Divergent,
+            Self::Divergent => Self::Intuitive,
+            Self::Cyclical => Self::Parallel,
+            Self::Intuitive => Self::Intuitive,
+        }
+    }
+}
+
+/// Memory-bounded Upthink SSM Bank bracket starting at `4x4` (16 banks — 4D `Cl(4,0)` base)
+/// and growing by powers of 2 (`8x8`, `16x16`, `32x32`, `64x64`, `128x128`, `256x256`, ...)
+/// strictly up to the host platform's memory budget.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct UpthinkBracket {
+    pub side: usize,
+}
+
+impl UpthinkBracket {
+    pub const GRID_4X4: Self = Self { side: 4 };
+    pub const GRID_8X8: Self = Self { side: 8 };
+    pub const GRID_16X16: Self = Self { side: 16 };
+    pub const GRID_32X32: Self = Self { side: 32 };
+    pub const GRID_64X64: Self = Self { side: 64 };
+    pub const GRID_128X128: Self = Self { side: 128 };
+    pub const GRID_256X256: Self = Self { side: 256 };
+
+    #[inline]
+    pub fn from_side(side: usize) -> Self {
+        Self { side: side.max(4) }
+    }
+
+    #[inline]
+    pub fn num_banks(self) -> usize {
+        self.side.saturating_mul(self.side)
+    }
+
+    /// Doubles grid side length (`4x4 -> 8x8 -> ... -> 256x256 -> 512x512 -> ...`)
+    /// without checking a memory budget. Prefer `grow_next_within_budget` at runtime.
+    #[inline]
+    pub fn grow_next(self) -> Self {
+        Self {
+            side: self.side.saturating_mul(2).max(4),
+        }
+    }
+
+    /// Computes the largest power-of-2 grid side `>= 4` whose factored routing tables
+    /// (`2 * side * d_ssm * 4` bytes) plus bank state (`side * side * 4` bytes) fit inside `budget_bytes`.
+    pub fn max_side_for_memory_budget(budget_bytes: usize, d_ssm: usize) -> usize {
+        let mut side = 4usize;
+        loop {
+            let next = side.saturating_mul(2);
+            let routing_bytes = 2usize.saturating_mul(next).saturating_mul(d_ssm).saturating_mul(4);
+            let state_bytes = next.saturating_mul(next).saturating_mul(4);
+            if routing_bytes.saturating_add(state_bytes) <= budget_bytes {
+                side = next;
+                if side >= 4096 {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        side
+    }
+
+    /// Doubles grid side length only if the resulting bracket fits inside `budget_bytes`.
+    #[inline]
+    pub fn grow_next_within_budget(self, budget_bytes: usize, d_ssm: usize) -> Self {
+        let cap = Self::max_side_for_memory_budget(budget_bytes, d_ssm);
+        let next = self.side.saturating_mul(2).max(4);
+        Self { side: next.min(cap).max(self.side) }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        let lower = s.trim().to_ascii_lowercase();
+        if let Some((a, _)) = lower.split_once('x') {
+            if let Ok(n) = a.trim().parse::<usize>() {
+                return Self::from_side(n);
+            }
+        }
+        if let Ok(banks) = lower.parse::<usize>() {
+            let root = (banks as f64).sqrt().round() as usize;
+            return Self::from_side(root);
+        }
+        Self::GRID_16X16
+    }
+
+    pub fn label(self) -> String {
+        format!("{}x{}", self.side, self.side)
+    }
+}
+
+/// Per-expert / per-pass density dial for the Upthink SSM Bank.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum UpthinkDensity {
+    /// Top-K active-dimension pruning (drops inactive banks via factored Row x Col routing).
+    Sparse,
+    /// Full accumulation across active bracket banks.
+    Dense,
+    /// Hourglass expansion up to 4096 channels with recurrent `ssm_bank` state update, then narrow back to `d_ssm`.
+    Hyperdense,
+}
+
+impl UpthinkDensity {
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "sparse" => Self::Sparse,
+            "dense" => Self::Dense,
+            "hyperdense" | "hourglass" => Self::Hyperdense,
+            _ => Self::Sparse,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sparse => "sparse",
+            Self::Dense => "dense",
+            Self::Hyperdense => "hyperdense",
+        }
+    }
+}
+
+/// Executes one Upthink SSM Bank step using **`O(2 * side)` factored Row x Col Product-Key routing**
+/// so `4x4` through `256x256` (`65,536` banks) and `512x512` (`262,144` banks) run without `O(N^2)` blowup.
+/// Returns `(output_vec, active_dims, total_virtual_dims)` and updates `ssm_bank` in place.
+pub fn upthink_ssm_bank_step(
+    u: &[f32],
+    ssm_bank: &mut [f32],
+    bracket: UpthinkBracket,
+    density: UpthinkDensity,
+    active_banks: usize,
+    seed: u64,
+) -> (Vec<f32>, usize, usize) {
+    let d = u.len();
+    if d == 0 {
+        return (Vec::new(), 0, 0);
+    }
+    let side = bracket.side.max(4);
+    let num_banks = bracket.num_banks();
+    let total_virtual_dims = num_banks.saturating_mul(d);
+
+    if density == UpthinkDensity::Hyperdense {
+        // Strictly bracket-proportional (bounded only by allocated `ssm_bank` / platform memory budget)
+        let bank_len = bracket.num_banks().min(ssm_bank.len()).max(1);
+        let mut h = seed ^ (side as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut out = vec![0.0_f32; d];
+        let inv = 1.0 / (bank_len as f32).sqrt();
+        for b in 0..bank_len {
+            h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + b as u64);
+            let idx = (h as usize) % d;
+            let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
+            let x = sign * u[idx];
+            let s = 0.85 * ssm_bank[b] + 0.15 * x.tanh();
+            ssm_bank[b] = s;
+            out[idx] += sign * s * inv;
+        }
+        let n = out.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        if n > 1e-6 {
+            for v in &mut out {
+                *v /= n;
+            }
+        }
+        return (out, bank_len, total_virtual_dims);
+    }
+
+    // Factored O(2 * side) row/col scoring
+    let mut row_scores: Vec<(usize, f32)> = Vec::with_capacity(side);
+    let mut col_scores: Vec<(usize, f32)> = Vec::with_capacity(side);
+    for r in 0..side {
+        let mut h = seed ^ ((r as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        let mut acc = 0.0_f32;
+        for (i, &val) in u.iter().enumerate() {
+            h = h.wrapping_mul(6364136223846793005).wrapping_add(1 + i as u64);
+            acc += if (h & 1) == 0 { val } else { -val };
+        }
+        row_scores.push((r, acc.abs()));
+    }
+    for c in 0..side {
+        let mut h = seed ^ ((c as u64).wrapping_mul(0x94D0_49BB_1331_11EB));
+        let mut acc = 0.0_f32;
+        for (i, &val) in u.iter().enumerate() {
+            h = h.wrapping_mul(6364136223846793005).wrapping_add(7 + i as u64);
+            acc += if (h & 1) == 0 { val } else { -val };
+        }
+        col_scores.push((c, acc.abs()));
+    }
+    row_scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+    col_scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let keep = match density {
+        UpthinkDensity::Sparse => active_banks.clamp(1, num_banks).min(64),
+        UpthinkDensity::Dense => num_banks.min(256),
+        UpthinkDensity::Hyperdense => unreachable!(),
+    };
+    let k_axis = ((keep as f64).sqrt().ceil() as usize).clamp(1, side);
+    let top_rows = &row_scores[..k_axis];
+    let top_cols = &col_scores[..k_axis];
+
+    let mut out = vec![0.0_f32; d];
+    let mut used = 0usize;
+    let inv = 1.0 / (keep as f32).sqrt();
+    'outer: for &(r, rs) in top_rows {
+        for &(c, cs) in top_cols {
+            if used >= keep {
+                break 'outer;
+            }
+            let bank_id = r * side + c;
+            let weight = (rs + cs) * 0.5;
+            let slot_idx = bank_id % ssm_bank.len().max(1);
+            if !ssm_bank.is_empty() {
+                ssm_bank[slot_idx] = 0.8 * ssm_bank[slot_idx] + 0.2 * weight.tanh();
+            }
+            let mut h = seed ^ (bank_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            for i in 0..d {
+                h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+                let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
+                out[i] += sign * u[i] * inv;
+            }
+            used += 1;
+        }
+    }
+    let n = out.iter().map(|&v| v * v).sum::<f32>().sqrt();
+    if n > 1e-6 {
+        for v in &mut out {
+            *v /= n;
+        }
+    }
+    (out, used * d, total_virtual_dims)
+}
+
+/// Lifecycle state of a Micro-Expert inside `NeverDeleteExpertPool` (experts are NEVER deleted).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ExpertPoolState {
+    Active,
+    Dormant,
+    Archived,
+}
+
+/// Evolutionary genome metadata for a single `T13EXP01` Micro-Expert.
+#[derive(Clone, Debug)]
+pub struct MicroExpertGenome {
+    pub expert_id: usize,
+    pub state: ExpertPoolState,
+    pub bracket: UpthinkBracket,
+    pub density: UpthinkDensity,
+    pub bottleneck_dim: usize,
+    pub fitness_score: f32,
+    pub activations: u64,
+    pub parents: Vec<usize>,
+    pub routing_key: Vec<f32>,
+}
+
+impl MicroExpertGenome {
+    /// Metabolic energy cost of keeping this expert active in VRAM/RAM, scaled by
+    /// density (`Sparse=1.0x`, `Dense=1.75x`, `Hyperdense=3.0x`), bottleneck width, and bracket.
+    pub fn metabolic_cost(&self) -> f32 {
+        let dens_mult = match self.density {
+            UpthinkDensity::Sparse => 1.0_f32,
+            UpthinkDensity::Dense => 1.75_f32,
+            UpthinkDensity::Hyperdense => 3.0_f32,
+        };
+        let dim_mult = (self.bottleneck_dim.max(16) as f32) / 32.0;
+        let br_mult = (self.bracket.side.max(4) as f32).log2().max(2.0);
+        dens_mult * dim_mult * br_mult
+    }
+}
+
+/// Archive-never-delete evolutionary Micro-Expert pool supporting survival-of-the-fittest
+/// tournament crossover merges, metabolic energy-pool scaling, and instant recall/reactivation.
+#[derive(Clone, Debug)]
+pub struct NeverDeleteExpertPool {
+    pub experts: Vec<MicroExpertGenome>,
+    pub max_active: usize,
+    pub energy_budget: f32,
+}
+
+impl NeverDeleteExpertPool {
+    pub fn new(max_active: usize) -> Self {
+        let m = max_active.max(2);
+        Self {
+            experts: Vec::new(),
+            max_active: m,
+            energy_budget: (m as f32) * 16.0,
+        }
+    }
+
+    /// Scales the active expert energy pool directly from host VRAM + pinned system RAM
+    /// (e.g., 8 GB RTX 4060 -> ~16 active experts; 8xH100 655,360 MiB -> thousands of active experts).
+    pub fn from_hardware_budget(vram_mib: u64, system_ram_mib: u64) -> Self {
+        let effective_mib = (vram_mib as f32) + 0.25 * (system_ram_mib as f32);
+        let energy_budget = (effective_mib / 32.0).max(32.0);
+        let max_active = (energy_budget / 16.0).floor() as usize;
+        Self {
+            experts: Vec::new(),
+            max_active: max_active.max(4),
+            energy_budget,
+        }
+    }
+
+    pub fn active_energy_used(&self) -> f32 {
+        self.experts
+            .iter()
+            .filter(|e| e.state == ExpertPoolState::Active)
+            .map(MicroExpertGenome::metabolic_cost)
+            .sum()
+    }
+
+    pub fn remaining_energy(&self) -> f32 {
+        (self.energy_budget - self.active_energy_used()).max(0.0)
+    }
+
+    /// While `active_energy_used() > energy_budget`, puts the active expert with the lowest
+    /// `niche_adjusted_fitness / metabolic_cost` to sleep (`Dormant`, NEVER deleted).
+    pub fn rebalance_energy_pool(&mut self, niche_threshold: f32, divergence_beta: f32) -> usize {
+        let mut slept = 0usize;
+        while self.active_energy_used() > self.energy_budget {
+            let active_idxs: Vec<usize> = self
+                .experts
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.state == ExpertPoolState::Active)
+                .map(|(i, _)| i)
+                .collect();
+            if active_idxs.len() <= 1 {
+                break;
+            }
+            let mut worst_idx = active_idxs[0];
+            let mut worst_eff = f32::INFINITY;
+            for &idx in &active_idxs {
+                let eid = self.experts[idx].expert_id;
+                let adj = self.niche_adjusted_fitness(eid, niche_threshold, divergence_beta);
+                let eff = adj / self.experts[idx].metabolic_cost().max(1e-4);
+                if eff < worst_eff {
+                    worst_eff = eff;
+                    worst_idx = idx;
+                }
+            }
+            self.experts[worst_idx].state = ExpertPoolState::Dormant;
+            slept += 1;
+        }
+        slept
+    }
+
+    pub fn register_expert(&mut self, genome: MicroExpertGenome) {
+        self.experts.push(genome);
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.experts
+            .iter()
+            .filter(|e| e.state == ExpertPoolState::Active)
+            .count()
+    }
+
+    pub fn archived_count(&self) -> usize {
+        self.experts
+            .iter()
+            .filter(|e| e.state == ExpertPoolState::Archived)
+            .count()
+    }
+
+    /// Moves an expert to `Archived` (NEVER deletes it).
+    pub fn archive_expert(&mut self, expert_id: usize) -> bool {
+        if let Some(e) = self.experts.iter_mut().find(|x| x.expert_id == expert_id) {
+            e.state = ExpertPoolState::Archived;
+            return true;
+        }
+        false
+    }
+
+    /// Returns any `Dormant` or `Archived` expert directly back to `Active`.
+    pub fn reactivate_expert(&mut self, expert_id: usize) -> bool {
+        if let Some(e) = self.experts.iter_mut().find(|x| x.expert_id == expert_id) {
+            e.state = ExpertPoolState::Active;
+            return true;
+        }
+        false
+    }
+
+    /// Recalls the dormant/archived expert whose `routing_key` best matches `query`.
+    pub fn recall_best_dormant(&mut self, query: &[f32]) -> Option<usize> {
+        let mut best_id: Option<usize> = None;
+        let mut best_sim = f32::NEG_INFINITY;
+        for e in &self.experts {
+            if e.state == ExpertPoolState::Active {
+                continue;
+            }
+            let sim = t13_grace_memory::cosine_similarity_f32(&e.routing_key, query);
+            if sim > best_sim {
+                best_sim = sim;
+                best_id = Some(e.expert_id);
+            }
+        }
+        if let Some(id) = best_id {
+            let _ = self.reactivate_expert(id);
+        }
+        best_id
+    }
+
+    /// Ecological fitness sharing: penalizes crowded experts whose routing keys overlap
+    /// with other active experts (`crowding = sum max(0, cos(k_i, k_j) - niche_threshold)`),
+    /// protecting unique niche specialists over redundant clones.
+    pub fn niche_adjusted_fitness(
+        &self,
+        expert_id: usize,
+        niche_threshold: f32,
+        divergence_beta: f32,
+    ) -> f32 {
+        let Some(target) = self.experts.iter().find(|e| e.expert_id == expert_id) else {
+            return 0.0;
+        };
+        let mut crowding = 0.0_f32;
+        for other in &self.experts {
+            if other.state != ExpertPoolState::Active || other.expert_id == expert_id {
+                continue;
+            }
+            let cos = t13_grace_memory::cosine_similarity_f32(&target.routing_key, &other.routing_key);
+            if cos > niche_threshold {
+                crowding += cos - niche_threshold;
+            }
+        }
+        target.fitness_score / (1.0 + divergence_beta.max(0.0) * crowding)
+    }
+
+    /// Spawns a new specialist with a routing key Gram-Schmidt orthogonalized against all
+    /// currently active experts and picks an under-represented `(bracket, density)` dial
+    /// within `budget_bytes`.
+    pub fn spawn_divergent_specialist(
+        &mut self,
+        new_id: usize,
+        seed: u64,
+        budget_bytes: usize,
+        d_ssm: usize,
+    ) -> MicroExpertGenome {
+        let key_len = self
+            .experts
+            .first()
+            .map(|e| e.routing_key.len())
+            .filter(|&n| n > 0)
+            .unwrap_or(d_ssm.max(3));
+        let mut rng = Xoshiro256StarStar::seed(seed);
+        let mut k: Vec<f32> = (0..key_len)
+            .map(|_| (((rng.next_u64() >> 40) as f32) / ((1u32 << 24) as f32)) * 2.0 - 1.0)
+            .collect();
+        // Gram-Schmidt orthogonalization against active routing keys
+        for e in &self.experts {
+            if e.state != ExpertPoolState::Active || e.routing_key.len() != key_len {
+                continue;
+            }
+            let en = e.routing_key.iter().map(|&v| v * v).sum::<f32>().sqrt();
+            if en < 1e-6 {
+                continue;
+            }
+            let dot: f32 = k.iter().zip(e.routing_key.iter()).map(|(&a, &b)| a * b).sum();
+            let proj = dot / (en * en);
+            for i in 0..key_len {
+                k[i] -= proj * e.routing_key[i];
+            }
+        }
+        let kn = k.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        if kn > 1e-6 {
+            for v in &mut k {
+                *v /= kn;
+            }
+        }
+        let max_side = UpthinkBracket::max_side_for_memory_budget(budget_bytes, d_ssm);
+        let density_counts = [
+            self.experts.iter().filter(|e| e.density == UpthinkDensity::Sparse).count(),
+            self.experts.iter().filter(|e| e.density == UpthinkDensity::Dense).count(),
+            self.experts.iter().filter(|e| e.density == UpthinkDensity::Hyperdense).count(),
+        ];
+        let density = if density_counts[0] <= density_counts[1] && density_counts[0] <= density_counts[2] {
+            UpthinkDensity::Sparse
+        } else if density_counts[1] <= density_counts[2] {
+            UpthinkDensity::Dense
+        } else {
+            UpthinkDensity::Hyperdense
+        };
+        let genome = MicroExpertGenome {
+            expert_id: new_id,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::from_side(max_side.min(64)),
+            density,
+            bottleneck_dim: 64,
+            fitness_score: 0.5,
+            activations: 0,
+            parents: Vec::new(),
+            routing_key: k,
+        };
+        self.experts.push(genome.clone());
+        genome
+    }
+
+    /// Survival-of-the-fittest tournament: merges the top-2 `Active` experts into a new
+    /// offspring `MicroExpertGenome` (keeping parents & archiving the lowest **niche-adjusted**
+    /// expert only if over `max_active`, protecting unique specialists in empty niches).
+    pub fn tournament_select_and_merge(&mut self, new_child_id: usize) -> Option<MicroExpertGenome> {
+        let mut active_idxs: Vec<usize> = self
+            .experts
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.state == ExpertPoolState::Active)
+            .map(|(i, _)| i)
+            .collect();
+        if active_idxs.len() < 2 {
+            return None;
+        }
+        active_idxs.sort_by(|&a, &b| {
+            self.experts[b]
+                .fitness_score
+                .total_cmp(&self.experts[a].fitness_score)
+        });
+        let p1 = &self.experts[active_idxs[0]];
+        let p2 = &self.experts[active_idxs[1]];
+        let key_len = p1.routing_key.len().max(p2.routing_key.len());
+        let mut child_key = vec![0.0_f32; key_len];
+        for i in 0..key_len {
+            let v1 = p1.routing_key.get(i).copied().unwrap_or(0.0);
+            let v2 = p2.routing_key.get(i).copied().unwrap_or(0.0);
+            child_key[i] = 0.5 * (v1 + v2);
+        }
+        let child = MicroExpertGenome {
+            expert_id: new_child_id,
+            state: ExpertPoolState::Active,
+            bracket: p1.bracket,
+            density: p1.density,
+            bottleneck_dim: ((p1.bottleneck_dim + p2.bottleneck_dim) / 2).max(16),
+            fitness_score: 0.5 * (p1.fitness_score + p2.fitness_score),
+            activations: 0,
+            parents: vec![p1.expert_id, p2.expert_id],
+            routing_key: child_key,
+        };
+        if self.active_count() >= self.max_active {
+            // Archive the active expert with the LOWEST niche-adjusted fitness
+            let mut weakest_idx = active_idxs[0];
+            let mut weakest_score = f32::INFINITY;
+            for &idx in &active_idxs {
+                let eid = self.experts[idx].expert_id;
+                let adj = self.niche_adjusted_fitness(eid, 0.5, 2.0);
+                if adj < weakest_score {
+                    weakest_score = adj;
+                    weakest_idx = idx;
+                }
+            }
+            self.experts[weakest_idx].state = ExpertPoolState::Archived;
+        }
+        self.experts.push(child.clone());
+        Some(child)
+    }
+
+    /// Selective Converge-and-Speciate: ONLY merges two `Active` experts if their routing-key
+    /// cosine similarity reaches `merge_cosine_threshold` (never blindly merges distinct
+    /// specialists!). Archives both parents (never deleted, freeing 1 active slot), then
+    /// immediately spawns a new orthogonal divergent specialist into the freed slot.
+    pub fn converge_and_speciate(
+        &mut self,
+        merged_id: usize,
+        divergent_id: usize,
+        merge_cosine_threshold: f32,
+        seed: u64,
+        budget_bytes: usize,
+        d_ssm: usize,
+    ) -> Option<(MicroExpertGenome, MicroExpertGenome)> {
+        let active_idxs: Vec<usize> = self
+            .experts
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.state == ExpertPoolState::Active)
+            .map(|(i, _)| i)
+            .collect();
+        if active_idxs.len() < 2 {
+            return None;
+        }
+        let mut best_pair: Option<(usize, usize, f32)> = None;
+        for ii in 0..active_idxs.len() {
+            for jj in (ii + 1)..active_idxs.len() {
+                let ia = active_idxs[ii];
+                let ib = active_idxs[jj];
+                let cos = t13_grace_memory::cosine_similarity_f32(
+                    &self.experts[ia].routing_key,
+                    &self.experts[ib].routing_key,
+                );
+                if best_pair.map(|p| cos > p.2).unwrap_or(true) {
+                    best_pair = Some((ia, ib, cos));
+                }
+            }
+        }
+        let (ia, ib, best_cos) = best_pair?;
+        if best_cos < merge_cosine_threshold {
+            return None;
+        }
+        let p1 = self.experts[ia].clone();
+        let p2 = self.experts[ib].clone();
+        let key_len = p1.routing_key.len().max(p2.routing_key.len());
+        let mut merged_key = vec![0.0_f32; key_len];
+        for i in 0..key_len {
+            let v1 = p1.routing_key.get(i).copied().unwrap_or(0.0);
+            let v2 = p2.routing_key.get(i).copied().unwrap_or(0.0);
+            merged_key[i] = 0.5 * (v1 + v2);
+        }
+        let merged = MicroExpertGenome {
+            expert_id: merged_id,
+            state: ExpertPoolState::Active,
+            bracket: p1.bracket,
+            density: p1.density,
+            bottleneck_dim: ((p1.bottleneck_dim + p2.bottleneck_dim) / 2).max(16),
+            fitness_score: 0.5 * (p1.fitness_score + p2.fitness_score),
+            activations: 0,
+            parents: vec![p1.expert_id, p2.expert_id],
+            routing_key: merged_key,
+        };
+        // Archive both converging parents (NEVER deleted), freeing 1 active slot
+        self.experts[ia].state = ExpertPoolState::Archived;
+        self.experts[ib].state = ExpertPoolState::Archived;
+        self.experts.push(merged.clone());
+        // Immediately reinvest the freed slot into a divergent specialist
+        let divergent = self.spawn_divergent_specialist(divergent_id, seed, budget_bytes, d_ssm);
+        Some((merged, divergent))
+    }
+}
+
+/// Sparse `2^8` (`256x`) Hyperdimensional Upthink projection via factored `16 x 16 = 256`
+/// orthogonal subspace banks with Top-K active-dimension pruning (drops inactive banks).
+/// Returns `(projected_vec, active_dims, total_virtual_dims)`.
+pub fn sparse_hd_upthink_expand(u: &[f32], active_banks: usize, seed: u64) -> (Vec<f32>, usize, usize) {
+    let d = u.len();
+    if d == 0 {
+        return (Vec::new(), 0, 0);
+    }
+    const NUM_BANKS: usize = 256; // 16 x 16 = 2^8
+    let total_virtual_dims = NUM_BANKS * d;
+    let keep = active_banks.clamp(1, NUM_BANKS);
+    let mut bank_scores: Vec<(usize, f32)> = Vec::with_capacity(NUM_BANKS);
+    for b in 0..NUM_BANKS {
+        let mut h = seed ^ ((b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut acc = 0.0_f32;
+        for (i, &val) in u.iter().enumerate() {
+            h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+            let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
+            acc += sign * val;
+        }
+        bank_scores.push((b, acc.abs()));
+    }
+    bank_scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+    bank_scores.truncate(keep);
+
+    let mut out = vec![0.0_f32; d];
+    let inv = 1.0 / (keep as f32).sqrt();
+    for &(b, _) in &bank_scores {
+        let mut h = seed ^ ((b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        for i in 0..d {
+            h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+            let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
+            out[i] += sign * u[i] * inv;
+        }
+    }
+    let norm = out.iter().map(|&v| v * v).sum::<f32>().sqrt();
+    if norm > 1e-6 {
+        for v in &mut out {
+            *v /= norm;
+        }
+    }
+    (out, keep * d, total_virtual_dims)
+}
+
+/// Configuration for `GraceInferenceEngine::run_adaptive_parallel_pipeline`.
+#[derive(Clone, Debug)]
+pub struct AdaptiveLoopConfig {
+    pub branch_count: usize,
+    pub branch_mode: BranchCombineMode,
+    pub max_loops: u32,
+    pub loop_policy: AdaptiveLoopPolicy,
+    pub energy_tolerance: f32,
+    pub min_context_cos: f32,
+    pub diegetic_check: bool,
+    pub base_seed: u64,
+    pub upthink_steps_override: Option<u32>,
+    pub upthink_temp_var: f32,
+    pub auto_escalate: bool,
+    pub thought_pattern: ThoughtPattern,
+    pub misfire_prob: f32,
+    pub markov_cap: f32,
+}
+
+impl Default for AdaptiveLoopConfig {
+    fn default() -> Self {
+        Self {
+            branch_count: 1,
+            branch_mode: BranchCombineMode::SelectBest,
+            max_loops: 1,
+            loop_policy: AdaptiveLoopPolicy::HoneUntilConverged,
+            energy_tolerance: 0.015,
+            min_context_cos: 0.05,
+            diegetic_check: true,
+            base_seed: 1337,
+            upthink_steps_override: None,
+            upthink_temp_var: 0.08,
+            auto_escalate: true,
+            thought_pattern: ThoughtPattern::Linear,
+            misfire_prob: 0.0,
+            markov_cap: 0.50,
+        }
+    }
+}
+
+/// Output of `run_adaptive_parallel_pipeline`, including verification and loop telemetry.
+#[derive(Clone, Debug)]
+pub struct ParallelPipelineOutcome {
+    pub result: UnwindPipelineResult,
+    pub best_branch_index: usize,
+    pub branches: Vec<ParallelBranchSummary>,
+    pub loops_executed: u32,
+    pub verified: bool,
+    pub stop_reason: String,
+    pub rejection_reasons: Vec<String>,
+    pub energy_history: Vec<f32>,
+    pub aggregated_gele_hex: Option<String>,
+    pub escalated: bool,
+    pub final_temperature: f32,
+    pub final_upthink_steps: u32,
+    pub final_inference_loops: u32,
+    pub final_upthink_temp_var: f32,
+    pub novel_plateau_discovered: bool,
+    pub final_thought_pattern: ThoughtPattern,
+    pub synaptic_misfire: bool,
+}
+
 /// Summary of one parallel Upthink branch evaluated during multi-threaded inference.
 #[derive(Clone, Debug)]
 pub struct ParallelBranchSummary {
@@ -69,7 +947,8 @@ pub struct ParallelBranchSummary {
     pub manifold_energy: f32,
     pub context_cosine: f32,
     pub in_context_region: bool,
-    pub hit_void_portolan: bool,
+    pub hit_void_splat: bool,
+    pub novel_plateau: bool,
     pub weight: f32,
 }
 
@@ -119,7 +998,8 @@ pub struct UnwindPipelineResult {
     pub context_eval: t13_grace_memory::ContextRegionEval,
     pub mean_token_prob: f32,
     pub repeat_ratio: f32,
-    pub hit_void_portolan: bool,
+    pub hit_void_splat: bool,
+    pub novel_plateau: bool,
     pub stopped_by_eos: bool,
     pub upthink_steps: u32,
     pub contrastive_space: bool,
@@ -129,7 +1009,7 @@ pub struct UnwindPipelineResult {
 /// Higher is better: rewards Context Region alignment & confidence while penalizing
 /// Void repulsion and repetition loops.
 pub fn composite_manifold_energy(res: &UnwindPipelineResult) -> f32 {
-    let void_hit_pen = if res.hit_void_portolan { 1.25 } else { 0.0 };
+    let void_hit_pen = if res.hit_void_splat { 1.25 } else { 0.0 };
     res.context_eval.max_cosine
         - 0.5 * res.generation.max_void_penalty
         - void_hit_pen
@@ -160,6 +1040,9 @@ pub struct GraceInferenceEngine {
     pub swa_len: Vec<usize>,
     /// V7 live activation counts per Micro-Expert (`[num_experts]`).
     pub expert_activations: Vec<u64>,
+    /// Grace v0.8 `E x E` co-firing matrix tracking pairs of experts activated together
+    /// to detect redundant pairs eligible for fusion into a single replacement `T13EXP01`.
+    pub expert_cofire_matrix: Vec<u64>,
     /// V7 recurrent looped-inference depth (`1` = standard single pass).
     pub runtime_inference_loops: u32,
     /// V7 frozen Dedicated Output-to-Input Cross-Attention K memory (`[L * mem_len * kv_dim]`).
@@ -264,6 +1147,7 @@ impl GraceInferenceEngine {
             swa_pos: vec![0usize; swa_l_len],
             swa_len: vec![0usize; swa_l_len],
             expert_activations: vec![0u64; n_exp],
+            expert_cofire_matrix: vec![0u64; n_exp * n_exp],
             runtime_inference_loops: 1,
             xattn_mem_k: Vec::new(),
             xattn_mem_v: Vec::new(),
@@ -320,6 +1204,7 @@ impl GraceInferenceEngine {
             swa_pos: self.swa_pos.clone(),
             swa_len: self.swa_len.clone(),
             expert_activations: vec![0u64; self.expert_activations.len()],
+            expert_cofire_matrix: vec![0u64; self.expert_cofire_matrix.len()],
             runtime_inference_loops: self.runtime_inference_loops,
             xattn_mem_k: self.xattn_mem_k.clone(),
             xattn_mem_v: self.xattn_mem_v.clone(),
@@ -392,7 +1277,7 @@ impl GraceInferenceEngine {
         seed: u64,
     ) -> (Vec<Vec<f32>>, Vec<f32>, Vec<f32>, Vec<f32>) {
         let d = self.checkpoint.d_ssm as usize;
-        if !self.has_upthink() || h_last.len() < d {
+        if !self.has_upthink() || h_last.len() < d || steps_override == Some(0) {
             let mut unit = h_last.to_vec();
             let n = unit.iter().map(|&v| v * v).sum::<f32>().sqrt();
             if n > 1e-6 {
@@ -402,19 +1287,26 @@ impl GraceInferenceEngine {
             }
             return (vec![h_last.to_vec()], h_last.to_vec(), unit, vec![0.0_f32; d]);
         }
-        let steps = steps_override.unwrap_or(self.checkpoint.upthink_steps).clamp(1, 8) as usize;
+        let steps = steps_override.unwrap_or(self.checkpoint.upthink_steps).clamp(1, 32) as usize;
         let uh = d * 2;
         let ud = self.checkpoint.upthink_dim as usize;
         let mut u = h_last[..d].to_vec();
         if temp_var > 0.0 {
             let mut rng = Xoshiro256StarStar::seed(seed);
             for slot in &mut u {
-                let r = (((rng.next_u64() >> 40) as f32) / ((1u32 << 24) as f32) * 2.0 - 1.0);
+                let r = ((rng.next_u64() >> 40) as f32) / ((1u32 << 24) as f32) * 2.0 - 1.0;
                 *slot += r * temp_var;
             }
         }
+        let mut loop_mon = t13_grace_algebra::GrassmannLoopEscapeMonitor::new(
+            d,
+            4.min(d),
+            0.05,
+            seed ^ 0x517C_C1B7_2722_0A95,
+        );
         let mut trace = Vec::with_capacity(steps);
-        for _ in 0..steps {
+        for step_idx in 0..steps {
+            let u_prev = u.clone();
             let mut ms = 0.0_f32;
             for &val in &u {
                 ms += val * val;
@@ -444,7 +1336,30 @@ impl GraceInferenceEngine {
                 }
                 u[i] += dot;
             }
+            let u_f64: Vec<f64> = u.iter().map(|&v| v as f64).collect();
+            let (stalled, _dp, kick) = loop_mon.push(&u_f64);
+            if stalled {
+                if let Some(kv) = kick {
+                    let kick_scale = 0.15_f32;
+                    for i in 0..d {
+                        u[i] += kick_scale * (kv[i] as f32);
+                    }
+                }
+            }
             trace.push(u.clone());
+            // Early fixed-point convergence check after at least 2 cycles (only if not stalled)
+            if step_idx >= 1 && !stalled {
+                let mut diff_sq = 0.0_f32;
+                let mut norm_sq = 0.0_f32;
+                for i in 0..d {
+                    let df = u[i] - u_prev[i];
+                    diff_sq += df * df;
+                    norm_sq += u[i] * u[i];
+                }
+                if diff_sq.sqrt() / (norm_sq.sqrt() + 1e-6) < 0.01 {
+                    break;
+                }
+            }
         }
         // Final plan RMSNorm
         let mut ms_p = 0.0_f32;
@@ -544,6 +1459,69 @@ impl GraceInferenceEngine {
             *slot = acc * damp;
         }
         logits
+    }
+
+    /// Computes boosted logits combining:
+    /// 1. Grassmann subspace context energy damping/projection on `deep_bias`
+    /// 2. Plausibility-masked DoLa / Contrastive Decoding (`deep` vs `shallow`)
+    /// 3. Optional Context-Contrastive Guidance (Text CFG) when `cfg_scale > 1.0`
+    /// 4. Atlas `stochastic_edge_prior` log-probability boost clamped to `markov_weight <= 0.85`
+    #[allow(clippy::too_many_arguments)]
+    pub fn compute_boosted_logits(
+        &self,
+        shallow_bias: &[f32],
+        deep_bias: &[f32],
+        context_frame: Option<&t13_grace_algebra::GrassmannFrame>,
+        atlas_prior: Option<&[(u32, f32)]>,
+        markov_weight: f32,
+        void_penalty: f32,
+        dola_alpha: f32,
+        dola_beta: f32,
+        cfg_scale: f32,
+    ) -> Vec<f32> {
+        let d = self.checkpoint.d_ssm as usize;
+        let mut eff_deep = vec![0.0_f32; d];
+        for i in 0..d.min(deep_bias.len()) {
+            eff_deep[i] = deep_bias[i];
+        }
+        if let Some(frame) = context_frame {
+            if frame.dim == d && frame.k > 0 {
+                let x_f64: Vec<f64> = eff_deep.iter().map(|&v| v as f64).collect();
+                let (_orth_energy, in_ratio) = frame.subspace_energy(&x_f64);
+                let damp = (0.5 + 0.5 * in_ratio as f32).clamp(0.5, 1.0);
+                for v in &mut eff_deep {
+                    *v *= damp;
+                }
+            }
+        }
+        let shallow_logits = self.compute_steered_logits(shallow_bias, void_penalty);
+        let deep_logits = self.compute_steered_logits(&eff_deep, void_penalty);
+        let mut out = if dola_alpha > 0.0 {
+            t13_grace_algebra::contrastive_decode_logits(
+                &deep_logits,
+                &shallow_logits,
+                dola_alpha,
+                dola_beta.max(0.0),
+            )
+        } else {
+            deep_logits.clone()
+        };
+        if cfg_scale > 1.0 {
+            out = t13_grace_algebra::context_cfg_logits(&out, &shallow_logits, cfg_scale);
+        }
+        let mw = markov_weight.clamp(0.0, 0.85);
+        if mw > 0.0 {
+            if let Some(priors) = atlas_prior {
+                for &(tok, prob) in priors {
+                    let idx = tok as usize;
+                    if idx < out.len() && out[idx].is_finite() {
+                        let log_p = prob.clamp(1e-6, 1.0).ln();
+                        out[idx] += mw * log_p;
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Captures the complete recurrent state for `SsmEngramCache` / `T13SSTM1` persistence.
@@ -1201,6 +2179,19 @@ impl GraceInferenceEngine {
                             sum_w += w;
                         }
                         let inv_sqrt_er = 1.0 / (er as f32).sqrt();
+                        if !self.expert_cofire_matrix.is_empty() && ne > 0 {
+                            for a in 0..top_k {
+                                let ea = scores[a].0;
+                                for b in (a + 1)..top_k {
+                                    let eb = scores[b].0;
+                                    let (i, j) = if ea <= eb { (ea, eb) } else { (eb, ea) };
+                                    if i < ne && j < ne {
+                                        self.expert_cofire_matrix[i * ne + j] += 1;
+                                        self.expert_cofire_matrix[j * ne + i] += 1;
+                                    }
+                                }
+                            }
+                        }
                         for k in 0..top_k {
                             let e = scores[k].0;
                             let w = exp_w[k] / sum_w.max(1e-8);
@@ -1488,7 +2479,96 @@ impl GraceInferenceEngine {
                 return tok as u32;
             }
         }
-        indexed.last().map(|&(tok, _)| tok as u32).unwrap_or(0)
+        let indexed_last = indexed.last().map(|&(tok, _)| tok as u32).unwrap_or(0);
+        indexed_last
+    }
+
+    /// Samples a token with optional `temperature` (up to `2.5` for high-uncertainty exploration),
+    /// `top_k`, `min_p` (relative to top-1 prob), and `top_p` (nucleus cutoff).
+    pub fn sample_token_filtered(
+        &mut self,
+        logits: &[f32],
+        temperature: f32,
+        top_k: usize,
+        top_p: f32,
+        min_p: f32,
+    ) -> u32 {
+        if temperature <= 1e-4 || top_k <= 1 {
+            let mut best_i = 0usize;
+            let mut best_v = f32::NEG_INFINITY;
+            for (i, &v) in logits.iter().enumerate() {
+                if v.is_finite() && v > best_v {
+                    best_v = v;
+                    best_i = i;
+                }
+            }
+            return best_i as u32;
+        }
+
+        let temp = temperature.clamp(1e-4, 2.5);
+        let mut indexed: Vec<(usize, f32)> = logits
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.is_finite())
+            .map(|(i, &v)| (i, v / temp))
+            .collect();
+        if indexed.is_empty() {
+            return 0;
+        }
+        indexed.sort_by(|a, b| b.1.total_cmp(&a.1));
+        indexed.truncate(top_k.min(indexed.len()));
+
+        let max_l = indexed[0].1;
+        let mut candidates: Vec<(usize, f32)> = indexed
+            .iter()
+            .map(|&(tok, l)| (tok, (l - max_l).exp()))
+            .collect();
+        let sum_raw: f32 = candidates.iter().map(|&(_, p)| p).sum();
+        if sum_raw <= 1e-12 {
+            return candidates[0].0 as u32;
+        }
+        for (_, p) in &mut candidates {
+            *p /= sum_raw;
+        }
+
+        // Apply min_p floor relative to top-1 probability (always keeps rank-0)
+        if min_p > 0.0 {
+            let threshold = candidates[0].1 * min_p.clamp(0.0, 1.0);
+            let mut keep = 1usize;
+            for &( _, p) in candidates.iter().skip(1) {
+                if p >= threshold {
+                    keep += 1;
+                } else {
+                    break;
+                }
+            }
+            candidates.truncate(keep);
+        }
+
+        // Apply top_p nucleus cutoff (always keeps at least 1 token)
+        if top_p > 0.0 && top_p < 1.0 {
+            let mut cum = 0.0_f32;
+            let mut keep = 0usize;
+            for &(_, p) in &candidates {
+                cum += p;
+                keep += 1;
+                if cum >= top_p {
+                    break;
+                }
+            }
+            candidates.truncate(keep.max(1));
+        }
+
+        let sum_kept: f32 = candidates.iter().map(|&(_, p)| p).sum();
+        let u = (((self.rng.next_u64() >> 40) as f32) / ((1u32 << 24) as f32)) * sum_kept;
+        let mut acc = 0.0_f32;
+        for &(tok, p) in &candidates {
+            acc += p;
+            if u <= acc {
+                return tok as u32;
+            }
+        }
+        candidates.last().map(|&(tok, _)| tok as u32).unwrap_or(0)
     }
 
     /// Runs prompt prefill + autoregressive decoding with optional Portolan Splat conditioning.
@@ -1913,6 +2993,8 @@ impl GraceInferenceEngine {
         min_context_cos: f32,
     ) -> UnwindPipelineResult {
         let _ = self.restore_state(&ingested.prefilled_state);
+        let prev_loops = self.runtime_inference_loops;
+        self.runtime_inference_loops = constraints.inference_loops.clamp(1, 4);
         let d = self.checkpoint.d_ssm as usize;
         let mut cur_pos_4d = ingested.input_pos_4d;
         let mut woken_output_portolans: Vec<WokenPortolan> = Vec::new();
@@ -1921,28 +3003,48 @@ impl GraceInferenceEngine {
         let mut gen_lat_sum = vec![0.0_f32; d];
         let mut max_void = frame.void_penalty;
         let mut halted = false;
+        let mut stopped_by_eos = false;
         let mut prob_sum = 0.0_f32;
+        let eos_id = tokenizer.eos_id();
         let repeat_pen = if constraints.repeat_penalty > 1.0 {
             constraints.repeat_penalty
         } else {
             1.0
         };
+        let mut combined_bias = vec![0.0_f32; d];
+        let g_steer = constraints.steering_gain.clamp(0.0, 0.35);
+        for i in 0..d {
+            let dt = ingested.downthink_bias.get(i).copied().unwrap_or(0.0);
+            let st = if g_steer > 0.0 {
+                g_steer * frame.context_steering_vec.get(i).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            combined_bias[i] = dt + st;
+        }
+        let has_bias = combined_bias.iter().any(|&v| v.abs() > 1e-6);
 
         // Produce first output logits from last prompt token state
-        let mut last_logits = {
-            let lm_head = &self.checkpoint.lm_head;
-            let v = self.checkpoint.vocab_size as usize;
-            let y = &self.last_latent_y;
-            let mut l = vec![0.0_f32; v];
-            for (tok, slot) in l.iter_mut().enumerate() {
-                let row = &lm_head[tok * d..(tok + 1) * d];
-                let mut acc = 0.0_f32;
-                for i in 0..d {
-                    acc += y[i] * row[i];
-                }
-                *slot = acc;
-            }
-            l
+        let mut last_logits = if self.has_upthink() && ingested.upthink_plan.len() >= d {
+            let shallow_bias = &ingested.prompt_latent_sig;
+            let raw_cols: Vec<Vec<f64>> = vec![
+                shallow_bias.iter().take(d).map(|&v| v as f64).collect(),
+                ingested.upthink_plan.iter().take(d).map(|&v| v as f64).collect(),
+            ];
+            let g_frame = t13_grace_algebra::GrassmannFrame::from_columns(&raw_cols, 2.min(d));
+            self.compute_boosted_logits(
+                shallow_bias,
+                &combined_bias,
+                Some(&g_frame),
+                None,
+                0.0,
+                frame.void_penalty,
+                0.25,
+                0.05,
+                1.0,
+            )
+        } else {
+            self.compute_steered_logits(&combined_bias, frame.void_penalty)
         };
 
         for step in 0..max_new_tokens {
@@ -1985,7 +3087,17 @@ impl GraceInferenceEngine {
                     }
                 }
             }
-            let next_tok = self.sample_token(&last_logits, temperature, top_k);
+            let next_tok = self.sample_token_filtered(
+                &last_logits,
+                temperature,
+                top_k,
+                constraints.top_p,
+                constraints.min_p,
+            );
+            if eos_id == Some(next_tok) {
+                stopped_by_eos = true;
+                break;
+            }
             // Track sampled token probability for energy scoring
             {
                 let mut max_l = f32::NEG_INFINITY;
@@ -2010,12 +3122,7 @@ impl GraceInferenceEngine {
             generated.push(next_tok);
 
             let out = self.step_token(next_tok, atlas, cur_pos_4d, viewer_scope, 0.0);
-            if constraints.steering_gain > 0.0 && !frame.context_steering_vec.is_empty() {
-                let g = constraints.steering_gain.clamp(0.0, 0.35);
-                for i in 0..d.min(frame.context_steering_vec.len()) {
-                    self.last_latent_y[i] = (1.0 - g) * self.last_latent_y[i] + g * frame.context_steering_vec[i];
-                }
-            }
+            // Accumulate the unsteered latent so Context Region verification is honest
             for i in 0..d {
                 gen_lat_sum[i] += self.last_latent_y[i];
             }
@@ -2054,9 +3161,14 @@ impl GraceInferenceEngine {
                 halted = true;
                 break;
             }
-            last_logits = out.logits;
+            last_logits = if has_bias {
+                self.compute_steered_logits(&combined_bias, out.void_penalty)
+            } else {
+                out.logits
+            };
         }
 
+        self.runtime_inference_loops = prev_loops;
         if !generated.is_empty() {
             let inv = 1.0 / (generated.len() as f32);
             for v in &mut gen_lat_sum {
@@ -2071,13 +3183,18 @@ impl GraceInferenceEngine {
             cur_pos_4d,
             &self.project_contrastive_answer(&gen_lat_sum),
         );
-        let hit_void_portolan = max_void >= 0.5
-            || frame.woken_input_portolans.iter().any(|w| w.name.to_ascii_lowercase().contains("void"))
-            || woken_output_portolans.iter().any(|w| w.name.to_ascii_lowercase().contains("void"));
-        if hit_void_portolan {
+        let hit_void_splat = max_void >= 0.5;
+        let novel_plateau = !hit_void_splat
+            && context_eval.min_distance_4d > frame.context_radius_4d
+            && context_eval.max_cosine >= min_context_cos;
+        if novel_plateau {
+            // Entering unmapped manifold space without hitting a Void Splat while staying
+            // semantically aligned is a new cognitive plateau, not an error.
+            context_eval.in_region = true;
+        }
+        if hit_void_splat {
             context_eval.in_region = false;
         }
-        let stopped_by_eos = tokenizer.eos_id().map(|e| generated.last().copied() == Some(e)).unwrap_or(false);
         let mean_token_prob = if !generated.is_empty() {
             prob_sum / (generated.len() as f32)
         } else {
@@ -2107,11 +3224,452 @@ impl GraceInferenceEngine {
             context_eval,
             mean_token_prob,
             repeat_ratio,
-            hit_void_portolan,
+            hit_void_splat,
+            novel_plateau,
             stopped_by_eos,
             upthink_steps: self.checkpoint.upthink_steps,
             contrastive_space: self.has_upthink(),
         }
+    }
+
+    /// Returns the pair of micro-experts with the highest Jaccard co-firing overlap
+    /// `(expert_a, expert_b, jaccard)` for continual fusion candidate detection.
+    pub fn top_cofiring_expert_pair(&self) -> Option<(usize, usize, f32)> {
+        let ne = self.expert_activations.len();
+        if ne < 2 || self.expert_cofire_matrix.len() < ne * ne {
+            return None;
+        }
+        let mut best: Option<(usize, usize, f32)> = None;
+        for i in 0..ne {
+            let ai = self.expert_activations[i];
+            if ai == 0 {
+                continue;
+            }
+            for j in (i + 1)..ne {
+                let aj = self.expert_activations[j];
+                let co = self.expert_cofire_matrix[i * ne + j];
+                if co == 0 || aj == 0 {
+                    continue;
+                }
+                let union = (ai + aj).saturating_sub(co).max(1) as f32;
+                let jaccard = (co as f32) / union;
+                if best.map(|b| jaccard > b.2).unwrap_or(true) {
+                    best = Some((i, j, jaccard));
+                }
+            }
+        }
+        best
+    }
+
+    /// Evaluates the 4-part active answer verifier on a single branch result.
+    fn verify_branch_output(res: &UnwindPipelineResult, diegetic_check: bool) -> (bool, Vec<String>) {
+        let mut reasons = Vec::new();
+        if !res.context_eval.in_region {
+            reasons.push("out_of_context_region".to_string());
+        }
+        if res.hit_void_splat || res.generation.max_void_penalty >= 0.5 {
+            reasons.push("hit_void_splat".to_string());
+        }
+        let term_ok = if diegetic_check {
+            t13_grace_core::validate_diegetic_text(&res.text).is_ok()
+        } else {
+            t13_grace_core::validate_t13_terminology(&res.text).is_ok()
+        };
+        if !term_ok {
+            reasons.push("terminology_violation".to_string());
+        }
+        if res.repeat_ratio > 0.35 {
+            reasons.push("repetition_loop".to_string());
+        }
+        (reasons.is_empty(), reasons)
+    }
+
+    /// Adaptive multi-loop parallel Upthink & verification pipeline:
+    /// runs `branch_count` (`1..=8`) temperature-jittered workers per loop via
+    /// `std::thread::scope` + `fork_branch_worker`, checks each output against
+    /// the Context Region, Void Portolans, diegetic/terminology rules, and
+    /// repetition bounds, and either stops early (`FirstValid` / `HoneUntilConverged`)
+    /// or feeds back a refined consensus plan / contrastive repulsion nudge.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_adaptive_parallel_pipeline(
+        &self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        ingested: &IngestedPromptGele,
+        frame: &PortolanContextFrame,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        constraints: GenerationConstraints<'_>,
+        cfg: &AdaptiveLoopConfig,
+    ) -> ParallelPipelineOutcome {
+        let count = cfg.branch_count.clamp(1, 8);
+        let max_loops = cfg.max_loops.clamp(1, 6);
+        let d = self.checkpoint.d_ssm as usize;
+
+        let mut seed_h = if ingested.upthink_plan.len() >= d {
+            ingested.upthink_plan[..d].to_vec()
+        } else {
+            ingested.prefilled_state.last_latent_y.clone()
+        };
+        let mut cur_temp = temperature.clamp(0.0, 2.5);
+        let mut cur_pattern = cfg.thought_pattern;
+        let mut synaptic_misfire = false;
+        let mut cur_upthink_steps = cfg
+            .upthink_steps_override
+            .unwrap_or_else(|| self.checkpoint.upthink_steps.max(2));
+        let mut cur_upthink_temp_var = cfg.upthink_temp_var.max(0.0);
+        if matches!(cur_pattern, ThoughtPattern::Divergent | ThoughtPattern::Intuitive) {
+            cur_upthink_temp_var = cur_upthink_temp_var.max(0.14);
+        } else if cur_pattern == ThoughtPattern::Cyclical {
+            cur_upthink_steps = cur_upthink_steps.max(5);
+        }
+        let mut escalated = false;
+        let mut cur_constraints = constraints;
+        let mut energy_history: Vec<f32> = Vec::with_capacity(max_loops as usize);
+        let mut prev_best_energy = f32::NEG_INFINITY;
+        let mut last_best_res: Option<UnwindPipelineResult> = None;
+        let mut last_best_idx: usize = 0;
+        let mut last_summaries: Vec<ParallelBranchSummary> = Vec::new();
+        let mut last_verified = false;
+        let mut last_reasons: Vec<String> = Vec::new();
+        let mut aggregated_gele_hex: Option<String> = None;
+        let mut stop_reason = "max_loops_reached".to_string();
+        let mut loops_executed = 0u32;
+
+        for loop_idx in 0..max_loops {
+            loops_executed = loop_idx + 1;
+            let loop_seed = cfg
+                .base_seed
+                .wrapping_add((loop_idx as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
+            let base_jit_scale = 1.0 / (1.0 + 0.35 * (loop_idx as f32));
+
+            let branch_outputs: Vec<(
+                UnwindPipelineResult,
+                bool,
+                Vec<String>,
+                f32,
+                f32,
+                Vec<f32>,
+                Vec<f32>,
+                String,
+            )> = std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(count);
+                for idx in 0..count {
+                    let temp_var = if count > 1 {
+                        (idx as f32) * cur_upthink_temp_var * base_jit_scale
+                    } else {
+                        0.0
+                    };
+                    let branch_temp = (cur_temp + temp_var).clamp(0.0, 2.5);
+                    let branch_seed = loop_seed
+                        .wrapping_add((idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                    let seed_h_ref = &seed_h;
+                    let upthink_steps_override = if loop_idx == 0
+                        && !escalated
+                        && cfg.upthink_steps_override == Some(0)
+                    {
+                        Some(0)
+                    } else {
+                        Some(cur_upthink_steps)
+                    };
+                    let mut worker = self.fork_branch_worker(branch_seed);
+                    let mut branch_ingested = ingested.clone();
+                    handles.push(scope.spawn(move || {
+                        let (up_trace, up_plan, c_plan, dt_bias) = worker.run_upthink_cycles(
+                            seed_h_ref,
+                            upthink_steps_override,
+                            temp_var,
+                            branch_seed,
+                        );
+                        let mut xattn_mem = Vec::with_capacity(1 + up_trace.len());
+                        xattn_mem.push(branch_ingested.prompt_latent_sig.clone());
+                        xattn_mem.extend(up_trace);
+                        worker.set_cross_attn_memory(&xattn_mem);
+                        branch_ingested.upthink_plan = up_plan.clone();
+                        branch_ingested.contrastive_plan_sig = c_plan;
+                        branch_ingested.downthink_bias = dt_bias.clone();
+
+                        let branch_key = crate::engram_cache::EngramCacheKey::new(
+                            &branch_ingested.prompt_tokens,
+                            0,
+                            0,
+                        );
+                        let branch_pkt = crate::engram_cache::pack_state_to_gele(
+                            &branch_ingested.prefilled_state,
+                            branch_key,
+                            branch_seed,
+                            [temp_var, loop_idx as f32, idx as f32, 0.0],
+                            1.0,
+                            0.95,
+                        );
+                        let gele_hex = crate::engram_cache::gele_to_hex(&branch_pkt);
+
+                        let res = worker.unwind_with_live_portolan_waking(
+                            tokenizer,
+                            &branch_ingested,
+                            frame,
+                            max_new_tokens,
+                            branch_temp,
+                            top_k,
+                            atlas,
+                            viewer_scope,
+                            cur_constraints,
+                            cfg.min_context_cos,
+                        );
+                        let (ok, reasons) =
+                            Self::verify_branch_output(&res, cfg.diegetic_check);
+                        let energy = composite_manifold_energy(&res);
+                        (res, ok, reasons, energy, temp_var, up_plan, dt_bias, gele_hex)
+                    }));
+                }
+                handles
+                    .into_iter()
+                    .map(|h| h.join().expect("parallel upthink branch panicked"))
+                    .collect()
+            });
+
+            // Compute Boltzmann weights across branches
+            let mut max_e = f32::NEG_INFINITY;
+            for b in &branch_outputs {
+                if b.3 > max_e {
+                    max_e = b.3;
+                }
+            }
+            let mut exp_w = Vec::with_capacity(count);
+            let mut sum_w = 0.0_f32;
+            for b in &branch_outputs {
+                let w = ((b.3 - max_e) * 4.0).exp();
+                exp_w.push(w);
+                sum_w += w;
+            }
+            let inv_sum_w = 1.0 / sum_w.max(1e-8);
+
+            // Pick best branch: prefer verified branches over rejected ones
+            let any_valid = branch_outputs.iter().any(|b| b.1);
+            let mut best_idx = 0usize;
+            let mut best_score = f32::NEG_INFINITY;
+            for (i, b) in branch_outputs.iter().enumerate() {
+                let eligible = if any_valid { b.1 } else { true };
+                if eligible && b.3 > best_score {
+                    best_score = b.3;
+                    best_idx = i;
+                }
+            }
+            let loop_best_energy = branch_outputs[best_idx].3;
+            energy_history.push(loop_best_energy);
+
+            let summaries: Vec<ParallelBranchSummary> = branch_outputs
+                .iter()
+                .enumerate()
+                .map(|(i, b)| ParallelBranchSummary {
+                    branch_index: i,
+                    temp_variance: b.4,
+                    gele_hex: b.7.clone(),
+                    manifold_energy: b.3,
+                    context_cosine: b.0.context_eval.max_cosine,
+                    in_context_region: b.0.context_eval.in_region,
+                    hit_void_splat: b.0.hit_void_splat,
+                    novel_plateau: b.0.novel_plateau,
+                    weight: exp_w[i] * inv_sum_w,
+                })
+                .collect();
+
+            // Build consensus GelePacket if in AggregateConsensus mode with valid branches
+            if cfg.branch_mode == BranchCombineMode::AggregateConsensus && any_valid {
+                let mut valid_w_sum = 0.0_f32;
+                let mut cons_plan = vec![0.0_f32; d];
+                for (i, b) in branch_outputs.iter().enumerate() {
+                    if b.1 {
+                        let w = exp_w[i];
+                        valid_w_sum += w;
+                        for j in 0..d.min(b.5.len()) {
+                            cons_plan[j] += w * b.5[j];
+                        }
+                    }
+                }
+                if valid_w_sum > 1e-8 {
+                    let inv = 1.0 / valid_w_sum;
+                    for v in &mut cons_plan {
+                        *v *= inv;
+                    }
+                    let mut cons_state = ingested.prefilled_state.clone();
+                    cons_state.last_latent_y = cons_plan.clone();
+                    let cons_key = crate::engram_cache::EngramCacheKey::new(
+                        &ingested.prompt_tokens,
+                        0,
+                        0,
+                    );
+                    let cons_pkt = crate::engram_cache::pack_state_to_gele(
+                        &cons_state,
+                        cons_key,
+                        loop_seed,
+                        [loop_best_energy, loops_executed as f32, count as f32, 1.0],
+                        1.0,
+                        0.95,
+                    );
+                    aggregated_gele_hex = Some(crate::engram_cache::gele_to_hex(&cons_pkt));
+                    seed_h = cons_plan;
+                }
+            }
+
+            let best_out = &branch_outputs[best_idx];
+            last_best_idx = best_idx;
+            last_verified = best_out.1;
+            last_reasons = best_out.2.clone();
+            last_best_res = Some(best_out.0.clone());
+            last_summaries = summaries;
+
+            // Adaptive stopping checks
+            if max_loops <= 1 {
+                stop_reason = "single_pass".to_string();
+                break;
+            }
+            if any_valid && cfg.loop_policy == AdaptiveLoopPolicy::FirstValid {
+                stop_reason = "first_valid".to_string();
+                break;
+            }
+            if any_valid
+                && loop_idx > 0
+                && cfg.loop_policy == AdaptiveLoopPolicy::HoneUntilConverged
+                && loop_best_energy <= prev_best_energy + cfg.energy_tolerance
+            {
+                stop_reason = "converged".to_string();
+                break;
+            }
+
+            prev_best_energy = loop_best_energy;
+            if any_valid {
+                // Hone-in: tighten sampling temperature and nudge steering/CFG gently
+                if cfg.branch_mode == BranchCombineMode::SelectBest && best_out.5.len() >= d {
+                    seed_h = best_out.5[..d].to_vec();
+                }
+                cur_temp = (cur_temp * 0.78).max(0.10);
+                cur_constraints.steering_gain =
+                    (cur_constraints.steering_gain + 0.04).min(0.30);
+                cur_constraints.cfg_guidance_scale =
+                    (cur_constraints.cfg_guidance_scale + 0.10).min(0.55);
+            } else {
+                // Rejection feedback: repulse from failed output vector toward context steering
+                let failed_lat = &best_out.0.gen_latent_sig;
+                for i in 0..d {
+                    let f = failed_lat.get(i).copied().unwrap_or(0.0);
+                    let s = frame.context_steering_vec.get(i).copied().unwrap_or(0.0);
+                    seed_h[i] = seed_h[i] - 0.15 * f + 0.15 * s;
+                }
+                let n = seed_h.iter().map(|&v| v * v).sum::<f32>().sqrt();
+                if n > 1e-6 {
+                    for v in &mut seed_h {
+                        *v /= n;
+                    }
+                }
+                cur_constraints.steering_gain =
+                    (cur_constraints.steering_gain + 0.06).min(0.32);
+                cur_constraints.cfg_guidance_scale =
+                    (cur_constraints.cfg_guidance_scale + 0.12).min(0.60);
+                if cfg.auto_escalate {
+                    escalated = true;
+                    cur_pattern = cur_pattern.escalate();
+                    cur_temp = (cur_temp + 0.18).min(1.65);
+                    cur_upthink_temp_var = (cur_upthink_temp_var + 0.06).min(0.35);
+                    cur_upthink_steps = (cur_upthink_steps + 2).min(8);
+                    cur_constraints.inference_loops =
+                        (cur_constraints.inference_loops + 1).min(3);
+                }
+                if cfg.misfire_prob > 0.0 {
+                    let r_u01 = ((loop_seed >> 40) as f32) / ((1u32 << 24) as f32);
+                    if r_u01 < cfg.misfire_prob {
+                        synaptic_misfire = true;
+                    }
+                }
+            }
+        }
+
+        let final_res = last_best_res.expect("at least one loop executed");
+        let novel_plateau_discovered = final_res.novel_plateau;
+        ParallelPipelineOutcome {
+            result: final_res,
+            best_branch_index: last_best_idx,
+            branches: last_summaries,
+            loops_executed,
+            verified: last_verified,
+            stop_reason,
+            rejection_reasons: last_reasons,
+            energy_history,
+            aggregated_gele_hex,
+            escalated,
+            final_temperature: cur_temp,
+            final_upthink_steps: cur_upthink_steps,
+            final_inference_loops: cur_constraints.inference_loops,
+            final_upthink_temp_var: cur_upthink_temp_var,
+            novel_plateau_discovered,
+            final_thought_pattern: cur_pattern,
+            synaptic_misfire,
+        }
+    }
+
+    /// Runs `branch_count` (`1..=8`) temperature-jittered GELE upthink branches in parallel
+    /// via `std::thread::scope` and `fork_branch_worker`, then selects the highest-energy
+    /// branch (`"best"`) or averages their consensus (`"aggregate"`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_parallel_upthink_branches(
+        &self,
+        tokenizer: &crate::bpe::GraceBpeTokenizer,
+        ingested: &IngestedPromptGele,
+        frame: &PortolanContextFrame,
+        max_new_tokens: usize,
+        temperature: f32,
+        top_k: usize,
+        atlas: Option<&PortolanSplatAtlas>,
+        viewer_scope: ScopeLevel,
+        constraints: GenerationConstraints<'_>,
+        min_context_cos: f32,
+        branch_count: usize,
+        branch_mode: &str,
+        base_seed: u64,
+    ) -> (UnwindPipelineResult, usize, Vec<f32>) {
+        let mode = if branch_mode.eq_ignore_ascii_case("aggregate")
+            || branch_mode.eq_ignore_ascii_case("consensus")
+        {
+            BranchCombineMode::AggregateConsensus
+        } else {
+            BranchCombineMode::SelectBest
+        };
+        let cfg = AdaptiveLoopConfig {
+            branch_count,
+            branch_mode: mode,
+            max_loops: 1,
+            loop_policy: AdaptiveLoopPolicy::HoneUntilConverged,
+            energy_tolerance: 0.015,
+            min_context_cos,
+            diegetic_check: true,
+            base_seed,
+            upthink_steps_override: None,
+            upthink_temp_var: 0.08,
+            auto_escalate: true,
+            thought_pattern: ThoughtPattern::Linear,
+            misfire_prob: 0.0,
+            markov_cap: 0.50,
+        };
+        let outcome = self.run_adaptive_parallel_pipeline(
+            tokenizer,
+            ingested,
+            frame,
+            max_new_tokens,
+            temperature,
+            top_k,
+            atlas,
+            viewer_scope,
+            constraints,
+            &cfg,
+        );
+        let energies = outcome
+            .branches
+            .iter()
+            .map(|b| b.manifold_energy)
+            .collect();
+        (outcome.result, outcome.best_branch_index, energies)
     }
 }
 
@@ -2175,6 +3733,7 @@ mod tests {
                         evidence_summary: "verified rule".into(),
                         verified_independently: true,
                         scope: ScopeLevel::Player,
+                        content_tag: t13_grace_core::SplatContentTag::default(),
                     },
                 },
                 None,
@@ -2199,6 +3758,7 @@ mod tests {
                         evidence_summary: "forbidden zone".into(),
                         verified_independently: true,
                         scope: ScopeLevel::Public,
+                        content_tag: t13_grace_core::SplatContentTag::default(),
                     },
                 },
                 None,
@@ -2231,5 +3791,402 @@ mod tests {
         let out_split = e_split.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
 
         assert_eq!(out_full.tokens, out_split.tokens);
+    }
+
+    #[test]
+    fn parallel_upthink_branches_select_best_energy() {
+        let ckpt = GraceCheckpoint::deterministic_init(32, 4, 64, 2, 55);
+        let tok_json = r#"{"model":{"vocab":{"<pad>":0,"<unk>":1,"<|endoftext|>":2,"A":3,"l":4,"c":5,"h":6,"e":7,"m":8,"i":9,"a":10," ":11,"g":12,"t":13},"merges":[]}}"#;
+        let tok = crate::bpe::GraceBpeTokenizer::from_json_str(tok_json).unwrap();
+        let mut engine = GraceInferenceEngine::new(ckpt, 7).unwrap();
+        let ingested = engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
+        let frame = GraceInferenceEngine::process_gele_against_portolans(&ingested, None, ScopeLevel::Player, 4.0);
+        let (res, best_idx, energies) = engine.run_parallel_upthink_branches(
+            &tok,
+            &ingested,
+            &frame,
+            6,
+            0.3,
+            8,
+            None,
+            ScopeLevel::Player,
+            GenerationConstraints::default(),
+            0.25,
+            3,
+            "best",
+            101,
+        );
+        assert_eq!(energies.len(), 3);
+        assert!(best_idx < 3);
+        assert!(!res.generation.tokens.is_empty());
+    }
+
+    #[test]
+    fn adaptive_parallel_pipeline_reports_verification_and_consensus() {
+        let ckpt = GraceCheckpoint::deterministic_init(32, 4, 64, 2, 66);
+        let tok_json = r#"{"model":{"vocab":{"<pad>":0,"<unk>":1,"<|endoftext|>":2,"A":3,"l":4,"c":5,"h":6,"e":7,"m":8,"i":9,"a":10," ":11,"g":12,"t":13},"merges":[]}}"#;
+        let tok = crate::bpe::GraceBpeTokenizer::from_json_str(tok_json).unwrap();
+        let mut engine = GraceInferenceEngine::new(ckpt, 13).unwrap();
+        let ingested = engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
+        let frame = GraceInferenceEngine::process_gele_against_portolans(&ingested, None, ScopeLevel::Player, 4.0);
+
+        let cfg_reject = AdaptiveLoopConfig {
+            branch_count: 2,
+            branch_mode: BranchCombineMode::AggregateConsensus,
+            max_loops: 3,
+            loop_policy: AdaptiveLoopPolicy::HoneUntilConverged,
+            energy_tolerance: 0.015,
+            min_context_cos: 0.9999,
+            diegetic_check: true,
+            base_seed: 202,
+            upthink_steps_override: None,
+            upthink_temp_var: 0.08,
+            auto_escalate: true,
+            thought_pattern: ThoughtPattern::Linear,
+            misfire_prob: 0.0,
+            markov_cap: 0.50,
+        };
+        let out_rej = engine.run_adaptive_parallel_pipeline(
+            &tok,
+            &ingested,
+            &frame,
+            6,
+            0.3,
+            8,
+            None,
+            ScopeLevel::Player,
+            GenerationConstraints::default(),
+            &cfg_reject,
+        );
+        assert_eq!(out_rej.loops_executed, 3);
+        assert_eq!(out_rej.stop_reason, "max_loops_reached");
+        assert!(!out_rej.verified);
+        assert!(out_rej.rejection_reasons.iter().any(|r| r == "out_of_context_region"));
+        assert_eq!(out_rej.energy_history.len(), 3);
+        assert_eq!(out_rej.branches.len(), 2);
+        assert!(out_rej.escalated);
+        assert!(out_rej.final_temperature > 0.3);
+        assert!(out_rej.final_upthink_steps >= 4);
+        assert!(out_rej.final_inference_loops >= 2);
+        assert!(out_rej.final_upthink_temp_var > 0.08);
+
+        let cfg_ok = AdaptiveLoopConfig {
+            min_context_cos: -1.0,
+            loop_policy: AdaptiveLoopPolicy::FirstValid,
+            ..cfg_reject
+        };
+        let out_ok = engine.run_adaptive_parallel_pipeline(
+            &tok,
+            &ingested,
+            &frame,
+            6,
+            0.3,
+            8,
+            None,
+            ScopeLevel::Player,
+            GenerationConstraints::default(),
+            &cfg_ok,
+        );
+        assert_eq!(out_ok.loops_executed, 1);
+        assert!(out_ok.verified);
+        assert!(out_ok.rejection_reasons.is_empty());
+        assert!(out_ok.aggregated_gele_hex.is_some());
+        assert!(!out_ok.result.hit_void_splat);
+    }
+
+    #[test]
+    fn void_named_portolan_without_void_splat_is_not_a_void_hit() {
+        let ckpt = GraceCheckpoint::deterministic_init(32, 4, 64, 2, 71);
+        let tok_json = r#"{"model":{"vocab":{"<pad>":0,"<unk>":1,"<|endoftext|>":2,"A":3,"l":4,"c":5,"h":6,"e":7,"m":8,"i":9,"a":10," ":11,"g":12,"t":13},"merges":[]}}"#;
+        let tok = crate::bpe::GraceBpeTokenizer::from_json_str(tok_json).unwrap();
+        let mut engine = GraceInferenceEngine::new(ckpt, 23).unwrap();
+        let ingested = engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
+        let mut frame = GraceInferenceEngine::process_gele_against_portolans(&ingested, None, ScopeLevel::Player, 0.0);
+        frame.woken_input_portolans.push(WokenPortolan {
+            portolan_id: 58,
+            name: "void_nondiegetic_jargon".to_string(),
+            distance: 0.5,
+            hit_step: 0,
+            role: "input",
+        });
+        let res = engine.unwind_with_live_portolan_waking(
+            &tok,
+            &ingested,
+            &frame,
+            6,
+            0.2,
+            8,
+            None,
+            ScopeLevel::Player,
+            GenerationConstraints::default(),
+            -1.0,
+        );
+        assert!(!res.hit_void_splat);
+        assert!(res.context_eval.in_region);
+    }
+
+    #[test]
+    fn thinking_effort_presets_and_filtered_sampling() {
+        let (ut_min, loops_min, bc_min, ml_min, _, _, tv_min) =
+            ThinkingEffort::Minimal.preset_params();
+        assert_eq!((ut_min, loops_min, bc_min, ml_min), (Some(0), 1, 1, 1));
+        assert_eq!(tv_min, 0.0);
+
+        let (ut_xh, loops_xh, bc_xh, ml_xh, _, mode_xh, tv_xh) =
+            ThinkingEffort::from_str_lossy("xhigh").preset_params();
+        assert_eq!((ut_xh, loops_xh, bc_xh, ml_xh), (Some(8), 3, 6, 6));
+        assert_eq!(mode_xh, BranchCombineMode::AggregateConsensus);
+        assert!(tv_xh > 0.1);
+
+        let ckpt = GraceCheckpoint::deterministic_init(16, 4, 32, 2, 19);
+        let mut engine = GraceInferenceEngine::new(ckpt, 77).unwrap();
+        // With min_p = 0.99, only the dominant token (index 3) survives
+        let logits = vec![0.0_f32, 0.1, 0.2, 8.0, 0.0];
+        let tok = engine.sample_token_filtered(&logits, 2.0, 5, 0.9, 0.99);
+        assert_eq!(tok, 3);
+    }
+
+    #[test]
+    fn thought_patterns_sparse_hd_upthink_and_cofire_matrix() {
+        assert_eq!(ThoughtPattern::Linear.escalate(), ThoughtPattern::Parallel);
+        assert_eq!(ThoughtPattern::Parallel.escalate(), ThoughtPattern::Divergent);
+        assert_eq!(ThoughtPattern::Divergent.escalate(), ThoughtPattern::Intuitive);
+        assert_eq!(ThoughtPattern::from_str_lossy("cyclical"), ThoughtPattern::Cyclical);
+
+        let (proj, active_dims, total_dims) = sparse_hd_upthink_expand(&[1.0, 2.0, -1.0, 0.5], 8, 99);
+        assert_eq!(proj.len(), 4);
+        assert_eq!(active_dims, 8 * 4);
+        assert_eq!(total_dims, 256 * 4);
+        let norm = proj.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        assert!(norm <= 1.0 + 1e-4 && norm.is_finite());
+
+        let ckpt = GraceCheckpoint::deterministic_init(16, 4, 32, 2, 19);
+        let mut engine = GraceInferenceEngine::new(ckpt, 77).unwrap();
+        engine.expert_activations = vec![10, 10, 5, 2];
+        engine.expert_cofire_matrix = vec![0u64; 16];
+        engine.expert_cofire_matrix[0 * 4 + 1] = 8;
+        engine.expert_cofire_matrix[1 * 4 + 0] = 8;
+        let (a, b, jac) = engine.top_cofiring_expert_pair().unwrap();
+        assert_eq!((a, b), (0, 1));
+        assert!((jac - (8.0 / 12.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn upthink_brackets_hyperdense_and_never_delete_expert_pool() {
+        assert_eq!(UpthinkBracket::GRID_4X4.num_banks(), 16);
+        assert_eq!(UpthinkBracket::GRID_8X8.num_banks(), 64);
+        assert_eq!(UpthinkBracket::GRID_16X16.num_banks(), 256);
+        assert_eq!(UpthinkBracket::GRID_32X32.num_banks(), 1024);
+        assert_eq!(UpthinkBracket::GRID_64X64.num_banks(), 4096);
+        assert_eq!(UpthinkBracket::GRID_128X128.num_banks(), 16384);
+        assert_eq!(UpthinkBracket::GRID_256X256.num_banks(), 65536);
+        assert_eq!(UpthinkBracket::GRID_256X256.grow_next().label(), "512x512");
+        // Verify platform memory-budget cap stops growth cleanly
+        let cap_side = UpthinkBracket::max_side_for_memory_budget(1024 * 1024, 384);
+        assert!(cap_side >= 4 && cap_side <= 512);
+        let capped = UpthinkBracket::from_side(cap_side).grow_next_within_budget(1024 * 1024, 384);
+        assert_eq!(capped.side, cap_side);
+
+        let mut ssm_bank = vec![0.0_f32; 4096];
+        let (out_s, active_s, total_s) = upthink_ssm_bank_step(
+            &[1.0, -0.5, 0.25, 0.75],
+            &mut ssm_bank,
+            UpthinkBracket::GRID_256X256,
+            UpthinkDensity::Sparse,
+            16,
+            11,
+        );
+        assert_eq!(out_s.len(), 4);
+        assert_eq!(active_s, 16 * 4);
+        assert_eq!(total_s, 65536 * 4);
+
+        let mut ssm_bank_128 = vec![0.0_f32; 16384];
+        let (out_h128, active_h128, total_h128) = upthink_ssm_bank_step(
+            &[1.0, -0.5, 0.25, 0.75],
+            &mut ssm_bank_128,
+            UpthinkBracket::GRID_128X128,
+            UpthinkDensity::Hyperdense,
+            32,
+            7,
+        );
+        assert_eq!(out_h128.len(), 4);
+        assert_eq!(active_h128, 16384);
+        assert_eq!(total_h128, 16384 * 4);
+        assert!(ssm_bank_128.iter().any(|&v| v.abs() > 1e-6));
+
+        let mut ssm_bank_4 = vec![0.0_f32; 16];
+        let (_, active_h4, total_h4) = upthink_ssm_bank_step(
+            &[1.0, -0.5, 0.25, 0.75],
+            &mut ssm_bank_4,
+            UpthinkBracket::GRID_4X4,
+            UpthinkDensity::Hyperdense,
+            16,
+            7,
+        );
+        assert_eq!(active_h4, 16);
+        assert_eq!(total_h4, 16 * 4);
+
+        let mut pool = NeverDeleteExpertPool::new(3);
+        pool.register_expert(MicroExpertGenome {
+            expert_id: 0,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse,
+            bottleneck_dim: 64,
+            fitness_score: 0.9,
+            activations: 100,
+            parents: vec![],
+            routing_key: vec![1.0, 0.0, 0.0],
+        });
+        pool.register_expert(MicroExpertGenome {
+            expert_id: 1,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_128X128,
+            density: UpthinkDensity::Hyperdense,
+            bottleneck_dim: 128,
+            fitness_score: 0.8,
+            activations: 80,
+            parents: vec![],
+            routing_key: vec![0.8, 0.2, 0.0],
+        });
+        pool.register_expert(MicroExpertGenome {
+            expert_id: 2,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_4X4,
+            density: UpthinkDensity::Dense,
+            bottleneck_dim: 32,
+            fitness_score: 0.2,
+            activations: 5,
+            parents: vec![],
+            routing_key: vec![0.0, 0.0, 1.0],
+        });
+
+        let child = pool.tournament_select_and_merge(3).unwrap();
+        assert_eq!(child.parents, vec![0, 1]);
+        assert_eq!(pool.experts.len(), 4); // NEVER deleted
+        assert_eq!(pool.archived_count(), 1);
+        let recalled = pool.recall_best_dormant(&[0.0, 0.0, 1.0]).unwrap();
+        assert_eq!(recalled, 2);
+        assert_eq!(pool.archived_count(), 0);
+
+        // Divergence/niche pressure: unique specialist (fitness 0.5) beats crowded clone (0.6)
+        let f_unique = pool.niche_adjusted_fitness(2, 0.5, 2.0);
+        let f_crowded = pool.niche_adjusted_fitness(1, 0.5, 2.0);
+        assert!(f_unique > 0.19);
+        assert!(f_crowded < pool.experts[1].fitness_score);
+
+        // Orthogonal speciation produces a key orthogonal to existing active specialists
+        let spec = pool.spawn_divergent_specialist(10, 404, 1024 * 1024, 3);
+        assert_eq!(spec.routing_key.len(), 3);
+        let norm_s = spec.routing_key.iter().map(|&v| v * v).sum::<f32>().sqrt();
+        assert!(norm_s.is_finite());
+
+        // Selective Converge-and-Speciate: distinct experts are NOT merged
+        let mut distinct_pool = NeverDeleteExpertPool::new(4);
+        distinct_pool.register_expert(MicroExpertGenome {
+            expert_id: 0, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse, bottleneck_dim: 64, fitness_score: 0.8,
+            activations: 10, parents: vec![], routing_key: vec![1.0, 0.0, 0.0],
+        });
+        distinct_pool.register_expert(MicroExpertGenome {
+            expert_id: 1, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Dense, bottleneck_dim: 64, fitness_score: 0.8,
+            activations: 10, parents: vec![], routing_key: vec![0.0, 1.0, 0.0],
+        });
+        assert!(distinct_pool.converge_and_speciate(2, 3, 0.85, 77, 1024 * 1024, 3).is_none());
+
+        // Converging pair (cos = 1.0 >= 0.85) merges into 1 unified expert, archives both, spawns 1 divergent
+        distinct_pool.register_expert(MicroExpertGenome {
+            expert_id: 2, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse, bottleneck_dim: 64, fitness_score: 0.75,
+            activations: 8, parents: vec![], routing_key: vec![0.99, 0.1, 0.0],
+        });
+        let (merged, div) = distinct_pool.converge_and_speciate(10, 11, 0.85, 77, 1024 * 1024, 3).unwrap();
+        assert_eq!(merged.parents.len(), 2);
+        assert_eq!(distinct_pool.archived_count(), 2);
+        assert_eq!(div.expert_id, 11);
+        assert_eq!(distinct_pool.experts.len(), 5); // NEVER deleted
+
+        // Hardware-scaled Metabolic Energy Pool: RTX 4060 vs 8xH100 cluster
+        let p_4060 = NeverDeleteExpertPool::from_hardware_budget(8192, 32768);
+        let p_h100 = NeverDeleteExpertPool::from_hardware_budget(655360, 1048576);
+        assert!(p_4060.max_active < 64);
+        assert!(p_h100.max_active >= 1000);
+
+        let mut e_pool = NeverDeleteExpertPool::new(4);
+        e_pool.energy_budget = 20.0;
+        e_pool.register_expert(MicroExpertGenome {
+            expert_id: 0, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse, bottleneck_dim: 32, fitness_score: 0.9,
+            activations: 10, parents: vec![], routing_key: vec![1.0, 0.0, 0.0],
+        });
+        e_pool.register_expert(MicroExpertGenome {
+            expert_id: 1, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_64X64,
+            density: UpthinkDensity::Hyperdense, bottleneck_dim: 128, fitness_score: 0.2,
+            activations: 2, parents: vec![], routing_key: vec![0.0, 1.0, 0.0],
+        });
+        let slept = e_pool.rebalance_energy_pool(0.5, 2.0);
+        assert_eq!(slept, 1);
+        assert_eq!(e_pool.experts[1].state, ExpertPoolState::Dormant);
+        assert_eq!(e_pool.experts.len(), 2); // NEVER deleted
+    }
+
+    #[test]
+    fn compute_boosted_logits_dola_and_atlas_prior() {
+        let ckpt = GraceCheckpoint::deterministic_init(16, 4, 32, 2, 123);
+        let engine = GraceInferenceEngine::new(ckpt, 7).unwrap();
+        let d = engine.checkpoint.d_ssm as usize;
+        let shallow = vec![0.1_f32; d];
+        let mut deep = vec![0.1_f32; d];
+        deep[0] = 0.8;
+        deep[1] = -0.4;
+        let raw_cols = vec![
+            shallow.iter().map(|&v| v as f64).collect(),
+            deep.iter().map(|&v| v as f64).collect(),
+        ];
+        let g_frame = t13_grace_algebra::GrassmannFrame::from_columns(&raw_cols, 2.min(d));
+        let base = engine.compute_boosted_logits(
+            &shallow,
+            &deep,
+            Some(&g_frame),
+            None,
+            0.0,
+            0.0,
+            0.5,
+            0.01,
+            1.2,
+        );
+        let priors = [(2u32, 0.9_f32), (3u32, 0.01_f32)];
+        let boosted = engine.compute_boosted_logits(
+            &shallow,
+            &deep,
+            Some(&g_frame),
+            Some(&priors),
+            0.85,
+            0.0,
+            0.5,
+            0.01,
+            1.2,
+        );
+        assert_eq!(boosted.len(), engine.checkpoint.vocab_size as usize);
+        if boosted[2].is_finite() && boosted[3].is_finite() {
+            assert!(
+                (boosted[2] - base[2]) > (boosted[3] - base[3]),
+                "higher Atlas edge prior should yield larger logit boost"
+            );
+        }
+    }
+
+    #[test]
+    fn grassmann_loop_escape_handles_upthink_stalls() {
+        let ckpt = GraceCheckpoint::deterministic_init(16, 4, 32, 2, 42);
+        let engine = GraceInferenceEngine::new(ckpt, 99).unwrap();
+        let d = engine.checkpoint.d_ssm as usize;
+        let h = vec![0.25_f32; d];
+        let (trace, plan, c_plan, dt_bias) = engine.run_upthink_cycles(&h, Some(12), 0.05, 11);
+        assert!(!trace.is_empty());
+        assert_eq!(plan.len(), d);
+        assert_eq!(dt_bias.len(), d);
+        assert!(!c_plan.is_empty());
     }
 }

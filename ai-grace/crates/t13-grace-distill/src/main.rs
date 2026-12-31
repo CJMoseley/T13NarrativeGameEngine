@@ -6,11 +6,12 @@ use t13_grace_coda::{
     CliffordJepaPredictor, FacetJepaAssessor, GraceCheckpoint, GraceInferenceEngine,
     NpcActionDomain,
 };
-use t13_grace_core::{GelePacket, ScopeLevel};
+use t13_grace_core::{GelePacket, ScopeLevel, SplatContentTag};
 use t13_grace_distill::{
     build_full_portolan_atlas, build_t13_curriculum, discover_ollama_models,
-    resolve_gemma4_model, run_llamacpp_teacher_cache, run_stage1_warmstart, run_stage2a_pipeline,
-    GgufHeader, MockGemmaTeacher, SafetensorsHeader, SsmDistillStudent,
+    evaluate_pure_rust_v09_generation, resolve_gemma4_model, run_llamacpp_teacher_cache,
+    run_stage1_warmstart, run_stage2a_pipeline, run_v09_rust_selftest, train_pure_rust_v09,
+    GgufHeader, MockGemmaTeacher, SafetensorsHeader, SsmDistillStudent, V09RustTrainConfig,
 };
 use t13_grace_memory::{
     CascadingReferentPyramid, LocalTieredStore, PortolanChainAddress, PortolanFrameNode,
@@ -28,7 +29,7 @@ use t13_grace_store::{
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill"
+        "Usage:\n  t13-grace-distill --discover-ollama <dir>\n  t13-grace-distill --stage1-warmstart <ollama_dir> <model_tag> <out_dir> [--force]\n  t13-grace-distill --build-curriculum <repo_root> <out_dir>\n  t13-grace-distill --build-portolan-atlas <curriculum_jsonl> <ckpt_dir> <lsm_out_dir> <paged_atlas_dir> [--page-size-mib N] [--max-code-splats N]\n  t13-grace-distill --distill-stage2a <out_dir> <model_tag> [--ollama-url 127.0.0.1:11434] [--max-prompts N] [--steps N] [--dry-run]\n  t13-grace-distill --distill-llamacpp <out_dir> <model_tag> [--server-url 127.0.0.1:8080] [--max-prompts N] [--n-predict N] [--n-probs N] [--dry-run]\n  t13-grace-distill --verify-checkpoint <file_or_paged_dir>\n  t13-grace-distill --benchmark <file_or_paged_dir> [--tokens N]\n  t13-grace-distill --generate-ids <file_or_paged_dir> <csv_u32_ids> [--tokens N] [--temp F] [--top-k K] [--seed S]\n  t13-grace-distill --assess-word <facet_jepa_path> <word> [--context <ctx>]\n  t13-grace-distill --assess-annex <facet_jepa_path> <root_word> <channel_word>\n  t13-grace-distill --eval-jepa <file_or_paged_dir>\n  t13-grace-distill --package-paged <in_ckpt> <out_dir> [--page-size-mib N] [--ternary-v2]\n  t13-grace-distill --export-canonical-atlas <out_dir> [--page-size-mib N]\n  t13-grace-distill --audit-github <root_dir> [--max-file-mib N] [--max-total-mib N]\n  t13-grace-distill --inspect-gguf <path>\n  t13-grace-distill --inspect-safetensors <path>\n  t13-grace-distill --verify-anchors\n  t13-grace-distill --dry-run-distill\n  t13-grace-distill --selftest-v09-rust\n  t13-grace-distill --train-v09-rust <ai_grace_dir> <run_dir> [--steps N] [--batch-size B] [--seq-len S] [--d-model D] [--rotor-blocks RB] [--markov-cap F] [--save-every K] [--sleep-cycles C] [--auto-resume]\n  t13-grace-distill --eval-v09-rust <ai_grace_dir> <run_dir> [--tokens N]"
     );
     std::process::exit(1);
 }
@@ -661,6 +662,7 @@ fn main() {
                             evidence_summary: "T13 Scale & musical Mode harmonic metric".into(),
                             verified_independently: true,
                             scope: ScopeLevel::Public,
+                            content_tag: SplatContentTag::default(),
                         },
                     },
                     None,
@@ -682,6 +684,7 @@ fn main() {
                         revision_id: 1,
                         parent_revision_id: 0,
                         scope: ScopeLevel::Public as u8,
+                        content_tag: SplatContentTag::default().to_bytes(),
                         creator: "t13-grace-canonical".into(),
                         cascading_rings: pyr.to_raw_rings(),
                         payload: mv_bytes,
@@ -693,6 +696,7 @@ fn main() {
                         revision_id: 1,
                         parent_revision_id: 0,
                         scope: ScopeLevel::Public as u8,
+                        content_tag: SplatContentTag::default().to_bytes(),
                         creator: "t13-firewall".into(),
                         cascading_rings: pyr.to_raw_rings(),
                         payload: b"FORBIDDEN_HP_XP_ZONE".to_vec(),
@@ -704,6 +708,7 @@ fn main() {
                         revision_id: 1,
                         parent_revision_id: 0,
                         scope: ScopeLevel::Referee as u8,
+                        content_tag: SplatContentTag::default().to_bytes(),
                         creator: "t13-referee-guard".into(),
                         cascading_rings: pyr.to_raw_rings(),
                         payload: b"SCOPE_3_REF_BOUNDARY".to_vec(),
@@ -1040,6 +1045,90 @@ fn main() {
                 "Stage 2a dry-run distillation | initial_kl={:.6} | final_kl={:.6} | steps={} | stage2b_unlocked={}",
                 report.initial_kl, report.final_kl, report.steps_run, report.stage2b_unlocked
             );
+        }
+        "--selftest-v09-rust" => {
+            if let Err(e) = run_v09_rust_selftest() {
+                eprintln!("V09_RUST_SELFTEST_FAILED: {e}");
+                std::process::exit(2);
+            }
+        }
+        "--train-v09-rust" => {
+            let (Some(ai_grace_dir), Some(run_dir)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut cfg = V09RustTrainConfig::new(
+                Path::new(ai_grace_dir).to_path_buf(),
+                Path::new(run_dir).to_path_buf(),
+            );
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--steps" if i + 1 < args.len() => {
+                        cfg.steps = args[i + 1].parse().unwrap_or(cfg.steps);
+                        i += 2;
+                    }
+                    "--batch-size" if i + 1 < args.len() => {
+                        cfg.batch_size = args[i + 1].parse().unwrap_or(cfg.batch_size).max(1);
+                        i += 2;
+                    }
+                    "--seq-len" if i + 1 < args.len() => {
+                        cfg.seq_len = args[i + 1].parse().unwrap_or(cfg.seq_len).max(4);
+                        i += 2;
+                    }
+                    "--d-model" if i + 1 < args.len() => {
+                        cfg.d_model = args[i + 1].parse().unwrap_or(cfg.d_model).max(16);
+                        i += 2;
+                    }
+                    "--rotor-blocks" if i + 1 < args.len() => {
+                        cfg.rotor_blocks = args[i + 1].parse().unwrap_or(cfg.rotor_blocks).max(1);
+                        i += 2;
+                    }
+                    "--markov-cap" if i + 1 < args.len() => {
+                        cfg.markov_cap = args[i + 1].parse().unwrap_or(cfg.markov_cap);
+                        i += 2;
+                    }
+                    "--save-every" if i + 1 < args.len() => {
+                        cfg.save_every = args[i + 1].parse().unwrap_or(cfg.save_every).max(1);
+                        i += 2;
+                    }
+                    "--sleep-cycles" if i + 1 < args.len() => {
+                        cfg.sleep_cycles = args[i + 1].parse().unwrap_or(cfg.sleep_cycles);
+                        i += 2;
+                    }
+                    "--auto-resume" => {
+                        cfg.auto_resume = true;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            if let Err(e) = train_pure_rust_v09(&cfg) {
+                eprintln!("V09_RUST_TRAIN_FAILED: {e}");
+                std::process::exit(2);
+            }
+        }
+        "--eval-v09-rust" => {
+            let (Some(ai_grace_dir), Some(run_dir)) = (args.get(2), args.get(3)) else {
+                usage()
+            };
+            let mut max_new_tokens = 32usize;
+            let mut i = 4;
+            while i < args.len() {
+                if args[i] == "--tokens" && i + 1 < args.len() {
+                    max_new_tokens = args[i + 1].parse().unwrap_or(32).max(1);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if let Err(e) = evaluate_pure_rust_v09_generation(
+                Path::new(ai_grace_dir),
+                Path::new(run_dir),
+                max_new_tokens,
+            ) {
+                eprintln!("V09_RUST_EVAL_FAILED: {e}");
+                std::process::exit(2);
+            }
         }
         other => {
             eprintln!("Unknown flag: {other}");

@@ -721,4 +721,146 @@ mod tests {
         bad.replace_range(0..2, if &hex[0..2] == "00" { "ff" } else { "00" });
         assert!(gele_from_hex(&bad).is_err());
     }
+
+    #[test]
+    fn hyper_gele_packet_roundtrips_and_rejects_tamper() {
+        let hp = HyperGelePacket {
+            bracket_side: 128,
+            density_code: 2,
+            d_ssm: 4,
+            portolan_coords_4d: [1.0, 2.0, 3.0, 4.0],
+            clifford_blades: [0.5; 16],
+            latent_vec: vec![0.1, -0.2, 0.3, 0.4],
+            active_bank_indices: vec![0, 42, 16383],
+            active_bank_values: vec![0.9, -0.5, 0.25],
+        };
+        let bytes = hp.to_bytes();
+        let dec = HyperGelePacket::from_bytes(&bytes).unwrap();
+        assert_eq!(dec, hp);
+
+        let mut tampered = bytes.clone();
+        tampered[12] ^= 0xFF;
+        assert!(HyperGelePacket::from_bytes(&tampered).is_err());
+    }
+}
+
+/// Magic header for high-dimensional `HyperGelePacket` RAM-offload containers.
+pub const HYPER_GELE_MAGIC: [u8; 7] = *b"T13HGL1";
+pub const HYPER_GELE_VERSION: u8 = 1;
+
+/// High-dimensional thought container (`T13HGL1`) stored in pinned System RAM while VRAM
+/// is cleared for large tiled Hyperdense Upthink passes. CRC-32 verified on decode.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HyperGelePacket {
+    pub bracket_side: u32,
+    pub density_code: u8,
+    pub d_ssm: u32,
+    pub portolan_coords_4d: [f64; 4],
+    pub clifford_blades: [f32; 16],
+    pub latent_vec: Vec<f32>,
+    pub active_bank_indices: Vec<u32>,
+    pub active_bank_values: Vec<f32>,
+}
+
+impl HyperGelePacket {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(
+            8 + 12 + 32 + 64 + 4 + self.latent_vec.len() * 4 + 4 + self.active_bank_indices.len() * 8 + 4,
+        );
+        buf.extend_from_slice(&HYPER_GELE_MAGIC);
+        buf.push(HYPER_GELE_VERSION);
+        buf.extend_from_slice(&self.bracket_side.to_le_bytes());
+        buf.push(self.density_code);
+        buf.extend_from_slice(&self.d_ssm.to_le_bytes());
+        for &c in &self.portolan_coords_4d {
+            buf.extend_from_slice(&c.to_le_bytes());
+        }
+        for &b in &self.clifford_blades {
+            buf.extend_from_slice(&b.to_le_bytes());
+        }
+        buf.extend_from_slice(&(self.latent_vec.len() as u32).to_le_bytes());
+        for &v in &self.latent_vec {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        let n_banks = self.active_bank_indices.len().min(self.active_bank_values.len());
+        buf.extend_from_slice(&(n_banks as u32).to_le_bytes());
+        for i in 0..n_banks {
+            buf.extend_from_slice(&self.active_bank_indices[i].to_le_bytes());
+            buf.extend_from_slice(&self.active_bank_values[i].to_le_bytes());
+        }
+        let crc = t13_grace_store::crc32_ieee(&buf);
+        buf.extend_from_slice(&crc.to_le_bytes());
+        buf
+    }
+
+    pub fn from_bytes(raw: &[u8]) -> Result<Self, String> {
+        if raw.len() < 8 + 9 + 32 + 64 + 8 + 4 {
+            return Err("HyperGelePacket too short".into());
+        }
+        if raw[..7] != HYPER_GELE_MAGIC {
+            return Err("Invalid HyperGelePacket magic".into());
+        }
+        if raw[7] != HYPER_GELE_VERSION {
+            return Err("Unsupported HyperGelePacket version".into());
+        }
+        let payload_len = raw.len() - 4;
+        let expected_crc = u32::from_le_bytes([
+            raw[payload_len], raw[payload_len + 1], raw[payload_len + 2], raw[payload_len + 3],
+        ]);
+        let actual_crc = t13_grace_store::crc32_ieee(&raw[..payload_len]);
+        if expected_crc != actual_crc {
+            return Err("HyperGelePacket CRC-32 mismatch".into());
+        }
+        let mut off = 8usize;
+        let read_u32 = |o: &mut usize| -> u32 {
+            let v = u32::from_le_bytes([raw[*o], raw[*o + 1], raw[*o + 2], raw[*o + 3]]);
+            *o += 4;
+            v
+        };
+        let read_f32 = |o: &mut usize| -> f32 {
+            let v = f32::from_le_bytes([raw[*o], raw[*o + 1], raw[*o + 2], raw[*o + 3]]);
+            *o += 4;
+            v
+        };
+        let read_f64 = |o: &mut usize| -> f64 {
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&raw[*o..*o + 8]);
+            *o += 8;
+            f64::from_le_bytes(b)
+        };
+        let bracket_side = read_u32(&mut off);
+        let density_code = raw[off];
+        off += 1;
+        let d_ssm = read_u32(&mut off);
+        let mut portolan_coords_4d = [0.0_f64; 4];
+        for c in &mut portolan_coords_4d {
+            *c = read_f64(&mut off);
+        }
+        let mut clifford_blades = [0.0_f32; 16];
+        for b in &mut clifford_blades {
+            *b = read_f32(&mut off);
+        }
+        let lat_len = read_u32(&mut off) as usize;
+        let mut latent_vec = Vec::with_capacity(lat_len);
+        for _ in 0..lat_len {
+            latent_vec.push(read_f32(&mut off));
+        }
+        let n_banks = read_u32(&mut off) as usize;
+        let mut active_bank_indices = Vec::with_capacity(n_banks);
+        let mut active_bank_values = Vec::with_capacity(n_banks);
+        for _ in 0..n_banks {
+            active_bank_indices.push(read_u32(&mut off));
+            active_bank_values.push(read_f32(&mut off));
+        }
+        Ok(Self {
+            bracket_side,
+            density_code,
+            d_ssm,
+            portolan_coords_4d,
+            clifford_blades,
+            latent_vec,
+            active_bank_indices,
+            active_bank_values,
+        })
+    }
 }

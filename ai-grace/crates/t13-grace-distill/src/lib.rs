@@ -12,6 +12,7 @@ pub mod ollama_store;
 pub mod ollama_teacher;
 pub mod safetensors;
 pub mod stage1_warmstart;
+pub mod v09_rust_trainer;
 
 pub use atlas_builder::{build_full_portolan_atlas, AtlasBuildSummary};
 pub use curriculum::{build_t13_curriculum, CurriculumSummary};
@@ -28,3 +29,9 @@ pub use ollama_store::{discover_ollama_models, resolve_gemma4_model, OllamaModel
 pub use ollama_teacher::{run_stage2a_pipeline, OllamaHttpClient, Stage2aRunReport};
 pub use safetensors::{SafetensorsHeader, SafetensorsTensorInfo};
 pub use stage1_warmstart::{run_stage1_warmstart, Stage1Summary};
+pub use v09_rust_trainer::{
+    build_masked_sample, evaluate_pure_rust_v09_generation, evict_ollama_models, load_v09_corpus,
+    run_v09_rust_selftest, train_pure_rust_v09, ActiveSplatSpatioTemporalSsm, ArtifactGuardTable,
+    CausalAttnSplatBranch, ConvSplatRotorBranch, IsolatedSample, MetaMetaAttention, PriorTable,
+    PureRustGraceV09Model, RevAttnSplatRotorLayer, V09Corpus, V09RustTrainConfig, IGNORE_TARGET,
+};

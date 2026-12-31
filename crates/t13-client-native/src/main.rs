@@ -410,6 +410,30 @@ fn main() {
         }
     }
 
+    if let Some(pos) = args.iter().position(|a| a == "--grace-pipeline") {
+        let ckpt_dir = args.get(pos + 1).expect("missing <ckpt_dir>");
+        let req_json = args.get(pos + 2).expect("missing <request_json>");
+        let root = args
+            .get(pos + 3)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        match GraceRuntime::discover_and_load_with_ckpt(&root, Some(Path::new(ckpt_dir)))
+            .and_then(|mut rt| rt.handle_pipeline_json(req_json))
+        {
+            Ok(json) => {
+                println!("{}", json);
+                return;
+            }
+            Err(e) => {
+                eprintln!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+
     if let Some(pos) = args.iter().position(|a| a == "--grace-generate") {
         let prompt = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
         let root = args.get(pos + 2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));

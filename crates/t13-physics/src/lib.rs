@@ -5,6 +5,14 @@
 //!   - 17.1: 3D & 2D rigid bodies, pairwise sphere/circle collisions, raycasts, shapecasts, kinematic move
 //!   - 17.2: 6-DOF vehicle/flight, spline-tube wall constraint, harmonic shield wave response, tethers/harpoons
 //!   - 17.3: Lock, Bake, Portal, and Pocket (non-Euclidean interior) primitives
+//!   - 17.11-17.12: Universal Lorentzian Cl(1,3) Predictive Field Engine & 24-Facet Bridge
+//!   - 17.13: Sovereign Pure-Rust Rigid-Body Core (Quat, BVH, Sphere/Box/Capsule, Sleep)
+
+pub mod cl13;
+pub mod rigid_body;
+
+pub use cl13::*;
+pub use rigid_body::*;
 
 const MAX_BODIES: usize = 1024;
 const MAX_TETHERS: usize = 256;

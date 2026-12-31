@@ -10,12 +10,13 @@ use t13_grace_coda::mini_json::{json_escape, parse_json, JsonValue};
 use t13_grace_coda::{
     estimate_query_pos_from_tokens, execute_offload_job_on_worker, gele_from_hex, gele_to_hex,
     load_portolan_atlas_from_bundle_dir, pack_state_to_gele, retrieve_top_anchors,
-    verify_offload_receipt_with_spotcheck, CachedSsmState, CliffordJepaPredictor, ComputeNodeRole,
+    verify_offload_receipt_with_spotcheck, AdaptiveLoopConfig, AdaptiveLoopPolicy,
+    BrainLobeRegistry, BranchCombineMode, CachedSsmState, CliffordJepaPredictor, ComputeNodeRole,
     EmbodiedActionCandidate, EmbodiedSensorFrame, EngramCacheKey, FacetJepaAssessor, GeleFile,
     GenerationConstraints, GraceBpeTokenizer, GraceCheckpoint, GraceInferenceEngine,
     GraceProfileMode, GraceStateProfile, JepaCandidateOption, JepaDecisionGoal, NpcActionDomain,
     OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor, PeerTrustLedger,
-    SensorComputeTier, SsmEngramCache, VerificationVerdict,
+    SensorComputeTier, SsmEngramCache, ThinkingEffort, ThoughtPattern, VerificationVerdict,
 };
 use t13_grace_core::{validate_diegetic_text, validate_t13_terminology, ScopeLevel};
 use t13_grace_memory::{evaluate_ephemeral_context_region, PortolanSplatAtlas};
@@ -29,6 +30,7 @@ pub struct GraceRuntime {
     pub tokenizer: GraceBpeTokenizer,
     pub atlas: Option<PortolanSplatAtlas>,
     pub facet_jepa: Option<FacetJepaAssessor>,
+    pub lobe_registry: BrainLobeRegistry,
     pub trust_ledger: PeerTrustLedger,
     pub engram_cache: SsmEngramCache,
     pub profiles: BTreeMap<String, (GraceStateProfile, EngramCacheKey, CachedSsmState)>,
@@ -195,10 +197,24 @@ fn read_manifest_crc32(ckpt_dir: &Path, fallback_vocab: u32, fallback_layers: u3
 
 impl GraceRuntime {
     pub fn discover_and_load(root: &Path) -> Result<Self, String> {
+        Self::discover_and_load_with_ckpt(root, None)
+    }
+
+    pub fn discover_and_load_with_ckpt(
+        root: &Path,
+        ckpt_override: Option<&Path>,
+    ) -> Result<Self, String> {
         let models_dir = resolve_models_dir(root)
             .ok_or_else(|| format!("Could not locate ai-grace/models under {:?}", root))?;
-        let ckpt_dir = models_dir.join("t13-grace-gemma4-all-stage6");
-        let tok_path = ckpt_dir.join("bpe_tokenizer.json");
+        let default_ckpt_dir = models_dir.join("t13-grace-gemma4-all-stage6");
+        let ckpt_dir = ckpt_override
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| default_ckpt_dir.clone());
+        let tok_path = if ckpt_dir.join("bpe_tokenizer.json").is_file() {
+            ckpt_dir.join("bpe_tokenizer.json")
+        } else {
+            default_ckpt_dir.join("bpe_tokenizer.json")
+        };
 
         let ckpt = GraceCheckpoint::load_any(&ckpt_dir)?;
         let checkpoint_crc32 = read_manifest_crc32(&ckpt_dir, ckpt.vocab_size, ckpt.num_layers);
@@ -252,6 +268,7 @@ impl GraceRuntime {
             tokenizer,
             atlas,
             facet_jepa,
+            lobe_registry: BrainLobeRegistry::with_default_grace_lobes(),
             trust_ledger: PeerTrustLedger::default(),
             engram_cache: SsmEngramCache::new(32),
             profiles: BTreeMap::new(),
@@ -289,9 +306,98 @@ impl GraceRuntime {
             .get("minContextCosine")
             .and_then(|v| v.as_f64())
             .unwrap_or(0.05) as f32;
-        if let Some(seed) = req.get("seed").and_then(|v| v.as_u64()) {
-            self.engine.reseed(seed);
+        let base_seed = req.get("seed").and_then(|v| v.as_u64()).unwrap_or(1337);
+        if req.get("seed").is_some() {
+            self.engine.reseed(base_seed);
         }
+        let top_p = req
+            .get("topP")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32;
+        let min_p = req
+            .get("minP")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32;
+        let effort_opt = req
+            .get("thinkingEffort")
+            .and_then(|v| v.as_str())
+            .map(ThinkingEffort::from_str_lossy);
+        let (
+            preset_upthink_steps,
+            preset_inf_loops,
+            preset_branch_count,
+            preset_max_loops,
+            preset_loop_policy,
+            preset_branch_mode,
+            preset_upthink_temp_var,
+        ) = match effort_opt {
+            Some(e) => e.preset_params(),
+            None => (
+                None,
+                1,
+                1,
+                1,
+                AdaptiveLoopPolicy::HoneUntilConverged,
+                BranchCombineMode::SelectBest,
+                0.08,
+            ),
+        };
+        let branch_count = req
+            .get("branchCount")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(preset_branch_count as u64)
+            .clamp(1, 8) as usize;
+        let (branch_mode, branch_mode_label) = match req.get("branchMode").and_then(|v| v.as_str())
+        {
+            Some(s) => match s.to_ascii_lowercase().as_str() {
+                "aggregate" | "consensus" => (BranchCombineMode::AggregateConsensus, "aggregate"),
+                _ => (BranchCombineMode::SelectBest, "best"),
+            },
+            None => match preset_branch_mode {
+                BranchCombineMode::AggregateConsensus => {
+                    (BranchCombineMode::AggregateConsensus, "aggregate")
+                }
+                BranchCombineMode::SelectBest => (BranchCombineMode::SelectBest, "best"),
+            },
+        };
+        let max_loops = req
+            .get("maxLoops")
+            .or_else(|| req.get("inferenceLoops"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(preset_max_loops as u64)
+            .clamp(1, 6) as u32;
+        let (loop_policy, loop_policy_label) = match req.get("loopPolicy").and_then(|v| v.as_str())
+        {
+            Some(s) => match s.to_ascii_lowercase().as_str() {
+                "first_valid" | "firstvalid" => (AdaptiveLoopPolicy::FirstValid, "first_valid"),
+                "fixed" => (AdaptiveLoopPolicy::Fixed, "fixed"),
+                _ => (AdaptiveLoopPolicy::HoneUntilConverged, "hone"),
+            },
+            None => match preset_loop_policy {
+                AdaptiveLoopPolicy::FirstValid => (AdaptiveLoopPolicy::FirstValid, "first_valid"),
+                AdaptiveLoopPolicy::Fixed => (AdaptiveLoopPolicy::Fixed, "fixed"),
+                AdaptiveLoopPolicy::HoneUntilConverged => {
+                    (AdaptiveLoopPolicy::HoneUntilConverged, "hone")
+                }
+            },
+        };
+        let upthink_steps_override = req
+            .get("upthinkSteps")
+            .and_then(|v| v.as_u64())
+            .map(|n| n.min(8) as u32)
+            .or(preset_upthink_steps);
+        let upthink_temp_var = req
+            .get("upthinkTempVar")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(preset_upthink_temp_var as f64) as f32;
+        let inference_loops = req
+            .get("inferenceLoops")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(preset_inf_loops as u64) as u32;
+        let energy_tolerance = req
+            .get("energyTolerance")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.015) as f32;
         let atlas_rev: u32 = if self.atlas.is_some() { 1 } else { 0 };
         self.engine.reset_state();
         let t0 = Instant::now();
@@ -328,12 +434,45 @@ impl GraceRuntime {
                 .get("cfgGuidanceScale")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0) as f32,
-            inference_loops: req
-                .get("inferenceLoops")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(1) as u32,
+            inference_loops,
+            top_p,
+            min_p,
         };
-        let out = self.engine.unwind_with_live_portolan_waking(
+        let auto_escalate = req
+            .get("autoEscalate")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let thought_pattern = req
+            .get("thoughtPattern")
+            .and_then(|v| v.as_str())
+            .map(ThoughtPattern::from_str_lossy)
+            .unwrap_or(ThoughtPattern::Linear);
+        let misfire_prob = req
+            .get("misfireProb")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32;
+        let markov_cap = req
+            .get("markovCap")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.50)
+            .clamp(0.0, 0.95) as f32;
+        let loop_cfg = AdaptiveLoopConfig {
+            branch_count,
+            branch_mode,
+            max_loops,
+            loop_policy,
+            energy_tolerance,
+            min_context_cos: min_cos,
+            diegetic_check: diegetic_masked,
+            base_seed,
+            upthink_steps_override,
+            upthink_temp_var,
+            auto_escalate,
+            thought_pattern,
+            misfire_prob,
+            markov_cap,
+        };
+        let outcome = self.engine.run_adaptive_parallel_pipeline(
             &self.tokenizer,
             &ingested,
             &frame,
@@ -343,15 +482,16 @@ impl GraceRuntime {
             self.atlas.as_ref(),
             scope,
             constraints,
-            min_cos,
+            &loop_cfg,
         );
+        let out = &outcome.result;
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let terminology_ok = if diegetic_masked {
             validate_diegetic_text(&out.text).is_ok()
         } else {
             validate_t13_terminology(&out.text).is_ok()
         };
-        let energy = t13_grace_coda::composite_manifold_energy(&out);
+        let energy = t13_grace_coda::composite_manifold_energy(out);
         let fmt_woken = |items: &[t13_grace_coda::WokenPortolan]| -> String {
             items
                 .iter()
@@ -368,9 +508,48 @@ impl GraceRuntime {
                 .collect::<Vec<_>>()
                 .join(",")
         };
+        let reasons_json = outcome
+            .rejection_reasons
+            .iter()
+            .map(|r| format!("\"{}\"", json_escape(r)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let energy_hist_json = outcome
+            .energy_history
+            .iter()
+            .map(|e| format!("{:.4}", e))
+            .collect::<Vec<_>>()
+            .join(",");
+        let agg_gele_json = outcome
+            .aggregated_gele_hex
+            .as_deref()
+            .map(|h| format!("\"{}\"", h))
+            .unwrap_or_else(|| "null".to_string());
+        let branches_json = outcome
+            .branches
+            .iter()
+            .map(|b| {
+                format!(
+                    "{{\"branchIndex\":{},\"tempVariance\":{:.4},\"geleHex\":\"{}\",\"manifoldEnergy\":{:.4},\"contextCosine\":{:.4},\"inContextRegion\":{},\"hitVoidSplat\":{},\"novelPlateau\":{},\"weight\":{:.4}}}",
+                    b.branch_index,
+                    b.temp_variance,
+                    b.gele_hex,
+                    b.manifold_energy,
+                    b.context_cosine,
+                    b.in_context_region,
+                    b.hit_void_splat,
+                    b.novel_plateau,
+                    b.weight
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let effort_json = effort_opt
+            .map(|e| format!("\"{}\"", e.as_str()))
+            .unwrap_or_else(|| "null".to_string());
         let input_gele_hex = gele_to_hex(&ingested.packet);
         Ok(format!(
-            "{{\"ok\":true,\"stage1Ingest\":{{\"promptTokens\":{},\"inputGeleHex\":\"{}\",\"inputPos4d\":[{:.4},{:.4},{:.4},{:.4}]}},\"stage2Portolans\":{{\"wokenInputPortolans\":[{}],\"voidPenalty\":{:.4}}},\"stage3Unwind\":{{\"text\":\"{}\",\"wokenOutputPortolans\":[{}],\"inContextRegion\":{},\"contextCosine\":{:.4},\"contextDistance4d\":{:.4},\"manifoldEnergy\":{:.4},\"meanTokenProb\":{:.4},\"repeatRatio\":{:.4},\"diegeticMasked\":{},\"terminologyOk\":{}}},\"elapsedMs\":{:.2}}}",
+            "{{\"ok\":true,\"stage1Ingest\":{{\"promptTokens\":{},\"inputGeleHex\":\"{}\",\"inputPos4d\":[{:.4},{:.4},{:.4},{:.4}]}},\"stage2Portolans\":{{\"wokenInputPortolans\":[{}],\"voidPenalty\":{:.4}}},\"stage3Unwind\":{{\"text\":\"{}\",\"wokenOutputPortolans\":[{}],\"inContextRegion\":{},\"contextCosine\":{:.4},\"contextDistance4d\":{:.4},\"manifoldEnergy\":{:.4},\"meanTokenProb\":{:.4},\"repeatRatio\":{:.4},\"diegeticMasked\":{},\"terminologyOk\":{},\"stoppedByEos\":{},\"hitVoidSplat\":{},\"novelPlateau\":{},\"verified\":{},\"rejectionReasons\":[{}]}},\"parallelUpthink\":{{\"thinkingEffort\":{},\"thoughtPattern\":\"{}\",\"finalThoughtPattern\":\"{}\",\"synapticMisfire\":{},\"markovCap\":{:.2},\"branchCount\":{},\"branchMode\":\"{}\",\"bestBranchIndex\":{},\"loopsExecuted\":{},\"maxLoops\":{},\"loopPolicy\":\"{}\",\"upthinkTempVar\":{:.4},\"topP\":{:.4},\"minP\":{:.4},\"autoEscalate\":{},\"escalated\":{},\"finalTemperature\":{:.4},\"finalUpthinkSteps\":{},\"finalInferenceLoops\":{},\"finalUpthinkTempVar\":{:.4},\"novelPlateauDiscovered\":{},\"stopReason\":\"{}\",\"verified\":{},\"energyHistory\":[{}],\"aggregatedGeleHex\":{},\"branches\":[{}]}},\"elapsedMs\":{:.2}}}",
             ingested.prompt_tokens.len(),
             input_gele_hex,
             ingested.input_pos_4d[0],
@@ -389,6 +568,37 @@ impl GraceRuntime {
             out.repeat_ratio,
             diegetic_masked,
             terminology_ok,
+            out.stopped_by_eos,
+            out.hit_void_splat,
+            out.novel_plateau,
+            outcome.verified,
+            reasons_json,
+            effort_json,
+            thought_pattern.as_str(),
+            outcome.final_thought_pattern.as_str(),
+            outcome.synaptic_misfire,
+            markov_cap,
+            branch_count,
+            branch_mode_label,
+            outcome.best_branch_index,
+            outcome.loops_executed,
+            max_loops,
+            loop_policy_label,
+            upthink_temp_var,
+            top_p,
+            min_p,
+            auto_escalate,
+            outcome.escalated,
+            outcome.final_temperature,
+            outcome.final_upthink_steps,
+            outcome.final_inference_loops,
+            outcome.final_upthink_temp_var,
+            outcome.novel_plateau_discovered,
+            json_escape(&outcome.stop_reason),
+            outcome.verified,
+            energy_hist_json,
+            agg_gele_json,
+            branches_json,
             elapsed_ms
         ))
     }
@@ -410,9 +620,22 @@ impl GraceRuntime {
             .map(|n| n.to_string())
             .collect::<Vec<_>>()
             .join(",");
+        let cofire_json = self
+            .engine
+            .top_cofiring_expert_pair()
+            .map(|(a, b, j)| {
+                format!(
+                    "{{\"expertA\":{},\"expertB\":{},\"jaccard\":{:.4},\"recommendFuse\":{}}}",
+                    a,
+                    b,
+                    j,
+                    j > 0.65
+                )
+            })
+            .unwrap_or_else(|| "null".to_string());
         format!(
-            "{{\"ok\":true,\"numExperts\":{},\"expertRank\":{},\"expertTopK\":{},\"liveActivations\":[{}],\"manifest\":{}}}",
-            c.num_experts, c.expert_rank, c.expert_top_k, counts_json, manifest_json
+            "{{\"ok\":true,\"numExperts\":{},\"expertRank\":{},\"expertTopK\":{},\"liveActivations\":[{}],\"cofireFusionCandidate\":{},\"manifest\":{}}}",
+            c.num_experts, c.expert_rank, c.expert_top_k, counts_json, cofire_json, manifest_json
         )
     }
 
@@ -424,7 +647,7 @@ impl GraceRuntime {
             None => (0, 0),
         };
         format!(
-            "{{\"ok\":true,\"modelName\":\"t13-grace-gemma4-all-stage6\",\"format\":\"{}\",\"vocabSize\":{},\"channels\":{},\"dSsm\":{},\"layers\":{},\"nHeads\":{},\"nKvHeads\":{},\"swaWindow\":{},\"numExperts\":{},\"checkpointCrc32\":\"0x{:08x}\",\"jepaHeadTrained\":{},\"atlasLoaded\":{},\"atlasPortolans\":{},\"atlasSplats\":{},\"facetJepaLoaded\":{},\"modelsDir\":\"{}\"}}",
+            "{{\"ok\":true,\"modelName\":\"t13-grace-gemma4-all-stage6\",\"format\":\"{}\",\"vocabSize\":{},\"channels\":{},\"dSsm\":{},\"layers\":{},\"nHeads\":{},\"nKvHeads\":{},\"swaWindow\":{},\"numExperts\":{},\"checkpointCrc32\":\"0x{:08x}\",\"jepaHeadTrained\":{},\"atlasLoaded\":{},\"atlasPortolans\":{},\"atlasSplats\":{},\"facetJepaLoaded\":{},\"activeLobeVramMib\":{},\"lobes\":{},\"modelsDir\":\"{}\"}}",
             fmt_name,
             c.vocab_size,
             c.num_channels,
@@ -440,6 +663,8 @@ impl GraceRuntime {
             atlas_portolans,
             atlas_splats,
             self.facet_jepa.is_some(),
+            self.lobe_registry.active_vram_mib(),
+            self.lobe_registry.status_json_fragment(),
             json_escape(&self.models_dir.to_string_lossy().replace('\\', "/")),
         )
     }
@@ -1039,6 +1264,14 @@ impl GraceRuntime {
                 .get("inferenceLoops")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(1) as u32,
+            top_p: req
+                .get("topP")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32,
+            min_p: req
+                .get("minP")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32,
         };
 
         let t0 = Instant::now();
@@ -1686,15 +1919,22 @@ impl GraceRuntime {
             }
             Err(_) => false,
         };
-        let ok = gen_ok && jepa_ok && scent_ok && compound_ok && offload_ok;
+        let pipeline_ok = rt
+            .handle_pipeline_json(
+                r#"{"prompt":"The iron grate holds a secret","maxTokens":8,"temperature":0.2,"thinkingEffort":"medium","topP":0.92,"minP":0.05,"branchMode":"aggregate"}"#,
+            )
+            .map(|s| s.contains("\"parallelUpthink\"") && s.contains("\"thinkingEffort\":\"medium\"") && s.contains("\"branchCount\":2"))
+            .unwrap_or(false);
+        let ok = gen_ok && jepa_ok && scent_ok && compound_ok && offload_ok && pipeline_ok;
         let report = format!(
-            "{{\"ok\":{},\"generateOk\":{},\"jepaOk\":{},\"facetScentAtomic\":{},\"facetCompoundRejected\":{},\"offloadRoundtripOk\":{},\"atlasPortolans\":{},\"atlasSplats\":{}}}",
+            "{{\"ok\":{},\"generateOk\":{},\"jepaOk\":{},\"facetScentAtomic\":{},\"facetCompoundRejected\":{},\"offloadRoundtripOk\":{},\"pipelineOk\":{},\"atlasPortolans\":{},\"atlasSplats\":{}}}",
             ok,
             gen_ok,
             jepa_ok,
             scent_ok,
             compound_ok,
             offload_ok,
+            pipeline_ok,
             rt.atlas.as_ref().map(|a| a.portolans.len()).unwrap_or(0),
             rt.atlas.as_ref().map(|a| a.splats.len()).unwrap_or(0)
         );

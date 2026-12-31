@@ -591,6 +591,7 @@ mod tests {
                         evidence_summary: "forbidden contradiction zone".into(),
                         verified_independently: true,
                         scope: ScopeLevel::Public,
+                        content_tag: t13_grace_core::SplatContentTag::default(),
                     },
                 },
                 None,
