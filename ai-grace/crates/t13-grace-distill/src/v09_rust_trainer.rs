@@ -42,8 +42,8 @@ use t13_grace_memory::{
     ACTIVE_SPLAT_VEC_DIM, DEFAULT_MARKOV_CAP, MAX_ACTIVE_PORTOLANS, PORTOLAN_SLOT_VEC_DIM,
 };
 use t13_grace_shadow::{
-    pack_coresident_pods, ComputePlacement, EcologicalPressure, EcologyRegime,
-    EfficiencyEcologyArena, ExpertShapeSpec, WeightPrecision,
+    pack_coresident_pods, CliffordGrowthAction, CliffordGrowthGate, ComputePlacement,
+    EcologicalPressure, EcologyRegime, EfficiencyEcologyArena, ExpertShapeSpec, WeightPrecision,
 };
 use t13_grace_store::crc32_ieee;
 
@@ -3847,6 +3847,12 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut cold_archive_experts: Vec<LiveNanoExpert> = Vec::new();
     let mut pareto_total_replacements = 0usize;
     let mut eco_rng = Rng::new(0xE0C0_2026_u64);
+    let mut clifford_gate = CliffordGrowthGate::default();
+    let mut active_tier: u8 = 1;
+    let mut active_domain = "foundations".to_string();
+    let mut last_delta_theta: f32 = 0.0;
+    let mut last_feed_line = String::new();
+    let gele_path = cfg.run_dir.join("gele_cold_archive.jsonl");
     let mut prev_20_ce = f32::INFINITY;
     let mut steps_since_sleep: usize = 0;
     let mut micro_sleep_count: usize = 0;
@@ -3990,6 +3996,12 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mut last_tag_str = String::new();
         let mut last_meta: Vec<Vec<f32>> = Vec::new();
         let mut last_mm = [0.2_f32; 5];
+        let mut last_lead_tok: u32 = 0;
+        let mut last_primary_pid: u64 = 1;
+        let mut last_primary_coords = [0.0_f64; 4];
+        let mut last_sample_tag = SplatContentTag::default();
+        let mut last_sample_ids: Vec<u32> = Vec::new();
+        let mut batch_ces: Vec<f32> = Vec::with_capacity(cfg.batch_size);
 
         for bi in 0..cfg.batch_size {
             let sample = &corpus.train[(step * cfg.batch_size + bi) % corpus.train.len()];
@@ -4014,6 +4026,27 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
             let fwd = model.forward_full(&sample.input_ids, &tiles, sample.content_tag, &mut backend);
             if bi == 0 {
+                last_lead_tok = sample.input_ids.first().copied().unwrap_or(0);
+                last_primary_pid = tiles.first().map(|t| t.primary_portolan_id).unwrap_or(1).max(1);
+                last_primary_coords = tiles.first().map(|t| t.primary_coords).unwrap_or([0.0; 4]);
+                last_sample_tag = sample.content_tag;
+                last_sample_ids = sample.input_ids.iter().copied().take(24).collect();
+                let mut dot_bb = 0.0_f64;
+                let mut na_bb = 0.0_f64;
+                let mut nb_bb = 0.0_f64;
+                for i in 0..fwd.b2.len().min(fwd.b3.len()) {
+                    let a = fwd.b2[i] as f64;
+                    let b = fwd.b3[i] as f64;
+                    dot_bb += a * b;
+                    na_bb += a * a;
+                    nb_bb += b * b;
+                }
+                let cos_bb = if na_bb > 1e-12 && nb_bb > 1e-12 {
+                    (dot_bb / (na_bb.sqrt() * nb_bb.sqrt())).clamp(-1.0, 1.0)
+                } else {
+                    1.0
+                };
+                last_delta_theta = cos_bb.acos() as f32;
                 let p_act = fwd.ssm_cache.p_active.max(1);
                 let k_act = last_active_portolans.len().max(1).min(p_act);
                 last_meta = vec![vec![0.0_f32; k_act]; k_act];
@@ -4064,6 +4097,7 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             step_aud += aud;
             step_tag += tag_loss;
             active_items += 1;
+            batch_ces.push(ce);
 
             let mut d_hfinal = backend.matmul_nn(&dlogits, &model.lm_head, s, model.d_model, vocab_size);
             for i in 0..d_hfinal.len() {
@@ -4115,6 +4149,85 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mean_aud = step_aud * inv_a;
         let mean_tag = step_tag * inv_a;
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        clifford_gate.step_tick();
+        let tier_progress = (step + 1) as f32 / cfg.steps.max(1) as f32;
+        let new_tier = if tier_progress >= 0.75 {
+            4
+        } else if tier_progress >= 0.50 {
+            3
+        } else if tier_progress >= 0.25 {
+            2
+        } else {
+            1
+        };
+        if new_tier > active_tier {
+            active_tier = new_tier;
+            active_domain = match active_tier {
+                1 => "foundations",
+                2 => "operations",
+                3 => "structures",
+                _ => "synthesis",
+            }
+            .to_string();
+            let promoted = streamer.promote_mature_preanchors(step as u64 + 1);
+            let gid = streamer.record_gele_thought(
+                last_primary_pid,
+                last_sample_tag,
+                format!("Tier transition T{active_tier} at step {} (promoted {promoted} pre-anchors, Δθ={last_delta_theta:.2})", step + 1),
+            );
+            println!("V0A3_TIER_ADVANCE | tier=T{active_tier} | step={} | promoted_preanchors={promoted} | gele=#{gid}", step + 1);
+        }
+        // Live dynamic semantic/shadow/pre-anchor splat minting & GELE cold archive
+        if step == start_step || (step + 1) % 10 == 0 {
+            let preview_raw = tok.decode(&last_sample_ids);
+            let preview: String = preview_raw
+                .chars()
+                .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })
+                .take(80)
+                .collect();
+            let sid = streamer.mint_training_semantic_splat(
+                last_primary_pid,
+                last_lead_tok,
+                last_sample_tag,
+                preview.clone(),
+                mean_ce,
+            );
+            if last_delta_theta > 0.30 {
+                let _ = streamer.form_shadow_and_preanchor(
+                    last_primary_pid,
+                    last_primary_coords,
+                    step as u64 + 1,
+                    last_sample_tag,
+                    preview.clone(),
+                );
+            }
+            last_feed_line = format!(
+                "[T{active_tier}/{active_domain} | Δθ={last_delta_theta:.2} | minted=#{sid}] \"{preview}\""
+            );
+            if (step + 1) % 50 == 0 {
+                let _ = streamer.promote_mature_preanchors(step as u64 + 1);
+                let gid = streamer.record_gele_thought(
+                    last_primary_pid,
+                    last_sample_tag,
+                    format!("step={} T{active_tier} ce={mean_ce:.3} Δθ={last_delta_theta:.2} | {preview}", step + 1),
+                );
+                if let Ok(mut gf) = OpenOptions::new().create(true).append(true).open(&gele_path) {
+                    let esc_p = preview.replace('\\', "\\\\").replace('"', "\\\"");
+                    let _ = writeln!(
+                        gf,
+                        "{{\"gele_id\":{gid},\"step\":{},\"tier\":{active_tier},\"portolan_id\":{last_primary_pid},\"ce\":{mean_ce:.4},\"delta_theta\":{last_delta_theta:.4},\"preview\":\"{esc_p}\"}}",
+                        step + 1
+                    );
+                }
+            }
+        }
+        let batch_spread = if batch_ces.len() >= 2 {
+            let mn = batch_ces.iter().copied().fold(f32::INFINITY, f32::min);
+            let mx = batch_ces.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            (mx - mn) / mean_ce.max(0.5)
+        } else {
+            0.0
+        };
         for (ei, e) in model.nano_experts.iter_mut().enumerate() {
             e.age_steps += 1;
             let md = grads.nano_experts.get(ei).map(|g| g.last_marginal_delta * inv_a).unwrap_or(0.0);
@@ -4184,10 +4297,11 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 }
             }
 
-            // 2) THEN spawn new challengers rotating across niches 0..4 with age_steps = 0.
-            if model.nano_experts.len() < 12 {
+            // 2) THEN evaluate CliffordGrowthGate (2-window hysteresis + 2-speed cooldown) and spawn.
+            let action = clifford_gate.evaluate_window(stalled, last_delta_theta, batch_spread);
+            if model.nano_experts.len() < 12 && action != CliffordGrowthAction::HoldCooldown {
                 let target_niche = (((step + 1) / 20) as u32) % 4;
-                let spawned_ids = eco_arena.spawn_bidirectional_challengers(target_niche, stalled, &train_pressure);
+                let spawned_ids = eco_arena.spawn_for_clifford_action(target_niche, action, &train_pressure);
                 for sid in spawned_ids {
                     if model.nano_experts.len() >= 12 {
                         break;
@@ -4288,6 +4402,18 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 snap.active_portolan_ids = last_active_portolans;
                 snap.resident_portolans = streamer.stats().resident_portolans;
                 snap.active_splat_count = last_active_splats;
+                snap.active_tier = active_tier;
+                snap.active_domain = active_domain.clone();
+                snap.exit_delta_theta = last_delta_theta;
+                snap.active_lobes = 0;
+                let (m_sem, m_shd, m_pre, m_gele) = streamer.memory_formation_counts();
+                snap.minted_semantic_splats = m_sem;
+                snap.shadow_splats = m_shd;
+                snap.preanchor_splats = m_pre;
+                snap.gele_thoughts = m_gele;
+                if !last_feed_line.is_empty() {
+                    snap.recent_eval_line = last_feed_line.clone();
+                }
                 snap.meta_attn = last_meta;
                 snap.vertical_mm_5 = last_mm;
                 for h in 0..N_TEMP_HEADS {

@@ -313,6 +313,15 @@ fn resolve_tile_from_slices(
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct DynamicSplatSummary {
+    pub splat_id: u64,
+    pub owner_portolan_id: u64,
+    pub kind_label: String,
+    pub content_tag: String,
+    pub preview: String,
+}
+
 pub struct DemandPagedSplatStreamer {
     max_resident_portolans: usize,
     cold_portolans: BTreeMap<u64, PortolanFrameNode>,
@@ -323,6 +332,12 @@ pub struct DemandPagedSplatStreamer {
     cache_hits: u64,
     cache_misses: u64,
     evictions: u64,
+    next_dynamic_splat_id: u64,
+    minted_semantic_count: usize,
+    shadow_splat_count: usize,
+    preanchor_splat_count: usize,
+    gele_count: usize,
+    dynamic_summaries: VecDeque<DynamicSplatSummary>,
 }
 
 impl DemandPagedSplatStreamer {
@@ -348,6 +363,12 @@ impl DemandPagedSplatStreamer {
             cache_hits: 0,
             cache_misses: 0,
             evictions: 0,
+            next_dynamic_splat_id: 1_000_000,
+            minted_semantic_count: 0,
+            shadow_splat_count: 0,
+            preanchor_splat_count: 0,
+            gele_count: 0,
+            dynamic_summaries: VecDeque::new(),
         }
     }
 
@@ -517,6 +538,12 @@ impl DemandPagedSplatStreamer {
             cache_hits: 0,
             cache_misses: 0,
             evictions: 0,
+            next_dynamic_splat_id: 1_000_000,
+            minted_semantic_count: 0,
+            shadow_splat_count: 0,
+            preanchor_splat_count: 0,
+            gele_count: 0,
+            dynamic_summaries: VecDeque::new(),
         })
     }
 
@@ -918,6 +945,167 @@ impl DemandPagedSplatStreamer {
             cache_misses: self.cache_misses,
             evictions: self.evictions,
         }
+    }
+
+    pub fn memory_formation_counts(&self) -> (usize, usize, usize, usize) {
+        (
+            self.minted_semantic_count,
+            self.shadow_splat_count,
+            self.preanchor_splat_count,
+            self.gele_count,
+        )
+    }
+
+    pub fn recent_dynamic_summaries(&self) -> Vec<DynamicSplatSummary> {
+        self.dynamic_summaries.iter().cloned().collect()
+    }
+
+    fn push_dynamic_summary(&mut self, sum: DynamicSplatSummary) {
+        if self.dynamic_summaries.len() >= 256 {
+            self.dynamic_summaries.pop_front();
+        }
+        self.dynamic_summaries.push_back(sum);
+    }
+
+    pub fn mint_training_semantic_splat(
+        &mut self,
+        portolan_id: u64,
+        lead_token: u32,
+        tag: SplatContentTag,
+        preview: String,
+        loss_signal: f32,
+    ) -> u64 {
+        let sid = self.next_dynamic_splat_id;
+        self.next_dynamic_splat_id += 1;
+        self.minted_semantic_count += 1;
+        let sp = StructuralSplat {
+            splat_id: sid,
+            shard_id: 0,
+            owner_portolan_id: portolan_id,
+            kind: StructuralSplatKind::Semantic {
+                utid: t13_grace_core::Utid(lead_token),
+                local_polar: [0.1, 0.2, 0.0, (loss_signal as f64).clamp(0.1, 10.0)],
+                pyramid: crate::CascadingReferentPyramid::default(),
+                activation: 1.0,
+                confidence: (1.0 / (1.0 + loss_signal.max(0.0))).clamp(0.05, 0.99),
+            },
+            provenance: SplatProvenance {
+                creator: "grace_v0a3_live".to_string(),
+                policy_version: 1,
+                revision_id: 1,
+                parent_revision_id: 0,
+                evidence_summary: preview.clone(),
+                verified_independently: false,
+                scope: ScopeLevel::Player,
+                content_tag: tag,
+            },
+        };
+        let list = self.cold_splats.entry(portolan_id).or_default();
+        if list.len() < 1024 {
+            list.push(sp.clone());
+        }
+        if let Some(hot) = self.hot_splats.get_mut(&portolan_id) {
+            if hot.len() < 1024 {
+                hot.push(sp);
+            }
+        }
+        self.push_dynamic_summary(DynamicSplatSummary {
+            splat_id: sid,
+            owner_portolan_id: portolan_id,
+            kind_label: "Semantic".to_string(),
+            content_tag: format!("{}/{}/{}", tag.file_type.as_str(), tag.language.as_str(), tag.encoding.as_str()),
+            preview,
+        });
+        sid
+    }
+
+    pub fn form_shadow_and_preanchor(
+        &mut self,
+        portolan_id: u64,
+        coords: [f64; 4],
+        step: u64,
+        tag: SplatContentTag,
+        preview: String,
+    ) -> (u64, u64) {
+        let shadow_id = self.next_dynamic_splat_id;
+        self.next_dynamic_splat_id += 1;
+        let pre_id = self.next_dynamic_splat_id;
+        self.next_dynamic_splat_id += 1;
+        self.shadow_splat_count += 1;
+        self.preanchor_splat_count += 1;
+        let t_str = format!("{}/{}/{}", tag.file_type.as_str(), tag.language.as_str(), tag.encoding.as_str());
+        self.push_dynamic_summary(DynamicSplatSummary {
+            splat_id: shadow_id,
+            owner_portolan_id: portolan_id,
+            kind_label: "Shadow".to_string(),
+            content_tag: t_str.clone(),
+            preview: preview.clone(),
+        });
+        let sp = StructuralSplat {
+            splat_id: pre_id,
+            shard_id: 0,
+            owner_portolan_id: portolan_id,
+            kind: StructuralSplatKind::PendingAnchor {
+                coords,
+                expiry_step: step + 200,
+            },
+            provenance: SplatProvenance {
+                creator: "grace_v0a3_preanchor".to_string(),
+                policy_version: 1,
+                revision_id: 1,
+                parent_revision_id: 0,
+                evidence_summary: preview.clone(),
+                verified_independently: false,
+                scope: ScopeLevel::Player,
+                content_tag: tag,
+            },
+        };
+        let list = self.cold_splats.entry(portolan_id).or_default();
+        if list.len() < 1024 {
+            list.push(sp);
+        }
+        self.push_dynamic_summary(DynamicSplatSummary {
+            splat_id: pre_id,
+            owner_portolan_id: portolan_id,
+            kind_label: "PreAnchor".to_string(),
+            content_tag: t_str,
+            preview,
+        });
+        (shadow_id, pre_id)
+    }
+
+    pub fn promote_mature_preanchors(&mut self, current_step: u64) -> usize {
+        let mut promoted = 0usize;
+        for list in self.cold_splats.values_mut() {
+            for sp in list.iter_mut() {
+                if let StructuralSplatKind::PendingAnchor { coords, expiry_step } = sp.kind {
+                    if current_step >= expiry_step {
+                        sp.kind = StructuralSplatKind::Anchor { coords };
+                        promoted += 1;
+                    }
+                }
+            }
+        }
+        promoted
+    }
+
+    pub fn record_gele_thought(
+        &mut self,
+        portolan_id: u64,
+        tag: SplatContentTag,
+        summary: String,
+    ) -> u64 {
+        let sid = self.next_dynamic_splat_id;
+        self.next_dynamic_splat_id += 1;
+        self.gele_count += 1;
+        self.push_dynamic_summary(DynamicSplatSummary {
+            splat_id: sid,
+            owner_portolan_id: portolan_id,
+            kind_label: "GELE".to_string(),
+            content_tag: format!("{}/{}/{}", tag.file_type.as_str(), tag.language.as_str(), tag.encoding.as_str()),
+            preview: summary,
+        });
+        sid
     }
 }
 

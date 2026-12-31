@@ -75,6 +75,14 @@ pub struct LiveTelemetrySnapshot {
     pub ram_total_bytes: u64,
     pub sleep_pressure_pct: f32,
     pub micro_sleep_count: usize,
+    pub active_tier: u8,
+    pub active_domain: String,
+    pub exit_delta_theta: f32,
+    pub active_lobes: usize,
+    pub minted_semantic_splats: usize,
+    pub shadow_splats: usize,
+    pub preanchor_splats: usize,
+    pub gele_thoughts: usize,
     pub experts: Vec<ExpertVisualRecord>,
     pub archived_expert_count: usize,
     pub pareto_replacements: usize,
@@ -122,6 +130,14 @@ impl Default for LiveTelemetrySnapshot {
             ram_total_bytes: 0,
             sleep_pressure_pct: 0.0,
             micro_sleep_count: 0,
+            active_tier: 1,
+            active_domain: "foundations".to_string(),
+            exit_delta_theta: 0.0,
+            active_lobes: 0,
+            minted_semantic_splats: 0,
+            shadow_splats: 0,
+            preanchor_splats: 0,
+            gele_thoughts: 0,
             experts: Vec::new(),
             archived_expert_count: 0,
             pareto_replacements: 0,
@@ -163,7 +179,7 @@ impl LiveTelemetrySnapshot {
         let mut s = String::with_capacity(4096);
         let _ = write!(
             s,
-            "{{\"phase\":\"{}\",\"step\":{},\"total_steps\":{},\"ms_per_step\":{:.2},\"eta_seconds\":{:.1},\"d_bus\":{},\"num_layers\":{},\"seam_stride\":{},\"param_count\":{},\"ce_loss\":{:.5},\"val_ce\":{:.5},\"audit_loss\":{:.5},\"tag_loss\":{:.5},\"simctg\":{:.5},\"lr\":{:.8},\"current_content_tag\":\"{}\",\"resident_portolans\":{},\"total_portolans\":{},\"active_splat_count\":{},\"total_splat_count\":{},\"active_fibre_pods\":{},\"active_core_quanta\":{},\"active_vram_bytes\":{},\"active_ram_bytes\":{},\"vram_used_bytes\":{},\"vram_total_bytes\":{},\"ram_used_bytes\":{},\"ram_total_bytes\":{},\"sleep_pressure_pct\":{:.2},\"micro_sleep_count\":{},\"archived_expert_count\":{},\"pareto_replacements\":{},\"backend_summary\":\"{}\",\"recent_eval_line\":\"{}\",",
+            "{{\"phase\":\"{}\",\"step\":{},\"total_steps\":{},\"ms_per_step\":{:.2},\"eta_seconds\":{:.1},\"d_bus\":{},\"num_layers\":{},\"seam_stride\":{},\"param_count\":{},\"ce_loss\":{:.5},\"val_ce\":{:.5},\"audit_loss\":{:.5},\"tag_loss\":{:.5},\"simctg\":{:.5},\"lr\":{:.8},\"current_content_tag\":\"{}\",\"resident_portolans\":{},\"total_portolans\":{},\"active_splat_count\":{},\"total_splat_count\":{},\"active_fibre_pods\":{},\"active_core_quanta\":{},\"active_vram_bytes\":{},\"active_ram_bytes\":{},\"vram_used_bytes\":{},\"vram_total_bytes\":{},\"ram_used_bytes\":{},\"ram_total_bytes\":{},\"sleep_pressure_pct\":{:.2},\"micro_sleep_count\":{},\"active_tier\":{},\"active_domain\":\"{}\",\"exit_delta_theta\":{:.4},\"active_lobes\":{},\"minted_semantic_splats\":{},\"shadow_splats\":{},\"preanchor_splats\":{},\"gele_thoughts\":{},\"archived_expert_count\":{},\"pareto_replacements\":{},\"backend_summary\":\"{}\",\"recent_eval_line\":\"{}\",",
             json_escape(&self.phase),
             self.step,
             self.total_steps,
@@ -194,6 +210,14 @@ impl LiveTelemetrySnapshot {
             self.ram_total_bytes,
             f32_clean(self.sleep_pressure_pct),
             self.micro_sleep_count,
+            self.active_tier,
+            json_escape(&self.active_domain),
+            f32_clean(self.exit_delta_theta),
+            self.active_lobes,
+            self.minted_semantic_splats,
+            self.shadow_splats,
+            self.preanchor_splats,
+            self.gele_thoughts,
             self.archived_expert_count,
             self.pareto_replacements,
             json_escape(&self.backend_summary),
@@ -587,6 +611,7 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     </div>
     <div class="sub" id="kMemTotals">VRAM - · RAM -</div>
   </div>
+  <div class="kpi"><div class="lbl">Curriculum &amp; Self-Org Memory</div><div class="val" id="kTier">T1 · 0 lobes</div><div class="sub" id="kMemSplats">sem +0 · shadow 0 · pre 0 · GELE 0</div></div>
 </section>
 
 <div class="grid">
@@ -641,7 +666,7 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 </div>
 
 <div class="panel">
-  <h2>Live Inference / Dream / Audit Feed</h2>
+  <h2>Live Training Sample, Resonance &amp; GELE Feed</h2>
   <div class="feed" id="feedBox">Waiting for telemetry...</div>
 </div>
 
@@ -752,6 +777,10 @@ function updateDom() {
   const rPct = rT > 0 ? Math.round((rU / rT) * 100) : 0;
   const km = document.getElementById('kMemTotals');
   if (km) km.textContent = `VRAM ${fmtBytes(vU)}/${fmtBytes(vT)} (${vPct}%) · RAM ${fmtBytes(rU)}/${fmtBytes(rT)} (${rPct}%)`;
+  const kt = document.getElementById('kTier');
+  if (kt) kt.textContent = `T${tele.active_tier || 1} (${tele.active_domain || 'mix'}) · ${tele.active_lobes || 0} lobes`;
+  const kms = document.getElementById('kMemSplats');
+  if (kms) kms.textContent = `sem +${tele.minted_semantic_splats || 0} · shd ${tele.shadow_splats || 0} · pre ${tele.preanchor_splats || 0} · GELE ${tele.gele_thoughts || 0} · Δθ ${(tele.exit_delta_theta || 0).toFixed(2)}`;
   if (tele.recent_eval_line) document.getElementById('feedBox').textContent = tele.recent_eval_line;
 
   const sNames = ['SpatialSSM', 'TemporalAttn', 'Block 1', 'Block 2', 'Block 3'];

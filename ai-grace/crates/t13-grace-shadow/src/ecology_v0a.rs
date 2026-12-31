@@ -552,6 +552,135 @@ impl EfficiencyEcologyArena {
         }
         (vram, ram, cores)
     }
+
+    /// Targeted challenger spawning driven by the `v0.a.3` `CliffordGrowthGate`.
+    pub fn spawn_for_clifford_action(
+        &mut self,
+        niche_id: u32,
+        action: CliffordGrowthAction,
+        pressure: &EcologicalPressure,
+    ) -> Vec<u64> {
+        if action == CliffordGrowthAction::HoldCooldown {
+            return Vec::new();
+        }
+        let Some(best) = self
+            .active_pool
+            .iter()
+            .filter(|e| e.niche_id == niche_id && e.active)
+            .min_by(|a, b| {
+                a.effective_loss()
+                    .partial_cmp(&b.effective_loss())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .cloned()
+        else {
+            return Vec::new();
+        };
+        let sh = best.shape;
+        let mut spawned = Vec::new();
+        match action {
+            CliffordGrowthAction::HoldCooldown => {}
+            CliffordGrowthAction::GrowLength => {
+                let deeper = ExpertShapeSpec {
+                    depth_layers: sh.depth_layers.saturating_add(2),
+                    seam_stride: 4,
+                    ..sh
+                };
+                spawned.push(self.add_expert(niche_id, deeper, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            }
+            CliffordGrowthAction::ForkSwarm => {
+                spawned.push(self.add_expert(niche_id, sh, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+            }
+            CliffordGrowthAction::GrowWidth => {
+                let wider = ExpertShapeSpec {
+                    width_dim: sh.width_dim.saturating_mul(2),
+                    ..sh
+                };
+                let cost = wider.estimate_resources(self.bus_dim, self.seq_len);
+                if cost.memory_bytes <= pressure.max_vram_bytes.max(pressure.max_ram_bytes) {
+                    spawned.push(self.add_expert(niche_id, wider, best.val_loss, best.audit_penalty, Some(best.expert_id)));
+                }
+            }
+            CliffordGrowthAction::SlimOnly => {
+                spawned.extend(self.spawn_bidirectional_challengers(niche_id, false, pressure));
+            }
+        }
+        spawned
+    }
+}
+
+/// Signal-driven structural mutation decision for Grace `v0.a.3` Nano-Experts.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CliffordGrowthAction {
+    HoldCooldown,
+    SlimOnly,
+    GrowLength,
+    ForkSwarm,
+    GrowWidth,
+}
+
+/// Two-window hysteresis & two-speed cooldown gate preventing spurious mutations
+/// from noisy single-batch spikes.
+#[derive(Clone, Debug, Default)]
+pub struct CliffordGrowthGate {
+    pub consecutive_stall_windows: u32,
+    pub consecutive_high_theta_windows: u32,
+    pub consecutive_bimodal_windows: u32,
+    pub cooldown_steps_remaining: usize,
+}
+
+impl CliffordGrowthGate {
+    pub fn step_tick(&mut self) {
+        self.cooldown_steps_remaining = self.cooldown_steps_remaining.saturating_sub(1);
+    }
+
+    pub fn evaluate_window(
+        &mut self,
+        stalled: bool,
+        exit_delta_theta: f32,
+        batch_spread: f32,
+    ) -> CliffordGrowthAction {
+        if self.cooldown_steps_remaining > 0 {
+            return CliffordGrowthAction::HoldCooldown;
+        }
+        if stalled {
+            self.consecutive_stall_windows += 1;
+        } else {
+            self.consecutive_stall_windows = 0;
+        }
+        if exit_delta_theta > 0.32 {
+            self.consecutive_high_theta_windows += 1;
+        } else {
+            self.consecutive_high_theta_windows = 0;
+        }
+        if batch_spread > 0.22 {
+            self.consecutive_bimodal_windows += 1;
+        } else {
+            self.consecutive_bimodal_windows = 0;
+        }
+
+        if self.consecutive_high_theta_windows >= 2 && self.consecutive_stall_windows >= 1 {
+            self.reset_counters();
+            self.cooldown_steps_remaining = 40;
+            CliffordGrowthAction::GrowLength
+        } else if self.consecutive_bimodal_windows >= 2 {
+            self.reset_counters();
+            self.cooldown_steps_remaining = 20;
+            CliffordGrowthAction::ForkSwarm
+        } else if self.consecutive_stall_windows >= 2 {
+            self.reset_counters();
+            self.cooldown_steps_remaining = 40;
+            CliffordGrowthAction::GrowWidth
+        } else {
+            CliffordGrowthAction::SlimOnly
+        }
+    }
+
+    fn reset_counters(&mut self) {
+        self.consecutive_stall_windows = 0;
+        self.consecutive_high_theta_windows = 0;
+        self.consecutive_bimodal_windows = 0;
+    }
 }
 
 /// Packed group of compatible thin micro-experts co-inhabiting the same

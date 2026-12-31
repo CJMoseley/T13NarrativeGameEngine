@@ -297,7 +297,12 @@ pub fn ingest_text_roots(roots: &[std::path::PathBuf], per_tier: usize) -> Vec<C
             // TODO: native pure-Rust zip/EPUB chapter extraction in a later milestone.
             continue;
         }
-        let Ok(raw) = fs::read_to_string(&path) else { continue };
+        let Ok(file) = fs::File::open(&path) else { continue };
+        let mut buf = Vec::new();
+        use std::io::Read;
+        let _ = file.take(2 * 1024 * 1024).read_to_end(&mut buf);
+        let raw = String::from_utf8_lossy(&buf).into_owned();
+        if raw.is_empty() { continue; }
         let src = path.display().to_string();
         if ext == "json" {
             for (jpath, leaf) in json_string_leaves(&raw) {
@@ -348,7 +353,8 @@ pub fn ingest_text_roots(roots: &[std::path::PathBuf], per_tier: usize) -> Vec<C
             continue;
         }
         let (tag, plain) = extract_plain_text(Some(&src), &raw);
-        let dom_tag = if src.to_ascii_lowercase().contains("book") || src.to_ascii_lowercase().contains("novel") {
+        let src_lc = src.to_ascii_lowercase();
+        let dom_tag = if src_lc.contains("gutenberg") || src_lc.contains("book") || src_lc.contains("novel") {
             "plain_text/literature_prose/utf8".to_string()
         } else {
             format!("plain_text/{}/utf8", tag.language.as_str())
