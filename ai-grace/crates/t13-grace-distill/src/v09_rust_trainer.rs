@@ -2311,8 +2311,8 @@ pub struct MetaMetaCache {
     g_raw: Vec<f32>,
     temp_delta: Vec<f32>,
     strata: [Vec<f32>; K_STRATA],
-    q_norm: Vec<f32>,
-    q_inv: Vec<f32>,
+    strata_norm: [Vec<f32>; K_STRATA],
+    strata_inv: [Vec<f32>; K_STRATA],
     q: Vec<f32>,
     k: [Vec<f32>; K_STRATA],
     v: [Vec<f32>; K_STRATA],
@@ -2392,13 +2392,21 @@ impl MetaMetaAttention {
         let s0 = backend.matmul_nt(g_raw, &self.ssm_spatial_stratum_w, seq_len, d_model, half);
         let s1 = backend.matmul_nt(temp_delta, &self.ssm_temporal_stratum_w, seq_len, d_model, half);
         let strata: [Vec<f32>; K_STRATA] = [s0, s1, b1.to_vec(), b2.to_vec(), b3.to_vec()];
-        let (q_norm, q_inv) = rms_norm_fwd(&strata[4], &self.rms_g, seq_len, d_model);
-        let q = backend.matmul_nt(&q_norm, &self.wq, seq_len, d_model, d_model);
+        // RMS-normalize all strata before Q/K/V so deeper residual blocks (e.g. Block 3)
+        // cannot dominate vertical MetaMetaAttention purely via L2 magnitude accumulation.
+        let mut strata_norm: [Vec<f32>; K_STRATA] = std::array::from_fn(|_| Vec::new());
+        let mut strata_inv: [Vec<f32>; K_STRATA] = std::array::from_fn(|_| Vec::new());
+        for st in 0..K_STRATA {
+            let (sn, si) = rms_norm_fwd(&strata[st], &self.rms_g, seq_len, d_model);
+            strata_norm[st] = sn;
+            strata_inv[st] = si;
+        }
+        let q = backend.matmul_nt(&strata_norm[4], &self.wq, seq_len, d_model, d_model);
         let k: [Vec<f32>; K_STRATA] = std::array::from_fn(|idx| {
-            backend.matmul_nt(&strata[idx], &self.wk, seq_len, d_model, d_model)
+            backend.matmul_nt(&strata_norm[idx], &self.wk, seq_len, d_model, d_model)
         });
         let v: [Vec<f32>; K_STRATA] = std::array::from_fn(|idx| {
-            backend.matmul_nt(&strata[idx], &self.wv, seq_len, d_model, d_model)
+            backend.matmul_nt(&strata_norm[idx], &self.wv, seq_len, d_model, d_model)
         });
 
         let hd = d_model / N_MM_HEADS;
@@ -2453,8 +2461,8 @@ impl MetaMetaAttention {
                 g_raw: g_raw.to_vec(),
                 temp_delta: temp_delta.to_vec(),
                 strata,
-                q_norm,
-                q_inv,
+                strata_norm,
+                strata_inv,
                 q,
                 k,
                 v,
@@ -2518,37 +2526,41 @@ impl MetaMetaAttention {
         }
 
         let dq_t = transpose_f32(&dq, s, d_model);
-        let dwq = backend.matmul_nn(&dq_t, &cache.q_norm, d_model, d_model, s);
+        let dwq = backend.matmul_nn(&dq_t, &cache.strata_norm[4], d_model, d_model, s);
         for i in 0..grads.wq.len() {
             grads.wq[i] += dwq[i];
         }
         let dq_norm = backend.matmul_nn(&dq, &self.wq, s, d_model, d_model);
         let mut d_strata: [Vec<f32>; K_STRATA] = std::array::from_fn(|_| vec![0.0_f32; s * d_model]);
-        let db4_norm = rms_norm_bwd(
-            &cache.strata[4],
-            &self.rms_g,
-            &cache.q_inv,
-            &dq_norm,
-            s,
-            d_model,
-            &mut grads.rms_g,
-        );
         for i in 0..s * d_model {
-            d_strata[4][i] += dout[i] + db4_norm[i];
+            d_strata[4][i] += dout[i];
         }
         for st in 0..K_STRATA {
             let dk_t = transpose_f32(&dk[st], s, d_model);
             let dv_t = transpose_f32(&dv[st], s, d_model);
-            let dwk = backend.matmul_nn(&dk_t, &cache.strata[st], d_model, d_model, s);
-            let dwv = backend.matmul_nn(&dv_t, &cache.strata[st], d_model, d_model, s);
+            let dwk = backend.matmul_nn(&dk_t, &cache.strata_norm[st], d_model, d_model, s);
+            let dwv = backend.matmul_nn(&dv_t, &cache.strata_norm[st], d_model, d_model, s);
             for i in 0..d_model * d_model {
                 grads.wk[i] += dwk[i];
                 grads.wv[i] += dwv[i];
             }
             let dsk = backend.matmul_nn(&dk[st], &self.wk, s, d_model, d_model);
             let dsv = backend.matmul_nn(&dv[st], &self.wv, s, d_model, d_model);
+            let mut dsn = vec![0.0_f32; s * d_model];
             for i in 0..s * d_model {
-                d_strata[st][i] += dsk[i] + dsv[i];
+                dsn[i] = dsk[i] + dsv[i] + if st == 4 { dq_norm[i] } else { 0.0 };
+            }
+            let ds_raw = rms_norm_bwd(
+                &cache.strata[st],
+                &self.rms_g,
+                &cache.strata_inv[st],
+                &dsn,
+                s,
+                d_model,
+                &mut grads.rms_g,
+            );
+            for i in 0..s * d_model {
+                d_strata[st][i] += ds_raw[i];
             }
         }
 
@@ -3727,6 +3739,15 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let train_pressure = EcologicalPressure::for_regime(EcologyRegime::TrainingHighWaterSaturation);
     let sleep_pressure = EcologicalPressure::for_regime(EcologyRegime::MetisSleepConsolidation);
     let mut last_val_ce = 0.0_f32;
+    let mut eco_arena = EfficiencyEcologyArena::new(cfg.d_model as u32, cfg.seq_len as u32);
+    let mut cold_archive_experts: Vec<LiveNanoExpert> = Vec::new();
+    let mut pareto_total_replacements = 0usize;
+    let mut eco_rng = Rng::new(0xE0C0_2026_u64);
+    let mut prev_20_ce = f32::INFINITY;
+    for e in &mut model.nano_experts {
+        let aid = eco_arena.add_expert(e.niche_id, e.shape, e.ema_loss, e.ema_audit, None);
+        e.expert_id = aid;
+    }
 
     for step in start_step..cfg.steps {
         if stop_file.exists() {
@@ -3752,7 +3773,7 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mut last_active_portolans = Vec::new();
         let mut last_active_splats = 0usize;
         let mut last_tag_str = String::new();
-        let mut last_meta = [[0.0_f32; 7]; 7];
+        let mut last_meta: Vec<Vec<f32>> = Vec::new();
         let mut last_mm = [0.2_f32; 5];
 
         for bi in 0..cfg.batch_size {
@@ -3778,8 +3799,10 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
             let fwd = model.forward_full(&sample.input_ids, &tiles, sample.content_tag, &mut backend);
             if bi == 0 {
-                for r in 0..P_ACTIVE {
-                    for c in 0..P_ACTIVE {
+                let k_act = last_active_portolans.len().max(1).min(P_ACTIVE);
+                last_meta = vec![vec![0.0_f32; k_act]; k_act];
+                for r in 0..k_act {
+                    for c in 0..k_act {
                         last_meta[r][c] = fwd.ssm_cache.m_attn[r * P_ACTIVE + c];
                     }
                 }
@@ -3868,6 +3891,59 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             e.ema_loss = 0.9 * e.ema_loss + 0.1 * mean_ce;
             e.ema_audit = 0.9 * e.ema_audit + 0.1 * mean_aud;
         }
+        // Live bidirectional Nano-Expert growth, multiplication & Pareto replacement every 20 steps.
+        if (step + 1) % 20 == 0 {
+            for e in &model.nano_experts {
+                if let Some(ae) = eco_arena.active_pool.iter_mut().find(|x| x.expert_id == e.expert_id) {
+                    ae.val_loss = e.ema_loss;
+                    ae.audit_penalty = e.ema_audit;
+                }
+            }
+            let stalled = mean_ce >= prev_20_ce - 0.01 || step < 400;
+            prev_20_ce = mean_ce;
+            if model.nano_experts.len() < 12 {
+                let spawned_ids = eco_arena.spawn_bidirectional_challengers(0, stalled, &train_pressure);
+                let mut roster_changed = false;
+                for sid in spawned_ids {
+                    if model.nano_experts.len() >= 12 {
+                        break;
+                    }
+                    if let Some(ae) = eco_arena.active_pool.iter().find(|x| x.expert_id == sid) {
+                        model.nano_experts.push(LiveNanoExpert::new(
+                            sid,
+                            ae.niche_id,
+                            cfg.d_model,
+                            ae.shape,
+                            &mut eco_rng,
+                        ));
+                        roster_changed = true;
+                    }
+                }
+                if roster_changed {
+                    let rep = eco_arena.run_tournament_step(&train_pressure);
+                    pareto_total_replacements += rep.replaced_by_pareto;
+                    let active_ids: std::collections::HashSet<u64> =
+                        eco_arena.active_pool.iter().map(|e| e.expert_id).collect();
+                    let mut kept = Vec::with_capacity(model.nano_experts.len());
+                    for ex in model.nano_experts.drain(..) {
+                        if active_ids.contains(&ex.expert_id) {
+                            kept.push(ex);
+                        } else {
+                            cold_archive_experts.push(ex);
+                        }
+                    }
+                    model.nano_experts = kept;
+                    opt = AdamWState::new(model.param_count());
+                    println!(
+                        "V0A_ECOLOGY_STEP {} | active_experts={} | archived={} | pareto_replaced={}",
+                        step + 1,
+                        model.nano_experts.len(),
+                        cold_archive_experts.len(),
+                        pareto_total_replacements
+                    );
+                }
+            }
+        }
 
         if let Ok(mut jf) = OpenOptions::new().create(true).append(true).open(&journal_path) {
             let _ = writeln!(
@@ -3925,13 +4001,15 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             snap.active_portolan_ids = last_active_portolans;
             snap.resident_portolans = streamer.stats().resident_portolans;
             snap.active_splat_count = last_active_splats;
-            snap.meta_attn_7x7 = last_meta;
+            snap.meta_attn = last_meta;
             snap.vertical_mm_5 = last_mm;
             for h in 0..N_TEMP_HEADS {
                 snap.temp_decay_4[h] = softplus(model.ssm.temp_log_decay[h]);
                 snap.temp_phase_4[h] = model.ssm.temp_phase_gain[h];
             }
-            sync_ecology_snapshot(&model, &train_pressure, &mut snap, do_save);
+            snap.archived_expert_count = cold_archive_experts.len();
+            snap.pareto_replacements = pareto_total_replacements;
+            sync_ecology_snapshot(&model, &train_pressure, &mut snap, false);
             if do_save || step == start_step || (step + 1) % 5 == 0 {
                 snap.history.push((step + 1, mean_ce, last_val_ce, mean_aud, mean_tag));
                 if snap.history.len() > 200 {

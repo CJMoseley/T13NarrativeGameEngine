@@ -61,7 +61,7 @@ pub struct LiveTelemetrySnapshot {
     pub active_splat_count: usize,
     pub total_splat_count: usize,
     pub portolan_heat: [f32; 63],
-    pub meta_attn_7x7: [[f32; 7]; 7],
+    pub meta_attn: Vec<Vec<f32>>,
     pub temp_decay_4: [f32; 4],
     pub temp_phase_4: [f32; 4],
     pub vertical_mm_5: [f32; 5],
@@ -102,7 +102,7 @@ impl Default for LiveTelemetrySnapshot {
             active_splat_count: 0,
             total_splat_count: 25_851,
             portolan_heat: [0.0; 63],
-            meta_attn_7x7: [[0.0; 7]; 7],
+            meta_attn: Vec::new(),
             temp_decay_4: [0.0; 4],
             temp_phase_4: [0.0; 4],
             vertical_mm_5: [0.2; 5],
@@ -193,7 +193,7 @@ impl LiveTelemetrySnapshot {
             let _ = write!(s, "{:.4}", f32_clean(*v));
         }
         s.push_str("],\"meta_attn_7x7\":[");
-        for (r, row) in self.meta_attn_7x7.iter().enumerate() {
+        for (r, row) in self.meta_attn.iter().enumerate() {
             if r > 0 { s.push(','); }
             s.push('[');
             for (c, v) in row.iter().enumerate() {
@@ -808,13 +808,14 @@ function drawExperts() {
 function drawMeta() {
   const c = document.getElementById('cMeta'), ctx = c.getContext('2d');
   ctx.clearRect(0, 0, c.width, c.height);
-  if (!tele || !tele.meta_attn_7x7) return;
-  const s = c.width / 7;
-  for (let r = 0; r < 7; r++) {
-    for (let k = 0; k < 7; k++) {
-      const v = Math.max(0, Math.min(1, tele.meta_attn_7x7[r][k] * 2.2));
+  if (!tele || !tele.meta_attn_7x7 || !tele.meta_attn_7x7.length) return;
+  const n = tele.meta_attn_7x7.length;
+  const s = c.width / n;
+  for (let r = 0; r < n; r++) {
+    for (let k = 0; k < (tele.meta_attn_7x7[r] || []).length; k++) {
+      const v = Math.max(0, Math.min(1, tele.meta_attn_7x7[r][k] * (n * 0.35)));
       ctx.fillStyle = `rgba(56,189,248,${0.08 + v * 0.92})`;
-      ctx.fillRect(k * s + 1, r * s + 1, s - 2, s - 2);
+      ctx.fillRect(k * s + 1, r * s + 1, Math.max(1, s - 2), Math.max(1, s - 2));
     }
   }
 }

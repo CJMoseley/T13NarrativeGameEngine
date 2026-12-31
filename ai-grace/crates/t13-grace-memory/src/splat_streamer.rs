@@ -19,9 +19,9 @@ use crate::splats::{
 };
 
 const MAX_EDGE_LOG_PRIORS: usize = 16;
-pub const MAX_ACTIVE_PORTOLANS: usize = 7;
+pub const MAX_ACTIVE_PORTOLANS: usize = 16;
 pub const PORTOLAN_SLOT_VEC_DIM: usize = 24;
-pub const MAX_STREAMED_SPLATS: usize = 16;
+pub const MAX_STREAMED_SPLATS: usize = 1024;
 pub const ACTIVE_SPLAT_VEC_DIM: usize = 24;
 
 #[derive(Clone, Debug)]
@@ -51,7 +51,7 @@ impl StreamedSplatTile {
             context_basis_4d: Vec::new(),
             dominant_content_tag: SplatContentTag::default(),
             portolan_slot_vectors: [[0.0; PORTOLAN_SLOT_VEC_DIM]; MAX_ACTIVE_PORTOLANS],
-            portolan_tree_bias: [[-4.0; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
+            portolan_tree_bias: [[-1e4; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
             active_splat_vectors: Vec::new(),
         }
     }
@@ -212,48 +212,79 @@ fn resolve_tile_from_slices(
 
     let mut dominant_tag = SplatContentTag::default();
     let mut tag_counts: BTreeMap<[u8; 4], usize> = BTreeMap::new();
-    let mut active_splat_vectors = Vec::with_capacity(MAX_STREAMED_SPLATS);
+    let mut active_splat_vectors = Vec::new();
+    let tok_set: HashSet<u32> = tokens.iter().copied().collect();
+    let tok_buckets: HashSet<u32> = tokens.iter().map(|&t| t % 64).collect();
 
     for splat in active_splats {
         if !scope_allows(viewer_scope, splat.provenance.scope) {
             continue;
         }
         *tag_counts.entry(splat.provenance.content_tag.to_bytes()).or_insert(0) += 1;
-        let tproj = splat.provenance.content_tag.to_compact_proj();
-        if active_splat_vectors.len() < MAX_STREAMED_SPLATS {
-            let mut sv = [0.0_f32; ACTIVE_SPLAT_VEC_DIM];
-            match &splat.kind {
-                StructuralSplatKind::PureMetric { multivector, coords, .. } => {
-                    sv[0] = 1.0;
-                    for i in 0..4 { sv[4 + i] = (coords[i] as f32) * 0.1; }
-                    for i in 0..6 { sv[8 + i] = multivector.blades[5 + i]; }
-                    sv[14] = 1.0;
-                    sv[15] = 1.0;
-                }
-                StructuralSplatKind::Semantic { local_polar, activation, confidence, .. } => {
-                    sv[1] = 1.0;
-                    for i in 0..4 { sv[4 + i] = (local_polar[i] as f32) * 0.1; }
-                    sv[14] = *activation;
-                    sv[15] = *confidence;
-                }
-                StructuralSplatKind::Edge { transition_prob, rotor, .. } => {
-                    sv[2] = 1.0;
-                    sv[8] = rotor.scalar;
-                    for i in 0..5 { sv[9 + i] = rotor.bivectors[i]; }
-                    sv[14] = *transition_prob;
-                    sv[15] = 1.0;
-                }
-                StructuralSplatKind::Void { coords, negative_opacity, .. } => {
-                    sv[3] = 1.0;
-                    for i in 0..4 { sv[4 + i] = (coords[i] as f32) * 0.1; }
-                    sv[14] = -negative_opacity.abs().min(4.0);
-                    sv[15] = 1.0;
-                }
-                _ => {}
+        let is_primary = splat.owner_portolan_id == primary_id;
+        let resonance = match &splat.kind {
+            StructuralSplatKind::Anchor { .. } | StructuralSplatKind::PureMetric { .. } => {
+                if is_primary { 0.65 } else { 0.30 }
             }
-            sv[16..24].copy_from_slice(&tproj);
-            active_splat_vectors.push(sv);
+            StructuralSplatKind::Semantic { utid, confidence, .. } => {
+                if tok_buckets.contains(&(utid.0 % 64)) {
+                    0.75
+                } else if is_primary && *confidence >= 0.90 {
+                    0.45
+                } else {
+                    0.10
+                }
+            }
+            StructuralSplatKind::Edge { transition_prob, target_token_id, .. } => {
+                if target_token_id.map_or(false, |t| tok_set.contains(&t)) {
+                    0.85
+                } else if is_primary && *transition_prob >= 0.35 {
+                    0.40
+                } else {
+                    0.08
+                }
+            }
+            StructuralSplatKind::Void { negative_opacity, .. } => {
+                if *negative_opacity > 0.0 { 0.60 } else { 0.0 }
+            }
+            _ => 0.0,
+        };
+        if resonance < 0.32 {
+            continue;
         }
+        let tproj = splat.provenance.content_tag.to_compact_proj();
+        let mut sv = [0.0_f32; ACTIVE_SPLAT_VEC_DIM];
+        match &splat.kind {
+            StructuralSplatKind::PureMetric { multivector, coords, .. } => {
+                sv[0] = 1.0;
+                for i in 0..4 { sv[4 + i] = (coords[i] as f32) * 0.1; }
+                for i in 0..6 { sv[8 + i] = multivector.blades[5 + i]; }
+                sv[14] = resonance;
+                sv[15] = 1.0;
+            }
+            StructuralSplatKind::Semantic { local_polar, activation, confidence, .. } => {
+                sv[1] = 1.0;
+                for i in 0..4 { sv[4 + i] = (local_polar[i] as f32) * 0.1; }
+                sv[14] = *activation * resonance;
+                sv[15] = *confidence;
+            }
+            StructuralSplatKind::Edge { transition_prob, rotor, .. } => {
+                sv[2] = 1.0;
+                sv[8] = rotor.scalar;
+                for i in 0..5 { sv[9 + i] = rotor.bivectors[i]; }
+                sv[14] = *transition_prob;
+                sv[15] = resonance;
+            }
+            StructuralSplatKind::Void { coords, negative_opacity, .. } => {
+                sv[3] = 1.0;
+                for i in 0..4 { sv[4 + i] = (coords[i] as f32) * 0.1; }
+                sv[14] = -negative_opacity.abs().min(4.0);
+                sv[15] = 1.0;
+            }
+            _ => {}
+        }
+        sv[16..24].copy_from_slice(&tproj);
+        active_splat_vectors.push(sv);
     }
     if let Some((best_tb, _)) = tag_counts.into_iter().max_by_key(|&(_, c)| c) {
         dominant_tag = SplatContentTag::from_bytes(best_tb);
@@ -277,7 +308,7 @@ fn resolve_tile_from_slices(
         context_basis_4d,
         dominant_content_tag: dominant_tag,
         portolan_slot_vectors: [[0.0; PORTOLAN_SLOT_VEC_DIM]; MAX_ACTIVE_PORTOLANS],
-        portolan_tree_bias: [[-4.0; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
+        portolan_tree_bias: [[-1e4; MAX_ACTIVE_PORTOLANS]; MAX_ACTIVE_PORTOLANS],
         active_splat_vectors,
     }
 }
@@ -532,52 +563,74 @@ impl DemandPagedSplatStreamer {
         Some(candidates[h % candidates.len()])
     }
 
-    fn gather_active_ring(&self, primary_id: u64, viewer_scope: ScopeLevel) -> Vec<u64> {
-        let mut active = Vec::with_capacity(self.max_resident_portolans);
-        let mut seen = HashSet::new();
-        active.push(primary_id);
-        seen.insert(primary_id);
+    /// Prompt-resonance Portolan selection (`1..=max_resident_portolans`).
+    /// Never pads with low-resonance filler Portolans!
+    fn gather_resonant_portolans(
+        &self,
+        tokens: &[u32],
+        primary_id: u64,
+        viewer_scope: ScopeLevel,
+    ) -> Vec<u64> {
+        let Some(primary_node) = self.cold_portolans.get(&primary_id) else {
+            return vec![primary_id];
+        };
+        let tok_set: HashSet<u32> = tokens.iter().copied().collect();
+        let tok_buckets: HashSet<u32> = tokens.iter().map(|&t| t % 64).collect();
+        // More diverse prompts lower the threshold slightly so complex topics wake more Portolans.
+        let diversity = (tok_set.len() as f32 / 12.0).clamp(0.0, 1.0);
+        let threshold = 0.50 - 0.14 * diversity;
 
-        if active.len() >= self.max_resident_portolans {
-            return active;
-        }
-
-        if let Some(primary_node) = self.cold_portolans.get(&primary_id) {
-            for &nid in &primary_node.neighbor_rings {
-                if active.len() >= self.max_resident_portolans {
-                    break;
-                }
-                if nid != primary_id
-                    && self.cold_portolans.contains_key(&nid)
-                    && self.is_portolan_visible(nid, viewer_scope)
-                    && seen.insert(nid)
-                {
-                    active.push(nid);
+        let mut scored: Vec<(f32, u64)> = Vec::new();
+        for (&id, node) in &self.cold_portolans {
+            if !self.is_portolan_visible(id, viewer_scope) {
+                continue;
+            }
+            if id == primary_id {
+                scored.push((2.0, id));
+                continue;
+            }
+            let mut score = 0.0_f32;
+            if primary_node.neighbor_rings.contains(&id) {
+                score += 0.45;
+            }
+            let dist = euclidean_dist_sq_4d(primary_node.coords, node.coords).sqrt() as f32;
+            score += 0.35 / (1.0 + dist * 0.25);
+            if !tok_set.is_empty() {
+                if let Some(list) = self.cold_splats.get(&id) {
+                    let mut hits = 0usize;
+                    let sample_cap = list.len().min(64);
+                    for sp in &list[..sample_cap] {
+                        if !scope_allows(viewer_scope, sp.provenance.scope) {
+                            continue;
+                        }
+                        match &sp.kind {
+                            StructuralSplatKind::Semantic { utid, .. }
+                                if tok_buckets.contains(&(utid.0 % 64)) =>
+                            {
+                                hits += 1;
+                            }
+                            StructuralSplatKind::Edge { target_token_id: Some(t), .. }
+                                if tok_set.contains(t) =>
+                            {
+                                hits += 2;
+                            }
+                            _ => {}
+                        }
+                    }
+                    score += (hits as f32 / sample_cap.max(1) as f32).min(0.60);
                 }
             }
-            if active.len() < self.max_resident_portolans {
-                let mut by_dist: Vec<(f64, u64)> = self
-                    .cold_portolans
-                    .iter()
-                    .filter(|(&id, _)| !seen.contains(&id) && self.is_portolan_visible(id, viewer_scope))
-                    .map(|(&id, node)| (euclidean_dist_sq_4d(primary_node.coords, node.coords), id))
-                    .collect();
-                by_dist.sort_by(|a, b| {
-                    a.0.partial_cmp(&b.0)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| a.1.cmp(&b.1))
-                });
-                for (_, id) in by_dist {
-                    if active.len() >= self.max_resident_portolans {
-                        break;
-                    }
-                    if seen.insert(id) {
-                        active.push(id);
-                    }
-                }
+            if score >= threshold {
+                scored.push((score, id));
             }
         }
-        active
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        scored.truncate(self.max_resident_portolans.min(MAX_ACTIVE_PORTOLANS));
+        scored.into_iter().map(|(_, id)| id).collect()
     }
 
     fn touch_lru(&mut self, portolan_id: u64) {
@@ -729,7 +782,7 @@ impl DemandPagedSplatStreamer {
             return StreamedSplatTile::empty();
         };
 
-        let active_ids = self.gather_active_ring(primary_id, viewer_scope);
+        let active_ids = self.gather_resonant_portolans(tokens, primary_id, viewer_scope);
         for &id in &active_ids {
             self.touch_lru(id);
         }
@@ -773,7 +826,7 @@ impl DemandPagedSplatStreamer {
             .iter()
             .map(|tokens| {
                 let primary_id = self.pick_primary_portolan(tokens, viewer_scope)?;
-                let active_ids = self.gather_active_ring(primary_id, viewer_scope);
+                let active_ids = self.gather_resonant_portolans(tokens, primary_id, viewer_scope);
                 for &id in &active_ids {
                     self.touch_lru(id);
                 }
