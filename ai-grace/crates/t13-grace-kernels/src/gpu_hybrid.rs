@@ -10,7 +10,8 @@ const MIN_FREE_VRAM_BYTES: usize = 1_610_612_736; // 1.5 * 1024^3
 /// Hard ceiling for the reusable CUDA device arena (512 MiB; still reserves >= 1.5 GiB for DWM).
 const MAX_ARENA_CAP_BYTES: usize = 512 * 1024 * 1024;
 /// Operations below this M*N*K threshold run on the multithreaded CPU path.
-const GPU_MIN_FLOPS_WORK: usize = 64_000;
+const GPU_MIN_FLOPS_WORK: usize = 4_000_000;
+const CPU_PARALLEL_MIN_FLOPS: usize = 64_000;
 /// CUDA tile dimension matching the compiled PTX kernels.
 const TILE_DIM: u32 = 16;
 
@@ -885,7 +886,7 @@ impl HybridComputeBackend {
         let avail = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
         let max_threads = avail.saturating_sub(2).min((avail * 3) / 4).max(1);
         let threads = max_threads.min(m.max(1));
-        if threads <= 1 || m * n * k < GPU_MIN_FLOPS_WORK {
+        if threads <= 1 || m * n * k < CPU_PARALLEL_MIN_FLOPS {
             matmul_nt_rows(a, b, &mut c, 0, m, n, k);
             return c;
         }
@@ -909,7 +910,7 @@ impl HybridComputeBackend {
         let avail = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
         let max_threads = avail.saturating_sub(2).min((avail * 3) / 4).max(1);
         let threads = max_threads.min(m.max(1));
-        if threads <= 1 || m * n * k < GPU_MIN_FLOPS_WORK {
+        if threads <= 1 || m * n * k < CPU_PARALLEL_MIN_FLOPS {
             matmul_nn_rows(a, b, &mut c, m, n, k);
             return c;
         }

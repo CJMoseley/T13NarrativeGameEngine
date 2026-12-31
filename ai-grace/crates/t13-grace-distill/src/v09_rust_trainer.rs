@@ -4119,6 +4119,7 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     if cfg.auto_resume {
         let a = cfg.run_dir.join("ckpt_v09_rust_a.bin");
         let b = cfg.run_dir.join("ckpt_v09_rust_b.bin");
+        let any_exists = a.exists() || b.exists();
         if let Some((s, m)) = [a, b]
             .into_iter()
             .filter_map(|p| load_checkpoint(&p).ok())
@@ -4126,7 +4127,12 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         {
             start_step = s;
             model = m;
-            println!("V09_RUST_RESUME | step={start_step}");
+            if let Ok(mut snap) = shared_snap.lock() {
+                snap.param_count = model.param_count();
+            }
+            println!("V09_RUST_RESUME | step={start_step} | experts={} | lobes={} | params={}", model.nano_experts.len(), model.lobes.len(), model.param_count());
+        } else if any_exists {
+            return Err("auto_resume failed to load existing checkpoints; refusing to overwrite from step 0".into());
         }
     }
 
@@ -4150,7 +4156,7 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut last_feed_line = String::new();
     let gele_path = cfg.run_dir.join("gele_cold_archive.jsonl");
     let mut coact_counts: std::collections::HashMap<(u32, u64), usize> = std::collections::HashMap::new();
-    let mut next_lobe_id: u64 = 1;
+    let mut next_lobe_id: u64 = model.lobes.iter().map(|l| l.lobe_id).max().unwrap_or(0) + 1;
     let mut prev_20_ce = f32::INFINITY;
     let mut steps_since_sleep: usize = 0;
     let mut micro_sleep_count: usize = 0;
@@ -4426,13 +4432,17 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         };
         let mut flat_p = model.flatten_params();
         let mut flat_g = grads.flatten_params();
+        let inv_items = 1.0 / (active_items.max(1) as f32);
+        for v in &mut flat_g {
+            *v *= inv_items;
+        }
         let g_norm_sq: f64 = flat_g.iter().map(|&v| (v as f64) * (v as f64)).sum();
         let g_norm = g_norm_sq.sqrt();
         if !g_norm.is_finite() {
             eprintln!("WARN_NONFINITE_GRAD | step={} | skipping optimizer update", step + 1);
         } else {
-            if g_norm > 1.0 {
-                let scale = (1.0 / g_norm) as f32;
+            if g_norm > 1.5 {
+                let scale = (1.5 / g_norm) as f32;
                 for v in &mut flat_g {
                     *v *= scale;
                 }
