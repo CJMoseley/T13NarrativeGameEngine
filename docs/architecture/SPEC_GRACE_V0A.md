@@ -25,7 +25,7 @@ What `v0.a` replaces is the fixed, narrow, homogeneous `3 × 6, d_model = 256` t
 
 ---
 
-## 3. Four-Axis Internal Efficiency Ecology (`Fidelity × Memory × Cores × Cycles`)
+## 3. Four-Axis Internal Efficiency Ecology (Maximize Fidelity [>= 2x Priority]; Minimize Memory, Cores & Cycles)
 
 Every competing expert/block $e$ carries a measured `ResourceCostVector`:
 1. **`memory_bytes`** — VRAM + hot RAM weights, SSM state, and seam-anchor buffers.
@@ -41,8 +41,11 @@ A challenger $A$ **dominates and replaces** an incumbent $B$ in the same niche i
 
 Replaced incumbents are **never deleted** — they move safely to `.awb` `cold_archive` (`Archive-Never-Delete`) and can be recalled automatically if the host regime gains headroom or a niche regresses.
 
-### 3.2 Context-Weighted Metabolic Objective
-$$\mathcal{E}(e \mid \pi) = \mathcal{L}_{\text{val}}(e) + \mathcal{L}_{\text{audit}}(e) + \pi_{\text{mem}} \frac{M(e)}{M_{\text{cap}}} + \pi_{\text{cores}} \frac{C(e)}{C_{\text{cap}}} + \pi_{\text{cycles}} \frac{T(e)}{T_{\text{cap}}}$$
+### 3.2 Context-Weighted Metabolic Objective (Hard `>= 2×` Fidelity Priority)
+$$\mathcal{E}(e \mid \pi) = w_{\text{fidelity}}\bigl(\mathcal{L}_{\text{val}}(e) + \mathcal{L}_{\text{audit}}(e)\bigr) + \pi_{\text{mem}} \frac{M(e)}{M_{\text{cap}}} + \pi_{\text{cores}} \frac{C(e)}{C_{\text{cap}}} + \pi_{\text{cycles}} \frac{T(e)}{T_{\text{cap}}}$$
+subject to the hard invariant:
+$$w_{\text{fidelity}} \ge 2 \cdot (\pi_{\text{mem}} + \pi_{\text{cores}} + \pi_{\text{cycles}})$$
+so fidelity is maximized (`loss` minimized) with **at least double** the weight of all three hardware cost penalties combined, while `Memory`, `Cores`, and `Cycles` are minimized — never multiplied together.
 
 ---
 

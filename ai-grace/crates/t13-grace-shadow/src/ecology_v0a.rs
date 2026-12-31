@@ -1,4 +1,4 @@
-//! Grace `v0.a` Internal Efficiency Ecology (`Fidelity x Memory x Cores x Cycles`).
+//! Grace `v0.a` Internal Efficiency Ecology (Maximize Fidelity [>= 2x]; Minimize Memory, Cores, Cycles).
 //!
 //! Enables bidirectional morphogenesis (`Depth x Width x Precision x Device`) with
 //! 3-axis Pareto dominance replacement, `Archive-Never-Delete` cold storage, and
@@ -108,6 +108,7 @@ pub enum EcologyRegime {
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct EcologicalPressure {
+    pub fidelity_weight: f32,
     pub mem_weight: f32,
     pub core_weight: f32,
     pub cycle_weight: f32,
@@ -118,12 +119,21 @@ pub struct EcologicalPressure {
 }
 
 impl EcologicalPressure {
+    /// Hard invariant: fidelity is always rated at least `2x` all three resource
+    /// penalties (`mem + core + cycle`) combined.
+    #[inline]
+    pub fn enforced_fidelity_weight(&self) -> f32 {
+        let min_req = 2.0 * (self.mem_weight + self.core_weight + self.cycle_weight);
+        self.fidelity_weight.max(min_req).max(2.0)
+    }
+
     pub fn for_regime(regime: EcologyRegime) -> Self {
         const MIB: u64 = 1024 * 1024;
         const GIB: u64 = 1024 * MIB;
         match regime {
             // Safe saturation on 8 GB RTX 4060 (>= 2.0 GiB reserved for DWM) + 32 GB RAM.
             EcologyRegime::TrainingHighWaterSaturation => Self {
+                fidelity_weight: 2.50,
                 mem_weight: 0.05,
                 core_weight: 0.05,
                 cycle_weight: 0.05,
@@ -133,6 +143,7 @@ impl EcologicalPressure {
                 max_core_units: 256,
             },
             EcologyRegime::MetisSleepConsolidation => Self {
+                fidelity_weight: 2.50,
                 mem_weight: 0.25,
                 core_weight: 0.20,
                 cycle_weight: 0.20,
@@ -142,18 +153,20 @@ impl EcologicalPressure {
                 max_core_units: 128,
             },
             EcologyRegime::LiveGameplayReflexive => Self {
-                mem_weight: 0.30,
-                core_weight: 0.60,
-                cycle_weight: 0.80,
+                fidelity_weight: 2.50,
+                mem_weight: 0.15,
+                core_weight: 0.35,
+                cycle_weight: 0.50,
                 loss_tolerance_eps: 0.03,
                 max_vram_bytes: 320 * MIB,
                 max_ram_bytes: 2 * GIB,
                 max_core_units: 32,
             },
             EcologyRegime::LowMemoryEdge => Self {
-                mem_weight: 0.85,
-                core_weight: 0.35,
-                cycle_weight: 0.45,
+                fidelity_weight: 2.50,
+                mem_weight: 0.55,
+                core_weight: 0.20,
+                cycle_weight: 0.25,
                 loss_tolerance_eps: 0.04,
                 max_vram_bytes: 128 * MIB,
                 max_ram_bytes: 512 * MIB,
@@ -185,7 +198,7 @@ impl CompetingExpertEntry {
         let mem_cap = (pressure.max_vram_bytes.max(1) + pressure.max_ram_bytes.max(1)) as f32;
         let core_cap = pressure.max_core_units.max(1) as f32;
         let cycle_cap = 50_000_000.0_f32;
-        self.effective_loss()
+        pressure.enforced_fidelity_weight() * self.effective_loss()
             + pressure.mem_weight * (self.cost.memory_bytes as f32 / mem_cap)
             + pressure.core_weight * (self.cost.core_units as f32 / core_cap)
             + pressure.cycle_weight * (self.cost.cycle_cost as f32 / cycle_cap)
@@ -538,5 +551,68 @@ mod tests {
         assert!(r_game.active_core_units <= game_p.max_core_units);
         // Archive-Never-Delete invariant
         assert!(r_game.archived_count > 0);
+    }
+
+    #[test]
+    fn fidelity_is_always_at_least_double_rated_over_resources() {
+        for regime in [
+            EcologyRegime::TrainingHighWaterSaturation,
+            EcologyRegime::MetisSleepConsolidation,
+            EcologyRegime::LiveGameplayReflexive,
+            EcologyRegime::LowMemoryEdge,
+        ] {
+            let p = EcologicalPressure::for_regime(regime);
+            let sum_res = p.mem_weight + p.core_weight + p.cycle_weight;
+            assert!(
+                p.enforced_fidelity_weight() >= 2.0 * sum_res,
+                "regime {:?} violated >=2x fidelity invariant",
+                regime
+            );
+        }
+
+        // Even if a caller passes a tiny fidelity_weight, enforced_fidelity_weight clamps it up.
+        let mut p_low = EcologicalPressure::for_regime(EcologyRegime::LowMemoryEdge);
+        p_low.fidelity_weight = 0.1;
+        assert!(p_low.enforced_fidelity_weight() >= 2.0 * (p_low.mem_weight + p_low.core_weight + p_low.cycle_weight));
+
+        let shape = ExpertShapeSpec {
+            depth_layers: 4,
+            width_dim: 256,
+            seam_stride: 4,
+            heads: 4,
+            placement: ComputePlacement::GpuVramResident,
+            precision: WeightPrecision::Bf16,
+        };
+        let accurate = CompetingExpertEntry {
+            expert_id: 1,
+            niche_id: 0,
+            shape,
+            cost: ResourceCostVector {
+                memory_bytes: p_low.max_vram_bytes,
+                core_units: p_low.max_core_units,
+                cycle_cost: 50_000_000,
+                serial_hops: 4,
+            },
+            val_loss: 2.0,
+            audit_penalty: 0.0,
+            parent_id: None,
+            active: true,
+        };
+        let tiny_dumb = CompetingExpertEntry {
+            expert_id: 2,
+            niche_id: 0,
+            shape,
+            cost: ResourceCostVector {
+                memory_bytes: 0,
+                core_units: 0,
+                cycle_cost: 0,
+                serial_hops: 1,
+            },
+            val_loss: 2.6,
+            audit_penalty: 0.0,
+            parent_id: None,
+            active: true,
+        };
+        assert!(accurate.metabolic_score(&p_low) < tiny_dumb.metabolic_score(&p_low));
     }
 }
