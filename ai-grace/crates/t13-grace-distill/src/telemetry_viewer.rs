@@ -365,7 +365,7 @@ fn portolan_json(
     let mut total_splats = 0usize;
     let mut shown = 0usize;
     let mut items = String::new();
-    for (sid, opid, kind_lbl, tag_str, _prev) in dyn_splats.iter().rev().filter(|d| d.1 == pid) {
+    for (sid, _opid, kind_lbl, tag_str, _prev) in dyn_splats.iter().rev().filter(|d| d.1 == pid) {
         total_splats += 1;
         if let Some(tf) = type_filter {
             if tf != "All" && !tf.is_empty() && tf != kind_lbl {

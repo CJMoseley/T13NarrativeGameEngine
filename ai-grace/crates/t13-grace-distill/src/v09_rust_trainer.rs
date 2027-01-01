@@ -25,8 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use t13_grace_algebra::{
-    contrastive_decode_logits, contrastive_search_select, extract_moss_spectral_signature,
-    GrassmannLoopEscapeMonitor,
+    extract_moss_spectral_signature,
 };
 use t13_grace_coda::bpe::GraceBpeTokenizer;
 use t13_grace_core::{
@@ -171,7 +170,7 @@ pub fn evict_ollama_models() {
 }
 
 #[derive(Clone, Debug)]
-struct Rng {
+pub(crate) struct Rng {
     state: u64,
 }
 
@@ -2733,7 +2732,7 @@ impl LiveNanoExpert {
         backend: &mut HybridComputeBackend,
     ) -> Vec<f32> {
         let w = self.shape.width_dim as usize;
-        let denom = ((seq_len * d_bus) as f32).max(1.0);
+        let denom = (seq_len as f32).max(1.0);
         let mut dot_m = 0.0_f32;
         for i in 0..cache.out.len().min(dout.len()) {
             dot_m += dout[i] * cache.out[i];
@@ -2833,7 +2832,7 @@ pub struct LobeCache {
 }
 
 impl LiveExpertLobe {
-    pub fn new(lobe_id: u64, niche_id: u32, anchor_portolan_id: u64, d_bus: usize, rng: &mut Rng) -> Self {
+    pub(crate) fn new(lobe_id: u64, niche_id: u32, anchor_portolan_id: u64, d_bus: usize, rng: &mut Rng) -> Self {
         let s_in = 0.12 / (d_bus.max(1) as f32).sqrt();
         let s_qkv = 0.12 / (D_LOBE as f32).sqrt();
         Self {
@@ -4141,7 +4140,42 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let journal_path = cfg.run_dir.join("step_journal.jsonl");
     let telemetry_path = cfg.run_dir.join("telemetry_live.json");
     let stop_file = cfg.run_dir.join("STOP_REQUESTED");
-    let warmup = (cfg.steps / 20).max(1);
+    let _warmup = (cfg.steps / 20).max(1);
+    let mut lr_warmup_anchor: usize = start_step;
+    let lr_period: usize = 2000;
+    let lr_warmup_len: usize = 200;
+    let min_lr: f32 = 3e-5;
+    let tok_path_curr = cfg
+        .ai_grace_dir
+        .join("distill_out")
+        .join("local_corpus")
+        .join("bpe_tokenizer.json");
+    let staged_tiers: [Vec<(String, IsolatedSample)>; 4] = if let Ok(tok_curr) = GraceBpeTokenizer::from_file(&tok_path_curr) {
+        load_v0a3_curriculum_tiers(&cfg.ai_grace_dir, &tok_curr, vocab_size, cfg.seq_len)
+    } else {
+        Default::default()
+    };
+    let staged_total: usize = staged_tiers.iter().map(|v| v.len()).sum();
+    if staged_total > 0 {
+        println!(
+            "V0A3_STAGED_TIERS={staged_total} | t1={} t2={} t3={} t4={}",
+            staged_tiers[0].len(),
+            staged_tiers[1].len(),
+            staged_tiers[2].len(),
+            staged_tiers[3].len()
+        );
+    } else {
+        println!("V0A3_STAGED_TIERS=0 | falling back to flat corpus");
+    }
+    let mut ema_ce: f32 = 0.0;
+    let mut ema_ce_initialized = false;
+    let mut ema_ce_hist: std::collections::VecDeque<f32> = std::collections::VecDeque::with_capacity(120);
+    let mut consecutive_ema_stalls: usize = 0;
+    let mut last_backbone_growth_step: usize = start_step;
+    let mut tier_entered_step: usize = start_step;
+    let mut tier_prev_50_ema: f32 = f32::INFINITY;
+    let mut tier_plateau_windows: usize = 0;
+    let mut curr_cursor: usize = 0;
     let train_pressure = EcologicalPressure::for_regime(EcologyRegime::TrainingHighWaterSaturation);
     let sleep_pressure = EcologicalPressure::for_regime(EcologyRegime::MetisSleepConsolidation);
     let mut last_val_ce = 0.0_f32;
@@ -4200,7 +4234,7 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             } else {
                 0.0
             };
-            let eco_pct = (model.nano_experts.len() as f32 / 12.0 * 100.0).clamp(0.0, 100.0);
+            let eco_pct = (model.nano_experts.len() as f32 / 16.0 * 100.0).clamp(0.0, 100.0);
             cached_sleep_pressure = vram_pct.max(ram_pct).max(eco_pct * 0.75);
         }
         steps_since_sleep += 1;
@@ -4308,7 +4342,31 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         let mut batch_ces: Vec<f32> = Vec::with_capacity(cfg.batch_size);
 
         for bi in 0..cfg.batch_size {
-            let sample = &corpus.train[(step * cfg.batch_size + bi) % corpus.train.len()];
+            let sample_ref: &IsolatedSample;
+            let use_curr = staged_total > 0 && (bi % 2 == 0 || (active_tier == 1 && bi == 2));
+            if use_curr {
+                let t_idx = (active_tier as usize).saturating_sub(1).min(3);
+                let pick_lower = t_idx > 0 && (curr_cursor % 20) >= 17;
+                let bucket_idx = if pick_lower {
+                    curr_cursor % t_idx
+                } else {
+                    t_idx
+                };
+                let bucket = if !staged_tiers[bucket_idx].is_empty() {
+                    &staged_tiers[bucket_idx]
+                } else {
+                    staged_tiers.iter().find(|v| !v.is_empty()).unwrap()
+                };
+                let (dom, sref) = &bucket[curr_cursor % bucket.len()];
+                curr_cursor = curr_cursor.wrapping_add(1);
+                if bi == 0 {
+                    active_domain = dom.clone();
+                }
+                sample_ref = sref;
+            } else {
+                sample_ref = &corpus.train[(step * cfg.batch_size + bi) % corpus.train.len()];
+            }
+            let sample = sample_ref;
             let s = sample.input_ids.len();
             let tiles = streamer.stream_sequence_tiles(
                 &sample.input_ids,
@@ -4424,11 +4482,14 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             model.apply_hebbian_plastic_tail(&fwd.h_final, &sample.target_ids, ce, cfg.hebbian_lr);
         }
 
-        let lr = if step < warmup {
-            cfg.lr * (step as f32 + 1.0) / warmup as f32
+        let steps_since_anchor = step.saturating_sub(lr_warmup_anchor);
+        let pos_in_period = steps_since_anchor % lr_period;
+        let lr = if pos_in_period < lr_warmup_len {
+            min_lr + (cfg.lr - min_lr) * ((pos_in_period as f32 + 1.0) / lr_warmup_len as f32)
         } else {
-            let p = ((step - warmup) as f32 / (cfg.steps - warmup).max(1) as f32).clamp(0.0, 1.0);
-            cfg.lr * 0.5 * (1.0 + (std::f32::consts::PI * p).cos())
+            let p = ((pos_in_period - lr_warmup_len) as f32 / (lr_period - lr_warmup_len).max(1) as f32)
+                .clamp(0.0, 1.0);
+            min_lr + (cfg.lr - min_lr) * 0.5 * (1.0 + (std::f32::consts::PI * p).cos())
         };
         let mut flat_p = model.flatten_params();
         let mut flat_g = grads.flatten_params();
@@ -4536,10 +4597,44 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         } else {
             0.0
         };
+        if !ema_ce_initialized {
+            ema_ce = mean_ce;
+            ema_ce_initialized = true;
+        } else {
+            ema_ce = 0.98 * ema_ce + 0.02 * mean_ce;
+        }
+        ema_ce_hist.push_back(ema_ce);
+        if ema_ce_hist.len() > 101 {
+            ema_ce_hist.pop_front();
+        }
+        if staged_total > 0 && active_tier < 4 && (step + 1) % 50 == 0 {
+            let steps_in_tier = (step + 1).saturating_sub(tier_entered_step);
+            let prog = (step + 1) as f32 / cfg.steps.max(1) as f32;
+            let milestone_floor = match active_tier {
+                1 => prog >= 0.25,
+                2 => prog >= 0.50,
+                3 => prog >= 0.75,
+                _ => false,
+            };
+            let improved = tier_prev_50_ema - ema_ce;
+            tier_prev_50_ema = ema_ce;
+            if improved < 0.03 {
+                tier_plateau_windows += 1;
+            } else {
+                tier_plateau_windows = 0;
+            }
+            if (steps_in_tier >= 300 && tier_plateau_windows >= 2) || milestone_floor {
+                active_tier += 1;
+                tier_entered_step = step + 1;
+                tier_plateau_windows = 0;
+                tier_prev_50_ema = f32::INFINITY;
+                println!("V0A3_TIER_ADVANCE | step={} | active_tier={active_tier} | ema_ce={ema_ce:.4}", step + 1);
+            }
+        }
         for (ei, e) in model.nano_experts.iter_mut().enumerate() {
             e.age_steps += 1;
             let md = grads.nano_experts.get(ei).map(|g| g.last_marginal_delta * inv_a).unwrap_or(0.0);
-            let eff_ce = (mean_ce + md.clamp(-0.4, 0.4) * 5.0).max(0.05);
+            let eff_ce = (mean_ce + md.clamp(-0.5, 0.5) * 2.0).max(0.05);
             e.ema_loss = 0.9 * e.ema_loss + 0.1 * eff_ce;
             e.ema_audit = 0.9 * e.ema_audit + 0.1 * mean_aud;
         }
@@ -4547,8 +4642,13 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
         if (step + 1) % 20 == 0 {
             let mut protected_ids: std::collections::HashSet<u64> = std::collections::HashSet::new();
             let mut niche_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+            let mut niche_best: std::collections::HashMap<u32, f32> = std::collections::HashMap::new();
             for e in &model.nano_experts {
                 *niche_counts.entry(e.niche_id).or_insert(0) += 1;
+                let cur = niche_best.entry(e.niche_id).or_insert(f32::INFINITY);
+                if e.ema_loss < *cur {
+                    *cur = e.ema_loss;
+                }
                 if e.age_steps < 20 {
                     protected_ids.insert(e.expert_id);
                 }
@@ -4557,11 +4657,22 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                     ae.audit_penalty = e.ema_audit;
                 }
             }
-            let stalled = mean_ce >= prev_20_ce - 0.01 || step < 400;
+            let stalled = if ema_ce_hist.len() >= 100 {
+                let old_ema = ema_ce_hist.front().copied().unwrap_or(ema_ce);
+                (old_ema - ema_ce) < 0.02
+            } else {
+                mean_ce >= prev_20_ce - 0.01 || step < 400
+            };
+            if stalled {
+                consecutive_ema_stalls += 1;
+            } else {
+                consecutive_ema_stalls = 0;
+            }
             prev_20_ce = mean_ce;
             let mut roster_changed = false;
 
-            // 1) Run tournament FIRST, protecting young challengers and last-in-niche survivors.
+            // 1) Run tournament FIRST, protecting young challengers, last-in-niche survivors,
+            // and (while awake) any expert within 0.05 of its niche's best ema_loss.
             if model.nano_experts.len() > 4 {
                 let rep = eco_arena.run_tournament_step(&train_pressure);
                 let mut restored_archived = Vec::new();
@@ -4574,7 +4685,9 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                     let is_young = protected_ids.contains(&ae.expert_id);
                     let last_in_niche = kept_niche_counts.get(&ae.niche_id).copied().unwrap_or(0) == 0;
                     let below_floor = eco_arena.active_pool.len() < 4;
-                    if (is_young || last_in_niche || below_floor)
+                    let best_in_niche = niche_best.get(&ae.niche_id).copied().unwrap_or(ae.val_loss);
+                    let close_to_best = cached_sleep_pressure < 70.0 && (ae.val_loss - best_in_niche) <= 0.05;
+                    if (is_young || last_in_niche || below_floor || close_to_best)
                         && model.nano_experts.iter().any(|x| x.expert_id == ae.expert_id)
                     {
                         ae.active = true;
@@ -4606,12 +4719,26 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
 
             // 2) THEN evaluate CliffordGrowthGate (2-window hysteresis + 2-speed cooldown) and spawn.
-            let action = clifford_gate.evaluate_window(stalled, last_delta_theta, batch_spread);
-            if model.nano_experts.len() < 12 && action != CliffordGrowthAction::HoldCooldown {
+            let mut action = clifford_gate.evaluate_window(stalled, last_delta_theta, batch_spread);
+            if cached_sleep_pressure < 70.0 && action == CliffordGrowthAction::SlimOnly {
+                let target_niche = (((step + 1) / 20) as u32) % 4;
+                let sample_shape = model
+                    .nano_experts
+                    .iter()
+                    .find(|e| e.niche_id == target_niche)
+                    .or_else(|| model.nano_experts.first())
+                    .map(|e| e.shape);
+                action = match sample_shape {
+                    Some(sh) if sh.width_dim < 256 => CliffordGrowthAction::GrowWidth,
+                    Some(sh) if sh.depth_layers < 8 => CliffordGrowthAction::GrowLength,
+                    _ => CliffordGrowthAction::ForkSwarm,
+                };
+            }
+            if model.nano_experts.len() < 16 && action != CliffordGrowthAction::HoldCooldown {
                 let target_niche = (((step + 1) / 20) as u32) % 4;
                 let spawned_ids = eco_arena.spawn_for_clifford_action(target_niche, action, &train_pressure);
                 for sid in spawned_ids {
-                    if model.nano_experts.len() >= 12 {
+                    if model.nano_experts.len() >= 16 {
                         break;
                     }
                     if let Some(ae) = eco_arena.active_pool.iter().find(|x| x.expert_id == sid) {
@@ -4627,6 +4754,27 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 }
             }
 
+            // 3) Identity-initialized 4-layer reversible backbone block growth (cap 24).
+            let free_vram_bytes = cached_vram_total.saturating_sub(cached_vram_used);
+            if consecutive_ema_stalls >= 2
+                && cached_sleep_pressure < 65.0
+                && free_vram_bytes >= (2.5 * 1024.0 * 1024.0 * 1024.0) as u64
+                && model.layers.len() < 24
+                && (step + 1).saturating_sub(last_backbone_growth_step) >= 400
+            {
+                model.grow_backbone_block(&mut eco_rng);
+                last_backbone_growth_step = step + 1;
+                consecutive_ema_stalls = 0;
+                lr_warmup_anchor = step + 1;
+                roster_changed = true;
+                println!(
+                    "V0A3_BACKBONE_GROW | step={} | layers={} | free_vram_gib={:.2}",
+                    step + 1,
+                    model.layers.len(),
+                    free_vram_bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+                );
+            }
+
             if roster_changed {
                 opt = AdamWState::new(model.param_count());
                 println!(
@@ -4639,7 +4787,7 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
         }
         // Self-organizing Lobe promotion: co-activating niche experts form a local Attention-SSM Lobe.
-        if model.lobes.len() < 4 {
+        if model.lobes.len() < 8 {
             let mut niche_freq: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
             for e in &model.nano_experts {
                 *niche_freq.entry(e.niche_id).or_insert(0) += 1;
@@ -4796,8 +4944,132 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     Ok(())
 }
 
-/// Multi-mode generation evaluator with true Block-1 vs. final DoLa, valid top-k
-/// `contrastive_search_select` indexing, active Grassmann tangent loop-escape,
+impl PureRustGraceV09Model {
+    /// Append 4 reversible rotor layers with zeroed output projections so the
+    /// added block is an exact identity transform at birth.
+    pub(crate) fn grow_backbone_block(&mut self, rng: &mut Rng) {
+        for _ in 0..4 {
+            let mut layer = RevAttnSplatRotorLayer::new(self.half, rng);
+            layer.f.wo.fill(0.0);
+            layer.f.bo.fill(0.0);
+            layer.g.w2.fill(0.0);
+            layer.g.b2.fill(0.0);
+            self.layers.push(layer);
+        }
+        self.num_layers = self.layers.len();
+    }
+}
+
+/// Extract a JSON string value for `"key":"..."` without pulling in external crates.
+fn json_extract_str(line: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\":\"");
+    let start = line.find(&needle)? + needle.len();
+    let bytes = line.as_bytes();
+    let mut out = String::new();
+    let mut i = start;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\\' && i + 1 < bytes.len() {
+            let next = bytes[i + 1];
+            match next {
+                b'n' => out.push('\n'),
+                b'r' => out.push('\r'),
+                b't' => out.push('\t'),
+                b'"' => out.push('"'),
+                b'\\' => out.push('\\'),
+                _ => out.push(next as char),
+            }
+            i += 2;
+        } else if b == b'"' {
+            return Some(out);
+        } else {
+            out.push(b as char);
+            i += 1;
+        }
+    }
+    None
+}
+
+/// Load staged `v0a3_curriculum/tier_{1..4}/*.jsonl` into 4 tier buckets.
+/// Strips `voice_pending:` markers, tokenizes, and pads targets with `IGNORE_TARGET`.
+fn load_v0a3_curriculum_tiers(
+    ai_grace_dir: &Path,
+    tok: &GraceBpeTokenizer,
+    vocab_size: usize,
+    seq_len: usize,
+) -> [Vec<(String, IsolatedSample)>; 4] {
+    let mut tiers: [Vec<(String, IsolatedSample)>; 4] = Default::default();
+    let base = ai_grace_dir.join("distill_out").join("v0a3_curriculum");
+    for t_idx in 0..4usize {
+        let dir = base.join(format!("tier_{}", t_idx + 1));
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut paths: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("jsonl"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let Ok(content) = fs::read_to_string(&path) else { continue };
+            for line in content.lines() {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let Some(raw_text) = json_extract_str(line, "text") else { continue };
+                let cleaned = if let Some(pos) = raw_text.find("voice_pending:") {
+                    raw_text[..pos].trim().to_string()
+                } else {
+                    raw_text
+                };
+                if cleaned.is_empty() {
+                    continue;
+                }
+                let domain = json_extract_str(line, "domain").unwrap_or_else(|| "foundations".to_string());
+                let raw_ids: Vec<u32> = tok
+                    .encode(&cleaned)
+                    .into_iter()
+                    .map(|id| id % vocab_size as u32)
+                    .collect();
+                if raw_ids.len() < 2 {
+                    continue;
+                }
+                let take = raw_ids.len().min(seq_len + 1);
+                let mut input_ids = raw_ids[..take - 1].to_vec();
+                let mut target_ids: Vec<u32> = raw_ids[1..take].to_vec();
+                while input_ids.len() < seq_len {
+                    input_ids.push(0);
+                    target_ids.push(IGNORE_TARGET);
+                }
+                input_ids.truncate(seq_len);
+                target_ids.truncate(seq_len);
+                let content_tag = match domain.as_str() {
+                    "programming" | "code" => SplatContentTag::new(
+                        SplatFileType::SourceCode,
+                        SplatLanguage::Rust,
+                        SplatEncoding::Utf8,
+                    ),
+                    _ => SplatContentTag::new(
+                        SplatFileType::PlainText,
+                        SplatLanguage::EnglishProse,
+                        SplatEncoding::Utf8,
+                    ),
+                };
+                tiers[t_idx].push((
+                    domain,
+                    IsolatedSample {
+                        input_ids,
+                        target_ids,
+                        content_tag,
+                    },
+                ));
+            }
+        }
+    }
+    tiers
+}
+
+/// Multi-mode generation evaluator using clean `h_final` logits, presence/frequency
+/// repetition penalty over the last 64 tokens, temperature + top-k + top-p sampling,
 /// `ArtifactGuardTable` decoding mask, and `audit_output_against_tag` checks.
 pub fn evaluate_pure_rust_v09_generation(
     ai_grace_dir: &Path,
@@ -4840,11 +5112,21 @@ pub fn evaluate_pure_rust_v09_generation(
             SplatContentTag::new(SplatFileType::Xhtml, SplatLanguage::XhtmlMarkup, SplatEncoding::Utf8),
             "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">",
         ),
+        (
+            SplatContentTag::new(SplatFileType::PlainText, SplatLanguage::EnglishProse, SplatEncoding::Utf8),
+            "Once upon a time, ",
+        ),
     ];
 
+    let temperature = 0.8_f32;
+    let top_k = 40usize;
+    let top_p = 0.92_f32;
+    let presence_penalty = 1.2_f32;
+    let frequency_penalty = 0.4_f32;
+
     let mut summary = String::new();
-    for &(tag, prompt) in modes {
-        let mut loop_mon = GrassmannLoopEscapeMonitor::new(16, 4, 0.85, 1337);
+    for (mode_idx, &(tag, prompt)) in modes.iter().enumerate() {
+        let mut rng_state: u64 = 1337 + mode_idx as u64;
         let forb = guard.forbidden_mask_for(tag);
         let mut ids: Vec<u32> = tok
             .encode(prompt)
@@ -4854,47 +5136,72 @@ pub fn evaluate_pure_rust_v09_generation(
         if ids.is_empty() {
             ids.push(1);
         }
-        let mut history_hidden: Vec<Vec<f32>> = Vec::new();
         for _ in 0..max_new_tokens {
             let tiles = streamer.stream_sequence_tiles(&ids, SEGMENT_STRIDE, ScopeLevel::Player, 0.0);
             let fwd = model.forward_full(&ids, &tiles, tag, &mut backend);
             let s = ids.len();
             let d = model.d_model;
-            let mut h_last = fwd.h_final[(s - 1) * d..s * d].to_vec();
-            let feat: Vec<f64> = h_last.iter().take(16).map(|&v| v as f64).collect();
-            let (_, _, maybe_kick) = loop_mon.push(&feat);
-            if let Some(kick) = maybe_kick {
-                for i in 0..kick.len().min(d) {
-                    h_last[i] += 0.15 * kick[i] as f32;
-                }
-            }
-            let b1_last = &fwd.b1[(s - 1) * d..s * d];
-            let mut mature = model.lm_head_forward(&h_last, 1, &mut backend);
-            let premature = model.lm_head_forward(b1_last, 1, &mut backend);
-            priors.apply_bias(*ids.last().unwrap(), DEFAULT_MARKOV_CAP, &mut mature);
+            let h_last = &fwd.h_final[(s - 1) * d..s * d];
+            let mut logits = model.lm_head_forward(h_last, 1, &mut backend);
+            priors.apply_bias(*ids.last().unwrap(), DEFAULT_MARKOV_CAP, &mut logits);
             for (i, &is_f) in forb.iter().enumerate() {
-                if is_f && i < mature.len() {
-                    mature[i] -= 10.0;
+                if is_f && i < logits.len() {
+                    logits[i] -= 10.0;
                 }
             }
-            let dola = contrastive_decode_logits(&mature, &premature, 0.5, 0.1);
-            // Pre-filter top-16 candidates safely so `candidate_hidden` never OOBs.
-            let mut order: Vec<usize> = (0..dola.len()).collect();
-            order.sort_by(|&i, &j| dola[j].partial_cmp(&dola[i]).unwrap_or(std::cmp::Ordering::Equal));
-            order.truncate(16);
-            let top_scores: Vec<f32> = order.iter().map(|&i| dola[i]).collect();
-            let cand_refs: Vec<&[f32]> = order
-                .iter()
-                .map(|&i| &model.lm_head[i * d..(i + 1) * d])
-                .collect();
-            let hist_refs: Vec<&[f32]> = history_hidden.iter().map(|v| v.as_slice()).collect();
-            let (local_idx, _) = contrastive_search_select(&top_scores, &cand_refs, &hist_refs, 0.6, 16);
-            let next = order[local_idx] as u32;
-            history_hidden.push(h_last);
-            if history_hidden.len() > 8 {
-                history_hidden.remove(0);
+            // Presence + frequency repetition penalty over last 64 tokens.
+            let win_start = ids.len().saturating_sub(64);
+            let mut counts: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+            for &tid in &ids[win_start..] {
+                *counts.entry(tid).or_insert(0) += 1;
             }
-            ids.push(next);
+            for (&tid, &cnt) in &counts {
+                let idx = tid as usize;
+                if idx < logits.len() {
+                    logits[idx] -= presence_penalty + frequency_penalty * cnt as f32;
+                }
+            }
+            // Temperature scaling + top-k + top-p sampling with deterministic xorshift RNG.
+            let inv_t = 1.0 / temperature.max(1e-4);
+            let mut order: Vec<usize> = (0..logits.len()).collect();
+            order.sort_by(|&i, &j| logits[j].partial_cmp(&logits[i]).unwrap_or(std::cmp::Ordering::Equal));
+            order.truncate(top_k.min(order.len()));
+            let max_l = logits[order[0]];
+            let mut probs: Vec<f32> = order
+                .iter()
+                .map(|&i| ((logits[i] - max_l) * inv_t).exp())
+                .collect();
+            let sum_p: f32 = probs.iter().sum::<f32>().max(1e-12);
+            for p in &mut probs {
+                *p /= sum_p;
+            }
+            let mut cum = 0.0_f32;
+            let mut keep = 1usize;
+            for (k, &p) in probs.iter().enumerate() {
+                cum += p;
+                keep = k + 1;
+                if cum >= top_p {
+                    break;
+                }
+            }
+            probs.truncate(keep);
+            order.truncate(keep);
+            let renorm: f32 = probs.iter().sum::<f32>().max(1e-12);
+            // xorshift64
+            rng_state ^= rng_state << 13;
+            rng_state ^= rng_state >> 7;
+            rng_state ^= rng_state << 17;
+            let u = ((rng_state >> 11) as f64 / ((1u64 << 53) as f64)) as f32 * renorm;
+            let mut acc = 0.0_f32;
+            let mut chosen = order[0];
+            for (&idx, &p) in order.iter().zip(probs.iter()) {
+                acc += p;
+                if acc >= u {
+                    chosen = idx;
+                    break;
+                }
+            }
+            ids.push(chosen as u32);
         }
         let text = tok.decode(&ids);
         let verdict = audit_output_against_tag(tag, &text);
@@ -5029,4 +5336,37 @@ pub fn run_v09_rust_selftest() -> Result<(), String> {
         backend.device_summary()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grow_backbone_block_is_identity_at_birth() {
+        let mut backend = HybridComputeBackend::init(32 * 1024 * 1024);
+        let mut model = PureRustGraceV09Model::new(64, 16, 4, 42);
+        let tiles = vec![StreamedSplatTile::empty()];
+        let tag = SplatContentTag::new(
+            SplatFileType::PlainText,
+            SplatLanguage::EnglishProse,
+            SplatEncoding::Utf8,
+        );
+        let ids = vec![1u32, 3, 5, 7];
+        let before = model.forward_full(&ids, &tiles, tag, &mut backend).b3;
+        let mut rng = Rng::new(999);
+        model.grow_backbone_block(&mut rng);
+        assert_eq!(model.layers.len(), 8);
+        assert_eq!(model.num_layers, 8);
+        let after = model.forward_full(&ids, &tiles, tag, &mut backend).b3;
+        let max_diff = before
+            .iter()
+            .zip(after.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_diff < 1e-5,
+            "grow_backbone_block altered b3 at birth: max_diff={max_diff:.3e}"
+        );
+    }
 }
