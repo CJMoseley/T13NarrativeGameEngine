@@ -16,7 +16,7 @@ use t13_grace_distill::{
 };
 use t13_grace_memory::{
     CascadingReferentPyramid, LocalTieredStore, PortolanChainAddress, PortolanFrameNode,
-    PortolanSplatAtlas, SplatProvenance, StructuralSplat, StructuralSplatKind,
+    PortolanSplatAtlas, SplatOriginKind, SplatProvenance, StructuralSplat, StructuralSplatKind,
 };
 use t13_grace_shadow::{
     AnchorTestCase, AnchorValidationFirewall, FirewallVerdict, ShadowBrain,
@@ -24,7 +24,7 @@ use t13_grace_shadow::{
 };
 use t13_grace_store::{
     audit_github_directory, export_paged_manifold_bundle, import_paged_manifold_bundle,
-    BundlePortolanRecord, BundleSplatRecord, BundleSplatType, ManifoldBundle,
+    BundlePortolanRecord, BundleProvenance, BundleSplatRecord, BundleSplatType, ManifoldBundle,
     DEFAULT_PAGE_SIZE_BYTES, MAX_SAFE_PAGE_SIZE_BYTES,
 };
 
@@ -68,7 +68,10 @@ fn main() {
                             Err(e) => {
                                 println!(
                                     "  {}:{} | {:.2} GB | {} | header error: {e}",
-                                    m.name, m.tag, gb, m.vram_tier.as_str()
+                                    m.name,
+                                    m.tag,
+                                    gb,
+                                    m.vram_tier.as_str()
                                 );
                             }
                         }
@@ -222,7 +225,14 @@ fn main() {
                 }
             }
 
-            match run_stage2a_pipeline(Path::new(out), tag, &ollama_url, max_prompts, steps, dry_run) {
+            match run_stage2a_pipeline(
+                Path::new(out),
+                tag,
+                &ollama_url,
+                max_prompts,
+                steps,
+                dry_run,
+            ) {
                 Ok(r) => {
                     println!(
                         "Stage 2a | tag={} | dry_run={} | cached_prompts={} | initial_kl={:.6} | final_kl={:.6} | anchors={}/{} | stage2b_unlocked={}",
@@ -325,15 +335,18 @@ fn main() {
                 }
             };
             let step = engine.step_token(1 % v, None, [0.0; 4], ScopeLevel::Player, 0.0);
-            let mut ranked: Vec<(usize, f32)> = step
-                .logits
-                .iter()
-                .copied()
-                .enumerate()
-                .collect();
+            let mut ranked: Vec<(usize, f32)> = step.logits.iter().copied().enumerate().collect();
             ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
             let top3: Vec<(usize, f32)> = ranked.into_iter().take(3).collect();
-            let gen = engine.generate(&[1 % v, 2 % v, 3 % v], 4, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
+            let gen = engine.generate(
+                &[1 % v, 2 % v, 3 % v],
+                4,
+                0.0,
+                1,
+                None,
+                [0.0; 4],
+                ScopeLevel::Player,
+            );
             println!(
                 "Checkpoint VERIFIED (CRC-32 OK, finite weights OK) | path={} | vocab={} | channels={} | d_ssm={} | layers={} | top3_logits={:?} | greedy_gen={:?}",
                 path, v, c, d, l, top3, gen.tokens
@@ -392,7 +405,11 @@ fn main() {
                 + ckpt.vert_attn_q.len()
                 + ckpt.vert_o_proj.len()
                 + ckpt.embed_proj.len()
-                + if ckpt.tied_embeddings { 0 } else { ckpt.lm_head.len() };
+                + if ckpt.tied_embeddings {
+                    0
+                } else {
+                    ckpt.lm_head.len()
+                };
             let weight_mib = (weight_floats * 4) as f64 / (1024.0 * 1024.0);
             let mut engine = match GraceInferenceEngine::new(ckpt, 1337) {
                 Ok(e) => e,
@@ -413,7 +430,13 @@ fn main() {
             let _ = engine.step_token(1 % v, None, [0.0; 4], ScopeLevel::Player, 0.0);
             let t_dec = std::time::Instant::now();
             for t in 0..n_tok {
-                let _ = engine.step_token(((t + 2) as u32) % v, None, [0.0; 4], ScopeLevel::Player, 0.0);
+                let _ = engine.step_token(
+                    ((t + 2) as u32) % v,
+                    None,
+                    [0.0; 4],
+                    ScopeLevel::Player,
+                    0.0,
+                );
             }
             let dec_ms = t_dec.elapsed().as_secs_f64() * 1000.0;
             let ms_per_tok = dec_ms / (n_tok as f64);
@@ -525,7 +548,8 @@ fn main() {
             );
         }
         "--assess-annex" => {
-            let (Some(path), Some(root_w), Some(chan_w)) = (args.get(2), args.get(3), args.get(4)) else {
+            let (Some(path), Some(root_w), Some(chan_w)) = (args.get(2), args.get(3), args.get(4))
+            else {
                 usage()
             };
             let assessor = match FacetJepaAssessor::load(Path::new(path)) {
@@ -558,7 +582,9 @@ fn main() {
                 match args[i].as_str() {
                     "--page-size-mib" if i + 1 < args.len() => {
                         let mib: usize = args[i + 1].parse().unwrap_or(24);
-                        page_size_bytes = mib.saturating_mul(1024 * 1024).min(MAX_SAFE_PAGE_SIZE_BYTES);
+                        page_size_bytes = mib
+                            .saturating_mul(1024 * 1024)
+                            .min(MAX_SAFE_PAGE_SIZE_BYTES);
                         i += 2;
                     }
                     "--ternary-v2" => {
@@ -595,7 +621,9 @@ fn main() {
             while i < args.len() {
                 if args[i] == "--page-size-mib" && i + 1 < args.len() {
                     let mib: usize = args[i + 1].parse().unwrap_or(24);
-                    page_size_bytes = mib.saturating_mul(1024 * 1024).min(MAX_SAFE_PAGE_SIZE_BYTES);
+                    page_size_bytes = mib
+                        .saturating_mul(1024 * 1024)
+                        .min(MAX_SAFE_PAGE_SIZE_BYTES);
                     i += 2;
                 } else {
                     i += 1;
@@ -664,6 +692,11 @@ fn main() {
                             verified_independently: true,
                             scope: ScopeLevel::Public,
                             content_tag: SplatContentTag::default(),
+
+                            origin_kind: SplatOriginKind::ModelWeights,
+                            source_ref: String::new(),
+                            first_seen_step: 0,
+                            context_hash: 0,
                         },
                     },
                     None,
@@ -687,6 +720,7 @@ fn main() {
                         scope: ScopeLevel::Public as u8,
                         content_tag: SplatContentTag::default().to_bytes(),
                         creator: "t13-grace-canonical".into(),
+                        provenance: BundleProvenance::default(),
                         cascading_rings: pyr.to_raw_rings(),
                         payload: mv_bytes,
                     },
@@ -699,6 +733,7 @@ fn main() {
                         scope: ScopeLevel::Public as u8,
                         content_tag: SplatContentTag::default().to_bytes(),
                         creator: "t13-firewall".into(),
+                        provenance: BundleProvenance::default(),
                         cascading_rings: pyr.to_raw_rings(),
                         payload: b"FORBIDDEN_HP_XP_ZONE".to_vec(),
                     },
@@ -711,6 +746,7 @@ fn main() {
                         scope: ScopeLevel::Referee as u8,
                         content_tag: SplatContentTag::default().to_bytes(),
                         creator: "t13-referee-guard".into(),
+                        provenance: BundleProvenance::default(),
                         cascading_rings: pyr.to_raw_rings(),
                         payload: b"SCOPE_3_REF_BOUNDARY".to_vec(),
                     },
@@ -901,7 +937,9 @@ fn main() {
             println!("IDS={csv}");
         }
         "--eval-jepa" => {
-            let Some(ckpt_path) = args.get(2) else { usage() };
+            let Some(ckpt_path) = args.get(2) else {
+                usage()
+            };
             let p = Path::new(ckpt_path);
             let ckpt = if p.is_dir() {
                 GraceCheckpoint::load_paged_dir(p)
@@ -932,7 +970,8 @@ fn main() {
             let mut ok = 0usize;
             for dom in NpcActionDomain::ALL {
                 let idx = dom.as_index();
-                engine.last_latent_y = engine.checkpoint.jepa_action_head[idx * d..(idx + 1) * d].to_vec();
+                engine.last_latent_y =
+                    engine.checkpoint.jepa_action_head[idx * d..(idx + 1) * d].to_vec();
                 let probs = CliffordJepaPredictor::predict_domain_distribution(&engine).unwrap();
                 let (top_i, top_p) = probs
                     .iter()
@@ -1029,7 +1068,8 @@ fn main() {
             }]);
             let mut store = LocalTieredStore::in_memory();
             let mut brain = ShadowBrain::new(13);
-            let payload = brain.step_bivector_descent(&Bivector4D::new(0.02, 0.0, 0.0, 0.0, 0.0, 0.0), 0.5);
+            let payload =
+                brain.step_bivector_descent(&Bivector4D::new(0.02, 0.0, 0.0, 0.0, 0.0, 0.0), 0.5);
             let verdict = brain.run_anchor_firewall(&payload, &fw, &mut store);
             println!("Anchor Firewall self-test: {verdict:?}");
             if verdict != FirewallVerdict::Approved {
@@ -1106,7 +1146,9 @@ fn main() {
             }
         }
         "--fill-voice-v0a3" => {
-            let Some(curriculum_dir) = args.get(2) else { usage() };
+            let Some(curriculum_dir) = args.get(2) else {
+                usage()
+            };
             let mut cfg = t13_grace_distill::curriculum_v0a3::voice_filler::VoiceFillConfig {
                 curriculum_dir: Path::new(curriculum_dir).to_path_buf(),
                 all_voices: true,
@@ -1265,7 +1307,8 @@ fn main() {
                 .join("distill_out")
                 .join("v09_statistical_atlas")
                 .join("atlas_index.json");
-            let state = std::sync::Arc::new(std::sync::Mutex::new(LiveTelemetrySnapshot::default()));
+            let state =
+                std::sync::Arc::new(std::sync::Mutex::new(LiveTelemetrySnapshot::default()));
             if let Some((actual, handle)) = start_live_viewer_server(
                 port,
                 atlas_idx,
@@ -1276,7 +1319,10 @@ fn main() {
                 println!("GRACE_VIEWER_URL | http://127.0.0.1:{actual}/ (standalone)");
                 let _ = handle.join();
             } else {
-                eprintln!("Failed to bind viewer server on ports {port}..={}", port + 2);
+                eprintln!(
+                    "Failed to bind viewer server on ports {port}..={}",
+                    port + 2
+                );
                 std::process::exit(2);
             }
         }

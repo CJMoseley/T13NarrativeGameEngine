@@ -35,7 +35,9 @@ impl HybridCpuGpuInferenceExecutor {
         if batch == 0 || d_ssm == 0 || vocab_size == 0 {
             return Vec::new();
         }
-        let lm_head = if self.engine.checkpoint.tied_embeddings || self.engine.checkpoint.lm_head.is_empty() {
+        let lm_head = if self.engine.checkpoint.tied_embeddings
+            || self.engine.checkpoint.lm_head.is_empty()
+        {
             &self.engine.checkpoint.embed_proj
         } else {
             &self.engine.checkpoint.lm_head
@@ -82,7 +84,8 @@ impl HybridCpuGpuInferenceExecutor {
             let rotor_scale = tile.metric_rotor.scalar.clamp(0.25, 2.0);
             if !context.is_empty() {
                 let last_idx = (context[context.len() - 1] as usize) % vocab_size;
-                let last_row = &self.engine.checkpoint.embed_proj[last_idx * d_ssm..(last_idx + 1) * d_ssm];
+                let last_row =
+                    &self.engine.checkpoint.embed_proj[last_idx * d_ssm..(last_idx + 1) * d_ssm];
                 for i in 0..d_ssm {
                     shallow_hidden[i] = last_row[i];
                 }
@@ -146,7 +149,7 @@ mod tests {
     use t13_grace_algebra::{Multivector4D, Rotor4D};
     use t13_grace_memory::{
         CascadingReferentPyramid, EdgeRelationKind, EdgeThresholdMode, PortolanChainAddress,
-        PortolanFrameNode, PortolanSplatAtlas, SplatProvenance, StructuralSplat,
+        PortolanFrameNode, PortolanSplatAtlas, SplatOriginKind, SplatProvenance, StructuralSplat,
         StructuralSplatKind,
     };
 
@@ -158,7 +161,8 @@ mod tests {
         let mut embed_proj = vec![0.0_f32; (vocab_size * d_ssm) as usize];
         for v in 0..vocab_size as usize {
             for d in 0..d_ssm as usize {
-                embed_proj[v * d_ssm as usize + d] = ((v + 1) as f32 * 0.1) * ((d + 1) as f32 * 0.25);
+                embed_proj[v * d_ssm as usize + d] =
+                    ((v + 1) as f32 * 0.1) * ((d + 1) as f32 * 0.25);
             }
         }
         let lm_head = embed_proj.clone();
@@ -279,6 +283,11 @@ mod tests {
                         verified_independently: true,
                         scope: ScopeLevel::Player,
                         content_tag: t13_grace_core::SplatContentTag::default(),
+
+                        origin_kind: SplatOriginKind::Unknown,
+                        source_ref: String::new(),
+                        first_seen_step: 0,
+                        context_hash: 0,
                     },
                 },
                 None,
@@ -310,6 +319,11 @@ mod tests {
                         verified_independently: true,
                         scope: ScopeLevel::Player,
                         content_tag: t13_grace_core::SplatContentTag::default(),
+
+                        origin_kind: SplatOriginKind::Unknown,
+                        source_ref: String::new(),
+                        first_seen_step: 0,
+                        context_hash: 0,
                     },
                 },
                 None,

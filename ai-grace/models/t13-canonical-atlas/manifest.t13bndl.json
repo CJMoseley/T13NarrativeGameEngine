@@ -2,12 +2,12 @@
   "format": "T13GRACE_PAGED_V1",
   "kind": "manifold_bundle",
   "payload_format": "T13BNDL1",
-  "total_bytes": 586243,
+  "total_bytes": 7551069,
   "page_size_bytes": 25165824,
   "page_count": 1,
   "payload_crc32": "0x2144df1c",
   "github_safe_max_page_bytes": 33554432,
   "pages": [
-    { "index": 0, "file": "pages/page_0000.t13pg", "bytes": 586243, "crc32": "0x2144df1c" }
+    { "index": 0, "file": "pages/page_0000.t13pg", "bytes": 7551069, "crc32": "0x2144df1c" }
   ]
 }

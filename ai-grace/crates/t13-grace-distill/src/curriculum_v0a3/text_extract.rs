@@ -2,11 +2,15 @@
 
 use std::fs;
 use std::path::Path;
-use t13_grace_core::content_tag::{decode_html_xml_entities, strip_to_basic_plain_text, SplatContentTag};
+use t13_grace_core::content_tag::{
+    decode_html_xml_entities, strip_to_basic_plain_text, SplatContentTag,
+};
 
 use super::record::CurriculumRecord;
 
-const ABBREVS: &[&str] = &["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "etc", "e.g", "i.e", "st"];
+const ABBREVS: &[&str] = &[
+    "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "etc", "e.g", "i.e", "st",
+];
 
 pub fn split_paragraphs(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -72,7 +76,8 @@ pub fn split_sentences(text: &str) -> Vec<String> {
                 }
             }
             let mut end = i + 1;
-            while end < n && matches!(chars[end], '"' | '\'' | ')' | ']' | '\u{201D}' | '\u{2019}') {
+            while end < n && matches!(chars[end], '"' | '\'' | ')' | ']' | '\u{201D}' | '\u{2019}')
+            {
                 end += 1;
             }
             if end == n || chars[end].is_whitespace() {
@@ -268,13 +273,205 @@ impl<'a> JsonWalker<'a> {
             Some(_) => {
                 // Number, bool, null: consume until delimiter
                 while self.pos < self.bytes.len()
-                    && !matches!(self.bytes[self.pos], b',' | b'}' | b']' | b' ' | b'\n' | b'\r' | b'\t')
+                    && !matches!(
+                        self.bytes[self.pos],
+                        b',' | b'}' | b']' | b' ' | b'\n' | b'\r' | b'\t'
+                    )
                 {
                     self.pos += 1;
                 }
             }
             None => {}
         }
+    }
+}
+
+fn extract_epub_chapters(path: &Path) -> Result<Vec<(String, String)>, String> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    let container_name = "META-INF/container.xml";
+    let mut container = String::new();
+    archive
+        .by_name(container_name)
+        .map_err(|error| error.to_string())?
+        .read_to_string(&mut container)
+        .map_err(|error| error.to_string())?;
+    let opf_path = xml_attr_value(&container, "rootfile", "full-path")
+        .ok_or("EPUB container.xml has no rootfile full-path")?;
+    let mut opf = String::new();
+    archive
+        .by_name(&opf_path)
+        .map_err(|error| error.to_string())?
+        .read_to_string(&mut opf)
+        .map_err(|error| error.to_string())?;
+    let opf_dir = std::path::Path::new(&opf_path)
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .to_string_lossy()
+        .replace('\\', "/");
+    let mut manifest = std::collections::HashMap::new();
+    for tag in xml_start_tags(&opf, "item") {
+        if let (Some(id), Some(href), Some(media_type)) = (
+            xml_attr_value(tag, "item", "id"),
+            xml_attr_value(tag, "item", "href"),
+            xml_attr_value(tag, "item", "media-type"),
+        ) {
+            if media_type.contains("xhtml") || media_type.contains("html") {
+                manifest.insert(id, href);
+            }
+        }
+    }
+    let mut chapters = Vec::new();
+    for tag in xml_start_tags(&opf, "itemref") {
+        let Some(idref) = xml_attr_value(tag, "itemref", "idref") else {
+            continue;
+        };
+        let Some(href) = manifest.get(&idref) else {
+            continue;
+        };
+        let member = if opf_dir.is_empty() {
+            href.clone()
+        } else {
+            format!("{opf_dir}/{}", href)
+        };
+        let mut raw = String::new();
+        let member_file = archive
+            .by_name(&member)
+            .map_err(|error| format!("EPUB chapter {member}: {error}"))?;
+        member_file
+            .take(2 * 1024 * 1024)
+            .read_to_string(&mut raw)
+            .map_err(|error| format!("EPUB chapter {member}: {error}"))?;
+        let (_, plain) = extract_plain_text(Some(&member), &raw);
+        if !plain.trim().is_empty() {
+            chapters.push((format!("{}#{}", path.display(), member), plain));
+        }
+    }
+    Ok(chapters)
+}
+
+fn xml_start_tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+    let needle = format!("<{name}");
+    let mut tags = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find(&needle) {
+        let slice = &rest[start..];
+        let boundary = slice.as_bytes().get(needle.len()).copied();
+        if !matches!(boundary, Some(b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/')) {
+            rest = &slice[needle.len()..];
+            continue;
+        }
+        if let Some(end) = slice.find('>') {
+            tags.push(&slice[..=end]);
+            rest = &slice[end + 1..];
+        } else {
+            break;
+        }
+    }
+    tags
+}
+
+fn xml_attr_value(xml: &str, element: &str, attribute: &str) -> Option<String> {
+    let needle_element = format!("<{element}");
+    let mut cursor = 0;
+    let start = loop {
+        let found = xml[cursor..].find(&needle_element)? + cursor;
+        let boundary = xml.as_bytes().get(found + needle_element.len()).copied();
+        if matches!(boundary, Some(b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/')) {
+            break found;
+        }
+        cursor = found + needle_element.len();
+    };
+    let end = xml[start..].find('>')? + start;
+    let tag = &xml[start..end];
+    let needle = format!("{attribute}=");
+    let offset = tag.find(&needle)? + needle.len();
+    let quoted = tag[offset..].trim_start();
+    let quote = quoted.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let tail = &quoted[quote.len_utf8()..];
+    let end_quote = tail.find(quote)?;
+    Some(tail[..end_quote].to_string())
+}
+
+fn ingest_plain_source(
+    recs: &mut Vec<CurriculumRecord>,
+    counters: &mut [usize; 3],
+    per_tier: usize,
+    src: String,
+    raw: &str,
+) {
+    let (tag, plain) = extract_plain_text(Some(&src), raw);
+    let src_lc = src.to_ascii_lowercase();
+    let dom_tag = if src_lc.contains("gutenberg")
+        || src_lc.contains("book")
+        || src_lc.contains("novel")
+        || src_lc.contains(".epub#")
+    {
+        "plain_text/literature_prose/utf8".to_string()
+    } else {
+        format!("plain_text/{}/utf8", tag.language.as_str())
+    };
+    for sent in split_sentences(&plain) {
+        if counters[0] >= per_tier {
+            break;
+        }
+        let wc = sent.split_whitespace().count();
+        if wc >= 3 && wc <= 20 {
+            recs.push(CurriculumRecord {
+                id: format!("lang_t1_{}", counters[0]),
+                tier: 1,
+                domain: "language".to_string(),
+                modality: "text".to_string(),
+                group_id: None,
+                text: sent,
+                asset: None,
+                content_tag: dom_tag.clone(),
+                source: src.clone(),
+            });
+            counters[0] += 1;
+        }
+    }
+    for para in split_paragraphs(&plain) {
+        if counters[1] >= per_tier {
+            break;
+        }
+        if para.split_whitespace().count() >= 12 {
+            recs.push(CurriculumRecord {
+                id: format!("lang_t2_{}", counters[1]),
+                tier: 2,
+                domain: "language".to_string(),
+                modality: "text".to_string(),
+                group_id: None,
+                text: para.chars().take(600).collect(),
+                asset: None,
+                content_tag: dom_tag.clone(),
+                source: src.clone(),
+            });
+            counters[1] += 1;
+        }
+    }
+    if counters[2] < per_tier {
+        recs.push(CurriculumRecord {
+            id: format!("lang_t3_{}", counters[2]),
+            tier: 3,
+            domain: "language".to_string(),
+            modality: "text".to_string(),
+            group_id: None,
+            text: raw.chars().take(1200).collect(),
+            asset: None,
+            content_tag: format!(
+                "{}/{}/{}",
+                tag.file_type.as_str(),
+                tag.language.as_str(),
+                tag.encoding.as_str()
+            ),
+            source: src,
+        });
+        counters[2] += 1;
     }
 }
 
@@ -294,15 +491,27 @@ pub fn ingest_text_roots(roots: &[std::path::PathBuf], per_tier: usize) -> Vec<C
             .unwrap_or("")
             .to_ascii_lowercase();
         if ext == "epub" {
-            // TODO: native pure-Rust zip/EPUB chapter extraction in a later milestone.
+            if let Ok(chapters) = extract_epub_chapters(&path) {
+                let mut counters = [c_t1, c_t2, c_t3];
+                for (source, chapter) in chapters {
+                    ingest_plain_source(&mut recs, &mut counters, per_tier, source, &chapter);
+                }
+                c_t1 = counters[0];
+                c_t2 = counters[1];
+                c_t3 = counters[2];
+            }
             continue;
         }
-        let Ok(file) = fs::File::open(&path) else { continue };
+        let Ok(file) = fs::File::open(&path) else {
+            continue;
+        };
         let mut buf = Vec::new();
         use std::io::Read;
         let _ = file.take(2 * 1024 * 1024).read_to_end(&mut buf);
         let raw = String::from_utf8_lossy(&buf).into_owned();
-        if raw.is_empty() { continue; }
+        if raw.is_empty() {
+            continue;
+        }
         let src = path.display().to_string();
         if ext == "json" {
             for (jpath, leaf) in json_string_leaves(&raw) {
@@ -352,72 +561,11 @@ pub fn ingest_text_roots(roots: &[std::path::PathBuf], per_tier: usize) -> Vec<C
             }
             continue;
         }
-        let (tag, plain) = extract_plain_text(Some(&src), &raw);
-        let src_lc = src.to_ascii_lowercase();
-        let dom_tag = if src_lc.contains("gutenberg") || src_lc.contains("book") || src_lc.contains("novel") {
-            "plain_text/literature_prose/utf8".to_string()
-        } else {
-            format!("plain_text/{}/utf8", tag.language.as_str())
-        };
-        for sent in split_sentences(&plain) {
-            if c_t1 >= per_tier {
-                break;
-            }
-            let wc = sent.split_whitespace().count();
-            if wc >= 3 && wc <= 20 {
-                recs.push(CurriculumRecord {
-                    id: format!("lang_t1_{c_t1}"),
-                    tier: 1,
-                    domain: "language".to_string(),
-                    modality: "text".to_string(),
-                    group_id: None,
-                    text: sent,
-                    asset: None,
-                    content_tag: dom_tag.clone(),
-                    source: src.clone(),
-                });
-                c_t1 += 1;
-            }
-        }
-        for para in split_paragraphs(&plain) {
-            if c_t2 >= per_tier {
-                break;
-            }
-            if para.split_whitespace().count() >= 12 {
-                recs.push(CurriculumRecord {
-                    id: format!("lang_t2_{c_t2}"),
-                    tier: 2,
-                    domain: "language".to_string(),
-                    modality: "text".to_string(),
-                    group_id: None,
-                    text: para.chars().take(600).collect(),
-                    asset: None,
-                    content_tag: dom_tag.clone(),
-                    source: src.clone(),
-                });
-                c_t2 += 1;
-            }
-        }
-        if c_t3 < per_tier {
-            let doc: String = raw.chars().take(1200).collect();
-            recs.push(CurriculumRecord {
-                id: format!("lang_t3_{c_t3}"),
-                tier: 3,
-                domain: "language".to_string(),
-                modality: "text".to_string(),
-                group_id: None,
-                text: doc,
-                asset: None,
-                content_tag: format!(
-                    "{}/{}/{}",
-                    tag.file_type.as_str(),
-                    tag.language.as_str(),
-                    tag.encoding.as_str()
-                ),
-                source: src,
-            });
-            c_t3 += 1;
-        }
+        let mut counters = [c_t1, c_t2, c_t3];
+        ingest_plain_source(&mut recs, &mut counters, per_tier, src, &raw);
+        c_t1 = counters[0];
+        c_t2 = counters[1];
+        c_t3 = counters[2];
         if c_t1 >= per_tier && c_t2 >= per_tier && c_t3 >= per_tier {
             break;
         }
@@ -445,6 +593,7 @@ fn collect_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn sentence_splitter_handles_abbrevs_and_decimals() {
@@ -470,5 +619,51 @@ mod tests {
         let (_, plain) = extract_plain_text(Some("a.html"), "<p>Tom &amp; Jerry &lt;3</p>");
         assert!(plain.contains("Tom & Jerry <3"));
         assert!(!plain.contains("<p>"));
+    }
+
+    #[test]
+    fn epub_reader_preserves_spine_order_and_source_locations() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("grace_reader_{nonce}.epub"));
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        writer
+            .start_file("META-INF/container.xml", options)
+            .unwrap();
+        writer
+            .write_all(
+                br#"<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"#,
+            )
+            .unwrap();
+        writer.start_file("OPS/book.opf", options).unwrap();
+        writer
+            .write_all(
+                br#"<package><manifest>
+                <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>
+                <item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>
+                </manifest><spine><itemref idref="two"/><itemref idref="one"/></spine></package>"#,
+            )
+            .unwrap();
+        writer.start_file("OPS/one.xhtml", options).unwrap();
+        writer
+            .write_all(
+                b"<html><body><p>First source paragraph about narrative facets.</p></body></html>",
+            )
+            .unwrap();
+        writer.start_file("OPS/two.xhtml", options).unwrap();
+        writer
+            .write_all(b"<html><body><p>Second chapter about Portolan wiring.</p></body></html>")
+            .unwrap();
+        writer.finish().unwrap();
+
+        let chapters = extract_epub_chapters(&path).unwrap();
+        assert_eq!(chapters.len(), 2);
+        assert!(chapters[0].0.ends_with("OPS/two.xhtml"));
+        assert!(chapters[0].1.contains("Second chapter"));
+        assert!(chapters[1].1.contains("First source"));
+        let _ = fs::remove_file(path);
     }
 }

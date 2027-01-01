@@ -407,7 +407,8 @@ impl CliffordJepaPredictor {
                 base_pos,
                 viewer_scope,
             );
-            let domain_cos = Self::domain_cosine_alignment(engine, cand.domain, &engine.last_latent_y);
+            let domain_cos =
+                Self::domain_cosine_alignment(engine, cand.domain, &engine.last_latent_y);
             s.total_energy -= 0.35 * domain_cos;
             scored.push(s);
         }
@@ -486,12 +487,7 @@ impl CliffordJepaPredictor {
         engine.swa_pos = saved_swa_pos;
         engine.swa_len = saved_swa_len;
 
-        let z_norm = z_next
-            .iter()
-            .map(|v| v * v)
-            .sum::<f32>()
-            .sqrt()
-            .max(1e-6);
+        let z_norm = z_next.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
 
         let mut pred_coords = base_pos;
         for a in 0..4 {
@@ -544,7 +540,7 @@ impl CliffordJepaPredictor {
 mod tests {
     use super::*;
     use t13_grace_memory::{
-        PortolanChainAddress, PortolanFrameNode, SplatProvenance, StructuralSplat,
+        PortolanChainAddress, PortolanFrameNode, SplatOriginKind, SplatProvenance, StructuralSplat,
         StructuralSplatKind,
     };
 
@@ -592,6 +588,11 @@ mod tests {
                         verified_independently: true,
                         scope: ScopeLevel::Public,
                         content_tag: t13_grace_core::SplatContentTag::default(),
+
+                        origin_kind: SplatOriginKind::Unknown,
+                        source_ref: String::new(),
+                        first_seen_step: 0,
+                        context_hash: 0,
                     },
                 },
                 None,
@@ -636,7 +637,11 @@ mod tests {
             [0.0; 4],
             ScopeLevel::Player,
         );
-        assert_eq!(ranked_player.len(), 2, "Referee option must be filtered for Player");
+        assert_eq!(
+            ranked_player.len(),
+            2,
+            "Referee option must be filtered for Player"
+        );
         assert_eq!(ranked_player[0].option_id, "card_harmonic_lead");
         assert!(ranked_player[1].void_penalty > 5.0);
         assert!(ranked_player[0].total_energy < ranked_player[1].total_energy);

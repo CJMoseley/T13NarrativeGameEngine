@@ -25,6 +25,11 @@ pub enum BundleSplatType {
     Semantic = 0xA1,
     ContextRegion = 0xB1,
     Edge = 0xC1,
+    PolarityBoundary = 0xC2,
+    AffineBoundary = 0xC3,
+    InferenceScope = 0xC4,
+    Warp = 0xD1,
+    GeleReference = 0xE2,
 }
 
 impl BundleSplatType {
@@ -38,6 +43,11 @@ impl BundleSplatType {
             0xA1 => Ok(Self::Semantic),
             0xB1 => Ok(Self::ContextRegion),
             0xC1 => Ok(Self::Edge),
+            0xC2 => Ok(Self::PolarityBoundary),
+            0xC3 => Ok(Self::AffineBoundary),
+            0xC4 => Ok(Self::InferenceScope),
+            0xD1 => Ok(Self::Warp),
+            0xE2 => Ok(Self::GeleReference),
             other => Err(format!("Unknown BundleSplatType 0x{other:02X}")),
         }
     }
@@ -53,6 +63,18 @@ pub struct BundlePortolanRecord {
     pub referenced_portolans: Vec<u64>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BundleProvenance {
+    /// 0=unknown, 1=canonical, 2=training data, 3=read prompt, 4=conversation,
+    /// 5=internal thought, 6=speculation, 7=model weights, 8=GELE, 9=runtime.
+    pub origin_kind: u8,
+    pub source_ref: String,
+    pub first_seen_step: u64,
+    pub context_hash: u64,
+    pub evidence_summary: String,
+    pub model_stack_hash: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BundleSplatRecord {
     pub splat_id: u64,
@@ -64,6 +86,7 @@ pub struct BundleSplatRecord {
     /// Packed `SplatContentTag` (`[file_type, language, encoding, flags]`), persisted in v2+.
     pub content_tag: [u8; 4],
     pub creator: String,
+    pub provenance: BundleProvenance,
     /// Exact 48-byte (6 x u64) 6-ring cascading referent pyramid payload.
     pub cascading_rings: [u64; 6],
     /// Raw typed payload (e.g. 16 f32 Clifford blades for PureMetric, polar+UTID for Semantic).
@@ -109,6 +132,44 @@ pub fn validate_bundle_closure(bundle: &ManifoldBundle) -> Result<(), String> {
             ));
         }
     }
+    let splat_ids: HashSet<u64> = bundle.splats.iter().map(|s| s.splat_id).collect();
+    for splat in &bundle.splats {
+        if splat.splat_type == BundleSplatType::Edge && splat.payload.len() >= 32 {
+            for offset in [8usize, 24] {
+                let referenced = u64::from_le_bytes(
+                    splat.payload[offset..offset + 8]
+                        .try_into()
+                        .map_err(|_| "Invalid Edge splat referent".to_string())?,
+                );
+                if !splat_ids.contains(&referenced) {
+                    return Err(format!(
+                        "Reference closure violation: edge {} references missing splat {}",
+                        splat.splat_id, referenced
+                    ));
+                }
+            }
+            if splat.payload.len() >= 104
+                && splat.payload[83] != 0
+                && !splat_ids.contains(&u64::from_le_bytes(
+                    splat.payload[96..104].try_into().unwrap(),
+                ))
+            {
+                return Err(format!(
+                    "Reference closure violation: edge {} references missing polarity boundary",
+                    splat.splat_id
+                ));
+            }
+        }
+        if splat.splat_type == BundleSplatType::InferenceScope && splat.payload.len() >= 46 {
+            let region_id = u64::from_le_bytes(splat.payload[38..46].try_into().unwrap());
+            if !splat_ids.contains(&region_id) {
+                return Err(format!(
+                    "Reference closure violation: inference scope {} references missing region {}",
+                    splat.splat_id, region_id
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -145,6 +206,18 @@ pub fn encode_manifold_bundle_bytes(bundle: &ManifoldBundle) -> Result<Vec<u8>, 
         let cbytes = s.creator.as_bytes();
         buf.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
         buf.extend_from_slice(cbytes);
+        if bundle.format_version >= 5 {
+            buf.push(s.provenance.origin_kind);
+            let source = s.provenance.source_ref.as_bytes();
+            buf.extend_from_slice(&(source.len() as u32).to_le_bytes());
+            buf.extend_from_slice(source);
+            buf.extend_from_slice(&s.provenance.first_seen_step.to_le_bytes());
+            buf.extend_from_slice(&s.provenance.context_hash.to_le_bytes());
+            buf.extend_from_slice(&s.provenance.model_stack_hash.to_le_bytes());
+            let evidence = s.provenance.evidence_summary.as_bytes();
+            buf.extend_from_slice(&(evidence.len() as u32).to_le_bytes());
+            buf.extend_from_slice(evidence);
+        }
         for &ring in &s.cascading_rings {
             buf.extend_from_slice(&ring.to_le_bytes());
         }
@@ -291,6 +364,36 @@ pub fn decode_manifold_bundle_bytes(raw: &[u8]) -> Result<ManifoldBundle, String
         let creator = String::from_utf8(raw[pos..pos + clen].to_vec())
             .map_err(|e| format!("Invalid UTF-8 creator: {e}"))?;
         pos += clen;
+        let provenance = if format_version >= 5 {
+            let origin_kind = read_u8(&mut pos)?;
+            let source_len = read_u32(&mut pos)? as usize;
+            if pos + source_len > data_len {
+                return Err("Truncated provenance source reference".into());
+            }
+            let source_ref = String::from_utf8(raw[pos..pos + source_len].to_vec())
+                .map_err(|e| format!("Invalid UTF-8 provenance source: {e}"))?;
+            pos += source_len;
+            let first_seen_step = read_u64(&mut pos)?;
+            let context_hash = read_u64(&mut pos)?;
+            let model_stack_hash = read_u64(&mut pos)?;
+            let evidence_len = read_u32(&mut pos)? as usize;
+            if pos + evidence_len > data_len {
+                return Err("Truncated provenance evidence".into());
+            }
+            let evidence_summary = String::from_utf8(raw[pos..pos + evidence_len].to_vec())
+                .map_err(|e| format!("Invalid UTF-8 provenance evidence: {e}"))?;
+            pos += evidence_len;
+            BundleProvenance {
+                origin_kind,
+                source_ref,
+                first_seen_step,
+                context_hash,
+                evidence_summary,
+                model_stack_hash,
+            }
+        } else {
+            BundleProvenance::default()
+        };
         let mut cascading_rings = [0u64; 6];
         for r in &mut cascading_rings {
             *r = read_u64(&mut pos)?;
@@ -310,6 +413,7 @@ pub fn decode_manifold_bundle_bytes(raw: &[u8]) -> Result<ManifoldBundle, String
             scope,
             content_tag,
             creator,
+            provenance,
             cascading_rings,
             payload,
         });
@@ -331,11 +435,14 @@ mod tests {
 
     #[test]
     fn atomic_bundle_round_trip_with_pure_metric_and_closure_check() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = std::env::temp_dir().join(format!("t13_bundle_{nonce}.t13bndl"));
 
         let bundle = ManifoldBundle {
-            format_version: 3,
+            format_version: 5,
             portolans: vec![
                 BundlePortolanRecord {
                     shard_id: 0,
@@ -363,6 +470,14 @@ mod tests {
                 scope: 2,
                 content_tag: [2, 3, 2, 0],
                 creator: "t13-grace-distill".into(),
+                provenance: BundleProvenance {
+                    origin_kind: 7,
+                    source_ref: "model=t13-grace-gemma4".into(),
+                    first_seen_step: 8123,
+                    context_hash: 0xAA55,
+                    evidence_summary: "pass-2 layer bivectors".into(),
+                    model_stack_hash: 0xBEEF,
+                },
                 cascading_rings: [1, 2, 3, 4, 5, 6],
                 payload: vec![0u8; 64],
             }],

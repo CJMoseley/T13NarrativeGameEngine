@@ -152,12 +152,20 @@ impl Default for LiveTelemetrySnapshot {
 
 #[inline]
 fn f32_clean(v: f32) -> f32 {
-    if v.is_finite() { v } else { 0.0 }
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
 }
 
 #[inline]
 fn f64_clean(v: f64) -> f64 {
-    if v.is_finite() { v } else { 0.0 }
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
 }
 
 fn json_escape(s: &str) -> String {
@@ -228,42 +236,58 @@ impl LiveTelemetrySnapshot {
 
         s.push_str("\"active_portolan_ids\":[");
         for (i, id) in self.active_portolan_ids.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(s, "{id}");
         }
         s.push_str("],\"portolan_heat\":[");
         for (i, v) in self.portolan_heat.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(s, "{:.4}", f32_clean(*v));
         }
         s.push_str("],\"meta_attn_7x7\":[");
         for (r, row) in self.meta_attn.iter().enumerate() {
-            if r > 0 { s.push(','); }
+            if r > 0 {
+                s.push(',');
+            }
             s.push('[');
             for (c, v) in row.iter().enumerate() {
-                if c > 0 { s.push(','); }
+                if c > 0 {
+                    s.push(',');
+                }
                 let _ = write!(s, "{:.4}", f32_clean(*v));
             }
             s.push(']');
         }
         s.push_str("],\"temp_decay_4\":[");
         for (i, v) in self.temp_decay_4.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(s, "{:.4}", f32_clean(*v));
         }
         s.push_str("],\"temp_phase_4\":[");
         for (i, v) in self.temp_phase_4.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(s, "{:.4}", f32_clean(*v));
         }
         s.push_str("],\"vertical_mm_5\":[");
         for (i, v) in self.vertical_mm_5.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(s, "{:.4}", f32_clean(*v));
         }
         s.push_str("],\"experts\":[");
         for (i, e) in self.experts.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(
                 s,
                 "{{\"id\":{},\"niche_id\":{},\"depth\":{},\"width\":{},\"placement\":\"{}\",\"precision\":\"{}\",\"active\":{},\"val_loss\":{:.4},\"audit_penalty\":{:.4},\"mem_bytes\":{},\"core_quanta\":{},\"cycle_cost\":{},\"pod_index\":{}}}",
@@ -284,7 +308,9 @@ impl LiveTelemetrySnapshot {
         }
         s.push_str("],\"history\":[");
         for (i, &(st, ce, vc, au, tg)) in self.history.iter().enumerate() {
-            if i > 0 { s.push(','); }
+            if i > 0 {
+                s.push(',');
+            }
             let _ = write!(
                 s,
                 "[{st},{:.4},{:.4},{:.4},{:.4}]",
@@ -340,6 +366,11 @@ fn splat_type_name(t: BundleSplatType) -> &'static str {
         BundleSplatType::Semantic => "Semantic",
         BundleSplatType::ContextRegion => "ContextRegion",
         BundleSplatType::Edge => "Edge",
+        BundleSplatType::PolarityBoundary => "PolarityBoundary",
+        BundleSplatType::AffineBoundary => "AffineBoundary",
+        BundleSplatType::InferenceScope => "InferenceScope",
+        BundleSplatType::Warp => "Warp",
+        BundleSplatType::GeleReference => "GeleReference",
     }
 }
 
@@ -359,7 +390,9 @@ fn portolan_json(
         p.portolan_id, p.shard_id, p.coords[0], p.coords[1], p.coords[2], p.coords[3]
     );
     for (i, r) in p.referenced_portolans.iter().enumerate() {
-        if i > 0 { s.push(','); }
+        if i > 0 {
+            s.push(',');
+        }
         let _ = write!(s, "{r}");
     }
     let mut total_splats = 0usize;
@@ -375,7 +408,9 @@ fn portolan_json(
         if shown >= 50 {
             continue;
         }
-        if shown > 0 { items.push(','); }
+        if shown > 0 {
+            items.push(',');
+        }
         let _ = write!(
             items,
             "{{\"splat_id\":{sid},\"splat_type\":\"{}\",\"scope\":0,\"content_tag\":\"{}\",\"creator\":\"grace_v0a3_live\"}}",
@@ -384,7 +419,11 @@ fn portolan_json(
         );
         shown += 1;
     }
-    for sp in bundle.splats.iter().filter(|sp| sp.owner_portolan_id == pid) {
+    for sp in bundle
+        .splats
+        .iter()
+        .filter(|sp| sp.owner_portolan_id == pid)
+    {
         total_splats += 1;
         let tname = splat_type_name(sp.splat_type);
         if let Some(tf) = type_filter {
@@ -402,18 +441,27 @@ fn portolan_json(
             ct.language.as_str(),
             ct.encoding.as_str()
         );
-        if shown > 0 { items.push(','); }
+        if shown > 0 {
+            items.push(',');
+        }
         let _ = write!(
             items,
-            "{{\"splat_id\":{},\"splat_type\":\"{tname}\",\"scope\":{},\"content_tag\":\"{}\",\"creator\":\"{}\"}}",
+            "{{\"splat_id\":{},\"splat_type\":\"{tname}\",\"scope\":{},\"content_tag\":\"{}\",\"creator\":\"{}\",\"origin\":{},\"source\":\"{}\",\"firstSeenStep\":{},\"modelStackHash\":\"0x{:016x}\"}}",
             sp.splat_id,
             sp.scope,
             json_escape(&tag_str),
-            json_escape(&sp.creator)
+            json_escape(&sp.creator),
+            sp.provenance.origin_kind,
+            json_escape(&sp.provenance.source_ref),
+            sp.provenance.first_seen_step,
+            sp.provenance.model_stack_hash
         );
         shown += 1;
     }
-    let _ = write!(s, "],\"total_splats\":{total_splats},\"splats\":[{items}]}}");
+    let _ = write!(
+        s,
+        "],\"total_splats\":{total_splats},\"splats\":[{items}]}}"
+    );
     s
 }
 
@@ -441,13 +489,30 @@ fn splat_detail_json(
         ct.encoding.as_str()
     );
     let decoded = match sp.splat_type {
-        BundleSplatType::Anchor | BundleSplatType::Void | BundleSplatType::ContextRegion => {
+        BundleSplatType::Anchor
+        | BundleSplatType::Void
+        | BundleSplatType::ContextRegion
+        | BundleSplatType::Boundary
+        | BundleSplatType::Velocity
+        | BundleSplatType::PolarityBoundary
+        | BundleSplatType::AffineBoundary
+        | BundleSplatType::InferenceScope
+        | BundleSplatType::Warp => {
             format!("text: {}", String::from_utf8_lossy(&sp.payload))
+        }
+        BundleSplatType::GeleReference => {
+            match t13_grace_memory::decode_gele_reference_payload(&sp.payload, [0.0; 4]) {
+                Some(kind) => format!("{kind:?}"),
+                None => format!("invalid_gele_reference_bytes={}", sp.payload.len()),
+            }
         }
         BundleSplatType::PureMetric => {
             let mut vals = Vec::new();
             for chunk in sp.payload.chunks_exact(4).take(16) {
-                vals.push(format!("{:.4}", f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])));
+                vals.push(format!(
+                    "{:.4}",
+                    f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
+                ));
             }
             format!("Cl(4,0) blades[0..16]: [{}]", vals.join(", "))
         }
@@ -457,7 +522,10 @@ fn splat_detail_json(
                 let mut lp = Vec::new();
                 for i in 0..4 {
                     let o = 4 + i * 4;
-                    lp.push(format!("{:.4}", f32::from_le_bytes(sp.payload[o..o + 4].try_into().unwrap())));
+                    lp.push(format!(
+                        "{:.4}",
+                        f32::from_le_bytes(sp.payload[o..o + 4].try_into().unwrap())
+                    ));
                 }
                 format!("utid={utid} | local_polar=[{}]", lp.join(", "))
             } else {
@@ -468,16 +536,21 @@ fn splat_detail_json(
             Some(k) => format!("{k:?}"),
             None => format!("raw_edge_bytes={}", sp.payload.len()),
         },
-        _ => format!("payload_bytes={}", sp.payload.len()),
     };
     format!(
-        "{{\"splat_id\":{},\"owner_portolan_id\":{},\"splat_type\":\"{}\",\"revision_id\":{},\"scope\":{},\"creator\":\"{}\",\"content_tag\":\"{}\",\"decoded\":\"{}\"}}",
+        "{{\"splat_id\":{},\"owner_portolan_id\":{},\"splat_type\":\"{}\",\"revision_id\":{},\"scope\":{},\"creator\":\"{}\",\"origin\":{},\"source\":\"{}\",\"firstSeenStep\":{},\"contextHash\":\"0x{:016x}\",\"modelStackHash\":\"0x{:016x}\",\"evidence\":\"{}\",\"content_tag\":\"{}\",\"decoded\":\"{}\"}}",
         sp.splat_id,
         sp.owner_portolan_id,
         splat_type_name(sp.splat_type),
         sp.revision_id,
         sp.scope,
         json_escape(&sp.creator),
+        sp.provenance.origin_kind,
+        json_escape(&sp.provenance.source_ref),
+        sp.provenance.first_seen_step,
+        sp.provenance.context_hash,
+        sp.provenance.model_stack_hash,
+        json_escape(&sp.provenance.evidence_summary),
         json_escape(&tag_str),
         json_escape(&decoded)
     )
@@ -537,7 +610,12 @@ pub fn start_live_viewer_server(
                             .map(|s| s.to_json())
                             .unwrap_or_else(|_| "{}".to_string())
                     };
-                    write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+                    write_http(
+                        &mut stream,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        body.as_bytes(),
+                    );
                 }
                 "/api/atlas" => {
                     write_http(
@@ -552,25 +630,41 @@ pub fn start_live_viewer_server(
                         .lock()
                         .map(|s| s.dynamic_splats.clone())
                         .unwrap_or_default();
-                    let body = match (&bundle, query_param(path, "id").and_then(|v| v.parse::<u64>().ok())) {
+                    let body = match (
+                        &bundle,
+                        query_param(path, "id").and_then(|v| v.parse::<u64>().ok()),
+                    ) {
                         (Some(b), Some(pid)) => {
                             let tf = query_param(path, "type");
                             portolan_json(b, pid, tf.as_deref(), &dyn_s)
                         }
                         _ => "{\"error\":\"atlas_bundle_unavailable\"}".to_string(),
                     };
-                    write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+                    write_http(
+                        &mut stream,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        body.as_bytes(),
+                    );
                 }
                 "/api/splat" => {
                     let dyn_s = shared_state
                         .lock()
                         .map(|s| s.dynamic_splats.clone())
                         .unwrap_or_default();
-                    let body = match (&bundle, query_param(path, "id").and_then(|v| v.parse::<u64>().ok())) {
+                    let body = match (
+                        &bundle,
+                        query_param(path, "id").and_then(|v| v.parse::<u64>().ok()),
+                    ) {
                         (Some(b), Some(sid)) => splat_detail_json(b, sid, &dyn_s),
                         _ => "{\"error\":\"atlas_bundle_unavailable\"}".to_string(),
                     };
-                    write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+                    write_http(
+                        &mut stream,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        body.as_bytes(),
+                    );
                 }
                 "/api/control" => {
                     let action = query_param(path, "action").unwrap_or_default();
@@ -598,7 +692,12 @@ pub fn start_live_viewer_server(
                         _ => (false, "unknown_action"),
                     };
                     let body = format!("{{\"ok\":{ok},\"action\":\"{msg}\"}}");
-                    write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+                    write_http(
+                        &mut stream,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        body.as_bytes(),
+                    );
                 }
                 "/" | "/index.html" => {
                     write_http(

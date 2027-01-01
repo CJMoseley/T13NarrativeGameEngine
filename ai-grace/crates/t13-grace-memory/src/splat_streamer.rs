@@ -14,8 +14,8 @@ use t13_grace_store::{import_paged_manifold_bundle, BundleSplatType};
 
 use crate::portolan_atlas::{CascadingReferentPyramid, PortolanChainAddress, PortolanFrameNode};
 use crate::splats::{
-    decode_edge_splat_payload, PortolanSplatAtlas, SplatProvenance, StructuralSplat,
-    StructuralSplatKind,
+    decode_scoped_edge_splat_payload, PortolanSplatAtlas, SplatOriginKind, SplatProvenance,
+    StructuralSplat, StructuralSplatKind,
 };
 
 const MAX_EDGE_LOG_PRIORS: usize = 16;
@@ -220,13 +220,21 @@ fn resolve_tile_from_slices(
         if !scope_allows(viewer_scope, splat.provenance.scope) {
             continue;
         }
-        *tag_counts.entry(splat.provenance.content_tag.to_bytes()).or_insert(0) += 1;
+        *tag_counts
+            .entry(splat.provenance.content_tag.to_bytes())
+            .or_insert(0) += 1;
         let is_primary = splat.owner_portolan_id == primary_id;
         let resonance = match &splat.kind {
             StructuralSplatKind::Anchor { .. } | StructuralSplatKind::PureMetric { .. } => {
-                if is_primary { 0.65 } else { 0.30 }
+                if is_primary {
+                    0.65
+                } else {
+                    0.30
+                }
             }
-            StructuralSplatKind::Semantic { utid, confidence, .. } => {
+            StructuralSplatKind::Semantic {
+                utid, confidence, ..
+            } => {
                 if tok_buckets.contains(&(utid.0 % 64)) {
                     0.75
                 } else if is_primary && *confidence >= 0.90 {
@@ -235,7 +243,11 @@ fn resolve_tile_from_slices(
                     0.10
                 }
             }
-            StructuralSplatKind::Edge { transition_prob, target_token_id, .. } => {
+            StructuralSplatKind::Edge {
+                transition_prob,
+                target_token_id,
+                ..
+            } => {
                 if target_token_id.map_or(false, |t| tok_set.contains(&t)) {
                     0.85
                 } else if is_primary && *transition_prob >= 0.35 {
@@ -244,8 +256,14 @@ fn resolve_tile_from_slices(
                     0.08
                 }
             }
-            StructuralSplatKind::Void { negative_opacity, .. } => {
-                if *negative_opacity > 0.0 { 0.60 } else { 0.0 }
+            StructuralSplatKind::Void {
+                negative_opacity, ..
+            } => {
+                if *negative_opacity > 0.0 {
+                    0.60
+                } else {
+                    0.0
+                }
             }
             _ => 0.0,
         };
@@ -255,29 +273,56 @@ fn resolve_tile_from_slices(
         let tproj = splat.provenance.content_tag.to_compact_proj();
         let mut sv = [0.0_f32; ACTIVE_SPLAT_VEC_DIM];
         match &splat.kind {
-            StructuralSplatKind::PureMetric { multivector, coords, .. } => {
+            StructuralSplatKind::PureMetric {
+                multivector,
+                coords,
+                ..
+            } => {
                 sv[0] = 1.0;
-                for i in 0..4 { sv[4 + i] = (coords[i] as f32) * 0.1; }
-                for i in 0..6 { sv[8 + i] = multivector.blades[5 + i]; }
+                for i in 0..4 {
+                    sv[4 + i] = (coords[i] as f32) * 0.1;
+                }
+                for i in 0..6 {
+                    sv[8 + i] = multivector.blades[5 + i];
+                }
                 sv[14] = resonance;
                 sv[15] = 1.0;
             }
-            StructuralSplatKind::Semantic { local_polar, activation, confidence, .. } => {
+            StructuralSplatKind::Semantic {
+                local_polar,
+                activation,
+                confidence,
+                ..
+            } => {
                 sv[1] = 1.0;
-                for i in 0..4 { sv[4 + i] = (local_polar[i] as f32) * 0.1; }
+                for i in 0..4 {
+                    sv[4 + i] = (local_polar[i] as f32) * 0.1;
+                }
                 sv[14] = *activation * resonance;
                 sv[15] = *confidence;
             }
-            StructuralSplatKind::Edge { transition_prob, rotor, .. } => {
+            StructuralSplatKind::Edge {
+                transition_prob,
+                rotor,
+                ..
+            } => {
                 sv[2] = 1.0;
                 sv[8] = rotor.scalar;
-                for i in 0..5 { sv[9 + i] = rotor.bivectors[i]; }
+                for i in 0..5 {
+                    sv[9 + i] = rotor.bivectors[i];
+                }
                 sv[14] = *transition_prob;
                 sv[15] = resonance;
             }
-            StructuralSplatKind::Void { coords, negative_opacity, .. } => {
+            StructuralSplatKind::Void {
+                coords,
+                negative_opacity,
+                ..
+            } => {
                 sv[3] = 1.0;
-                for i in 0..4 { sv[4 + i] = (coords[i] as f32) * 0.1; }
+                for i in 0..4 {
+                    sv[4 + i] = (coords[i] as f32) * 0.1;
+                }
                 sv[14] = -negative_opacity.abs().min(4.0);
                 sv[15] = 1.0;
             }
@@ -404,8 +449,8 @@ impl DemandPagedSplatStreamer {
                 ring5_32x2: s.cascading_rings[5],
             };
             let kind = match s.splat_type {
-                BundleSplatType::Edge => match decode_edge_splat_payload(&s.payload) {
-                    Some(k) => k,
+                BundleSplatType::Edge => match decode_scoped_edge_splat_payload(&s.payload) {
+                    Some((k, _)) => k,
                     None => continue,
                 },
                 BundleSplatType::PureMetric => {
@@ -471,21 +516,7 @@ impl DemandPagedSplatStreamer {
                         confidence: 1.0,
                     }
                 }
-                BundleSplatType::Boundary => StructuralSplatKind::Boundary {
-                    translation_matrix: [0.0; 16],
-                },
-                BundleSplatType::Velocity => {
-                    let coords = cold_portolans
-                        .get(&s.owner_portolan_id)
-                        .map(|n| n.coords)
-                        .unwrap_or([0.0; 4]);
-                    StructuralSplatKind::Velocity {
-                        coords,
-                        velocity: [0.0; 4],
-                        influence_range: 1.0,
-                        decay: 0.9,
-                    }
-                }
+                BundleSplatType::Boundary | BundleSplatType::Velocity => continue,
                 BundleSplatType::ContextRegion => {
                     let coords = cold_portolans
                         .get(&s.owner_portolan_id)
@@ -501,6 +532,11 @@ impl DemandPagedSplatStreamer {
                         hard_reject: false,
                     }
                 }
+                BundleSplatType::PolarityBoundary
+                | BundleSplatType::AffineBoundary
+                | BundleSplatType::InferenceScope
+                | BundleSplatType::Warp
+                | BundleSplatType::GeleReference => continue,
             };
 
             let splat = StructuralSplat {
@@ -520,6 +556,11 @@ impl DemandPagedSplatStreamer {
                     verified_independently: true,
                     scope,
                     content_tag: SplatContentTag::from_bytes(s.content_tag),
+
+                    origin_kind: SplatOriginKind::from_u8(s.provenance.origin_kind),
+                    source_ref: s.provenance.source_ref.clone(),
+                    first_seen_step: s.provenance.first_seen_step,
+                    context_hash: s.provenance.context_hash,
                 },
             };
             cold_splats
@@ -628,9 +669,10 @@ impl DemandPagedSplatStreamer {
                             {
                                 hits += 1;
                             }
-                            StructuralSplatKind::Edge { target_token_id: Some(t), .. }
-                                if tok_set.contains(t) =>
-                            {
+                            StructuralSplatKind::Edge {
+                                target_token_id: Some(t),
+                                ..
+                            } if tok_set.contains(t) => {
                                 hits += 2;
                             }
                             _ => {}
@@ -646,7 +688,11 @@ impl DemandPagedSplatStreamer {
         if !non_primary.is_empty() {
             let n = non_primary.len() as f32;
             let mean = non_primary.iter().map(|(s, _)| *s).sum::<f32>() / n;
-            let var = non_primary.iter().map(|(s, _)| (s - mean) * (s - mean)).sum::<f32>() / n;
+            let var = non_primary
+                .iter()
+                .map(|(s, _)| (s - mean) * (s - mean))
+                .sum::<f32>()
+                / n;
             let threshold = (mean + 0.55 * var.sqrt()).clamp(0.22, 0.75);
             for (s, id) in non_primary {
                 if s >= threshold {
@@ -771,7 +817,9 @@ impl DemandPagedSplatStreamer {
                             }
                             s_cnt += 1;
                         }
-                        StructuralSplatKind::Void { negative_opacity, .. } => {
+                        StructuralSplatKind::Void {
+                            negative_opacity, ..
+                        } => {
                             void_acc += negative_opacity.abs();
                         }
                         _ => {}
@@ -998,6 +1046,11 @@ impl DemandPagedSplatStreamer {
                 verified_independently: false,
                 scope: ScopeLevel::Player,
                 content_tag: tag,
+
+                origin_kind: SplatOriginKind::TrainingData,
+                source_ref: preview.clone(),
+                first_seen_step: 0,
+                context_hash: 0,
             },
         };
         let list = self.cold_splats.entry(portolan_id).or_default();
@@ -1013,7 +1066,12 @@ impl DemandPagedSplatStreamer {
             splat_id: sid,
             owner_portolan_id: portolan_id,
             kind_label: "Semantic".to_string(),
-            content_tag: format!("{}/{}/{}", tag.file_type.as_str(), tag.language.as_str(), tag.encoding.as_str()),
+            content_tag: format!(
+                "{}/{}/{}",
+                tag.file_type.as_str(),
+                tag.language.as_str(),
+                tag.encoding.as_str()
+            ),
             preview,
         });
         sid
@@ -1033,7 +1091,12 @@ impl DemandPagedSplatStreamer {
         self.next_dynamic_splat_id += 1;
         self.shadow_splat_count += 1;
         self.preanchor_splat_count += 1;
-        let t_str = format!("{}/{}/{}", tag.file_type.as_str(), tag.language.as_str(), tag.encoding.as_str());
+        let t_str = format!(
+            "{}/{}/{}",
+            tag.file_type.as_str(),
+            tag.language.as_str(),
+            tag.encoding.as_str()
+        );
         self.push_dynamic_summary(DynamicSplatSummary {
             splat_id: shadow_id,
             owner_portolan_id: portolan_id,
@@ -1058,6 +1121,11 @@ impl DemandPagedSplatStreamer {
                 verified_independently: false,
                 scope: ScopeLevel::Player,
                 content_tag: tag,
+
+                origin_kind: SplatOriginKind::InternalThought,
+                source_ref: preview.clone(),
+                first_seen_step: 0,
+                context_hash: 0,
             },
         };
         let list = self.cold_splats.entry(portolan_id).or_default();
@@ -1078,7 +1146,11 @@ impl DemandPagedSplatStreamer {
         let mut promoted = 0usize;
         for list in self.cold_splats.values_mut() {
             for sp in list.iter_mut() {
-                if let StructuralSplatKind::PendingAnchor { coords, expiry_step } = sp.kind {
+                if let StructuralSplatKind::PendingAnchor {
+                    coords,
+                    expiry_step,
+                } = sp.kind
+                {
                     if current_step >= expiry_step {
                         sp.kind = StructuralSplatKind::Anchor { coords };
                         promoted += 1;
@@ -1102,7 +1174,12 @@ impl DemandPagedSplatStreamer {
             splat_id: sid,
             owner_portolan_id: portolan_id,
             kind_label: "GELE".to_string(),
-            content_tag: format!("{}/{}/{}", tag.file_type.as_str(), tag.language.as_str(), tag.encoding.as_str()),
+            content_tag: format!(
+                "{}/{}/{}",
+                tag.file_type.as_str(),
+                tag.language.as_str(),
+                tag.encoding.as_str()
+            ),
             preview: summary,
         });
         sid
@@ -1157,6 +1234,11 @@ mod tests {
                     verified_independently: true,
                     scope,
                     content_tag: SplatContentTag::default(),
+
+                    origin_kind: SplatOriginKind::Unknown,
+                    source_ref: String::new(),
+                    first_seen_step: 0,
+                    context_hash: 0,
                 },
             };
             atlas.promote_canonical_splat(splat, None).unwrap();
@@ -1185,6 +1267,11 @@ mod tests {
                     verified_independently: true,
                     scope,
                     content_tag: SplatContentTag::default(),
+
+                    origin_kind: SplatOriginKind::Unknown,
+                    source_ref: String::new(),
+                    first_seen_step: 0,
+                    context_hash: 0,
                 },
             };
             atlas.promote_canonical_splat(edge, None).unwrap();

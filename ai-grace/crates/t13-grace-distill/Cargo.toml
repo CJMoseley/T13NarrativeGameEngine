@@ -12,3 +12,4 @@ t13-grace-memory = { path = "../t13-grace-memory" }
 t13-grace-shadow = { path = "../t13-grace-shadow" }
 t13-grace-kernels = { path = "../t13-grace-kernels" }
 t13-grace-coda = { path = "../t13-grace-coda" }
+zip = "2"

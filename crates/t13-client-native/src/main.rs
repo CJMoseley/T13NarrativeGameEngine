@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 mod grace_runtime;
 
 use grace_runtime::GraceRuntime;
-use t13_abi::{fnv1a64, EntityPoseHeader, MaterialUniformStruct, SplatAttributeStruct, TransformMatrix, Xoshiro256ss};
+use t13_abi::{
+    fnv1a64, EntityPoseHeader, MaterialUniformStruct, SplatAttributeStruct, TransformMatrix,
+    Xoshiro256ss,
+};
 
 const CLIENT_VERSION: &str = "0.1.0-preview";
 const EXPECTED_WASM_FILES: [&str; 7] = [
@@ -51,7 +54,10 @@ fn info_json() -> String {
 
 fn verify_assets(root: &Path) -> (bool, String) {
     let wgsl_manifest = root.join("shaders").join("wgsl").join("manifest.json");
-    let client_manifest = root.join("public").join("data").join("client-releases.json");
+    let client_manifest = root
+        .join("public")
+        .join("data")
+        .join("client-releases.json");
     let wasm_dir = root.join("src").join("t13ne").join("wasm");
 
     let has_wgsl = wgsl_manifest.is_file();
@@ -142,7 +148,13 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
     let first_line = lines.next().unwrap_or("");
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("GET").to_string();
-    let path = parts.next().unwrap_or("/").split('?').next().unwrap_or("/").to_string();
+    let path = parts
+        .next()
+        .unwrap_or("/")
+        .split('?')
+        .next()
+        .unwrap_or("/")
+        .to_string();
 
     let mut content_length: usize = 0;
     for line in lines {
@@ -164,7 +176,10 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
     Some((method, path, body))
 }
 
-fn ensure_grace<'a>(slot: &'a mut Option<GraceRuntime>, root: &Path) -> Result<&'a mut GraceRuntime, String> {
+fn ensure_grace<'a>(
+    slot: &'a mut Option<GraceRuntime>,
+    root: &Path,
+) -> Result<&'a mut GraceRuntime, String> {
     if slot.is_none() {
         let rt = GraceRuntime::discover_and_load(root)?;
         *slot = Some(rt);
@@ -196,7 +211,10 @@ fn handle_client(mut stream: TcpStream, root: &Path, grace: &mut Option<GraceRun
             Err(e) => write_http_json(
                 stream,
                 "503 Service Unavailable",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+                &format!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                ),
             ),
         },
         ("GET", "/api/grace/experts") => match ensure_grace(grace, root) {
@@ -204,113 +222,190 @@ fn handle_client(mut stream: TcpStream, root: &Path, grace: &mut Option<GraceRun
             Err(e) => write_http_json(
                 stream,
                 "503 Service Unavailable",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+                &format!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                ),
             ),
         },
-        ("POST", "/api/grace/generate") => match ensure_grace(grace, root).and_then(|rt| rt.handle_generate_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/pipeline") => match ensure_grace(grace, root).and_then(|rt| rt.handle_pipeline_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/state/establish") => match ensure_grace(grace, root).and_then(|rt| rt.handle_state_establish_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
+        ("POST", "/api/grace/generate") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_generate_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/pipeline") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_pipeline_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/state/establish") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_state_establish_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
         ("GET", "/api/grace/state/list") => match ensure_grace(grace, root) {
             Ok(rt) => write_http_json(stream, "200 OK", &rt.handle_state_list_json()),
             Err(e) => write_http_json(
                 stream,
                 "503 Service Unavailable",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+                &format!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                ),
             ),
         },
-        ("POST", "/api/grace/state/reset") => match ensure_grace(grace, root).and_then(|rt| rt.handle_state_reset_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/npc/pack") => match ensure_grace(grace, root).and_then(|rt| rt.handle_npc_pack_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/gele/save") => match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_save_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/gele/load") => match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_load_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
+        ("POST", "/api/grace/state/reset") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_state_reset_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/npc/pack") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_npc_pack_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/gele/save") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_save_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/gele/load") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_load_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/gele/ingest-splat") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_gele_ingest_splat_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
         ("GET", "/api/grace/gele/list") => match ensure_grace(grace, root) {
             Ok(rt) => write_http_json(stream, "200 OK", &rt.handle_gele_list_json()),
             Err(e) => write_http_json(
                 stream,
                 "503 Service Unavailable",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
+                &format!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                ),
             ),
         },
-        ("POST", "/api/grace/jepa/rank") => match ensure_grace(grace, root).and_then(|rt| rt.handle_jepa_rank_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/facet/assess") => match ensure_grace(grace, root).and_then(|rt| rt.handle_facet_assess_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/offload/execute") => match ensure_grace(grace, root).and_then(|rt| rt.handle_offload_execute_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
-        ("POST", "/api/grace/offload/verify") => match ensure_grace(grace, root).and_then(|rt| rt.handle_offload_verify_json(&body)) {
-            Ok(json) => write_http_json(stream, "200 OK", &json),
-            Err(e) => write_http_json(
-                stream,
-                "400 Bad Request",
-                &format!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e)),
-            ),
-        },
+        ("POST", "/api/grace/jepa/rank") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_jepa_rank_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/facet/assess") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_facet_assess_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/offload/execute") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_offload_execute_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
+        ("POST", "/api/grace/offload/verify") => {
+            match ensure_grace(grace, root).and_then(|rt| rt.handle_offload_verify_json(&body)) {
+                Ok(json) => write_http_json(stream, "200 OK", &json),
+                Err(e) => write_http_json(
+                    stream,
+                    "400 Bad Request",
+                    &format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        t13_grace_coda::mini_json::json_escape(&e)
+                    ),
+                ),
+            }
+        }
         _ => write_http_json(stream, "404 Not Found", "{\"error\":\"not_found\"}"),
     }
 }
@@ -329,7 +424,10 @@ fn main() {
     }
 
     if let Some(pos) = args.iter().position(|a| a == "--verify-assets") {
-        let root = args.get(pos + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let root = args
+            .get(pos + 1)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         let (ok, report) = verify_assets(&root);
         println!("{}", report);
         std::process::exit(if ok { 0 } else { 1 });
@@ -338,18 +436,21 @@ fn main() {
     if let Some(pos) = args.iter().position(|a| a == "--verify-v7-parity") {
         let ckpt_path = args.get(pos + 1).expect("missing <ckpt_path>");
         let tokens_csv = args.get(pos + 2).expect("missing <tokens_csv>");
-        let expected_bin = args.get(pos + 3).expect("missing <expected_logits_f32_bin>");
+        let expected_bin = args
+            .get(pos + 3)
+            .expect("missing <expected_logits_f32_bin>");
         let ckpt = t13_grace_coda::GraceCheckpoint::load_any(Path::new(ckpt_path))
             .expect("failed to load checkpoint");
-        let mut engine = t13_grace_coda::GraceInferenceEngine::new(ckpt, 42)
-            .expect("failed to init engine");
+        let mut engine =
+            t13_grace_coda::GraceInferenceEngine::new(ckpt, 42).expect("failed to init engine");
         let tokens: Vec<u32> = tokens_csv
             .split(',')
             .filter_map(|s| s.trim().parse::<u32>().ok())
             .collect();
         let mut last_logits = Vec::new();
         for &tok in &tokens {
-            let out = engine.step_token(tok, None, [0.0; 4], t13_grace_core::ScopeLevel::Player, 0.0);
+            let out =
+                engine.step_token(tok, None, [0.0; 4], t13_grace_core::ScopeLevel::Player, 0.0);
             last_logits = out.logits;
         }
         let raw = std::fs::read(expected_bin).expect("failed to read expected logits bin");
@@ -365,26 +466,40 @@ fn main() {
                 max_diff = d;
             }
         }
-        println!("{{\"ok\":{},\"maxAbsDiff\":{:.6},\"len\":{}}}", max_diff < 5e-3, max_diff, last_logits.len());
+        println!(
+            "{{\"ok\":{},\"maxAbsDiff\":{:.6},\"len\":{}}}",
+            max_diff < 5e-3,
+            max_diff,
+            last_logits.len()
+        );
         std::process::exit(if max_diff < 5e-3 { 0 } else { 1 });
     }
 
     if let Some(pos) = args.iter().position(|a| a == "--grace-self-test") {
-        let root = args.get(pos + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let root = args
+            .get(pos + 1)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         let (ok, report) = GraceRuntime::run_grace_self_test(&root);
         println!("{}", report);
         std::process::exit(if ok { 0 } else { 1 });
     }
 
     if let Some(pos) = args.iter().position(|a| a == "--grace-status") {
-        let root = args.get(pos + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let root = args
+            .get(pos + 1)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         match GraceRuntime::discover_and_load(&root) {
             Ok(rt) => {
                 println!("{}", rt.status_json());
                 return;
             }
             Err(e) => {
-                eprintln!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e));
+                eprintln!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                );
                 std::process::exit(1);
             }
         }
@@ -392,7 +507,10 @@ fn main() {
 
     if let Some(pos) = args.iter().position(|a| a == "--grace-assess-word") {
         let word = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
-        let root = args.get(pos + 2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let root = args
+            .get(pos + 2)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         match GraceRuntime::discover_and_load(&root).and_then(|rt| {
             rt.handle_facet_assess_json(&format!(
                 "{{\"word\":\"{}\"}}",
@@ -404,7 +522,10 @@ fn main() {
                 return;
             }
             Err(e) => {
-                eprintln!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e));
+                eprintln!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                );
                 std::process::exit(1);
             }
         }
@@ -436,7 +557,10 @@ fn main() {
 
     if let Some(pos) = args.iter().position(|a| a == "--grace-generate") {
         let prompt = args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
-        let root = args.get(pos + 2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let root = args
+            .get(pos + 2)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         match GraceRuntime::discover_and_load(&root).and_then(|mut rt| {
             rt.handle_generate_json(&format!(
                 "{{\"prompt\":\"{}\",\"maxTokens\":32,\"temperature\":0.5}}",
@@ -448,16 +572,24 @@ fn main() {
                 return;
             }
             Err(e) => {
-                eprintln!("{{\"ok\":false,\"error\":\"{}\"}}", t13_grace_coda::mini_json::json_escape(&e));
+                eprintln!(
+                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                    t13_grace_coda::mini_json::json_escape(&e)
+                );
                 std::process::exit(1);
             }
         }
     }
 
     if let Some(pos) = args.iter().position(|a| a == "--serve-bridge") {
-        let port: u16 = args.get(pos + 1).and_then(|s| s.parse().ok()).unwrap_or(13130);
+        let port: u16 = args
+            .get(pos + 1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(13130);
         let root = if let Some(rp) = args.iter().position(|a| a == "--root") {
-            args.get(rp + 1).map(PathBuf::from).unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+            args.get(rp + 1)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
         } else {
             env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
         };

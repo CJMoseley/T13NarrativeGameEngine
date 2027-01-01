@@ -13,8 +13,8 @@ pub mod vault;
 pub use bundle::{
     decode_manifold_bundle_bytes, encode_manifold_bundle_bytes, export_manifold_bundle,
     export_paged_manifold_bundle, import_manifold_bundle, import_paged_manifold_bundle,
-    validate_bundle_closure, BundlePortolanRecord, BundleSplatRecord, BundleSplatType,
-    ManifoldBundle,
+    validate_bundle_closure, BundlePortolanRecord, BundleProvenance, BundleSplatRecord,
+    BundleSplatType, ManifoldBundle,
 };
 pub use crc32::crc32_ieee;
 pub use lsm::{

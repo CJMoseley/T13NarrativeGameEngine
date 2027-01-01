@@ -262,7 +262,10 @@ impl UpthinkBracket {
         let mut side = 4usize;
         loop {
             let next = side.saturating_mul(2);
-            let routing_bytes = 2usize.saturating_mul(next).saturating_mul(d_ssm).saturating_mul(4);
+            let routing_bytes = 2usize
+                .saturating_mul(next)
+                .saturating_mul(d_ssm)
+                .saturating_mul(4);
             let state_bytes = next.saturating_mul(next).saturating_mul(4);
             if routing_bytes.saturating_add(state_bytes) <= budget_bytes {
                 side = next;
@@ -281,7 +284,9 @@ impl UpthinkBracket {
     pub fn grow_next_within_budget(self, budget_bytes: usize, d_ssm: usize) -> Self {
         let cap = Self::max_side_for_memory_budget(budget_bytes, d_ssm);
         let next = self.side.saturating_mul(2).max(4);
-        Self { side: next.min(cap).max(self.side) }
+        Self {
+            side: next.min(cap).max(self.side),
+        }
     }
 
     pub fn from_str_lossy(s: &str) -> Self {
@@ -359,7 +364,9 @@ pub fn upthink_ssm_bank_step(
         let mut out = vec![0.0_f32; d];
         let inv = 1.0 / (bank_len as f32).sqrt();
         for b in 0..bank_len {
-            h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + b as u64);
+            h = h
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407 + b as u64);
             let idx = (h as usize) % d;
             let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
             let x = sign * u[idx];
@@ -383,7 +390,9 @@ pub fn upthink_ssm_bank_step(
         let mut h = seed ^ ((r as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
         let mut acc = 0.0_f32;
         for (i, &val) in u.iter().enumerate() {
-            h = h.wrapping_mul(6364136223846793005).wrapping_add(1 + i as u64);
+            h = h
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1 + i as u64);
             acc += if (h & 1) == 0 { val } else { -val };
         }
         row_scores.push((r, acc.abs()));
@@ -392,7 +401,9 @@ pub fn upthink_ssm_bank_step(
         let mut h = seed ^ ((c as u64).wrapping_mul(0x94D0_49BB_1331_11EB));
         let mut acc = 0.0_f32;
         for (i, &val) in u.iter().enumerate() {
-            h = h.wrapping_mul(6364136223846793005).wrapping_add(7 + i as u64);
+            h = h
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(7 + i as u64);
             acc += if (h & 1) == 0 { val } else { -val };
         }
         col_scores.push((c, acc.abs()));
@@ -425,7 +436,9 @@ pub fn upthink_ssm_bank_step(
             }
             let mut h = seed ^ (bank_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
             for i in 0..d {
-                h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+                h = h
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407 + i as u64);
                 let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
                 out[i] += sign * u[i] * inv;
             }
@@ -627,7 +640,8 @@ impl NeverDeleteExpertPool {
             if other.state != ExpertPoolState::Active || other.expert_id == expert_id {
                 continue;
             }
-            let cos = t13_grace_memory::cosine_similarity_f32(&target.routing_key, &other.routing_key);
+            let cos =
+                t13_grace_memory::cosine_similarity_f32(&target.routing_key, &other.routing_key);
             if cos > niche_threshold {
                 crowding += cos - niche_threshold;
             }
@@ -664,7 +678,11 @@ impl NeverDeleteExpertPool {
             if en < 1e-6 {
                 continue;
             }
-            let dot: f32 = k.iter().zip(e.routing_key.iter()).map(|(&a, &b)| a * b).sum();
+            let dot: f32 = k
+                .iter()
+                .zip(e.routing_key.iter())
+                .map(|(&a, &b)| a * b)
+                .sum();
             let proj = dot / (en * en);
             for i in 0..key_len {
                 k[i] -= proj * e.routing_key[i];
@@ -678,17 +696,27 @@ impl NeverDeleteExpertPool {
         }
         let max_side = UpthinkBracket::max_side_for_memory_budget(budget_bytes, d_ssm);
         let density_counts = [
-            self.experts.iter().filter(|e| e.density == UpthinkDensity::Sparse).count(),
-            self.experts.iter().filter(|e| e.density == UpthinkDensity::Dense).count(),
-            self.experts.iter().filter(|e| e.density == UpthinkDensity::Hyperdense).count(),
+            self.experts
+                .iter()
+                .filter(|e| e.density == UpthinkDensity::Sparse)
+                .count(),
+            self.experts
+                .iter()
+                .filter(|e| e.density == UpthinkDensity::Dense)
+                .count(),
+            self.experts
+                .iter()
+                .filter(|e| e.density == UpthinkDensity::Hyperdense)
+                .count(),
         ];
-        let density = if density_counts[0] <= density_counts[1] && density_counts[0] <= density_counts[2] {
-            UpthinkDensity::Sparse
-        } else if density_counts[1] <= density_counts[2] {
-            UpthinkDensity::Dense
-        } else {
-            UpthinkDensity::Hyperdense
-        };
+        let density =
+            if density_counts[0] <= density_counts[1] && density_counts[0] <= density_counts[2] {
+                UpthinkDensity::Sparse
+            } else if density_counts[1] <= density_counts[2] {
+                UpthinkDensity::Dense
+            } else {
+                UpthinkDensity::Hyperdense
+            };
         let genome = MicroExpertGenome {
             expert_id: new_id,
             state: ExpertPoolState::Active,
@@ -707,7 +735,10 @@ impl NeverDeleteExpertPool {
     /// Survival-of-the-fittest tournament: merges the top-2 `Active` experts into a new
     /// offspring `MicroExpertGenome` (keeping parents & archiving the lowest **niche-adjusted**
     /// expert only if over `max_active`, protecting unique specialists in empty niches).
-    pub fn tournament_select_and_merge(&mut self, new_child_id: usize) -> Option<MicroExpertGenome> {
+    pub fn tournament_select_and_merge(
+        &mut self,
+        new_child_id: usize,
+    ) -> Option<MicroExpertGenome> {
         let mut active_idxs: Vec<usize> = self
             .experts
             .iter()
@@ -835,7 +866,11 @@ impl NeverDeleteExpertPool {
 /// Sparse `2^8` (`256x`) Hyperdimensional Upthink projection via factored `16 x 16 = 256`
 /// orthogonal subspace banks with Top-K active-dimension pruning (drops inactive banks).
 /// Returns `(projected_vec, active_dims, total_virtual_dims)`.
-pub fn sparse_hd_upthink_expand(u: &[f32], active_banks: usize, seed: u64) -> (Vec<f32>, usize, usize) {
+pub fn sparse_hd_upthink_expand(
+    u: &[f32],
+    active_banks: usize,
+    seed: u64,
+) -> (Vec<f32>, usize, usize) {
     let d = u.len();
     if d == 0 {
         return (Vec::new(), 0, 0);
@@ -848,7 +883,9 @@ pub fn sparse_hd_upthink_expand(u: &[f32], active_banks: usize, seed: u64) -> (V
         let mut h = seed ^ ((b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut acc = 0.0_f32;
         for (i, &val) in u.iter().enumerate() {
-            h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+            h = h
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407 + i as u64);
             let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
             acc += sign * val;
         }
@@ -862,7 +899,9 @@ pub fn sparse_hd_upthink_expand(u: &[f32], active_banks: usize, seed: u64) -> (V
     for &(b, _) in &bank_scores {
         let mut h = seed ^ ((b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         for i in 0..d {
-            h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+            h = h
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407 + i as u64);
             let sign = if (h & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
             out[i] += sign * u[i] * inv;
         }
@@ -985,6 +1024,9 @@ pub struct PortolanContextFrame {
     pub context_steering_vec: Vec<f32>,
     pub contrastive_target_sig: Vec<f32>,
     pub void_penalty: f32,
+    pub region_miss: bool,
+    pub edge_scope_rejections: usize,
+    pub polarity_conflict_mass: f32,
 }
 
 /// Stage 3 output: generated text + live-woken output Portolans + Context Region evaluation.
@@ -1232,7 +1274,10 @@ impl GraceInferenceEngine {
     /// Pre-projects frozen `[Input Hidden States || Upthink Plan Slots]` into every layer's
     /// Dedicated Output-to-Input Cross-Attention KV memory bank.
     pub fn set_cross_attn_memory(&mut self, mem_vecs: &[Vec<f32>]) {
-        if mem_vecs.is_empty() || self.checkpoint.xattn_k_proj.is_empty() || self.checkpoint.n_heads == 0 {
+        if mem_vecs.is_empty()
+            || self.checkpoint.xattn_k_proj.is_empty()
+            || self.checkpoint.n_heads == 0
+        {
             self.xattn_mem_k.clear();
             self.xattn_mem_v.clear();
             self.xattn_mem_len = 0;
@@ -1285,9 +1330,16 @@ impl GraceInferenceEngine {
                     *v /= n;
                 }
             }
-            return (vec![h_last.to_vec()], h_last.to_vec(), unit, vec![0.0_f32; d]);
+            return (
+                vec![h_last.to_vec()],
+                h_last.to_vec(),
+                unit,
+                vec![0.0_f32; d],
+            );
         }
-        let steps = steps_override.unwrap_or(self.checkpoint.upthink_steps).clamp(1, 32) as usize;
+        let steps = steps_override
+            .unwrap_or(self.checkpoint.upthink_steps)
+            .clamp(1, 32) as usize;
         let uh = d * 2;
         let ud = self.checkpoint.upthink_dim as usize;
         let mut u = h_last[..d].to_vec();
@@ -1543,7 +1595,10 @@ impl GraceInferenceEngine {
     }
 
     /// Restores a previously captured recurrent state if all buffer lengths match this checkpoint.
-    pub fn restore_state(&mut self, state: &crate::engram_cache::CachedSsmState) -> Result<(), String> {
+    pub fn restore_state(
+        &mut self,
+        state: &crate::engram_cache::CachedSsmState,
+    ) -> Result<(), String> {
         if state.ssm_state.len() != self.ssm_state.len()
             || state.portolan_states.len() != self.portolan_states.len()
             || state.conv_buf.len() != self.conv_buf.len()
@@ -1659,9 +1714,14 @@ impl GraceInferenceEngine {
         let use_v7 = self.checkpoint.n_heads > 0
             && self.checkpoint.swa_window > 0
             && !self.checkpoint.attn_q_proj.is_empty();
-        let use_cp = p_slots > 0 && slot_dim > 0 && (!self.checkpoint.cp_route_w.is_empty() || use_v6);
+        let use_cp =
+            p_slots > 0 && slot_dim > 0 && (!self.checkpoint.cp_route_w.is_empty() || use_v6);
         let mut x_resid = emb_row.to_vec();
-        let mut layer_gs: Vec<Vec<f32>> = if use_v6 { Vec::with_capacity(l) } else { Vec::new() };
+        let mut layer_gs: Vec<Vec<f32>> = if use_v6 {
+            Vec::with_capacity(l)
+        } else {
+            Vec::new()
+        };
         for layer in 0..l {
             // V7 Branch 1: Sliding-Window Grouped-Query Attention (SWA-GQA) with RoPE
             if use_v7 {
@@ -1806,12 +1866,14 @@ impl GraceInferenceEngine {
                     let inv_rms_x = 1.0 / (ms_x / (d as f32) + 1e-6).sqrt();
                     let mut xx = vec![0.0_f32; d];
                     for i in 0..d {
-                        xx[i] = x_resid[i] * inv_rms_x * self.checkpoint.xattn_ln_gamma[layer * d + i];
+                        xx[i] =
+                            x_resid[i] * inv_rms_x * self.checkpoint.xattn_ln_gamma[layer * d + i];
                     }
                     let mut xq = vec![0.0_f32; xq_dim];
                     let xq_base = layer * xq_dim * d;
                     for i in 0..xq_dim {
-                        let row = &self.checkpoint.xattn_q_proj[xq_base + i * d..xq_base + (i + 1) * d];
+                        let row =
+                            &self.checkpoint.xattn_q_proj[xq_base + i * d..xq_base + (i + 1) * d];
                         let mut dot = 0.0_f32;
                         for j in 0..d {
                             dot += row[j] * xx[j];
@@ -1855,7 +1917,8 @@ impl GraceInferenceEngine {
                     }
                     let xo_base = layer * d * xq_dim;
                     for i in 0..d {
-                        let row = &self.checkpoint.xattn_o_proj[xo_base + i * xq_dim..xo_base + (i + 1) * xq_dim];
+                        let row = &self.checkpoint.xattn_o_proj
+                            [xo_base + i * xq_dim..xo_base + (i + 1) * xq_dim];
                         let mut dot = 0.0_f32;
                         for j in 0..xq_dim {
                             dot += row[j] * xout[j];
@@ -1918,7 +1981,8 @@ impl GraceInferenceEngine {
                     let rq_base = layer * key_dim * d;
                     let mut rq = vec![0.0_f32; key_dim];
                     for k in 0..key_dim {
-                        let row = &self.checkpoint.cp_route_q[rq_base + k * d..rq_base + (k + 1) * d];
+                        let row =
+                            &self.checkpoint.cp_route_q[rq_base + k * d..rq_base + (k + 1) * d];
                         let mut dot = 0.0_f32;
                         for i in 0..d {
                             dot += row[i] * x_cl[i];
@@ -1941,7 +2005,8 @@ impl GraceInferenceEngine {
                 } else {
                     let rw_base = layer * p_slots * d;
                     for p in 0..p_slots {
-                        let row = &self.checkpoint.cp_route_w[rw_base + p * d..rw_base + (p + 1) * d];
+                        let row =
+                            &self.checkpoint.cp_route_w[rw_base + p * d..rw_base + (p + 1) * d];
                         let mut dot = 0.0_f32;
                         for i in 0..d {
                             dot += row[i] * x_cl[i];
@@ -1986,7 +2051,8 @@ impl GraceInferenceEngine {
                 }
                 // Optional V5: 16x16 Meta-Attention between the Portolan SSMs + Global Meta-SSM coordinator
                 let inv_sqrt_sd = 1.0 / (slot_dim as f32).sqrt();
-                let use_meta = !self.checkpoint.meta_proj_w.is_empty() && !self.checkpoint.meta_ssm_a.is_empty();
+                let use_meta = !self.checkpoint.meta_proj_w.is_empty()
+                    && !self.checkpoint.meta_ssm_a.is_empty();
                 let mut h_meta = vec![0.0_f32; p_slots * slot_dim];
                 if use_meta {
                     let mp_base = layer * slot_dim * slot_dim;
@@ -1994,7 +2060,8 @@ impl GraceInferenceEngine {
                     for p in 0..p_slots {
                         let p_off = st_base + p * slot_dim;
                         for j in 0..slot_dim {
-                            let row = &self.checkpoint.meta_proj_w[mp_base + j * slot_dim..mp_base + (j + 1) * slot_dim];
+                            let row = &self.checkpoint.meta_proj_w
+                                [mp_base + j * slot_dim..mp_base + (j + 1) * slot_dim];
                             let mut dot = 0.0_f32;
                             for k in 0..slot_dim {
                                 dot += row[k] * self.portolan_states[p_off + k];
@@ -2037,7 +2104,11 @@ impl GraceInferenceEngine {
                     }
                     // Global Meta-SSM coordinator (V6 blends Fast + Medium timescales)
                     let g_off = layer * slot_dim;
-                    let mut g_l = if use_v6 { vec![0.0_f32; slot_dim] } else { Vec::new() };
+                    let mut g_l = if use_v6 {
+                        vec![0.0_f32; slot_dim]
+                    } else {
+                        Vec::new()
+                    };
                     for j in 0..slot_dim {
                         let mut mean_h = 0.0_f32;
                         for p in 0..p_slots {
@@ -2045,18 +2116,23 @@ impl GraceInferenceEngine {
                         }
                         mean_h /= p_slots as f32;
                         let ag = self.cached_meta_ag[g_off + j];
-                        self.meta_states[g_off + j] = ag * self.meta_states[g_off + j] + (1.0 - ag) * mean_h;
+                        self.meta_states[g_off + j] =
+                            ag * self.meta_states[g_off + j] + (1.0 - ag) * mean_h;
                         if use_v6 {
                             let ag_m = self.cached_meta_ag_med[g_off + j];
-                            self.meta_states_med[g_off + j] = ag_m * self.meta_states_med[g_off + j] + (1.0 - ag_m) * mean_h;
-                            g_l[j] = 0.5 * (self.meta_states[g_off + j] + self.meta_states_med[g_off + j]);
+                            self.meta_states_med[g_off + j] =
+                                ag_m * self.meta_states_med[g_off + j] + (1.0 - ag_m) * mean_h;
+                            g_l[j] = 0.5
+                                * (self.meta_states[g_off + j] + self.meta_states_med[g_off + j]);
                         }
                     }
                     if use_v6 {
                         layer_gs.push(g_l);
                     }
                 } else {
-                    h_meta.copy_from_slice(&self.portolan_states[st_base..st_base + p_slots * slot_dim]);
+                    h_meta.copy_from_slice(
+                        &self.portolan_states[st_base..st_base + p_slots * slot_dim],
+                    );
                 }
 
                 // Cross-Portolan Attention O(P)
@@ -2111,7 +2187,8 @@ impl GraceInferenceEngine {
                 }
                 let op_base = layer * d * slot_dim;
                 for i in 0..d {
-                    let row = &self.checkpoint.cp_o_proj[op_base + i * slot_dim..op_base + (i + 1) * slot_dim];
+                    let row = &self.checkpoint.cp_o_proj
+                        [op_base + i * slot_dim..op_base + (i + 1) * slot_dim];
                     let mut y_cp = 0.0_f32;
                     for j in 0..slot_dim {
                         y_cp += row[j] * ctx[j];
@@ -2128,7 +2205,8 @@ impl GraceInferenceEngine {
                     let inv_rms_f = 1.0 / (ms_f / (d as f32) + 1e-6).sqrt();
                     let mut xf = vec![0.0_f32; d];
                     for i in 0..d {
-                        xf[i] = x_resid[i] * inv_rms_f * self.checkpoint.ffn_ln_gamma[layer * d + i];
+                        xf[i] =
+                            x_resid[i] * inv_rms_f * self.checkpoint.ffn_ln_gamma[layer * d + i];
                     }
                     // Shared SwiGLU
                     let mut swig = vec![0.0_f32; mr];
@@ -2147,7 +2225,8 @@ impl GraceInferenceEngine {
                     }
                     let fd_base = layer * d * mr;
                     for i in 0..d {
-                        let dr = &self.checkpoint.ffn_down[fd_base + i * mr..fd_base + (i + 1) * mr];
+                        let dr =
+                            &self.checkpoint.ffn_down[fd_base + i * mr..fd_base + (i + 1) * mr];
                         let mut dot = 0.0_f32;
                         for k in 0..mr {
                             dot += dr[k] * swig[k];
@@ -2162,7 +2241,8 @@ impl GraceInferenceEngine {
                         let mut scores = Vec::with_capacity(ne);
                         let rw_base = layer * ne * d;
                         for e in 0..ne {
-                            let row = &self.checkpoint.exp_router_w[rw_base + e * d..rw_base + (e + 1) * d];
+                            let row = &self.checkpoint.exp_router_w
+                                [rw_base + e * d..rw_base + (e + 1) * d];
                             let mut dot = 0.0_f32;
                             for j in 0..d {
                                 dot += row[j] * xf[j];
@@ -2202,7 +2282,8 @@ impl GraceInferenceEngine {
                             let eu_base = (layer * ne + e) * d * er;
                             let mut hid = vec![0.0_f32; er];
                             for r in 0..er {
-                                let vr = &self.checkpoint.exp_v[ev_base + r * d..ev_base + (r + 1) * d];
+                                let vr =
+                                    &self.checkpoint.exp_v[ev_base + r * d..ev_base + (r + 1) * d];
                                 let mut dot = 0.0_f32;
                                 for j in 0..d {
                                     dot += vr[j] * xf[j];
@@ -2210,7 +2291,8 @@ impl GraceInferenceEngine {
                                 hid[r] = dot / (1.0 + (-dot).exp());
                             }
                             for i in 0..d {
-                                let ur = &self.checkpoint.exp_u[eu_base + i * er..eu_base + (i + 1) * er];
+                                let ur = &self.checkpoint.exp_u
+                                    [eu_base + i * er..eu_base + (i + 1) * er];
                                 let mut dot = 0.0_f32;
                                 for r in 0..er {
                                     dot += ur[r] * hid[r];
@@ -2222,12 +2304,16 @@ impl GraceInferenceEngine {
                     continue;
                 }
                 let mr = self.checkpoint.mix_rank as usize;
-                if mr > 0 && !self.checkpoint.layer_mix_u.is_empty() && !self.checkpoint.layer_mix_v.is_empty() {
+                if mr > 0
+                    && !self.checkpoint.layer_mix_u.is_empty()
+                    && !self.checkpoint.layer_mix_v.is_empty()
+                {
                     let v_base = layer * mr * d;
                     let u_base = layer * d * mr;
                     let mut hidden = vec![0.0_f32; mr];
                     for k in 0..mr {
-                        let v_row = &self.checkpoint.layer_mix_v[v_base + k * d..v_base + (k + 1) * d];
+                        let v_row =
+                            &self.checkpoint.layer_mix_v[v_base + k * d..v_base + (k + 1) * d];
                         let mut dot = 0.0_f32;
                         for i in 0..d {
                             dot += v_row[i] * x_cl[i];
@@ -2236,7 +2322,8 @@ impl GraceInferenceEngine {
                     }
                     let inv_sqrt_r = 1.0 / (mr as f32).sqrt();
                     for i in 0..d {
-                        let u_row = &self.checkpoint.layer_mix_u[u_base + i * mr..u_base + (i + 1) * mr];
+                        let u_row =
+                            &self.checkpoint.layer_mix_u[u_base + i * mr..u_base + (i + 1) * mr];
                         let mut delta = 0.0_f32;
                         for k in 0..mr {
                             delta += u_row[k] * hidden[k];
@@ -2250,7 +2337,10 @@ impl GraceInferenceEngine {
             // Optional V3 residual cross-channel Clifford mixing:
             // delta = U * silu(V * flat) / sqrt(mix_rank)
             let mr = self.checkpoint.mix_rank as usize;
-            if mr > 0 && !self.checkpoint.layer_mix_u.is_empty() && !self.checkpoint.layer_mix_v.is_empty() {
+            if mr > 0
+                && !self.checkpoint.layer_mix_u.is_empty()
+                && !self.checkpoint.layer_mix_v.is_empty()
+            {
                 let mut tmp = vec![0.0_f32; d];
                 for ch in 0..c {
                     let mv: Multivector4D = bank.get_mv(ch);
@@ -2273,7 +2363,8 @@ impl GraceInferenceEngine {
                 }
                 let inv_sqrt_r = 1.0 / (mr as f32).sqrt();
                 for i in 0..d {
-                    let u_row = &self.checkpoint.layer_mix_u[u_base + i * mr..u_base + (i + 1) * mr];
+                    let u_row =
+                        &self.checkpoint.layer_mix_u[u_base + i * mr..u_base + (i + 1) * mr];
                     let mut delta = 0.0_f32;
                     for k in 0..mr {
                         delta += u_row[k] * hidden[k];
@@ -2535,7 +2626,7 @@ impl GraceInferenceEngine {
         if min_p > 0.0 {
             let threshold = candidates[0].1 * min_p.clamp(0.0, 1.0);
             let mut keep = 1usize;
-            for &( _, p) in candidates.iter().skip(1) {
+            for &(_, p) in candidates.iter().skip(1) {
                 if p >= threshold {
                     keep += 1;
                 } else {
@@ -2636,7 +2727,9 @@ impl GraceInferenceEngine {
     ) -> (String, GenerationResult, [f64; 4]) {
         let prompt_tokens = tokenizer.encode(prompt);
         let query_pos = atlas
-            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .map(|a| {
+                crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope)
+            })
             .unwrap_or([0.0; 4]);
         let res = self.generate(
             &prompt_tokens,
@@ -2766,7 +2859,9 @@ impl GraceInferenceEngine {
     ) -> (String, GenerationResult, [f64; 4], Vec<f32>) {
         let prompt_tokens = tokenizer.encode(prompt);
         let query_pos = atlas
-            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .map(|a| {
+                crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope)
+            })
             .unwrap_or([0.0; 4]);
         let d = self.checkpoint.d_ssm as usize;
         let mut last_out = None;
@@ -2878,7 +2973,9 @@ impl GraceInferenceEngine {
     ) -> IngestedPromptGele {
         let prompt_tokens = tokenizer.encode(prompt);
         let input_pos_4d = atlas
-            .map(|a| crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope))
+            .map(|a| {
+                crate::atlas_loader::estimate_query_pos_from_tokens(a, &prompt_tokens, viewer_scope)
+            })
             .unwrap_or([0.0; 4]);
         let d = self.checkpoint.d_ssm as usize;
         let mut lat_sum = vec![0.0_f32; d];
@@ -2938,7 +3035,22 @@ impl GraceInferenceEngine {
 
         if let Some(a) = atlas {
             void_penalty = a.void_repulsion_penalty(ingested.input_pos_4d);
-            for (pid, name, dist) in crate::atlas_loader::retrieve_top_anchors(a, ingested.input_pos_4d, viewer_scope, 3) {
+            let mut candidates = crate::atlas_loader::retrieve_top_anchors(
+                a,
+                ingested.input_pos_4d,
+                viewer_scope,
+                8,
+            );
+            candidates.sort_by(|a0, b0| {
+                let a_support = a.edge_wake_support(a0.0, viewer_scope)
+                    + a.velocity_wake_support(a0.0, ingested.input_pos_4d, viewer_scope);
+                let b_support = a.edge_wake_support(b0.0, viewer_scope)
+                    + a.velocity_wake_support(b0.0, ingested.input_pos_4d, viewer_scope);
+                let a_rank = a0.2 / (1.0 + f64::from(a_support));
+                let b_rank = b0.2 / (1.0 + f64::from(b_support));
+                a_rank.total_cmp(&b_rank)
+            });
+            for (pid, name, dist) in candidates.into_iter().take(3) {
                 woken_input_portolans.push(WokenPortolan {
                     portolan_id: pid,
                     name,
@@ -2962,6 +3074,35 @@ impl GraceInferenceEngine {
                         *v /= n;
                     }
                 }
+                let mut edge_scope_rejections = 0usize;
+                let mut polarity_conflict_mass = 0.0_f32;
+                for (&splat_id, splat) in &a.splats {
+                    if !matches!(
+                        splat.kind,
+                        t13_grace_memory::StructuralSplatKind::Edge { .. }
+                    ) {
+                        continue;
+                    }
+                    if let Some(decision) =
+                        a.edge_transfer_decision(splat_id, viewer_scope, 1.0, 1.0)
+                    {
+                        if !decision.allowed && decision.conflict == 0.0 {
+                            edge_scope_rejections += 1;
+                        }
+                        polarity_conflict_mass += decision.conflict;
+                    }
+                }
+                return PortolanContextFrame {
+                    woken_input_portolans,
+                    context_coords_4d: ingested.input_pos_4d,
+                    context_radius_4d: radius_4d,
+                    context_steering_vec: steering_vec,
+                    contrastive_target_sig: ingested.contrastive_plan_sig.clone(),
+                    void_penalty,
+                    region_miss: a.contains_context_regions() && region_eval.matched_regions == 0,
+                    edge_scope_rejections,
+                    polarity_conflict_mass,
+                };
             }
         }
 
@@ -2972,6 +3113,9 @@ impl GraceInferenceEngine {
             context_steering_vec: steering_vec,
             contrastive_target_sig: ingested.contrastive_plan_sig.clone(),
             void_penalty,
+            region_miss: false,
+            edge_scope_rejections: 0,
+            polarity_conflict_mass: 0.0,
         }
     }
 
@@ -2998,7 +3142,11 @@ impl GraceInferenceEngine {
         let d = self.checkpoint.d_ssm as usize;
         let mut cur_pos_4d = ingested.input_pos_4d;
         let mut woken_output_portolans: Vec<WokenPortolan> = Vec::new();
-        let mut seen_out: Vec<u64> = frame.woken_input_portolans.iter().map(|w| w.portolan_id).collect();
+        let mut seen_out: Vec<u64> = frame
+            .woken_input_portolans
+            .iter()
+            .map(|w| w.portolan_id)
+            .collect();
         let mut generated = Vec::with_capacity(max_new_tokens);
         let mut gen_lat_sum = vec![0.0_f32; d];
         let mut max_void = frame.void_penalty;
@@ -3029,7 +3177,12 @@ impl GraceInferenceEngine {
             let shallow_bias = &ingested.prompt_latent_sig;
             let raw_cols: Vec<Vec<f64>> = vec![
                 shallow_bias.iter().take(d).map(|&v| v as f64).collect(),
-                ingested.upthink_plan.iter().take(d).map(|&v| v as f64).collect(),
+                ingested
+                    .upthink_plan
+                    .iter()
+                    .take(d)
+                    .map(|&v| v as f64)
+                    .collect(),
             ];
             let g_frame = t13_grace_algebra::GrassmannFrame::from_columns(&raw_cols, 2.min(d));
             self.compute_boosted_logits(
@@ -3142,7 +3295,9 @@ impl GraceInferenceEngine {
                     for k in 0..4 {
                         cur_pos_4d[k] = 0.5 * cur_pos_4d[k] + 0.5 * win_pos[k];
                     }
-                    for (pid, name, dist) in crate::atlas_loader::retrieve_top_anchors(a, cur_pos_4d, viewer_scope, 2) {
+                    for (pid, name, dist) in
+                        crate::atlas_loader::retrieve_top_anchors(a, cur_pos_4d, viewer_scope, 2)
+                    {
                         if !seen_out.contains(&pid) {
                             seen_out.push(pid);
                             woken_output_portolans.push(WokenPortolan {
@@ -3262,7 +3417,10 @@ impl GraceInferenceEngine {
     }
 
     /// Evaluates the 4-part active answer verifier on a single branch result.
-    fn verify_branch_output(res: &UnwindPipelineResult, diegetic_check: bool) -> (bool, Vec<String>) {
+    fn verify_branch_output(
+        res: &UnwindPipelineResult,
+        diegetic_check: bool,
+    ) -> (bool, Vec<String>) {
         let mut reasons = Vec::new();
         if !res.context_eval.in_region {
             reasons.push("out_of_context_region".to_string());
@@ -3320,7 +3478,10 @@ impl GraceInferenceEngine {
             .upthink_steps_override
             .unwrap_or_else(|| self.checkpoint.upthink_steps.max(2));
         let mut cur_upthink_temp_var = cfg.upthink_temp_var.max(0.0);
-        if matches!(cur_pattern, ThoughtPattern::Divergent | ThoughtPattern::Intuitive) {
+        if matches!(
+            cur_pattern,
+            ThoughtPattern::Divergent | ThoughtPattern::Intuitive
+        ) {
             cur_upthink_temp_var = cur_upthink_temp_var.max(0.14);
         } else if cur_pattern == ThoughtPattern::Cyclical {
             cur_upthink_steps = cur_upthink_steps.max(5);
@@ -3366,14 +3527,12 @@ impl GraceInferenceEngine {
                     let branch_seed = loop_seed
                         .wrapping_add((idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
                     let seed_h_ref = &seed_h;
-                    let upthink_steps_override = if loop_idx == 0
-                        && !escalated
-                        && cfg.upthink_steps_override == Some(0)
-                    {
-                        Some(0)
-                    } else {
-                        Some(cur_upthink_steps)
-                    };
+                    let upthink_steps_override =
+                        if loop_idx == 0 && !escalated && cfg.upthink_steps_override == Some(0) {
+                            Some(0)
+                        } else {
+                            Some(cur_upthink_steps)
+                        };
                     let mut worker = self.fork_branch_worker(branch_seed);
                     let mut branch_ingested = ingested.clone();
                     handles.push(scope.spawn(move || {
@@ -3418,10 +3577,11 @@ impl GraceInferenceEngine {
                             cur_constraints,
                             cfg.min_context_cos,
                         );
-                        let (ok, reasons) =
-                            Self::verify_branch_output(&res, cfg.diegetic_check);
+                        let (ok, reasons) = Self::verify_branch_output(&res, cfg.diegetic_check);
                         let energy = composite_manifold_energy(&res);
-                        (res, ok, reasons, energy, temp_var, up_plan, dt_bias, gele_hex)
+                        (
+                            res, ok, reasons, energy, temp_var, up_plan, dt_bias, gele_hex,
+                        )
                     }));
                 }
                 handles
@@ -3496,11 +3656,8 @@ impl GraceInferenceEngine {
                     }
                     let mut cons_state = ingested.prefilled_state.clone();
                     cons_state.last_latent_y = cons_plan.clone();
-                    let cons_key = crate::engram_cache::EngramCacheKey::new(
-                        &ingested.prompt_tokens,
-                        0,
-                        0,
-                    );
+                    let cons_key =
+                        crate::engram_cache::EngramCacheKey::new(&ingested.prompt_tokens, 0, 0);
                     let cons_pkt = crate::engram_cache::pack_state_to_gele(
                         &cons_state,
                         cons_key,
@@ -3546,8 +3703,7 @@ impl GraceInferenceEngine {
                     seed_h = best_out.5[..d].to_vec();
                 }
                 cur_temp = (cur_temp * 0.78).max(0.10);
-                cur_constraints.steering_gain =
-                    (cur_constraints.steering_gain + 0.04).min(0.30);
+                cur_constraints.steering_gain = (cur_constraints.steering_gain + 0.04).min(0.30);
                 cur_constraints.cfg_guidance_scale =
                     (cur_constraints.cfg_guidance_scale + 0.10).min(0.55);
             } else {
@@ -3564,8 +3720,7 @@ impl GraceInferenceEngine {
                         *v /= n;
                     }
                 }
-                cur_constraints.steering_gain =
-                    (cur_constraints.steering_gain + 0.06).min(0.32);
+                cur_constraints.steering_gain = (cur_constraints.steering_gain + 0.06).min(0.32);
                 cur_constraints.cfg_guidance_scale =
                     (cur_constraints.cfg_guidance_scale + 0.12).min(0.60);
                 if cfg.auto_escalate {
@@ -3574,8 +3729,7 @@ impl GraceInferenceEngine {
                     cur_temp = (cur_temp + 0.18).min(1.65);
                     cur_upthink_temp_var = (cur_upthink_temp_var + 0.06).min(0.35);
                     cur_upthink_steps = (cur_upthink_steps + 2).min(8);
-                    cur_constraints.inference_loops =
-                        (cur_constraints.inference_loops + 1).min(3);
+                    cur_constraints.inference_loops = (cur_constraints.inference_loops + 1).min(3);
                 }
                 if cfg.misfire_prob > 0.0 {
                     let r_u01 = ((loop_seed >> 40) as f32) / ((1u32 << 24) as f32);
@@ -3664,11 +3818,7 @@ impl GraceInferenceEngine {
             constraints,
             &cfg,
         );
-        let energies = outcome
-            .branches
-            .iter()
-            .map(|b| b.manifold_energy)
-            .collect();
+        let energies = outcome.branches.iter().map(|b| b.manifold_energy).collect();
         (outcome.result, outcome.best_branch_index, energies)
     }
 }
@@ -3677,8 +3827,8 @@ impl GraceInferenceEngine {
 mod tests {
     use super::*;
     use t13_grace_memory::{
-        CascadingReferentPyramid, PortolanChainAddress, PortolanFrameNode, SplatProvenance,
-        StructuralSplat, StructuralSplatKind,
+        CascadingReferentPyramid, PortolanChainAddress, PortolanFrameNode, SplatOriginKind,
+        SplatProvenance, StructuralSplat, StructuralSplatKind,
     };
 
     #[test]
@@ -3734,6 +3884,11 @@ mod tests {
                         verified_independently: true,
                         scope: ScopeLevel::Player,
                         content_tag: t13_grace_core::SplatContentTag::default(),
+
+                        origin_kind: SplatOriginKind::Unknown,
+                        source_ref: String::new(),
+                        first_seen_step: 0,
+                        context_hash: 0,
                     },
                 },
                 None,
@@ -3759,6 +3914,11 @@ mod tests {
                         verified_independently: true,
                         scope: ScopeLevel::Public,
                         content_tag: t13_grace_core::SplatContentTag::default(),
+
+                        origin_kind: SplatOriginKind::Unknown,
+                        source_ref: String::new(),
+                        first_seen_step: 0,
+                        context_hash: 0,
                     },
                 },
                 None,
@@ -3782,13 +3942,15 @@ mod tests {
         let cont = [2u32, 9];
 
         let _ = e_full.prefill_tokens(&prefix, None, [0.0; 4], ScopeLevel::Player);
-        let out_full = e_full.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
+        let out_full =
+            e_full.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
 
         let _ = e_split.prefill_tokens(&prefix, None, [0.0; 4], ScopeLevel::Player);
         let snap = e_split.capture_state();
         e_split.reset_state();
         e_split.restore_state(&snap).unwrap();
-        let out_split = e_split.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
+        let out_split =
+            e_split.generate_continuing(&cont, 6, 0.0, 1, None, [0.0; 4], ScopeLevel::Player);
 
         assert_eq!(out_full.tokens, out_split.tokens);
     }
@@ -3799,8 +3961,14 @@ mod tests {
         let tok_json = r#"{"model":{"vocab":{"<pad>":0,"<unk>":1,"<|endoftext|>":2,"A":3,"l":4,"c":5,"h":6,"e":7,"m":8,"i":9,"a":10," ":11,"g":12,"t":13},"merges":[]}}"#;
         let tok = crate::bpe::GraceBpeTokenizer::from_json_str(tok_json).unwrap();
         let mut engine = GraceInferenceEngine::new(ckpt, 7).unwrap();
-        let ingested = engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
-        let frame = GraceInferenceEngine::process_gele_against_portolans(&ingested, None, ScopeLevel::Player, 4.0);
+        let ingested =
+            engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
+        let frame = GraceInferenceEngine::process_gele_against_portolans(
+            &ingested,
+            None,
+            ScopeLevel::Player,
+            4.0,
+        );
         let (res, best_idx, energies) = engine.run_parallel_upthink_branches(
             &tok,
             &ingested,
@@ -3827,8 +3995,14 @@ mod tests {
         let tok_json = r#"{"model":{"vocab":{"<pad>":0,"<unk>":1,"<|endoftext|>":2,"A":3,"l":4,"c":5,"h":6,"e":7,"m":8,"i":9,"a":10," ":11,"g":12,"t":13},"merges":[]}}"#;
         let tok = crate::bpe::GraceBpeTokenizer::from_json_str(tok_json).unwrap();
         let mut engine = GraceInferenceEngine::new(ckpt, 13).unwrap();
-        let ingested = engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
-        let frame = GraceInferenceEngine::process_gele_against_portolans(&ingested, None, ScopeLevel::Player, 4.0);
+        let ingested =
+            engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
+        let frame = GraceInferenceEngine::process_gele_against_portolans(
+            &ingested,
+            None,
+            ScopeLevel::Player,
+            4.0,
+        );
 
         let cfg_reject = AdaptiveLoopConfig {
             branch_count: 2,
@@ -3861,7 +4035,10 @@ mod tests {
         assert_eq!(out_rej.loops_executed, 3);
         assert_eq!(out_rej.stop_reason, "max_loops_reached");
         assert!(!out_rej.verified);
-        assert!(out_rej.rejection_reasons.iter().any(|r| r == "out_of_context_region"));
+        assert!(out_rej
+            .rejection_reasons
+            .iter()
+            .any(|r| r == "out_of_context_region"));
         assert_eq!(out_rej.energy_history.len(), 3);
         assert_eq!(out_rej.branches.len(), 2);
         assert!(out_rej.escalated);
@@ -3900,8 +4077,14 @@ mod tests {
         let tok_json = r#"{"model":{"vocab":{"<pad>":0,"<unk>":1,"<|endoftext|>":2,"A":3,"l":4,"c":5,"h":6,"e":7,"m":8,"i":9,"a":10," ":11,"g":12,"t":13},"merges":[]}}"#;
         let tok = crate::bpe::GraceBpeTokenizer::from_json_str(tok_json).unwrap();
         let mut engine = GraceInferenceEngine::new(ckpt, 23).unwrap();
-        let ingested = engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
-        let mut frame = GraceInferenceEngine::process_gele_against_portolans(&ingested, None, ScopeLevel::Player, 0.0);
+        let ingested =
+            engine.ingest_prompt_to_gele(&tok, "Alchemical gate", None, ScopeLevel::Player, 0, 0);
+        let mut frame = GraceInferenceEngine::process_gele_against_portolans(
+            &ingested,
+            None,
+            ScopeLevel::Player,
+            0.0,
+        );
         frame.woken_input_portolans.push(WokenPortolan {
             portolan_id: 58,
             name: "void_nondiegetic_jargon".to_string(),
@@ -3949,11 +4132,21 @@ mod tests {
     #[test]
     fn thought_patterns_sparse_hd_upthink_and_cofire_matrix() {
         assert_eq!(ThoughtPattern::Linear.escalate(), ThoughtPattern::Parallel);
-        assert_eq!(ThoughtPattern::Parallel.escalate(), ThoughtPattern::Divergent);
-        assert_eq!(ThoughtPattern::Divergent.escalate(), ThoughtPattern::Intuitive);
-        assert_eq!(ThoughtPattern::from_str_lossy("cyclical"), ThoughtPattern::Cyclical);
+        assert_eq!(
+            ThoughtPattern::Parallel.escalate(),
+            ThoughtPattern::Divergent
+        );
+        assert_eq!(
+            ThoughtPattern::Divergent.escalate(),
+            ThoughtPattern::Intuitive
+        );
+        assert_eq!(
+            ThoughtPattern::from_str_lossy("cyclical"),
+            ThoughtPattern::Cyclical
+        );
 
-        let (proj, active_dims, total_dims) = sparse_hd_upthink_expand(&[1.0, 2.0, -1.0, 0.5], 8, 99);
+        let (proj, active_dims, total_dims) =
+            sparse_hd_upthink_expand(&[1.0, 2.0, -1.0, 0.5], 8, 99);
         assert_eq!(proj.len(), 4);
         assert_eq!(active_dims, 8 * 4);
         assert_eq!(total_dims, 256 * 4);
@@ -4084,24 +4277,46 @@ mod tests {
         // Selective Converge-and-Speciate: distinct experts are NOT merged
         let mut distinct_pool = NeverDeleteExpertPool::new(4);
         distinct_pool.register_expert(MicroExpertGenome {
-            expert_id: 0, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
-            density: UpthinkDensity::Sparse, bottleneck_dim: 64, fitness_score: 0.8,
-            activations: 10, parents: vec![], routing_key: vec![1.0, 0.0, 0.0],
+            expert_id: 0,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse,
+            bottleneck_dim: 64,
+            fitness_score: 0.8,
+            activations: 10,
+            parents: vec![],
+            routing_key: vec![1.0, 0.0, 0.0],
         });
         distinct_pool.register_expert(MicroExpertGenome {
-            expert_id: 1, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
-            density: UpthinkDensity::Dense, bottleneck_dim: 64, fitness_score: 0.8,
-            activations: 10, parents: vec![], routing_key: vec![0.0, 1.0, 0.0],
+            expert_id: 1,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Dense,
+            bottleneck_dim: 64,
+            fitness_score: 0.8,
+            activations: 10,
+            parents: vec![],
+            routing_key: vec![0.0, 1.0, 0.0],
         });
-        assert!(distinct_pool.converge_and_speciate(2, 3, 0.85, 77, 1024 * 1024, 3).is_none());
+        assert!(distinct_pool
+            .converge_and_speciate(2, 3, 0.85, 77, 1024 * 1024, 3)
+            .is_none());
 
         // Converging pair (cos = 1.0 >= 0.85) merges into 1 unified expert, archives both, spawns 1 divergent
         distinct_pool.register_expert(MicroExpertGenome {
-            expert_id: 2, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
-            density: UpthinkDensity::Sparse, bottleneck_dim: 64, fitness_score: 0.75,
-            activations: 8, parents: vec![], routing_key: vec![0.99, 0.1, 0.0],
+            expert_id: 2,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse,
+            bottleneck_dim: 64,
+            fitness_score: 0.75,
+            activations: 8,
+            parents: vec![],
+            routing_key: vec![0.99, 0.1, 0.0],
         });
-        let (merged, div) = distinct_pool.converge_and_speciate(10, 11, 0.85, 77, 1024 * 1024, 3).unwrap();
+        let (merged, div) = distinct_pool
+            .converge_and_speciate(10, 11, 0.85, 77, 1024 * 1024, 3)
+            .unwrap();
         assert_eq!(merged.parents.len(), 2);
         assert_eq!(distinct_pool.archived_count(), 2);
         assert_eq!(div.expert_id, 11);
@@ -4116,14 +4331,26 @@ mod tests {
         let mut e_pool = NeverDeleteExpertPool::new(4);
         e_pool.energy_budget = 20.0;
         e_pool.register_expert(MicroExpertGenome {
-            expert_id: 0, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_16X16,
-            density: UpthinkDensity::Sparse, bottleneck_dim: 32, fitness_score: 0.9,
-            activations: 10, parents: vec![], routing_key: vec![1.0, 0.0, 0.0],
+            expert_id: 0,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_16X16,
+            density: UpthinkDensity::Sparse,
+            bottleneck_dim: 32,
+            fitness_score: 0.9,
+            activations: 10,
+            parents: vec![],
+            routing_key: vec![1.0, 0.0, 0.0],
         });
         e_pool.register_expert(MicroExpertGenome {
-            expert_id: 1, state: ExpertPoolState::Active, bracket: UpthinkBracket::GRID_64X64,
-            density: UpthinkDensity::Hyperdense, bottleneck_dim: 128, fitness_score: 0.2,
-            activations: 2, parents: vec![], routing_key: vec![0.0, 1.0, 0.0],
+            expert_id: 1,
+            state: ExpertPoolState::Active,
+            bracket: UpthinkBracket::GRID_64X64,
+            density: UpthinkDensity::Hyperdense,
+            bottleneck_dim: 128,
+            fitness_score: 0.2,
+            activations: 2,
+            parents: vec![],
+            routing_key: vec![0.0, 1.0, 0.0],
         });
         let slept = e_pool.rebalance_energy_pool(0.5, 2.0);
         assert_eq!(slept, 1);

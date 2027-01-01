@@ -13,11 +13,13 @@ pub mod checkpoint;
 pub mod engram_cache;
 pub mod facet_jepa;
 pub mod gele_file;
+pub mod guides;
 pub mod hybrid_executor;
 pub mod jepa;
 pub mod lobes;
 pub mod mini_json;
 pub mod offload;
+pub mod splat_extract;
 pub mod unwinder;
 pub mod v09_runtime;
 
@@ -30,12 +32,15 @@ pub use engram_cache::{
     EngramCacheKey, GraceProfileMode, GraceStateProfile, HyperGelePacket, SsmEngramCache,
     HYPER_GELE_MAGIC, HYPER_GELE_VERSION, STATE_MAGIC,
 };
-pub use gele_file::{GeleFile, GELE_FILE_MAGIC, GELE_FILE_VERSION};
-pub use hybrid_executor::HybridCpuGpuInferenceExecutor;
 pub use facet_jepa::{
     encode_hashed_text, AnnexKnotAssessment, FacetAssessment, FacetJepaAssessor,
     DEFAULT_ANTI_FACETS, FACET_IS_YANG, FACET_NAMES, FJEP_MAGIC, FJEP_VERSION, ROLE_NAMES,
 };
+pub use gele_file::{GeleFile, GELE_FILE_MAGIC, GELE_FILE_VERSION};
+pub use guides::{
+    task_signature, GuideIndex, GuideKey, GuideTelemetry, GuideVerification, InferenceGuide,
+};
+pub use hybrid_executor::HybridCpuGpuInferenceExecutor;
 
 pub use checkpoint::{
     GraceCheckpoint, CKPT_MAGIC, CKPT_V2_MAGIC, CKPT_V2_VERSION, CKPT_V3_MAGIC, CKPT_V3_VERSION,
@@ -51,6 +56,11 @@ pub use offload::{
     execute_offload_job_on_worker, hash_ssm_state, verify_offload_receipt_with_spotcheck,
     ComputeNodeRole, OffloadExecutionReceipt, OffloadJobEnvelope, OffloadWorkerDescriptor,
     PeerTrustLedger, PeerTrustRecord, VerificationVerdict,
+};
+pub use splat_extract::{
+    audit_checkpoint_splat_coverage, extract_checkpoint_splat_projection, extract_gele_reference,
+    extract_model_stack_bridge, CheckpointSignalCoverage, CheckpointSignalStatus,
+    CheckpointSplatProjection, ModelStackBridgeProjection,
 };
 pub use unwinder::{
     composite_manifold_energy, sparse_hd_upthink_expand, upthink_ssm_bank_step, AdaptiveLoopConfig,
