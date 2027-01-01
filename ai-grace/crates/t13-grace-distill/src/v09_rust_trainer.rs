@@ -4138,8 +4138,16 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     let mut opt = AdamWState::new(model.param_count());
     let mut slot_a = true;
     let journal_path = cfg.run_dir.join("step_journal.jsonl");
+    let mut journal_writer = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&journal_path)
+        .ok()
+        .map(std::io::BufWriter::new);
     let telemetry_path = cfg.run_dir.join("telemetry_live.json");
     let stop_file = cfg.run_dir.join("STOP_REQUESTED");
+    let pause_file = cfg.run_dir.join("PAUSE_REQUESTED");
+    let sleep_file = cfg.run_dir.join("SLEEP_REQUESTED");
     let _warmup = (cfg.steps / 20).max(1);
     let mut lr_warmup_anchor: usize = start_step;
     let lr_period: usize = 2000;
@@ -4206,9 +4214,22 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
     }
 
     for step in start_step..cfg.steps {
+        if pause_file.exists() {
+            if let Ok(mut snap) = shared_snap.lock() {
+                snap.phase = "PAUSED".to_string();
+                snap.recent_eval_line = format!("Paused by dashboard at step {step}. Click Start to resume.");
+                snap.write_atomic(&telemetry_path);
+            }
+            while pause_file.exists() && !stop_file.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        }
         if stop_file.exists() {
             let val_ce = eval_val_ce(&model, &corpus.val, &priors, &corpus.guard, cfg.markov_cap, &mut streamer, &mut backend);
             let _ = save_ab_checkpoint(&cfg.run_dir, slot_a, step, val_ce, &model);
+            if let Some(jw) = journal_writer.as_mut() {
+                let _ = jw.flush();
+            }
             println!("V09_RUST_STOP_REQUESTED | saved step={step} val_ce={val_ce:.4}");
             return Ok(());
         }
@@ -4238,10 +4259,22 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             cached_sleep_pressure = vram_pct.max(ram_pct).max(eco_pct * 0.75);
         }
         steps_since_sleep += 1;
-        if cached_sleep_pressure >= 80.0 && steps_since_sleep >= 50 {
+        let manual_sleep = sleep_file.exists();
+        if manual_sleep {
+            let _ = fs::remove_file(&sleep_file);
+        }
+        if manual_sleep || (cached_sleep_pressure >= 80.0 && steps_since_sleep >= 50) {
             phase_override = Some("DREAMING_SLEEP");
             micro_sleep_count += 1;
             steps_since_sleep = 0;
+            last_feed_line = format!(
+                "DREAMING (sleep #{}): consolidating {} experts, {} lobes, trimming hot Portolans (pressure={:.1}%, manual={})",
+                micro_sleep_count,
+                model.nano_experts.len(),
+                model.lobes.len(),
+                cached_sleep_pressure,
+                manual_sleep
+            );
             let mut protected_ids: std::collections::HashSet<u64> = std::collections::HashSet::new();
             for e in &model.nano_experts {
                 if e.age_steps < 20 {
@@ -4811,9 +4844,9 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
             }
         }
 
-        if let Ok(mut jf) = OpenOptions::new().create(true).append(true).open(&journal_path) {
+        if let Some(jw) = journal_writer.as_mut() {
             let _ = writeln!(
-                jf,
+                jw,
                 "{{\"step\":{},\"ce\":{:.6},\"simctg\":{:.6},\"audit_loss\":{:.6},\"tag_loss\":{:.6},\"lr\":{:.8},\"ms\":{:.2}}}",
                 step + 1,
                 mean_ce,
@@ -4823,6 +4856,9 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 lr,
                 ms
             );
+            if (step + 1) % 10 == 0 {
+                let _ = jw.flush();
+            }
         }
 
         let do_save = (step + 1) % cfg.save_every == 0 || step + 1 == cfg.steps;
@@ -4915,8 +4951,8 @@ pub fn train_pure_rust_v09(cfg: &V09RustTrainConfig) -> Result<(), String> {
                 snap.write_atomic(&telemetry_path);
             }
         }
-        // DWM / host scheduler breathing yield between steps.
-        std::thread::sleep(std::time::Duration::from_millis(4));
+        // Lightweight DWM / host scheduler breathing yield between steps.
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 
     if cfg.sleep_cycles > 0 {

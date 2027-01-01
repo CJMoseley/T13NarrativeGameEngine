@@ -572,6 +572,34 @@ pub fn start_live_viewer_server(
                     };
                     write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
                 }
+                "/api/control" => {
+                    let action = query_param(path, "action").unwrap_or_default();
+                    let ctrl_dir = telemetry_file.parent().unwrap_or_else(|| Path::new("."));
+                    let _ = fs::create_dir_all(ctrl_dir);
+                    let (ok, msg) = match action.as_str() {
+                        "pause" => {
+                            let r = fs::write(ctrl_dir.join("PAUSE_REQUESTED"), b"1");
+                            (r.is_ok(), "pause_requested")
+                        }
+                        "resume" | "start" => {
+                            let _ = fs::remove_file(ctrl_dir.join("PAUSE_REQUESTED"));
+                            let _ = fs::remove_file(ctrl_dir.join("STOP_REQUESTED"));
+                            (true, "resume_requested")
+                        }
+                        "stop" => {
+                            let _ = fs::remove_file(ctrl_dir.join("PAUSE_REQUESTED"));
+                            let r = fs::write(ctrl_dir.join("STOP_REQUESTED"), b"1");
+                            (r.is_ok(), "stop_requested")
+                        }
+                        "sleep" => {
+                            let r = fs::write(ctrl_dir.join("SLEEP_REQUESTED"), b"1");
+                            (r.is_ok(), "sleep_requested")
+                        }
+                        _ => (false, "unknown_action"),
+                    };
+                    let body = format!("{{\"ok\":{ok},\"action\":\"{msg}\"}}");
+                    write_http(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+                }
                 "/" | "/index.html" => {
                     write_http(
                         &mut stream,
@@ -634,8 +662,12 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     <div class="title">T13-GRACE <span style="color:var(--cyan)">v0.a</span> — Kinetic Portolan &amp; Efficiency Ecology</div>
     <div class="meta" id="metaLine">Connecting to 127.0.0.1...</div>
   </div>
-  <div style="display:flex;align-items:center;gap:10px;">
-    <button id="pauseBtn" onclick="togglePause()" style="background:#13253b;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">Pause</button>
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+    <button onclick="sendCtrl('start')" style="background:#0f2e24;color:var(--emerald);border:1px solid #1f6b52;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">Start</button>
+    <button onclick="sendCtrl('pause')" style="background:#2b2310;color:var(--amber);border:1px solid #6b521f;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">Pause</button>
+    <button onclick="sendCtrl('stop')" style="background:#2e1218;color:var(--rose);border:1px solid #6b1f2e;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">Stop</button>
+    <button onclick="sendCtrl('sleep')" style="background:#1c1635;color:var(--violet);border:1px solid #4c3b8a;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">Sleep / Dream</button>
+    <button id="pauseBtn" onclick="togglePause()" style="background:#13253b;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;">UI Poll</button>
     <span class="meta" id="tagPill">tag: -</span>
     <span class="pill" id="phasePill">IDLE</span>
   </div>
@@ -770,6 +802,15 @@ async function loadAtlas() {
   try { const r = await fetch('/api/atlas'); atlas = await r.json(); } catch {}
 }
 let paused = false;
+async function sendCtrl(action) {
+  try {
+    const r = await fetch(`/api/control?action=${action}`);
+    const j = await r.json();
+    const m = document.getElementById('metaLine');
+    if (m && j && j.action) m.textContent = `control: ${j.action}`;
+    setTimeout(poll, 250);
+  } catch {}
+}
 function togglePause() {
   paused = !paused;
   const b = document.getElementById('pauseBtn');
@@ -866,14 +907,13 @@ function drawAtlas() {
   const heat = tele.portolan_heat || [];
   const totalP = Math.max(1, (tele && tele.total_portolans) || heat.length || (atlas.landmarks ? atlas.landmarks.length : 63));
   const lms = (atlas.landmarks && atlas.landmarks.length) ? atlas.landmarks : Array.from({length: totalP}, (_, i) => ({id: i+1, stratum: Math.floor(i/16), coords: [Math.cos(i*0.6)*6, Math.sin(i*0.7)*6, 0, (i%4)*2], name: 'P'+(i+1)}));
-  const angle = tick * 0.008;
+  // Static top-down base view (no 3D spin overhead).
   const rawPts = [];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < lms.length; i++) {
     const lm = lms[i];
-    const rx = lm.coords[0] * Math.cos(angle) - lm.coords[1] * Math.sin(angle);
-    const ry = lm.coords[0] * Math.sin(angle) + lm.coords[1] * Math.cos(angle);
-    const py = lm.stratum * 0.9 + (ry / 24) * 0.7;
+    const rx = lm.coords[0];
+    const py = lm.coords[1];
     if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
     if (py < minY) minY = py; if (py > maxY) maxY = py;
     rawPts.push({ lm, rx, py });
@@ -902,7 +942,7 @@ function drawAtlas() {
     }
   }
   for (const p of pts) {
-    const r = p.active ? 7 + Math.sin(tick * 0.12) * 1.5 : 3.2 + p.h * 3.5;
+    const r = p.active ? 7.5 : 3.2 + p.h * 3.5;
     if (p.active) {
       ctx.fillStyle = 'rgba(56,189,248,0.22)';
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.fill();
